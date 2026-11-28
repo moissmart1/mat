@@ -36,10 +36,11 @@ const rowText = (page, id) => text(page, '.r[data-id="' + id + '"]');
 // Changing day keeps the reader's place (Mo, 2026-11-28): two long days,
 // Dec 12 (Day 3, today) with ten stops and Dec 13 (Day 4) with nine, both
 // taller than the screen, Dec 12 the taller.
-const stopsOn = (date, n, tag) => Array.from({ length: n }, (_, i) => ({
+const hhmm = (min) => String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
+const stopsOn = (date, n, tag, every = 60) => Array.from({ length: n }, (_, i) => ({
   id: tag + "stop" + String(i + 1).padStart(5, "0"),
   date,
-  time: String(6 + i).padStart(2, "0") + ":15",
+  time: hhmm(6 * 60 + 15 + i * every),
   title: "Stop " + (i + 1),
   detail: "A line of detail for stop " + (i + 1),
   gettingThere: "Take the Yamanote line two stops, then walk five minutes.",
@@ -47,6 +48,8 @@ const stopsOn = (date, n, tag) => Array.from({ length: n }, (_, i) => ({
 }));
 // A long day, a short one, a long one: Dec 12 (ten stops), Dec 13 (two), Dec 14 (ten).
 const LONG_SHORT_LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops.filter((s) => !["2026-12-12", "2026-12-13", "2026-12-14"].includes(s.date)), ...stopsOn("2026-12-12", 10, "ten"), ...stopsOn("2026-12-13", 2, "two"), ...stopsOn("2026-12-14", 10, "tnx")] };
+// Today, then two longer days: Dec 12 (ten stops), Dec 14 and Dec 15 (twenty each).
+const THEN_LONGER = { ...WITH_PLAN, stops: [...WITH_PLAN.stops.filter((s) => !["2026-12-12", "2026-12-14", "2026-12-15"].includes(s.date)), ...stopsOn("2026-12-12", 10, "ten"), ...stopsOn("2026-12-14", 20, "twa", 40), ...stopsOn("2026-12-15", 20, "twb", 40)] };
 const TWO_LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops.filter((s) => s.date !== "2026-12-12" && s.date !== "2026-12-13"), ...stopsOn("2026-12-12", 10, "ten"), ...stopsOn("2026-12-13", 9, "nine")] };
 // How far the Days view is scrolled, and how far a day's page ends above the
 // view's bottom edge (the same for every day scrolled as far as it goes).
@@ -341,6 +344,38 @@ module.exports = [
       await expectText(page, "#dayCount", /^Day 3 of 11/);
       await settled(page);
       assert.equal((await place(page, "2026-12-12")).top, half, "back where the reader was");
+    },
+  },
+  {
+    name: "a day opened from the list where the view already is: that is the place a swipe keeps, not the end",
+    async run({ page }) {
+      await ready(page, { seed: THEN_LONGER });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      // To the end of today (the longer days go further down).
+      await page.evaluate(() => {
+        const v = document.getElementById("vDays");
+        const rail = document.getElementById("rail");
+        const pg = document.querySelector('#rail .pg[data-date="2026-12-12"]');
+        const under = rail.getBoundingClientRect().bottom - parseFloat(getComputedStyle(rail).paddingBottom) - pg.getBoundingClientRect().bottom;
+        v.scrollTop = v.scrollHeight - v.clientHeight - under;
+      });
+      await settled(page);
+      const end = await place(page, "2026-12-12");
+      assert.ok(end.top > 0, "today scrolls");
+      // The counter is tapped where it is (Playwright's click would scroll the view up to it).
+      await page.$eval("#dayCount", (b) => b.click());
+      await atRest(page, "#allDays", { message: "the list opens" });
+      await page.click('#allDays .ad-row[data-i="4"]');
+      await until(async () => (await inView(page)) === "2026-12-14", "Day 5 is in view");
+      await settled(page);
+      const there = await place(page, "2026-12-14");
+      assert.equal(there.top, end.top, "the longer day did not need to move the view: " + JSON.stringify({ end, there }));
+      assert.ok(there.gap < end.gap - 2, "part way down Day 5, not at its end: " + JSON.stringify({ end, there }));
+      await swipe(page, "next");
+      await expectText(page, "#dayCount", /^Day 6 of 11/);
+      await settled(page);
+      const now = await place(page, "2026-12-15");
+      assert.equal(now.top, there.top, "the place is kept, not Day 6's end: " + JSON.stringify({ there, now }));
     },
   },
   {

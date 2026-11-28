@@ -330,8 +330,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // How far down the view goes on the day in view: its end as far from the
   // bottom edge as the tallest day's (which sets how far the view scrolls;
   // under a shorter day is blank ground).
-  function most() {
-    const pg = rail.children[cur];
+  function most(i = cur) {
+    const pg = rail.children[i];
     if (!pg) return 0;
     const pad = parseFloat(getComputedStyle(rail).paddingBottom) || 0;
     const under = Math.max(0, rail.getBoundingClientRect().bottom - pad - pg.getBoundingClientRect().bottom);
@@ -347,9 +347,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   let steer = null; // where keepPlace is moving the view, until it stops
   let steerTimer = null;
   let recheck = false; // a move through the days: measure again once rows have slid
-  function noteReader() {
+  function noteReader(i = cur) {
     want = root.scrollTop;
-    const m = most();
+    const m = most(i);
     atEnd = m > 0 && want >= m - 2;
     recheck = false;
   }
@@ -379,6 +379,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     const m = most();
     const to = atEnd ? m : Math.min(want, m);
     if (Math.abs(root.scrollTop - to) <= 1) return;
+    if (steer !== null && Math.abs(steer - to) <= 1) return; // already gliding there
     steer = to;
     root.scrollTo({ top: to, behavior: smooth && !calm() ? "smooth" : "auto" });
   }
@@ -393,6 +394,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (named) {
       unblank();
       revealNext();
+      // Where the jump left the view is the reader's place on this day, even
+      // when it did not have to move.
+      noteReader();
     } else keepPlace(smooth);
   }
 
@@ -401,12 +405,19 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   let aim = null; // the day a smooth jump is gliding to, until the strip comes to rest
   function jump(index, smooth = false, named = true) {
     if (!dates.length) return;
-    // A scroll the view has made but not yet told of (its event comes with
-    // the next frame) is the reader's place, read on the day it was made on.
-    if (steer === null && Math.abs(root.scrollTop - want) > 1) noteReader();
+    const was = cur;
+    const moves = clamp(index) !== cur;
     goDay(index, smooth);
+    // A scroll the view has made but not yet told of (its event comes with
+    // the next frame) is the reader's place, on the day it was made on. Read
+    // only now: reading the view's layout before the squares change makes
+    // the current one fade in when the app opens.
+    if (was >= 0 && steer === null && Math.abs(root.scrollTop - want) > 1) noteReader(was);
     aim = smooth && !calm() ? cur : null;
     settle(named, smooth);
+    // The rail does not move (the day's own square, an arrow at either end):
+    // no rest will come to end the re-measure, so none is started.
+    if (!moves) recheck = false;
   }
 
   function applyOpen() {
