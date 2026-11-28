@@ -3,7 +3,7 @@
 // day (picked from the list), never on a minute tick or a sync. Moving through
 // the days (a swipe, a square) keeps the reader's place (Mo, 2026-11-28): a
 // swipe to a short day after scrolling down a long one shows the end of the
-// new ticket, not blank ground and not its top.
+// new ticket, not blank ground and not its top, and back is the long day's end.
 // Dec 12 has ten stops; at 13:20 in Japan the next is the 8th (13:30).
 // Dec 11 has two.
 
@@ -115,6 +115,8 @@ module.exports = [
       await ready(page);
       await still(page);
       await page.evaluate(() => { const v = document.getElementById("vDays"); v.scrollTop = v.scrollHeight; });
+      await stopped(page);
+      const end = await scrollTop(page);
       await page.evaluate(() => {
         const rail = document.getElementById("rail");
         rail.scrollBy({ left: -rail.querySelector(".pg").offsetWidth, behavior: "instant" });
@@ -126,9 +128,9 @@ module.exports = [
         const top = v.getBoundingClientRect().top + parseFloat(getComputedStyle(v).paddingTop);
         return tk.top >= top - 0.5 && tk.top < innerHeight;
       }, D11), "the two-stop ticket's top is in view");
-      // And a swipe back to today keeps the place (the next stop is not pulled into view).
+      // And a swipe back to today goes back to its end, where the reader was
+      // (the next stop is not pulled into view).
       await stopped(page);
-      const was = await scrollTop(page);
       await page.evaluate(() => {
         const rail = document.getElementById("rail");
         rail.scrollBy({ left: rail.querySelector(".pg").offsetWidth, behavior: "instant" });
@@ -136,7 +138,7 @@ module.exports = [
       await expectText(page, "#dayCount", /^Day 3 of 11/);
       await still(page);
       await stopped(page);
-      assert.equal(await scrollTop(page), was, "the place is kept");
+      assert.ok(Math.abs((await scrollTop(page)) - end) <= 1, "back at the end of today: " + (await scrollTop(page)) + " for " + end);
     },
   },
   {

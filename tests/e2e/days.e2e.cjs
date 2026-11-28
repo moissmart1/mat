@@ -45,6 +45,8 @@ const stopsOn = (date, n, tag) => Array.from({ length: n }, (_, i) => ({
   gettingThere: "Take the Yamanote line two stops, then walk five minutes.",
   travelMin: 10,
 }));
+// A long day, a short one, a long one: Dec 12 (ten stops), Dec 13 (two), Dec 14 (ten).
+const LONG_SHORT_LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops.filter((s) => !["2026-12-12", "2026-12-13", "2026-12-14"].includes(s.date)), ...stopsOn("2026-12-12", 10, "ten"), ...stopsOn("2026-12-13", 2, "two"), ...stopsOn("2026-12-14", 10, "tnx")] };
 const TWO_LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops.filter((s) => s.date !== "2026-12-12" && s.date !== "2026-12-13"), ...stopsOn("2026-12-12", 10, "ten"), ...stopsOn("2026-12-13", 9, "nine")] };
 // How far the Days view is scrolled, and how far a day's page ends above the
 // view's bottom edge (the same for every day scrolled as far as it goes).
@@ -63,6 +65,21 @@ const watchTop = (page) => page.evaluate(() => {
 // A tap on a square where the view is (Playwright's own click would first
 // scroll the view up to the squares).
 const tapSquare = (page, i) => page.$eval('#pager .sq[data-i="' + i + '"]', (b) => b.click());
+// A touch swipe of six tenths of the rail, the finger held still before it
+// lifts (as in "swiping moves one day"): "next" or "back" one day, at rest.
+async function swipe(page, way) {
+  const rail = await page.locator("#rail").boundingBox();
+  const y = Math.max(rail.y, 0) + 40;
+  await page.evaluate(() => {
+    globalThis.__railRest = false;
+    document.getElementById("rail").addEventListener("scrollend", () => (globalThis.__railRest = true), { once: true });
+  });
+  const touch = await page.context().newCDPSession(page);
+  const next = way === "next";
+  await touch.send("Input.synthesizeScrollGesture", { x: rail.x + rail.width * (next ? 0.8 : 0.2), y, xDistance: rail.width * (next ? -0.6 : 0.6), yDistance: 0, gestureSourceType: "touch", preventFling: true });
+  await until(() => page.evaluate(() => globalThis.__railRest), "the rail comes to rest");
+  await touch.detach();
+}
 // The view has stopped moving up and down.
 const settled = (page) => until(async () => {
   const a = await page.evaluate(() => document.getElementById("vDays").scrollTop);
@@ -276,7 +293,54 @@ module.exports = [
       await tapSquare(page, 3);
       await until(async () => (await inView(page)) === "2026-12-13", "Day 4 is in view again");
       await settled(page);
-      assert.equal(await page.evaluate(() => document.getElementById("vDays").scrollTop), 150, "the same place");
+      const kept = await page.evaluate(() => ({ top: document.getElementById("vDays").scrollTop, most: document.getElementById("vDays").scrollHeight - document.getElementById("vDays").clientHeight }));
+      assert.equal(kept.top, 150, "the same place: " + JSON.stringify(kept));
+    },
+  },
+  {
+    name: "from the end of a long day, through a short day, to the end of the next long day",
+    async run({ page }) {
+      await ready(page, { seed: LONG_SHORT_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await toBottom(page);
+      await settled(page);
+      const was = await place(page, "2026-12-12");
+      assert.ok(was.top > 0, "the long day scrolls");
+      await watchTop(page);
+      await swipe(page, "next");
+      await expectText(page, "#dayCount", /^Day 4 of 11/);
+      await settled(page);
+      const short = await place(page, "2026-12-13");
+      assert.ok(short.top < was.top, "the short day's end is higher up: " + JSON.stringify({ was, short }));
+      await swipe(page, "next");
+      await expectText(page, "#dayCount", /^Day 5 of 11/);
+      await settled(page);
+      const now = await place(page, "2026-12-14");
+      assert.ok(now.top > short.top, "down again for the long day: " + JSON.stringify({ short, now }));
+      assert.ok(Math.abs(now.gap - was.gap) <= 1, "Day 5 ends where Day 3 ended: " + JSON.stringify({ was, now }));
+      assert.ok((await page.evaluate(() => globalThis.__least)) >= short.top - 1, "never higher than the short day's end on the way");
+    },
+  },
+  {
+    name: "a place half way down a long day comes back after a short day",
+    async run({ page }) {
+      await ready(page, { seed: LONG_SHORT_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      const half = await page.evaluate(() => {
+        const v = document.getElementById("vDays");
+        v.scrollTop = Math.round((v.scrollHeight - v.clientHeight) / 2);
+        return v.scrollTop;
+      });
+      await settled(page);
+      assert.ok(half > 0);
+      await swipe(page, "next");
+      await expectText(page, "#dayCount", /^Day 4 of 11/);
+      await settled(page);
+      assert.ok((await place(page, "2026-12-13")).top < half, "the short day cannot go that far down");
+      await swipe(page, "back");
+      await expectText(page, "#dayCount", /^Day 3 of 11/);
+      await settled(page);
+      assert.equal((await place(page, "2026-12-12")).top, half, "back where the reader was");
     },
   },
   {
