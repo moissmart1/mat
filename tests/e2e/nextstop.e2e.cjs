@@ -137,8 +137,11 @@ module.exports = [
       });
       await expectText(page, "#dayCount", /^Day 3 of 11/);
       await still(page);
+      // The view's glide may start a few frames after the rail rests (a slow machine): wait for the place.
+      let got;
+      await until(async () => Math.abs((got = await scrollTop(page)) - end) <= 1, "").catch(() => { throw new Error("back at the end of today: " + got + " for " + end); });
       await stopped(page);
-      assert.ok(Math.abs((await scrollTop(page)) - end) <= 1, "back at the end of today: " + (await scrollTop(page)) + " for " + end);
+      assert.ok(Math.abs((await scrollTop(page)) - end) <= 1, "still at the end of today");
     },
   },
   {
