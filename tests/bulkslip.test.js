@@ -461,3 +461,14 @@ test("fix round 2, R2: the heading does not say the likely answer is picked whil
   const r2 = review({ files, rows, st, ...toAnswers({ base, picks }) });
   assert.deepEqual(slipModel({ base, picks, state: st, rows, result: r2, extras: [] }).check, { left: "Check this 1", right: "the likely answer is picked" });
 });
+
+test("issue 124: a card on the eve reads 前夜 on the slip, never Day 0", () => {
+  const st = state({ eves: [{ date: "2026-12-09", kind: "eve" }], stops: STOPS.concat([{ id: "s-bus", date: "2026-12-09", time: "21:00", title: "Hoshi night bus" }]) });
+  const rows = [{ ticket_id: "T060", start_date: "2026-12-09", start_time: "17:00", title: "Station lockers", status: "active", traveler: "ALL", type: "activity" }];
+  const r = sortFiles({ files: [{ key: "f", name: "T060 x.png", kind: "image/png", pages: 1, sig: { mime: "image/png", w: 1, h: 1, size: 1 } }], rows, state: st });
+  const q = questionOf(r.cards[0], { rows, state: st });
+  assert.equal(q.head, "T060 · 前夜 Wed 17:00");
+  assert.match(q.title, /前夜 has no stop for it/);
+  assert.equal(q.options[0].small, "前夜, 17:00, “Station lockers”");
+  assert.doesNotMatch(JSON.stringify(q), /Day 0|D0\b/);
+});

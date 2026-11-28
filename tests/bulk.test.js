@@ -603,3 +603,58 @@ test("limits on a stop to add: it holds 8, counting every file going to it; noth
   assert.deepEqual(out.cards[0].choices.map((c) => [placeKey(c), c.pages]), [["newstop:2026-12-16:19:30:Lantern boat", 3]]);
   assert.equal(out.out.filter((o) => o.kind === "there").length, 0);
 });
+
+// ---------- the eve (issue 124) ----------
+// The evening before the first day (前夜, Days.kind "eve", kept apart in
+// state.eves) takes tickets as a day does; it is never numbered "Day 0".
+
+const EVES = [{ date: "2026-12-09", kind: "eve" }];
+const EVE_STOP = { id: "s-bus", date: "2026-12-09", time: "21:00", title: "Hoshi night bus" };
+const eveState = (more = {}) => state({ eves: EVES, stops: STOPS.concat([EVE_STOP]), ...more });
+
+test("eve: a line dated on the eve goes to the eve's stop, sure, like any day's", () => {
+  const out = sortFiles({ files: [pdf("f", "T050 bus.pdf", 2)], rows: [R({ ticket_id: "T050", start_date: "2026-12-09", start_time: "21:00", title: "Night bus" })], state: eveState() });
+  assert.deepEqual(out.cards, []);
+  assert.deepEqual(out.items.map((i) => [i.stop, i.pages, i.rowIds]), [["s-bus", 2, ["T050"]]]);
+});
+
+test("eve: no stop near the time reads 前夜, never Day 0; the stop to add is on the eve and counts as a place", () => {
+  const out = sortFiles({ files: [png("f", "T051 x.png")], rows: [R({ ticket_id: "T051", start_date: "2026-12-09", start_time: "17:00", title: "Station lockers" })], state: eveState() });
+  const c = out.cards[0];
+  assert.equal(c.kind, "nostop");
+  assert.equal(c.ask, "No stop on 前夜 at 17:00.");
+  assert.equal(c.hint, "前夜 has 1 stop, none close.");
+  assert.equal(c.short, "no stop on 前夜");
+  assert.deepEqual(c.choices, [{ newStop: { date: "2026-12-09", time: "17:00", title: "Station lockers" }, who: "", rowIds: ["T051"] }]);
+  assert.doesNotMatch(JSON.stringify(c), /Day 0|D0|Day -1/);
+  // Answered with the stop to add: it goes in.
+  const answered = sortFiles({ files: [png("f", "T051 x.png")], rows: [R({ ticket_id: "T051", start_date: "2026-12-09", start_time: "17:00", title: "Station lockers" })], state: eveState(), answers: new Map([["f#0", c.choices[0]]]) });
+  assert.deepEqual(answered.items.map((i) => i.newStop && i.newStop.date), ["2026-12-09"]);
+});
+
+test("eve: a file not on the list may be offered the eve's stop by name; a far stop's card says 前夜", () => {
+  const byName = sortFiles({ files: [png("f", "hoshi bus.png")], rows: [], state: eveState() });
+  assert.deepEqual(byName.cards[0].choices.map((x) => x.stop), ["s-bus"]);
+  const far = sortFiles({ files: [png("f", "T052 x.png")], rows: [R({ ticket_id: "T052", start_date: "2026-12-09", start_time: "22:15", title: "Ferry" })], state: eveState() });
+  assert.equal(far.cards[0].kind, "far");
+  assert.equal(far.cards[0].hint, "前夜: the list says 22:15, the stop is at 21:00.");
+  assert.equal(far.cards[0].short, "check the stop on 前夜");
+});
+
+test("eve: a date before the eve, or the eve's date with no eve on the trip, is still outside; lodging is unchanged", () => {
+  const before = sortFiles({ files: [png("f", "T053 x.png")], rows: [R({ ticket_id: "T053", start_date: "2026-12-08", start_time: "21:00", title: "Night bus" })], state: eveState() });
+  assert.equal(before.cards[0].kind, "outside");
+  const noEve = sortFiles({ files: [png("f", "T054 x.png")], rows: [R({ ticket_id: "T054", start_date: "2026-12-09", start_time: "21:00", title: "Night bus" })], state: state({ stops: STOPS.concat([EVE_STOP]) }) });
+  assert.equal(noEve.cards[0].kind, "outside");
+  const stay = sortFiles({ files: [png("f", "T055 x.pdf")], rows: [R({ ticket_id: "T055", type: "lodging", start_date: "2026-12-09", end_date: "2026-12-10", title: "Eki inn" })], state: eveState() });
+  assert.equal(stay.cards[0].kind, "newstay");
+  assert.deepEqual(stay.cards[0].choices.map((c) => c.newStay), [{ name: "Eki inn", firstNight: "2026-12-09", lastNight: "2026-12-09" }]);
+});
+
+test("eve: stopLabel names the eve 前夜 and a day by its number; without eves it is as before", () => {
+  assert.equal(stopLabel(EVE_STOP, DAYS, EVES).d, "前夜");
+  assert.equal(stopLabel({ date: "2026-12-10" }, DAYS, EVES).d, "D1");
+  assert.equal(stopLabel(EVE_STOP, DAYS).d, "");
+  assert.equal(newStopFrom(R({ start_date: "2026-12-09", title: "Bus" }), DAYS), null);
+  assert.deepEqual(newStopFrom(R({ start_date: "2026-12-09", title: "Bus" }), EVES), { date: "2026-12-09", time: "", title: "Bus" });
+});

@@ -252,13 +252,19 @@ function weekday(date) {
   return WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 }
 
-// { d: "D5", when: "Mon 11:00", title } for a stop of the trip.
-export function stopLabel(stop, days) {
-  const i = (days || []).findIndex((x) => x && x.date === stop.date);
-  return { d: i >= 0 ? "D" + (i + 1) : "", when: [stop.date ? weekday(stop.date) : "", str(stop.time)].filter(Boolean).join(" "), title: str(stop.title) || "A stop" };
-}
-
 const dayOf = (date, days) => (days || []).findIndex((x) => x && x.date === date) + 1;
+// The evening before the first day (前夜: Days.kind "eve", kept apart in
+// state.eves) takes tickets as a day does (issue 124), and is never numbered.
+const isEve = (date, eves) => !!date && (eves || []).some((x) => x && x.date === date);
+// A date tickets can land on: a day of the trip or an eve.
+const onTrip = (date, s) => !!dayOf(date, s.days) || isEve(date, s.eves);
+// "D5" for a day of the trip, "前夜" for an eve, else "".
+export const dayMark = (date, days, eves) => (dayOf(date, days) ? "D" + dayOf(date, days) : isEve(date, eves) ? "前夜" : "");
+
+// { d: "D5" (or "前夜"), when: "Mon 11:00", title } for a stop of the trip.
+export function stopLabel(stop, days, eves) {
+  return { d: dayMark(stop.date, days, eves), when: [stop.date ? weekday(stop.date) : "", str(stop.time)].filter(Boolean).join(" "), title: str(stop.title) || "A stop" };
+}
 
 // ---------- places: a stop, a stay, or a stay to add ----------
 
@@ -359,10 +365,14 @@ function stopForRow(row, s) {
   const stops = (s.stops || []).filter((x) => x && !x.deleted);
   const date = str(row.start_date);
   const n = dayOf(date, days);
+  const eve = !n && isEve(date, s.eves);
+  // How the day reads on a card: "Day 5" / "D5", or the eve's 前夜 (never "Day 0").
+  const dayName = n ? "Day " + n : "前夜";
+  const dayShort = n ? "D" + n : "前夜";
   const near = new Set([...words(row.title), ...words(row.provider)]);
   const onDay = stops.filter((x) => x.date === date);
   const named = (list) => list.filter((x) => shares(words(x.title), near));
-  if (!n) {
+  if (!n && !eve) {
     return { card: { kind: "outside", ask: "Not in the trip’s days.", hint: date ? "The list dates it " + date + "." : "The list gives it no date.", short: "not in the trip’s days", choices: [] } };
   }
   const t = minutesOf(row.start_time);
@@ -379,7 +389,7 @@ function stopForRow(row, s) {
     const c = close[0];
     const gap = t === null || minutesOf(c.time) === null ? 0 : Math.abs(minutesOf(c.time) - t);
     if (gap > SURE_GAP_MIN && !shares(words(c.title), near)) {
-      return { card: { kind: "far", ask: "Is it this stop?", hint: "Day " + n + ": the list says " + row.start_time + ", the stop is at " + c.time + ".", short: "check the stop on D" + n, choices: [{ stop: c.id }] } };
+      return { card: { kind: "far", ask: "Is it this stop?", hint: dayName + ": the list says " + row.start_time + ", the stop is at " + c.time + ".", short: "check the stop on " + dayShort, choices: [{ stop: c.id }] } };
     }
     return { sure: c };
   }
@@ -387,12 +397,12 @@ function stopForRow(row, s) {
     const byName = named(close);
     if (byName.length === 1) return { sure: byName[0] };
     const offer = byName.length ? byName : close;
-    return { card: { kind: "close", ask: (offer.length === 2 ? "Two stops" : offer.length + " stops") + " are close" + (t === null ? "." : " to " + row.start_time + "."), hint: "Day " + n + ".", short: offer.length + " stops on D" + n, choices: offer.map((x) => ({ stop: x.id })) } };
+    return { card: { kind: "close", ask: (offer.length === 2 ? "Two stops" : offer.length + " stops") + " are close" + (t === null ? "." : " to " + row.start_time + "."), hint: dayName + ".", short: offer.length + " stops on " + dayShort, choices: offer.map((x) => ({ stop: x.id })) } };
   }
   const at = t === null ? "" : " at " + row.start_time;
   // A stop to add from the line itself, when it has a name.
-  const ns = newStopFrom(row, days);
-  return { card: { kind: "nostop", ask: "No stop on Day " + n + at + ".", hint: onDay.length ? "Day " + n + " has " + onDay.length + (onDay.length === 1 ? " stop" : " stops") + ", none close." : "Day " + n + " has no stops.", short: "no stop on D" + n, choices: ns ? [{ newStop: ns }] : [] } };
+  const ns = newStopFrom(row, eve ? s.eves : days);
+  return { card: { kind: "nostop", ask: "No stop on " + dayName + at + ".", hint: onDay.length ? dayName + " has " + onDay.length + (onDay.length === 1 ? " stop" : " stops") + ", none close." : dayName + " has no stops.", short: "no stop on " + dayShort, choices: ns ? [{ newStop: ns }] : [] } };
 }
 
 const rowLabel = (rows) => {
@@ -406,7 +416,7 @@ const rowLabel = (rows) => {
 function natural(file, found, s) {
   if (!KINDS.includes(file.kind)) return { notTicket: true };
   const people = s.people || [];
-  const stops = (s.stops || []).filter((x) => x && !x.deleted && dayOf(x.date, s.days));
+  const stops = (s.stops || []).filter((x) => x && !x.deleted && onTrip(x.date, s));
   if (found.how === "several") {
     const opts = [];
     for (const r of found.rows) {
@@ -486,8 +496,8 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
   const onStop = (id) => live.filter((t) => t.stop === id).length;
   // The pictures on a place now: a stop's, a stay's, none on a stay or stop still to add.
   const onPlace = (p) => (p.stay ? live.filter((t) => t.stay === p.stay).length : p.newStay || p.newStop ? 0 : onStop(p.stop));
-  // A place that is there: a live stop, a live stay, a stay to add with a name and a first night, or a stop to add on a day of the trip with a name.
-  const isPlace = (p) => (p.stay ? staysById.has(p.stay) : p.newStay ? !!(p.newStay && str(p.newStay.name) && DATE.test(String(p.newStay.firstNight))) : p.newStop ? !!(str(p.newStop.title) && days.some((d) => d && d.date === p.newStop.date)) : stopsById.has(p.stop));
+  // A place that is there: a live stop, a live stay, a stay to add with a name and a first night, or a stop to add on a day of the trip (or an eve) with a name.
+  const isPlace = (p) => (p.stay ? staysById.has(p.stay) : p.newStay ? !!(p.newStay && str(p.newStay.name) && DATE.test(String(p.newStay.firstNight))) : p.newStop ? !!(str(p.newStop.title) && onTrip(p.newStop.date, s)) : stopsById.has(p.stop));
   const list = listError ? [] : rows;
   const out = { items: [], cards: [], out: [], quiet: 0, listError, now: live.length, after: live.length };
   const used = new Set();
@@ -554,7 +564,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
     if (want > room) {
       const full = room === 0;
       const tripFull = LIMITS.perTrip - trip <= LIMITS.perStop - has;
-      const title = p.stay ? str(staysById.get(p.stay).name) || "The stay" : p.newStay ? p.newStay.name : p.newStop ? p.newStop.title : stopLabel(stopsById.get(p.stop), days).title;
+      const title = p.stay ? str(staysById.get(p.stay).name) || "The stay" : p.newStay ? p.newStay.name : p.newStop ? p.newStop.title : stopLabel(stopsById.get(p.stop), days, s.eves).title;
       const what = onStay ? "stay" : "stop";
       limitCards.push({
         kind: "limit", key: p.key, file: p.file, label: p.label, onList: p.rowIds.length > 0, who: p.who, rowIds: p.rowIds, place: placeOf(p), pages: p.pages, room,

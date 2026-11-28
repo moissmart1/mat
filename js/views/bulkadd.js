@@ -534,7 +534,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
 
   // ---- drawing ----
 
-  const dayLabel = (stop) => stopLabel(stop, store.state.days || []);
+  const dayLabel = (stop) => stopLabel(stop, store.state.days || [], store.state.eves);
   const stopOf = (id) => (store.state.stops || []).find((s) => s && s.id === id && !s.deleted);
   const dayNum = (date) => (store.state.days || []).findIndex((d) => d && d.date === date) + 1;
   // { d, when, title, date, there } for a place: a stop as stopLabel gives it;
@@ -674,13 +674,15 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
   function stopPicker(selected, first = "Pick a stop…") {
     const s = el("select", "ba-pick");
     s.append(new Option(first, ""));
-    const days = store.state.days || [];
-    days.forEach((d, i) => {
+    // The eve (前夜) first, then the days (issue 124).
+    const days = [...(store.state.eves || []), ...(store.state.days || [])];
+    days.forEach((d) => {
       const stops = (store.state.stops || []).filter((x) => x && !x.deleted && x.date === d.date);
       if (!stops.length) return;
       stops.sort((a, b) => (minutesOf(a.time) ?? 9999) - (minutesOf(b.time) ?? 9999));
       const g = el("optgroup");
-      g.label = "D" + (i + 1) + " " + dayLabel({ date: d.date }).when;
+      const lab = dayLabel({ date: d.date });
+      g.label = lab.d + " " + lab.when;
       for (const st of stops) {
         const o = new Option([st.time, st.title].filter(Boolean).join(" ") || "A stop", st.id);
         o.selected = st.id === selected;
@@ -816,7 +818,6 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
 
   function untiedList(items) {
     const box = el("div", "ba-list");
-    const days = store.state.days || [];
     // The stays first, under 宿泊: each with its day, name, line, file and dates, and the 宿 mark.
     const onStays = items.filter(isStayPlace);
     if (onStays.length) {
@@ -836,8 +837,8 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       const st = stopOf(it.stop) || {};
       if (st.date !== lastDay) {
         lastDay = st.date;
-        const i = days.findIndex((d) => d.date === st.date);
-        box.append(el("div", "ba-lh", "D" + (i + 1) + " " + dayLabel({ date: st.date }).when));
+        const head = dayLabel({ date: st.date });
+        box.append(el("div", "ba-lh", head.d + " " + head.when));
       }
       const line = el("div", "ba-line" + (openLine === it.key ? " is-open" : ""));
       const b = btn("ba-lb");
