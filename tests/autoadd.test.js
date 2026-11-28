@@ -170,3 +170,24 @@ test("listPlan: a lodging line is never counted outside the trip's days; a chang
   // A stop filled by hand is not a stay's.
   assert.equal(byHand([{ stop: "s-fl", who: "" }], [{ id: "h", stop: "", stay: "y-tsb", who: "" }]).keep.length, 1);
 });
+
+// Issue 124: the evening before the first day (前夜, Days.kind "eve", kept in
+// state.eves by the store) takes tickets as a day does.
+test("listPlan: a line dated on the eve is offered like any day's; a date before the eve is still outside", () => {
+  const EVES = [{ date: "2026-12-09", kind: "eve" }];
+  const STOPS_EVE = STOPS.concat([{ id: "s-bus", date: "2026-12-09", time: "21:00", title: "Night bus" }]);
+  const rows = [
+    R({ ticket_id: "T020", start_date: "2026-12-09", start_time: "21:00", title: "Night bus" }),
+    R({ ticket_id: "T021", start_date: "2026-12-08", title: "Two nights before" }),
+    R({ ticket_id: "T022", start_date: "2026-12-09", title: "Eve, no file yet" }),
+  ];
+  const files = [F(1, "T020 bus.pdf", "aaaaaaaaaaa1", "application/pdf"), F(2, "T021 early.png", "bbbbbbbbbbb2")];
+  const st = { days: DAYS, eves: EVES, stops: STOPS_EVE, people: [{ name: "A" }], tickets: [] };
+  const p = listPlan({ rows, files, state: st });
+  assert.deepEqual(p.fresh.map((f) => [f.tid, f.tie]), [["T020", "T020:aaaaaaaaaaa1"]]);
+  assert.deepEqual(p.quiet, { unlisted: 0, outside: 1, skipped: 0, noFile: 1 });
+  // With no eve on the trip the same line is outside, as before.
+  const none = listPlan({ rows, files, state: { ...st, eves: [] } });
+  assert.deepEqual(none.fresh, []);
+  assert.deepEqual(none.quiet, { unlisted: 0, outside: 2, skipped: 0, noFile: 0 });
+});

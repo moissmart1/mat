@@ -24,7 +24,7 @@
 // - skipsOf({ base, picks, outs, extras }) -> what Add remembers as left out
 //   or kept on this phone: { items: [item keys], cards: [file card keys], keeps: [list card keys] }.
 
-import { placeKey, placeOf, stopLabel, spanOf, monthDay, nightsOf } from "./bulk.js";
+import { placeKey, placeOf, stopLabel, dayMark, spanOf, monthDay, nightsOf } from "./bulk.js";
 import { LIMITS } from "./tickets.js";
 import { clock } from "./format.js";
 
@@ -47,9 +47,9 @@ export function labelOf(p, state = {}) {
     const n = dayNo(st.firstNight);
     return { d: n ? "D" + n : "", when: spanOf(st), title: str(st.name) || str(st.nameJp) || "A stay", stay: true };
   }
-  if (p && p.newStop) return { ...stopLabel(p.newStop, days), stay: false };
+  if (p && p.newStop) return { ...stopLabel(p.newStop, days, state.eves), stay: false };
   const st = p ? (state.stops || []).find((x) => x && x.id === p.stop && !x.deleted) : null;
-  return { ...stopLabel(st || {}, days), stay: false };
+  return { ...stopLabel(st || {}, days, state.eves), stay: false };
 }
 // "D4 · Kogane Garden".
 const where = (p, state) => {
@@ -102,13 +102,19 @@ export function defaultPick(card) {
   return card && card.choices && card.choices.length ? "c0" : "out";
 }
 
+// "Day 5", or "前夜" for the evening before the first day (issue 124).
+const dayName = (date, state) => {
+  const m = dayMark(date, state.days || [], state.eves);
+  return m === "前夜" ? m : "Day " + m.slice(1);
+};
+
 // A file card's head and name: its line (id, day and time) or its file name.
 function headOf(card, rows, state) {
   const ids = card.rowIds && card.rowIds.length ? card.rowIds : card.choices && card.choices[0] && card.choices[0].rowIds && card.choices[0].rowIds.length ? card.choices[0].rowIds : [];
   const row = ids.length ? rowOf(rows, ids[0]) : null;
   const fileName = card.file ? String(card.file.name || "") : "";
   if (!row) return { head: ids.length ? ids.join(" ") : fileName, name: fileName || ids.join(" "), row: null, id: ids.join(" ") };
-  const l = stopLabel({ date: str(row.start_date), time: str(row.start_time) }, state.days || []);
+  const l = stopLabel({ date: str(row.start_date), time: str(row.start_time) }, state.days || [], state.eves);
   return { head: [ids.join(" "), [l.d, l.when].filter(Boolean).join(" ")].filter(Boolean).join(" · "), name: lineName(row) || fileName || ids.join(" "), row, id: ids.join(" ") };
 }
 
@@ -118,8 +124,7 @@ const outOption = (id, small) => ({ id: "out", label: "Leave it out", small: sma
 function choiceOption(card, ch, i, state, row) {
   const id = "c" + i;
   if (ch.newStop) {
-    const n = (state.days || []).findIndex((d) => d && d.date === ch.newStop.date) + 1;
-    return { id, label: "Add a stop for it", small: ["Day " + n, ch.newStop.time].filter(Boolean).join(", ") + ", “" + ch.newStop.title + "”" };
+    return { id, label: "Add a stop for it", small: [dayName(ch.newStop.date, state), ch.newStop.time].filter(Boolean).join(", ") + ", “" + ch.newStop.title + "”" };
   }
   if (ch.newStay) {
     const n = nightsOf(ch.newStay);
@@ -145,10 +150,9 @@ function fileQuestion(card, rows, state) {
   let title;
   let picker = !stayChoice;
   let outSmall = "";
-  const day = h.row ? (state.days || []).findIndex((d) => d && d.date === str(h.row.start_date)) + 1 : 0;
   switch (card.kind) {
     case "nostop":
-      title = "Day " + day + " has no stop for it";
+      title = dayName(h.row ? str(h.row.start_date) : "", state) + " has no stop for it";
       break;
     case "far":
       title = "is it this stop?";
@@ -195,7 +199,7 @@ function listQuestion(card, rows, state) {
   const name = lineName(row) || (card.got && card.got[0] ? card.got[0].name : "") || id;
   let head = id;
   if (row) {
-    const l = stopLabel({ date: str(row.start_date), time: str(row.start_time) }, state.days || []);
+    const l = stopLabel({ date: str(row.start_date), time: str(row.start_time) }, state.days || [], state.eves);
     head = [id, [l.d, l.when].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
   }
   const olds = card.drop.length;

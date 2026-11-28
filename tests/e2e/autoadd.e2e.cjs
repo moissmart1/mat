@@ -54,8 +54,8 @@ const smallPng = b64(pngBytes(60, 60, 9));
 const handPic = (id, stop, from) => ({ id, stop, who: "", seat: "", page: 1, mime: "image/png", w: 60, h: 60, data: smallPng, ...(from ? { from } : {}) });
 
 // A trip whose planner has the Tickets list and whose desk answers with `folder`; returns the backend.
-function tripWith({ lines = LINES, folder = FOLDER() } = {}) {
-  const backend = makeBackend({ ...TRIP, plannerId: "planner-invented-0000000000000000", plannerTabs: { Tickets: [HEAD, ...lines] }, desk: true }, { now: NOON12 });
+function tripWith({ lines = LINES, folder = FOLDER(), trip = TRIP } = {}) {
+  const backend = makeBackend({ ...trip, plannerId: "planner-invented-0000000000000000", plannerTabs: { Tickets: [HEAD, ...lines] }, desk: true }, { now: NOON12 });
   backend.fake.desk.answer = desk(folder);
   return backend;
 }
@@ -401,6 +401,40 @@ cases.push({
     await until(() => looks().length === 3, "Check the list now looks at once");
     assert.equal(looks()[2].args.force, true);
     await listSorted(mo);
+  },
+});
+
+cases.push({
+  name: "issue 124: a line dated on the eve (前夜) is offered and goes on the eve's stop; never Day 0",
+  async run({ page }) {
+    // The evening before Day 1 (Days.kind "eve") with a stop on it; invented.
+    const BUS = "planstop0901";
+    const trip = { ...TRIP, daysBefore: [{ date: "2026-12-09", kind: "eve" }], stops: [...TRIP.stops, { id: BUS, date: "2026-12-09", time: "21:00", title: "Night bus to the coast" }] };
+    const lines = [
+      line({ ticket_id: "T040", start_date: "2026-12-09", start_time: "21:00", type: "bus", title: "Night bus", traveler: "ALL", status: "active" }),
+      line({ ticket_id: "T041", start_date: "2026-12-08", start_time: "21:00", type: "bus", title: "Before the eve", traveler: "ALL", status: "active" }),
+    ];
+    const folder = [
+      { h: H(41), name: "T040 bus.pdf", mime: "application/pdf", print: "aaaaaaaaaa41", data: b64(pdfBytes(1)) },
+      { h: H(42), name: "T041 early.png", mime: "image/png", print: "aaaaaaaaaa42", data: b64(pngBytes(300, 300, 42)) },
+    ];
+    const backend = tripWith({ lines, folder, trip });
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await expectText(page, "#setListNt", "検札1 new ticket from the listCheck ›");
+    await page.dispatchEvent("#setListNt", "click");
+    await until(() => sheetUp(page, "bulk"), "the sheet opens");
+    await listSorted(page);
+    // Only the eve's line is fetched; the one before the eve stays outside.
+    assert.deepEqual(deskCalls(backend, "ticketFile").map((c) => c.h), [H(41)]);
+    const asides = await page.evaluate(() => [...document.querySelectorAll("#bulk .sl-notes > span")].map((a) => a.textContent.replace(/\s+/g, " ").trim()));
+    assert.ok(asides.some((a) => a.includes("1 is outside the trip’s days")), JSON.stringify(asides));
+    const words = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.doesNotMatch(words, /Day 0|D0\b|Day -1/);
+    await page.click("#bulkPunch");
+    await added(page);
+    assert.deepEqual(calls(backend, "addTicket").map((b) => [b.args.ticket.stop, b.args.ticket.page, b.args.ticket.from]), [[BUS, 1, "T040:aaaaaaaaaa41"]]);
   },
 });
 

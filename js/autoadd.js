@@ -15,7 +15,7 @@
 //     whose file is now another); cancelled: [{ key, tid, row, tickets, why }]
 //     (a line not active any more, gone from the list, or with no file, whose
 //     pictures are still on); quiet: counts of what is left alone (files not
-//     tied to a line, lines outside the trip's days, left out before).
+//     tied to a line, lines outside the trip's days and eves, left out before).
 //   skip: Set of ties left out on this phone before, and "keep:<tie>" for
 //   pictures kept when asked.
 // - byHand(items, tickets) -> { keep, out }: Mo's rule (2026-11-19): a stop
@@ -39,7 +39,8 @@ export function firstId(name, rows) {
 }
 
 export function listPlan({ rows = [], files = [], state = {}, skip = new Set() } = {}) {
-  const days = new Set((state.days || []).map((d) => d && d.date).filter(Boolean));
+  // The trip's days and its eves (前夜, the evening before the first day): a line on either is offered (issue 124).
+  const days = new Set([...(state.days || []), ...(state.eves || [])].map((d) => d && d.date).filter(Boolean));
   // A tie counts only on a picture the owner (the trip's first person) added: the backend refuses
   // anyone else's, and a stored one from before that is not trusted. The load gives each picture's `by`.
   const owner = state.people && state.people[0] && state.people[0].name;
