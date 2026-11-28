@@ -89,6 +89,29 @@ const settled = (page) => until(async () => {
   await page.waitForTimeout(120);
   return a === (await page.evaluate(() => document.getElementById("vDays").scrollTop));
 }, "the view stops moving");
+// How far down the view goes on a day, as Days reckons it: that day's end as
+// far from the bottom edge as the tallest day's.
+const endOf = (page, date) => page.evaluate((sel) => {
+  const v = document.getElementById("vDays");
+  const rail = document.getElementById("rail");
+  const pg = document.querySelector(sel);
+  const under = Math.max(0, rail.getBoundingClientRect().bottom - parseFloat(getComputedStyle(rail).paddingBottom) - pg.getBoundingClientRect().bottom);
+  return Math.max(0, v.scrollHeight - v.clientHeight - under);
+}, tk(date));
+// After a move through the days: the rail on that day and the view come to
+// rest where they should. The view's glide starts with a frame of its own,
+// which a slow machine draws well after the rail's scrollend (CI 2026-11-28:
+// read at the old place before it began), so the place is waited for, then
+// the view must be still.
+async function landsOn(page, date, ok, what) {
+  await until(async () => (await inView(page)) === date, date + " is in view");
+  let last;
+  await until(async () => ok((last = await place(page, date))), what).catch(() => {
+    throw new Error(what + ": " + JSON.stringify(last));
+  });
+  await settled(page);
+  return place(page, date);
+}
 
 module.exports = [
   {
@@ -260,10 +283,8 @@ module.exports = [
       await touch.send("Input.synthesizeScrollGesture", { x: rail.x + rail.width * 0.8, y, xDistance: -rail.width * 0.6, yDistance: 0, gestureSourceType: "touch", preventFling: true });
       await until(() => page.evaluate(() => globalThis.__railRest), "the rail comes to rest");
       await expectText(page, "#dayCount", /^Day 4 of 11/);
-      await settled(page);
-      const now = await place(page, "2026-12-13");
+      const now = await landsOn(page, "2026-12-13", (p) => Math.abs(p.gap - was.gap) <= 1, "Day 4 ends where Day 3 ended (" + was.gap + ")");
       assert.ok(now.top > 0, "not sent back to the top: " + JSON.stringify(now));
-      assert.ok(Math.abs(now.gap - was.gap) <= 1, "Day 4 ends where Day 3 ended: " + JSON.stringify({ was, now }));
       const least = await page.evaluate(() => globalThis.__least);
       assert.ok(least >= now.top - 1, "no jump to the top and back on the way: least " + least + ", landed " + now.top);
     },
@@ -278,11 +299,8 @@ module.exports = [
       const was = await place(page, "2026-12-12");
       await watchTop(page);
       await tapSquare(page, 3);
-      await until(async () => (await inView(page)) === "2026-12-13", "Day 4 is in view");
-      await settled(page);
-      const now = await place(page, "2026-12-13");
+      const now = await landsOn(page, "2026-12-13", (p) => Math.abs(p.gap - was.gap) <= 1, "Day 4 ends where Day 3 ended (" + was.gap + ")");
       assert.ok(now.top > 0, "not sent back to the top: " + JSON.stringify(now));
-      assert.ok(Math.abs(now.gap - was.gap) <= 1, "Day 4 ends where Day 3 ended: " + JSON.stringify({ was, now }));
       assert.ok((await page.evaluate(() => globalThis.__least)) >= now.top - 1, "no jump to the top and back on the way");
       // At the top of Day 4, a square back to today stays at the top (its
       // next stop, far down the ticket, is not pulled into view).
@@ -312,15 +330,13 @@ module.exports = [
       await watchTop(page);
       await swipe(page, "next");
       await expectText(page, "#dayCount", /^Day 4 of 11/);
-      await settled(page);
-      const short = await place(page, "2026-12-13");
+      const shortEnd = await endOf(page, "2026-12-13");
+      const short = await landsOn(page, "2026-12-13", (p) => Math.abs(p.top - shortEnd) <= 1, "at the short day's end (" + shortEnd + ")");
       assert.ok(short.top < was.top, "the short day's end is higher up: " + JSON.stringify({ was, short }));
       await swipe(page, "next");
       await expectText(page, "#dayCount", /^Day 5 of 11/);
-      await settled(page);
-      const now = await place(page, "2026-12-14");
+      const now = await landsOn(page, "2026-12-14", (p) => Math.abs(p.gap - was.gap) <= 1, "Day 5 ends where Day 3 ended (" + was.gap + ")");
       assert.ok(now.top > short.top, "down again for the long day: " + JSON.stringify({ short, now }));
-      assert.ok(Math.abs(now.gap - was.gap) <= 1, "Day 5 ends where Day 3 ended: " + JSON.stringify({ was, now }));
       assert.ok((await page.evaluate(() => globalThis.__least)) >= short.top - 1, "never higher than the short day's end on the way");
     },
   },
@@ -338,12 +354,13 @@ module.exports = [
       assert.ok(half > 0);
       await swipe(page, "next");
       await expectText(page, "#dayCount", /^Day 4 of 11/);
-      await settled(page);
-      assert.ok((await place(page, "2026-12-13")).top < half, "the short day cannot go that far down");
+      const shortEnd = await endOf(page, "2026-12-13");
+      assert.ok(shortEnd < half, "the short day cannot go that far down: " + shortEnd);
+      await landsOn(page, "2026-12-13", (p) => Math.abs(p.top - shortEnd) <= 1, "at the short day's end (" + shortEnd + ")");
       await swipe(page, "back");
       await expectText(page, "#dayCount", /^Day 3 of 11/);
-      await settled(page);
-      assert.equal((await place(page, "2026-12-12")).top, half, "back where the reader was");
+      const back = await landsOn(page, "2026-12-12", (p) => p.top === half, "back where the reader was (" + half + ")");
+      assert.equal(back.top, half);
     },
   },
   {
