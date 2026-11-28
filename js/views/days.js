@@ -5,7 +5,7 @@
 // one per day, filled for used days, that jump to a day.
 //
 // mountDays(root, store, { clock, where, onStop, onAddStop, onStay, onAllDays })
-//   -> { goDay(index, smooth), day() }  (goDay is a deliberate jump)
+//   -> { goDay(index, smooth), day() }  (goDay is a jump that names the day)
 // - clock: the trip's clock (js/clock.js). Every "now" here comes from
 //   clock.now(), never Date.now(), and is judged in the trip's time zone.
 // - where: the phone's position (js/where.js), or null. While its choice is
@@ -21,8 +21,9 @@
 //   taxi driver) was tapped.
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
 //   back to the screen then does not move the rail (R32).
-// - goDay(index, smooth): bring that day's ticket into view. day(): the date
-//   of the ticket in view.
+// - goDay(index, smooth): a jump that names the day: its ticket into view,
+//   back to its top from blank ground, today's next stop on screen. day():
+//   the date of the ticket in view.
 // It opens on today (js/plan.js openDayIndex).
 //
 // Redrawing while someone is reading: the store changes on every sync and
@@ -38,15 +39,20 @@
 // (by itself or by hand) shows the line under its Directions key that says
 // Maps starts from where the phone is (.r-why); no other stop does.
 //
-// The next stop in view: when Days opens, when the rail makes a deliberate
-// jump (to today on coming back a later day, the demo starting or stopping, a
-// day picked from the list, a square, the arrow keys) and when a swipe comes
-// to rest on today's ticket, today's open next stop is scrolled into view if
-// it is not all on screen (clear of the strip and demo banner at the top and
-// the tab bar at the bottom). On any change of the day in view, if the screen
-// is scrolled down past the end of the new ticket (its top off screen, blank
-// ground under it), it goes back to the top. Never
-// on a minute tick, a sync or a redraw.
+// The next stop in view: when Days opens and when the rail makes a jump that
+// names a day (to today on coming back a later day, the demo starting or
+// stopping, a day picked from the list or opened from elsewhere), today's open
+// next stop is scrolled into view if it is not all on screen (clear of the
+// strip and demo banner at the top and the tab bar at the bottom); on such a
+// jump, if the screen is scrolled down past the end of the new ticket (its top
+// off screen, blank ground under it), it goes back to the top.
+// Moving through the days (a swipe, a square, the arrow keys, a click on a
+// neighbouring ticket) keeps the reader's place instead (Mo, 2026-11-28): a
+// reader at the end of a day lands at the end of the next one, however long;
+// any other place is kept, but no further down than the new day goes, and it
+// comes back when a longer day follows. It never goes to the top, and today's
+// next stop is not pulled into view. Never on a minute tick, a sync or a
+// redraw.
 
 import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
@@ -321,21 +327,97 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (w.top > top && w.bottom > top + tk.offsetHeight) root.scrollTop = 0;
   }
 
-  // The day in view is settled (a jump, or a swipe at rest).
-  let settledOn = -1;
-  function settle() {
-    settledOn = cur;
-    unblank();
-    revealNext();
+  // How far down the view goes on the day in view: its end as far from the
+  // bottom edge as the tallest day's (which sets how far the view scrolls;
+  // under a shorter day is blank ground).
+  function most(i = cur) {
+    const pg = rail.children[i];
+    if (!pg) return 0;
+    const pad = parseFloat(getComputedStyle(rail).paddingBottom) || 0;
+    const under = Math.max(0, rail.getBoundingClientRect().bottom - pad - pg.getBoundingClientRect().bottom);
+    return Math.max(0, root.scrollHeight - root.clientHeight - under);
   }
 
-  // A deliberate jump to a day.
+  // The reader's place, from the view's own scrolls: how far down they chose
+  // to be, and whether that was the end of the day (of a day that scrolls).
+  // The view's moves made by keepPlace below are not theirs, so a short day
+  // passed through does not lose the place.
+  let want = 0;
+  let atEnd = false;
+  let steer = null; // where keepPlace is moving the view, until it stops
+  let steerTimer = null;
+  let recheck = false; // a move through the days: measure again once rows have slid
+  function noteReader(i = cur) {
+    want = root.scrollTop;
+    const m = most(i);
+    atEnd = m > 0 && want >= m - 2;
+    recheck = false;
+  }
+  // keepPlace's move has stopped. Left short of where it was going (the
+  // reader took the view over), where it stopped is their place.
+  function steered() {
+    clearTimeout(steerTimer);
+    const to = steer;
+    steer = null;
+    if (to !== null && Math.abs(root.scrollTop - to) > 1) noteReader();
+  }
+  root.addEventListener("scroll", () => {
+    if (steer === null) return noteReader();
+    // Without scrollend (older iPhone Safari), still a moment after the last scroll.
+    clearTimeout(steerTimer);
+    steerTimer = setTimeout(steered, 200);
+  }, { passive: true });
+  root.addEventListener("scrollend", () => {
+    if (steer !== null) steered();
+  });
+
+  // Moving through the days: at the end of a day, to the end of this one;
+  // otherwise back to the reader's place, no further down than this day goes.
+  // smooth: it glides there (alongside the rail's own glide), never a jump.
+  function keepPlace(smooth) {
+    if (!rail.children[cur]) return;
+    const m = most();
+    const to = atEnd ? m : Math.min(want, m);
+    if (Math.abs(root.scrollTop - to) <= 1) return;
+    if (steer !== null && Math.abs(steer - to) <= 1) return; // already gliding there
+    steer = to;
+    root.scrollTo({ top: to, behavior: smooth && !calm() ? "smooth" : "auto" });
+  }
+
+  // The day in view is settled. named: a jump that names a day (it goes to
+  // that day's top or today's next stop); otherwise a move through the days
+  // (a swipe at rest, a square, an arrow key), which keeps the reader's place.
+  let settledOn = -1;
+  function settle(named, smooth) {
+    settledOn = cur;
+    recheck = !named;
+    if (named) {
+      unblank();
+      revealNext();
+      // Where the jump left the view is the reader's place on this day, even
+      // when it did not have to move.
+      noteReader();
+    } else keepPlace(smooth);
+  }
+
+  // A jump to a day: named (the default) for one that names it, false for a
+  // move through the days.
   let aim = null; // the day a smooth jump is gliding to, until the strip comes to rest
-  function jump(index, smooth = false) {
+  function jump(index, smooth = false, named = true) {
     if (!dates.length) return;
+    const was = cur;
+    const moves = clamp(index) !== cur;
     goDay(index, smooth);
+    // A scroll the view has made but not yet told of (its event comes with
+    // the next frame) is the reader's place, on the day it was made on. Read
+    // only now: reading the view's layout before the squares change makes
+    // the current one fade in when the app opens.
+    if (was >= 0 && steer === null && Math.abs(root.scrollTop - want) > 1) noteReader(was);
     aim = smooth && !calm() ? cur : null;
-    settle();
+    settle(named, smooth);
+    // The rail does not move (the day's own square, an arrow at either end):
+    // no rest will come to end the re-measure, so none is started.
+    if (!moves) recheck = false;
   }
 
   function applyOpen() {
@@ -419,19 +501,49 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     }
     if (!("onscrollend" in rail)) {
       clearTimeout(restTimer);
-      restTimer = setTimeout(atRest, 150);
+      restTimer = setTimeout(stillRail, 150);
     }
   }, { passive: true });
   // A swipe has come to rest on another day.
   let restTimer = null;
   const atRest = () => {
     aim = null;
-    if (dates.length && cur !== settledOn) settle();
+    if (!dates.length) return;
+    if (cur !== settledOn) settle(false, true);
+    else if (recheck) keepPlace(true);
+    // Rows slide only while the day in view changes: later ones (a minute
+    // tick opening the next stop) never move the view.
+    recheck = false;
   };
   rail.addEventListener("scrollend", atRest);
+  // Without scrollend (older iPhone Safari) the rail is at rest once it has
+  // not moved for 150 ms and no finger is on it: a finger held still mid-drag
+  // is a peek at the next day, not a move to it.
+  let touching = false;
+  let restLate = false;
+  function stillRail() {
+    if (touching) restLate = true;
+    else atRest();
+  }
+  rail.addEventListener("touchstart", () => (touching = true), { passive: true });
+  const lift = () => {
+    touching = false;
+    if (!restLate) return;
+    restLate = false;
+    clearTimeout(restTimer);
+    restTimer = setTimeout(stillRail, 150);
+  };
+  rail.addEventListener("touchend", lift, { passive: true });
+  rail.addEventListener("touchcancel", lift, { passive: true });
+  // A row that slid open or shut after a move through the days (the day in
+  // view changed, so a stop opened by hand closed and today's next opened):
+  // the place is measured again on its final height.
+  rail.addEventListener("transitionend", (ev) => {
+    if (recheck && ev.propertyName === "grid-template-rows" && settledOn === cur) keepPlace(true);
+  });
   pager.addEventListener("click", (ev) => {
     const b = ev.target.closest(".sq");
-    if (b) jump(Number(b.dataset.i), true);
+    if (b) jump(Number(b.dataset.i), true, false);
   });
   count.addEventListener("click", () => onAllDays());
   stampBtn.addEventListener("click", () => onStampBook());
@@ -448,8 +560,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   function arrow(ev) {
     // Not on a phone: from the day the strip is gliding to, so two quick presses move two days.
     const from = aim === null || isPhone() ? cur : aim;
-    if (ev.key === "ArrowRight") jump(from + 1, true);
-    if (ev.key === "ArrowLeft") jump(from - 1, true);
+    if (ev.key === "ArrowRight") jump(from + 1, true, false);
+    if (ev.key === "ArrowLeft") jump(from - 1, true, false);
   }
   // On a computer they also work with nothing focused (focus on the page
   // itself), so a person does not have to click into Days first. Never while
@@ -471,6 +583,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (!r || !r.dataset.id) return;
     const was = chosen ? openId : autoId;
     chosen = true;
+    recheck = false;
     openId = was === r.dataset.id ? null : r.dataset.id;
     applyOpen();
   }
@@ -493,7 +606,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     const paper = mouse && neighborPaper(ev);
     if (paper) {
       ev.preventDefault();
-      jump(dates.indexOf(paper.closest(".pg").dataset.date), true);
+      jump(dates.indexOf(paper.closest(".pg").dataset.date), true, false);
       return;
     }
     if (where && ev.target.closest(".tk-ask .yes")) {
@@ -898,7 +1011,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   wake();
 
   return {
-    goDay: jump,
+    goDay: (index, smooth) => jump(index, smooth),
     day: () => (cur >= 0 ? dates[cur] : null),
   };
 }
