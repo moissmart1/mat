@@ -33,6 +33,43 @@ function inView(page) {
 const rowTitles = (page, date) => page.evaluate((sel) => [...document.querySelectorAll(sel + " .r[data-id] .r-n")].map((n) => n.lastChild.textContent), tk(date));
 const rowText = (page, id) => text(page, '.r[data-id="' + id + '"]');
 
+// Changing day keeps the reader's place (Mo, 2026-11-28): two long days,
+// Dec 12 (Day 3, today) with ten stops and Dec 13 (Day 4) with nine, both
+// taller than the screen, Dec 12 the taller.
+const stopsOn = (date, n, tag) => Array.from({ length: n }, (_, i) => ({
+  id: tag + "stop" + String(i + 1).padStart(5, "0"),
+  date,
+  time: String(6 + i).padStart(2, "0") + ":15",
+  title: "Stop " + (i + 1),
+  detail: "A line of detail for stop " + (i + 1),
+  gettingThere: "Take the Yamanote line two stops, then walk five minutes.",
+  travelMin: 10,
+}));
+const TWO_LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops.filter((s) => s.date !== "2026-12-12" && s.date !== "2026-12-13"), ...stopsOn("2026-12-12", 10, "ten"), ...stopsOn("2026-12-13", 9, "nine")] };
+// How far the Days view is scrolled, and how far a day's page ends above the
+// view's bottom edge (the same for every day scrolled as far as it goes).
+const place = (page, date) => page.evaluate((sel) => {
+  const v = document.getElementById("vDays");
+  const pg = document.querySelector(sel);
+  return { top: v.scrollTop, gap: Math.round(v.getBoundingClientRect().bottom - pg.getBoundingClientRect().bottom) };
+}, tk(date));
+const toBottom = (page) => page.evaluate(() => { const v = document.getElementById("vDays"); v.scrollTop = v.scrollHeight; });
+// From now on, the highest the view goes (the least scrollTop).
+const watchTop = (page) => page.evaluate(() => {
+  const v = document.getElementById("vDays");
+  globalThis.__least = v.scrollTop;
+  v.addEventListener("scroll", () => (globalThis.__least = Math.min(globalThis.__least, v.scrollTop)));
+});
+// A tap on a square where the view is (Playwright's own click would first
+// scroll the view up to the squares).
+const tapSquare = (page, i) => page.$eval('#pager .sq[data-i="' + i + '"]', (b) => b.click());
+// The view has stopped moving up and down.
+const settled = (page) => until(async () => {
+  const a = await page.evaluate(() => document.getElementById("vDays").scrollTop);
+  await page.waitForTimeout(120);
+  return a === (await page.evaluate(() => document.getElementById("vDays").scrollTop));
+}, "the view stops moving");
+
 module.exports = [
   {
     name: "eleven tickets, opening on today",
@@ -181,6 +218,81 @@ module.exports = [
       await until(() => page.evaluate(() => globalThis.__railRest), "the rail comes to rest");
       assert.equal(await inView(page), "2026-12-13", "the Dec 13 ticket is in view");
       await expectText(page, "#dayCount", /^Day 4 of 11/);
+    },
+  },
+  {
+    name: "scrolled to the bottom of a long day, a swipe lands at the bottom of the next day, never at the top",
+    async run({ page }) {
+      await ready(page, { seed: TWO_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await toBottom(page);
+      await settled(page);
+      const was = await place(page, "2026-12-12");
+      assert.ok(was.top > 0, "the long day scrolls");
+      await watchTop(page);
+      const rail = await page.locator("#rail").boundingBox();
+      const y = Math.max(rail.y, 0) + 40;
+      await page.evaluate(() => {
+        globalThis.__railRest = false;
+        document.getElementById("rail").addEventListener("scrollend", () => (globalThis.__railRest = true), { once: true });
+      });
+      const touch = await page.context().newCDPSession(page);
+      await touch.send("Input.synthesizeScrollGesture", { x: rail.x + rail.width * 0.8, y, xDistance: -rail.width * 0.6, yDistance: 0, gestureSourceType: "touch", preventFling: true });
+      await until(() => page.evaluate(() => globalThis.__railRest), "the rail comes to rest");
+      await expectText(page, "#dayCount", /^Day 4 of 11/);
+      await settled(page);
+      const now = await place(page, "2026-12-13");
+      assert.ok(now.top > 0, "not sent back to the top: " + JSON.stringify(now));
+      assert.ok(Math.abs(now.gap - was.gap) <= 1, "Day 4 ends where Day 3 ended: " + JSON.stringify({ was, now }));
+      const least = await page.evaluate(() => globalThis.__least);
+      assert.ok(least >= now.top - 1, "no jump to the top and back on the way: least " + least + ", landed " + now.top);
+    },
+  },
+  {
+    name: "the squares keep the place: the bottom of a long day to the bottom of the next, and the top stays the top",
+    async run({ page }) {
+      await ready(page, { seed: TWO_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await toBottom(page);
+      await settled(page);
+      const was = await place(page, "2026-12-12");
+      await watchTop(page);
+      await tapSquare(page, 3);
+      await until(async () => (await inView(page)) === "2026-12-13", "Day 4 is in view");
+      await settled(page);
+      const now = await place(page, "2026-12-13");
+      assert.ok(now.top > 0, "not sent back to the top: " + JSON.stringify(now));
+      assert.ok(Math.abs(now.gap - was.gap) <= 1, "Day 4 ends where Day 3 ended: " + JSON.stringify({ was, now }));
+      assert.ok((await page.evaluate(() => globalThis.__least)) >= now.top - 1, "no jump to the top and back on the way");
+      // At the top of Day 4, a square back to today stays at the top (its
+      // next stop, far down the ticket, is not pulled into view).
+      await page.evaluate(() => { document.getElementById("vDays").scrollTop = 0; });
+      await page.click('#pager .sq[data-i="2"]');
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view again");
+      await settled(page);
+      assert.equal(await page.evaluate(() => document.getElementById("vDays").scrollTop), 0, "still at the top");
+      // Half way down today, a square to the shorter day keeps the same place.
+      await page.evaluate(() => { document.getElementById("vDays").scrollTop = 150; });
+      await tapSquare(page, 3);
+      await until(async () => (await inView(page)) === "2026-12-13", "Day 4 is in view again");
+      await settled(page);
+      assert.equal(await page.evaluate(() => document.getElementById("vDays").scrollTop), 150, "the same place");
+    },
+  },
+  {
+    name: "a day picked from the list still goes there: today's next stop on screen",
+    async run({ page }) {
+      await ready(page, { seed: TWO_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await page.click('#pager .sq[data-i="3"]');
+      await until(async () => (await inView(page)) === "2026-12-13", "Day 4 is in view");
+      await page.evaluate(() => { document.getElementById("vDays").scrollTop = 0; });
+      await page.click("#dayCount");
+      await atRest(page, "#allDays", { message: "the list opens" });
+      await page.click('#allDays .ad-row[data-i="2"]');
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await settled(page);
+      assert.ok((await page.evaluate(() => document.getElementById("vDays").scrollTop)) > 0, "the view went down to the next stop");
     },
   },
   {

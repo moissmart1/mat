@@ -5,7 +5,7 @@
 // one per day, filled for used days, that jump to a day.
 //
 // mountDays(root, store, { clock, where, onStop, onAddStop, onStay, onAllDays })
-//   -> { goDay(index, smooth), day() }  (goDay is a deliberate jump)
+//   -> { goDay(index, smooth), day() }  (goDay is a jump that names the day)
 // - clock: the trip's clock (js/clock.js). Every "now" here comes from
 //   clock.now(), never Date.now(), and is judged in the trip's time zone.
 // - where: the phone's position (js/where.js), or null. While its choice is
@@ -38,15 +38,19 @@
 // (by itself or by hand) shows the line under its Directions key that says
 // Maps starts from where the phone is (.r-why); no other stop does.
 //
-// The next stop in view: when Days opens, when the rail makes a deliberate
-// jump (to today on coming back a later day, the demo starting or stopping, a
-// day picked from the list, a square, the arrow keys) and when a swipe comes
-// to rest on today's ticket, today's open next stop is scrolled into view if
-// it is not all on screen (clear of the strip and demo banner at the top and
-// the tab bar at the bottom). On any change of the day in view, if the screen
-// is scrolled down past the end of the new ticket (its top off screen, blank
-// ground under it), it goes back to the top. Never
-// on a minute tick, a sync or a redraw.
+// The next stop in view: when Days opens and when the rail makes a jump that
+// names a day (to today on coming back a later day, the demo starting or
+// stopping, a day picked from the list or opened from elsewhere), today's open
+// next stop is scrolled into view if it is not all on screen (clear of the
+// strip and demo banner at the top and the tab bar at the bottom); on such a
+// jump, if the screen is scrolled down past the end of the new ticket (its top
+// off screen, blank ground under it), it goes back to the top.
+// Moving through the days (a swipe, a square, the arrow keys, a click on a
+// neighbouring ticket) keeps the reader's place instead (Mo, 2026-11-28): the
+// view stays as far down as it was, but no further than the new day goes, so
+// the bottom of one ticket leads to the bottom of the next; it never goes to
+// the top, and today's next stop is not pulled into view. Never on a minute
+// tick, a sync or a redraw.
 
 import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
@@ -321,21 +325,40 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (w.top > top && w.bottom > top + tk.offsetHeight) root.scrollTop = 0;
   }
 
-  // The day in view is settled (a jump, or a swipe at rest).
-  let settledOn = -1;
-  function settle() {
-    settledOn = cur;
-    unblank();
-    revealNext();
+  // Moving through the days: the view stays as far down as it was, but no
+  // further than the day in view goes (the tallest day sets how far the view
+  // scrolls; under a shorter one is blank ground). Scrolled to the end of one
+  // day, the view lands at the end of this one, as far from the bottom edge.
+  // smooth: it glides there (alongside the rail's own glide), never a jump.
+  function keepPlace(smooth) {
+    const pg = rail.children[cur];
+    if (!pg) return;
+    const pad = parseFloat(getComputedStyle(rail).paddingBottom) || 0;
+    const under = Math.max(0, rail.getBoundingClientRect().bottom - pad - pg.getBoundingClientRect().bottom);
+    const most = Math.max(0, root.scrollHeight - root.clientHeight - under);
+    if (root.scrollTop > most + 1) root.scrollTo({ top: most, behavior: smooth && !calm() ? "smooth" : "auto" });
   }
 
-  // A deliberate jump to a day.
+  // The day in view is settled. named: a jump that names a day (it goes to
+  // that day's top or today's next stop); otherwise a move through the days
+  // (a swipe at rest, a square, an arrow key), which keeps the reader's place.
+  let settledOn = -1;
+  function settle(named, smooth) {
+    settledOn = cur;
+    if (named) {
+      unblank();
+      revealNext();
+    } else keepPlace(smooth);
+  }
+
+  // A jump to a day: named (the default) for one that names it, false for a
+  // move through the days.
   let aim = null; // the day a smooth jump is gliding to, until the strip comes to rest
-  function jump(index, smooth = false) {
+  function jump(index, smooth = false, named = true) {
     if (!dates.length) return;
     goDay(index, smooth);
     aim = smooth && !calm() ? cur : null;
-    settle();
+    settle(named, smooth);
   }
 
   function applyOpen() {
@@ -426,12 +449,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   let restTimer = null;
   const atRest = () => {
     aim = null;
-    if (dates.length && cur !== settledOn) settle();
+    if (dates.length && cur !== settledOn) settle(false, true);
   };
   rail.addEventListener("scrollend", atRest);
   pager.addEventListener("click", (ev) => {
     const b = ev.target.closest(".sq");
-    if (b) jump(Number(b.dataset.i), true);
+    if (b) jump(Number(b.dataset.i), true, false);
   });
   count.addEventListener("click", () => onAllDays());
   stampBtn.addEventListener("click", () => onStampBook());
@@ -448,8 +471,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   function arrow(ev) {
     // Not on a phone: from the day the strip is gliding to, so two quick presses move two days.
     const from = aim === null || isPhone() ? cur : aim;
-    if (ev.key === "ArrowRight") jump(from + 1, true);
-    if (ev.key === "ArrowLeft") jump(from - 1, true);
+    if (ev.key === "ArrowRight") jump(from + 1, true, false);
+    if (ev.key === "ArrowLeft") jump(from - 1, true, false);
   }
   // On a computer they also work with nothing focused (focus on the page
   // itself), so a person does not have to click into Days first. Never while
@@ -493,7 +516,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     const paper = mouse && neighborPaper(ev);
     if (paper) {
       ev.preventDefault();
-      jump(dates.indexOf(paper.closest(".pg").dataset.date), true);
+      jump(dates.indexOf(paper.closest(".pg").dataset.date), true, false);
       return;
     }
     if (where && ev.target.closest(".tk-ask .yes")) {
@@ -898,7 +921,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   wake();
 
   return {
-    goDay: jump,
+    goDay: (index, smooth) => jump(index, smooth),
     day: () => (cur >= 0 ? dates[cur] : null),
   };
 }
