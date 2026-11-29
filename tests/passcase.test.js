@@ -4,7 +4,7 @@
 // place. Every stop, picture and reference here is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { passCase, tripStarted } from "../js/passcase.js";
+import { emptyWindowWords, passCase, tripStarted } from "../js/passcase.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { name: "Trip", start: "2026-12-10", end: "2026-12-20", tz: TZ };
@@ -345,4 +345,21 @@ test("tripStarted from the eve when there is one, by the Days clock; else from t
   // The 11-day trip, unchanged: from Dec 10 in Japan.
   assert.equal(tripStarted(seedState(), at("2026-12-09T23:59:00+09:00")), false);
   assert.equal(tripStarted(seedState(), at("2026-12-10T00:00:00+09:00")), true);
+});
+
+test("#130: the empty window points at the pocket that holds tickets", () => {
+  const only = state({ stops: [stop("m", "2026-12-12", "09:00")], tickets: [pic("pm", "m")] });
+  const today = passCase(only, at("2026-12-12T14:00:00+09:00"), { have });
+  assert.equal(today.next, null);
+  assert.deepEqual([today.earlier.length, today.used.length], [1, 0]);
+  assert.equal(emptyWindowWords(today), "Today's earlier ones are in the pocket below.");
+  const days = passCase(only, at("2026-12-13T14:00:00+09:00"), { have });
+  assert.deepEqual([days.earlier.length, days.used.length], [0, 1]);
+  assert.equal(emptyWindowWords(days), "The used ones are in the back pocket below.");
+  const both = passCase(full(), at("2026-12-13T11:00:00+09:00"), { have });
+  assert.equal(both.next.id, "g", "g is still ahead: use the later case");
+  const none = passCase(state({ stops: [stop("m", "2026-12-12", "09:00"), stop("y", "2026-12-11", "09:00")], tickets: [pic("pm", "m"), pic("py", "y")] }), at("2026-12-12T14:00:00+09:00"), { have });
+  assert.equal(none.next, null);
+  assert.deepEqual([none.earlier.length, none.used.length], [1, 1]);
+  assert.equal(emptyWindowWords(none), "The earlier ones are in the pockets below.");
 });

@@ -150,3 +150,10 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   }
   return out;
 }
+
+// The empty window's second line: it points at the pocket(s) that hold tickets.
+export function emptyWindowWords(c) {
+  if (c.earlier.length && c.used.length) return "The earlier ones are in the pockets below.";
+  if (c.earlier.length) return "Today's earlier ones are in the pocket below.";
+  return "The used ones are in the back pocket below.";
+}

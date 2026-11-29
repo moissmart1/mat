@@ -35,7 +35,7 @@
 //   keeps its number). Every label says it in words too.
 // Every title, detail, seat and reference goes in with textContent.
 
-import { passCase } from "../passcase.js";
+import { passCase, emptyWindowWords } from "../passcase.js";
 import { span } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
@@ -367,7 +367,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     } else {
       const none = el("div", "pc-none");
       if (c.empty) none.append(el("b", "", "No tickets on any stop yet."), el("span", "", "Open a stop, tap Edit, then add it under 切符 Ticket."));
-      else none.append(el("b", "", "No ticket still to come."), el("span", "", "The used ones are in the back pocket below."));
+      else none.append(el("b", "", "No ticket still to come."), el("span", "", emptyWindowWords(c)));
       win.append(none);
       box.append(win);
     }
