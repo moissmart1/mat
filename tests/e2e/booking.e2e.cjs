@@ -244,7 +244,18 @@ cases.push({
     await page.evaluate((id) => globalThis.__matTest.store.removeTicket(id), first);
     await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the enlarged page goes with its picture");
     // The scrim closes the sheet (tapped between the undo bar, now at the top, and the sheet).
-    const y = await page.evaluate(() => (document.getElementById("ubar").getBoundingClientRect().bottom + document.getElementById("bks").getBoundingClientRect().top) / 2);
+    // Both are still moving just after the removal (the bar slides in, the sheet settles to
+    // one page), so the gap is measured only once the sheet is at rest and the two edges
+    // read the same on two looks in a row (gate v51, 2026-11-29: a tap aimed mid-slide missed).
+    await atRest(page, "#bks", { message: "the booking sheet settles after the removal" });
+    let y = null;
+    await until(async () => {
+      const g = await page.evaluate(() => [document.getElementById("ubar").getBoundingClientRect().bottom, document.getElementById("bks").getBoundingClientRect().top]);
+      const ok = y && y[0] === g[0] && y[1] === g[1] && g[1] - g[0] > 20;
+      y = g;
+      return ok;
+    }, "the undo bar and the sheet stand still, with scrim between them");
+    y = (y[0] + y[1]) / 2;
     await page.mouse.click(200, y);
     await sheetDown(page);
   },
