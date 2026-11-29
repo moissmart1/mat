@@ -73,6 +73,22 @@ module.exports = [
     },
   },
   {
+    name: "a saved pin becomes the Directions destination, in the real link",
+    async run({ page }) {
+      await ready(page);
+      const href = () => page.evaluate((sel) => document.querySelector(sel + " a.r-map").getAttribute("href"), row(DINNER));
+      assert.match(await href(), /destination=Dinner$/, "no pin yet: the text fallback");
+      await openEdit(page, DINNER);
+      await page.fill("#stPin", LINK);
+      await page.click("#stSave");
+      await saved(page);
+      await until(() => href().then((h) => h.includes("35.6584421")), "the key follows the saved pin");
+      const got = await href();
+      assert.equal(got, "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=35.6584421,139.7022205");
+      assert.equal(got.includes("origin"), false, "the traveller's position is never in the link");
+    },
+  },
+  {
     name: "a link with no position in it says so and changes nothing",
     viewport: { width: 320, height: 568 },
     async run({ page }) {

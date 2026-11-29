@@ -5,7 +5,7 @@
 
 import { dateIn } from "./time.js";
 import { jpyOf } from "./money.js";
-import { metres, walkMinutes, distanceText } from "./geo.js";
+import { metres, walkMinutes, distanceText, point } from "./geo.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -378,10 +378,14 @@ const dayBefore = (date) => {
 
 // Directions from here: Google Maps with no starting point, so Maps starts
 // from wherever the phone is (MAT never sees that position). By train and
-// bus. A place that is a link is opened as it is.
+// bus. A place that is a link is opened as it is; else a saved pin, else the
+// place or title as text.
 export function mapsUrl(stop) {
   const link = safeHref(stop.place);
   if (link) return link;
+  // A saved pin names the exact spot (a chain or a plain title would not).
+  const pin = point(stop);
+  if (pin) return "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=" + pin.lat + "," + pin.lng;
   const dest = str(stop.place) || str(stop.title);
   if (!dest) return "";
   return "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=" + encodeURIComponent(dest);

@@ -63,6 +63,14 @@ test("directions start from where the phone is: no origin, ever", () => {
   // An origin passed by an old caller is ignored: Maps starts from the phone.
   assert.equal(mapsUrl(day[0], "Asakusa hotel Tokyo"), "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=Meiji%20Jingu");
   for (const s of day) assert.equal(mapsUrl(s).includes("origin"), false);
+  // A saved pin is the destination; a link in the place still wins; no pin keeps the text.
+  const D = "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=";
+  assert.equal(mapsUrl(stop("Dinner", "19:00", { lat: "35.6584421", lng: "139.7022205" })), D + "35.6584421,139.7022205");
+  assert.equal(mapsUrl(stop("Dinner", "19:00", { place: "Ichiran", lat: 35.5, lng: 139.5 })), D + "35.5,139.5");
+  assert.equal(mapsUrl(stop("Dinner", "19:00", { place: "https://maps.app.goo.gl/abc", lat: "35.5", lng: "139.5" })), "https://maps.app.goo.gl/abc");
+  assert.equal(mapsUrl(stop("Dinner", "19:00", { lat: "", lng: "" })), D + "Dinner");
+  assert.equal(mapsUrl(stop("Dinner", "19:00", { lat: "35.5" })), D + "Dinner");
+  assert.equal(mapsUrl(stop("Dinner", "19:00", { lat: "35.5", lng: "139.5" })).includes("origin"), false);
   assert.equal(stayMapsUrl({ name: "Lodge", place: "", addressJp: "北海道虻田郡" }), "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("北海道虻田郡"));
 });
 test("links from the Sheet", () => {
