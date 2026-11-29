@@ -3,7 +3,7 @@
 // reload. #111: a line taken back (Undo) in one is never sent by the other.
 
 const assert = require("node:assert/strict");
-const { WITH_PLAN, NOON12, open, until, atRest, visible } = require("./helpers.cjs");
+const { WITH_PLAN, NOON12, open, until, atRest, visible, ownKey } = require("./helpers.cjs");
 const { geoStub } = require("./geostub.cjs");
 
 const STOP = "Meiji Shrine";
@@ -130,6 +130,26 @@ module.exports = [
       assert.equal(await onBackend(backend, id), 1, "one line on the backend");
       const adds = (await backend.handle({ key: "test-key", actor: "Ajen", action: "history", args: {} })).data.entries.filter((e) => e.kind === "expense" && e.action === "add" && (e.ref === id || (e.after && e.after.id === id)));
       assert.equal(adds.length, 1, "one add in the Log");
+    },
+  },
+  {
+    name: "tab 2 holds an unsent line, tab 1 Forgets and pastes another person's link: tab 2 reloads and never sends the old line under the new key",
+    async run(ctx) {
+      const { page1, page2, backend, id } = await offlineWithALine(ctx);
+      await page2.evaluate(() => (window.__oldPage = true));
+      const ajen = ownKey(backend, "Ajen");
+      // Tab 1: Forget (everything mat.* goes), then another person's link is kept.
+      await page1.evaluate((k) => {
+        for (const key of Object.keys(localStorage)) if (key.startsWith("mat.")) localStorage.removeItem(key);
+        localStorage.setItem("mat.key", k);
+        localStorage.setItem("mat.me", "Ajen");
+      }, ajen);
+      backend.failWith = null;
+      await until(() => page2.evaluate(() => window.__oldPage !== true).catch(() => false), "tab 2 reloaded");
+      await until(() => page2.evaluate(() => !!globalThis.__matTest), "tab 2 started again");
+      await page2.evaluate(() => globalThis.__matTest.store.idle()).catch(() => {});
+      assert.equal(addsFor(backend, id), 0, "the old line is never sent");
+      assert.equal(await onBackend(backend, id), 0);
     },
   },
 ];

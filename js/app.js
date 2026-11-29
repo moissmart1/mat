@@ -309,12 +309,18 @@ function start() {
     storage,
     durableStorage,
     isHidden: () => document.visibilityState === "hidden",
-    clear: (queue) => {
+    clear: (queue, opts) => {
       keyHere = null;
       resetWhere();
-      clearTrip(raw, { queue });
-      keep.wipe();
+      // A wipe heard from another tab is memory only: that tab emptied the storage.
+      if (opts && opts.memoryOnly) keep.wipe({ memoryOnly: true });
+      else {
+        clearTrip(raw, { queue });
+        keep.wipe();
+      }
     },
+    // Another tab holds another link now: start again from what storage says.
+    reloadPage: () => location.reload(),
     // A waiting picture's data; rejects while the keep has not opened (js/tickets.js readKept).
     ticketData: readKept(keep),
     afterLoad: () => {
@@ -1101,15 +1107,25 @@ function start() {
   // the wipe Forget uses (its clear above: Location reset, pictures, storage).
   // This tab's own copy of the key goes first, or storage would still answer
   // with it (withKey).
-  window.addEventListener("storage", (ev) => {
-    if (ev && (ev.key === null || (ev.key === "mat.key" && ev.newValue === null))) {
-      try {
-        if (raw.getItem("mat.key") === null) keyHere = null;
-      } catch {
-        // storage that will not answer: the event is left to the store
-      }
+  // Only localStorage's events count (M3), and the tab's own copy of the key goes
+  // first when storage no longer has it, or storage would still answer with it (withKey).
+  const keyGone = () => {
+    try {
+      if (raw.getItem("mat.key") === null) keyHere = null;
+    } catch {
+      // storage that will not answer: left to the store
     }
+  };
+  window.addEventListener("storage", (ev) => {
+    if (!ev || (ev.storageArea && ev.storageArea !== raw)) return;
+    if (ev.key === null || ev.key === "mat.key") keyGone();
     store.storageEvent(ev);
+  });
+  // A page shown again from the back/forward cache may have missed those events (#110 M2).
+  window.addEventListener("pageshow", (ev) => {
+    if (!ev || !ev.persisted) return;
+    keyGone();
+    store.storageEvent({ key: "mat.key", newValue: null });
   });
 
   // Once started, the list is fetched if it is an hour old.

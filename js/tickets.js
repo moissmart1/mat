@@ -448,8 +448,9 @@ export function createKeep({ indexedDB = globalThis.indexedDB, name = "mat-ticke
     // Every picture off this phone (a refused key, Forget this phone): the
     // database deleted, memory emptied, and anything still on its way
     // refused. The database is not opened again here: restart() does that
-    // for a new link.
-    async wipe() {
+    // for a new link. memoryOnly (a wipe heard from another tab, which did the
+    // deleting): the connection is closed and memory emptied, nothing deleted.
+    async wipe({ memoryOnly = false } = {}) {
       gen++;
       wiped = true;
       known.clear();
@@ -461,7 +462,7 @@ export function createKeep({ indexedDB = globalThis.indexedDB, name = "mat-ticke
         try { was.close(); } catch { /* nothing */ }
       }
       tell();
-      if (indexedDB && typeof indexedDB.deleteDatabase === "function") {
+      if (!memoryOnly && indexedDB && typeof indexedDB.deleteDatabase === "function") {
         await new Promise((done) => {
           let req;
           const t = setTimeout(done, openWaitMs);
