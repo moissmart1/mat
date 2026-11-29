@@ -7,7 +7,7 @@ const SCOPE = "https://host.test/mat/";
 function stand() {
   const deleted = { dbs: [], caches: [], unregistered: [] };
   const indexedDB = {
-    databases: async () => ["mat-tickets", "mat.extra", "chi-offline", "matter", "other"].map((name) => ({ name })),
+    databases: async () => ["mat-tickets", "mat-plan", "mat.extra", "chi-offline", "matter", "other"].map((name) => ({ name })),
     deleteDatabase(name) {
       deleted.dbs.push(name);
       const req = {};
@@ -30,7 +30,7 @@ test("forgetPhone removes only this app's caches, databases and worker", async (
   const s = stand();
   await forgetPhone({ storages: [], indexedDB: s.indexedDB, caches: s.caches, serviceWorker: s.serviceWorker, scope: SCOPE });
   assert.deepEqual(s.deleted.caches.sort(), ["mat-fonts", "mat-shell-28"]);
-  assert.deepEqual(s.deleted.dbs.sort(), ["mat-tickets", "mat.extra"]);
+  assert.deepEqual(s.deleted.dbs.sort(), ["mat-plan", "mat-tickets", "mat.extra"]); // mat-plan: the plan too big for mat.cache (#133)
   assert.deepEqual(s.deleted.unregistered, [SCOPE]);
 });
 

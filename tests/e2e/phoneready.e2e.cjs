@@ -617,7 +617,7 @@ module.exports = [
     },
   },
   {
-    name: "issue #126: the newer plan can't be saved (mat.cache full): the phone shows 15:30 but is not ready, the amber strip says this phone holds an older plan; writes allowed again, ready by itself; reopened with no signal, 15:30 survives",
+    name: "issue #126: the newer plan can't be saved (mat.cache full, and IndexedDB refuses it too: #133): the phone shows 15:30 but is not ready, the amber strip says this phone holds an older plan; writes allowed again, ready by itself; reopened with no signal, 15:30 survives",
     async run({ page }) {
       const backend = await backendAt(DAY12, { planner: false });
       await twelve(backend);
@@ -627,6 +627,12 @@ module.exports = [
         Storage.prototype.setItem = function (k, v) {
           if (this === window.localStorage && k === "mat.cache" && window.sessionStorage.getItem("e2e.cacheFull") === "1") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
           return real.call(this, k, v);
+        };
+        // IndexedDB cannot take the plan either (issue #133: only then is it not ready).
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...a) {
+          if (this.name === "plan" && window.sessionStorage.getItem("e2e.cacheFull") === "1") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+          return put.apply(this, a);
         };
       });
       const sky = '#rail .r[data-id="' + SKY + '"] .r-t';
@@ -673,7 +679,7 @@ module.exports = [
     },
   },
   {
-    name: "issue #126 review I1: the newer plan can't be saved, MAT is closed, then opened with no signal: the older 14:00, and the strip says this phone holds an older plan (never the green line); signal and storage back: 15:30, ready",
+    name: "issue #126 review I1: the newer plan can't be saved (in either place, #133), MAT is closed, then opened with no signal: the older 14:00, and the strip says this phone holds an older plan (never the green line); signal and storage back: 15:30, ready",
     async run({ page }) {
       const backend = await backendAt(DAY12, { planner: false });
       await twelve(backend);
@@ -682,6 +688,12 @@ module.exports = [
         Storage.prototype.setItem = function (k, v) {
           if (this === window.localStorage && k === "mat.cache" && window.sessionStorage.getItem("e2e.cacheFull") === "1") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
           return real.call(this, k, v);
+        };
+        // IndexedDB cannot take the plan either (issue #133: only then is it not ready).
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...a) {
+          if (this.name === "plan" && window.sessionStorage.getItem("e2e.cacheFull") === "1") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+          return put.apply(this, a);
         };
       });
       const sky = '#rail .r[data-id="' + SKY + '"] .r-t';
@@ -721,6 +733,104 @@ module.exports = [
       await expectText(page, sky, "15:30");
       await waitKind(page, "ready");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.cacheStale")), null);
+    },
+  },
+  {
+    name: "issue #133: the plan doesn't fit in localStorage: kept whole in IndexedDB, Ready (no amber strip); after a restart with no signal it opens with the newest plan; once it fits again it goes back and the IndexedDB copy goes; Forget leaves nothing of it",
+    async run({ page }) {
+      const backend = await backendAt(DAY12, { planner: false });
+      await twelve(backend);
+      // Writes of mat.cache throw a quota error while the tab's switch is on (kept across reloads); IndexedDB works.
+      await page.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (this === window.localStorage && k === "mat.cache" && window.sessionStorage.getItem("e2e.cacheFull") === "1") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+          return real.call(this, k, v);
+        };
+      });
+      const sky = '#rail .r[data-id="' + SKY + '"] .r-t';
+      const tixDrawn = () => until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+      // The plan IndexedDB holds (its stop's time), or null; never makes the database when there is none.
+      const idbTime = () => page.evaluate(async (id) => {
+        const names = (await indexedDB.databases()).map((d) => d.name);
+        if (!names.includes("mat-plan")) return null;
+        return new Promise((res) => {
+          const r = indexedDB.open("mat-plan");
+          r.onerror = () => res(null);
+          r.onsuccess = () => {
+            const db = r.result;
+            if (!db.objectStoreNames.contains("plan")) {
+              db.close();
+              res(null);
+              return;
+            }
+            const g = db.transaction("plan").objectStore("plan").get("plan");
+            g.onsuccess = () => {
+              db.close();
+              res(typeof g.result === "string" ? JSON.parse(g.result).data.stops.find((x) => x.id === id).time : null);
+            };
+            g.onerror = () => {
+              db.close();
+              res(null);
+            };
+          };
+        });
+      }, SKY);
+      const local = () => page.evaluate(() => ({ cache: localStorage.getItem("mat.cache") !== null, mark: JSON.parse(localStorage.getItem("mat.cacheIn")), stale: localStorage.getItem("mat.cacheStale") }));
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "ready");
+      await expectText(page, sky, "14:00");
+      assert.equal(await idbTime(), null, "a plan that fits never goes to IndexedDB");
+      // Another phone moves the stop; this phone's localStorage cannot take the plan; a refresh.
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mo")).ok, true);
+      await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
+      await page.reload();
+      await tixDrawn();
+      await expectText(page, sky, "15:30");
+      await until(async () => (await local()).mark !== null, "the mark says the plan is in IndexedDB");
+      const rev = await page.evaluate(() => globalThis.__matTest.store.state.rev);
+      assert.deepEqual(await local(), { cache: false, mark: { in: "idb", rev }, stale: null }, "the older localStorage copy is gone");
+      assert.equal(await idbTime(), "15:30");
+      await waitKind(page, "ready");
+      assert.equal(await amberStrip(page), false, "no amber strip");
+      await openSheet(page);
+      await expectText(page, "#rdyVerdict", "Ready for no signal.");
+      await page.click("#rdyDone");
+      await sheetAtRest(page, false);
+      // Closed, and opened again with no signal: the newest plan, everything on this phone.
+      backend.failWith = "network";
+      await page.reload();
+      await tixDrawn();
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal", 10000);
+      await expectText(page, sky, "15:30");
+      await waitKind(page, "ready-off");
+      await expectText(page, "#net", "圏外No signal · everything is on this phone");
+      // Signal back and localStorage has room again: the next save (a newer plan) goes back there, the mark and the IndexedDB copy go.
+      await page.evaluate(() => sessionStorage.removeItem("e2e.cacheFull"));
+      backend.failWith = null;
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:45" } }, "Mo")).ok, true);
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await expectText(page, sky, "15:45");
+      await until(async () => (await local()).cache, "the plan is back in localStorage");
+      assert.equal(await page.evaluate((id) => JSON.parse(localStorage.getItem("mat.cache")).data.stops.find((x) => x.id === id).time, SKY), "15:45");
+      await page.evaluate(() => globalThis.__matTest.store.idle());
+      assert.equal((await local()).mark, null);
+      assert.equal(await idbTime(), null, "the IndexedDB copy is removed");
+      await waitKind(page, "ready");
+      // Full again, kept in IndexedDB again; then Forget this phone: nothing of the plan is left.
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "16:00" } }, "Mo")).ok, true);
+      await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await until(async () => (await idbTime()) === "16:00", "kept in IndexedDB again");
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      await page.dispatchEvent("#setForget", "click");
+      await page.dispatchEvent("#setForget", "click");
+      await until(() => visible(page, "#gate"), "the no-key screen shows");
+      await atRest(page, "#you", { open: false, message: "Settings closed" });
+      assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mat."))), []);
+      assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).filter((n) => n === "mat-plan")), [], "the plan's database is deleted");
     },
   },
   {

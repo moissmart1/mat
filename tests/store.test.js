@@ -44,7 +44,7 @@ function memStorage(init = {}) {
 //   net.garble         actions that reach the backend but get a non-envelope reply
 //   net.knownOffline   the phone itself says it has no network: nothing is sent
 //   timeoutMs          how long the api waits for a reply (the app's own 30 s by default)
-function phone({ seed, fake, storage, me = "Mo", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait } = {}) {
+function phone({ seed, fake, storage, me = "Mo", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep } = {}) {
   fake = fake || createFakeBackend(seed);
   storage = storage || memStorage({ "mat.key": KEY, "mat.me": me });
   const net = { offline: false, knownOffline: false, failing: new Set(), lose: new Set(), garble: new Set(), override: null, holds: [], sent: [] };
@@ -71,7 +71,7 @@ function phone({ seed, fake, storage, me = "Mo", durableStorage = true, nowMs = 
   };
   const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => storage.getItem("mat.me"), fetchImpl, isOnline: () => !net.knownOffline, ...(timeoutMs ? { timeoutMs } : {}) });
   const waits = [];
-  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}) });
+  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}) });
   return { fake, storage, net, api, store, waits };
 }
 
@@ -2809,6 +2809,290 @@ test("issue #126 review: a refused key takes the out-of-date mark with the trip"
   assert.equal(p.store.state.keyRefused, true);
   assert.equal(p.store.state.cacheStorageFailed, false);
   assert.equal(p.storage.getItem("mat.cacheStale"), null);
+});
+
+// ---------- issue #133: a plan too big for localStorage is kept whole in IndexedDB ----------
+
+// Enough of js/plankeep.js for the store: one record, in memory. Shared by
+// two stores it is the phone's one database. fails: every put refused (full
+// too); slow: puts wait for release(); silent: get answers null (IndexedDB
+// did not answer in time, which the real keep turns into null).
+function fakePlanKeep() {
+  const k = {
+    text: null, puts: 0, drops: 0, wipes: [], restarts: 0, fails: false, silent: false, wiped: false, slow: false, waiting: [],
+    release() { for (const r of k.waiting.splice(0)) r(); },
+    async get() { return k.silent || k.wiped ? null : k.text; },
+    async put(t) {
+      k.puts++;
+      if (k.slow) await new Promise((r) => k.waiting.push(r));
+      if (k.fails || k.wiped) return false;
+      k.text = t;
+      return true;
+    },
+    async drop() { k.drops++; if (!k.wiped) k.text = null; },
+    async wipe({ memoryOnly = false } = {}) { k.wipes.push(memoryOnly); k.wiped = true; if (!memoryOnly) k.text = null; },
+    restart() { k.restarts++; k.wiped = false; },
+  };
+  return k;
+}
+const keptPlan = (pk, id) => {
+  const c = JSON.parse(pk.text);
+  return { rev: c.rev, time: c.data.stops.find((x) => x.id === id).time };
+};
+const marker = (storage) => JSON.parse(storage.getItem("mat.cacheIn"));
+
+test("issue #133: the plan does not fit in localStorage: kept whole in IndexedDB, a small mark says so, the older localStorage copy goes; ready, and it opens with no signal after a restart", async () => {
+  const pk = fakePlanKeep();
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  await p.store.idle();
+  assert.equal(pk.puts, 0, "a plan that fits never touches IndexedDB");
+  assert.equal(p.storage.getItem("mat.cacheIn"), null);
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(p.storage);
+  let told = 0;
+  p.store.subscribe(() => told++);
+  await p.store.checkRev();
+  await p.store.idle();
+  const rev = p.store.state.rev;
+  assert.deepEqual(keptPlan(pk, SKY.id), { rev, time: "15:30" });
+  assert.deepEqual(marker(p.storage), { in: "idb", rev });
+  assert.equal(p.storage.getItem("mat.cache"), null, "the stale localStorage copy is removed");
+  assert.equal(p.storage.getItem("mat.cacheStale"), null);
+  assert.equal(p.store.state.cacheStorageFailed, false, "ready: the newest plan is saved");
+  assert.ok(told > 0);
+  // Restarted with no signal (localStorage still full): the plan from IndexedDB.
+  const off = phone({ fake: p.fake, storage: p.storage, planKeep: pk });
+  off.net.offline = true;
+  await off.store.boot();
+  assert.equal(off.store.state.status, "ready");
+  assert.equal(stopOf(off.store, SKY.id).time, "15:30");
+  assert.equal(off.store.state.rev, rev);
+  assert.equal(off.store.state.cacheStorageFailed, false);
+  // Its checks with no signal leave the plan where it is.
+  await off.store.checkRev();
+  await off.store.idle();
+  assert.deepEqual(keptPlan(pk, SKY.id), { rev, time: "15:30" });
+});
+
+test("issue #133: a later save that fits localStorage again goes back there; the mark and the IndexedDB copy go", async () => {
+  const pk = fakePlanKeep();
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  const allow = cacheFull(p.storage);
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.notEqual(pk.text, null);
+  allow();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "16:00" } } })).ok, true);
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(cachedStop(p.storage, SKY.id).time, "16:00");
+  assert.equal(p.storage.getItem("mat.cacheIn"), null);
+  assert.equal(pk.text, null, "the IndexedDB copy is removed");
+  assert.equal(p.store.state.cacheStorageFailed, false);
+  const off = phone({ fake: p.fake, storage: p.storage, planKeep: pk });
+  off.net.offline = true;
+  await off.store.boot();
+  assert.equal(stopOf(off.store, SKY.id).time, "16:00");
+});
+
+test("issue #133: after a restart from the IndexedDB copy, a save that fits again removes it", async () => {
+  const pk = fakePlanKeep();
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  const allow = cacheFull(p.storage);
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.notEqual(pk.text, null);
+  allow();
+  const again = phone({ fake: p.fake, storage: p.storage, planKeep: pk });
+  await again.store.boot();
+  await again.store.idle();
+  assert.equal(cachedStop(p.storage, SKY.id).time, "15:30");
+  assert.equal(p.storage.getItem("mat.cacheIn"), null);
+  assert.equal(pk.text, null);
+});
+
+test("issue #133: neither localStorage nor IndexedDB can take the plan: the older copy stays, honestly not ready (#126), and the mark is kept", async () => {
+  const pk = fakePlanKeep();
+  pk.fails = true;
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(p.storage);
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(p.store.state.cacheStorageFailed, true);
+  assert.equal(cachedStop(p.storage, SKY.id).time, "14:00", "the older copy is kept");
+  assert.equal(p.storage.getItem("mat.cacheIn"), null);
+  assert.equal(p.storage.getItem("mat.cacheStale"), String(p.store.state.rev));
+  // IndexedDB takes it on a later check: ready.
+  pk.fails = false;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(p.store.state.cacheStorageFailed, false);
+  assert.equal(keptPlan(pk, SKY.id).time, "15:30");
+  assert.equal(p.storage.getItem("mat.cacheStale"), null);
+  assert.equal(p.storage.getItem("mat.cache"), null);
+});
+
+test("issue #133: at a start with no signal, IndexedDB not answering: as today, no plan (or an older one, honestly not ready)", async () => {
+  const pk = fakePlanKeep();
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(p.storage);
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(p.storage.getItem("mat.cache"), null);
+  pk.silent = true;
+  const off = phone({ fake: p.fake, storage: p.storage, planKeep: pk });
+  off.net.offline = true;
+  await off.store.boot();
+  assert.equal(off.store.state.status, "nokey", "no plan to show");
+  assert.deepEqual(off.store.state.stops, []);
+  assert.equal(off.storage.getItem("mat.cacheIn") !== null, true, "nothing is written or removed for it");
+  // An older localStorage copy beside a newer mark: shown, and said to be older.
+  const older = JSON.stringify({ data: JSON.parse(pk.text).data, rev: marker(p.storage).rev - 1, loadedAt: NOW });
+  p.storage.map.set("mat.cache", older);
+  const off2 = phone({ fake: p.fake, storage: p.storage, planKeep: pk });
+  off2.net.offline = true;
+  await off2.store.boot();
+  assert.equal(off2.store.state.status, "ready");
+  assert.equal(off2.store.state.cacheStorageFailed, true);
+});
+
+test("issue #133: a save to IndexedDB still on its way when a newer plan fits localStorage changes nothing after it; its copy is removed", async () => {
+  const pk = fakePlanKeep();
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  const allow = cacheFull(p.storage);
+  pk.slow = true;
+  await p.store.checkRev();
+  allow();
+  pk.slow = false;
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "16:00" } } })).ok, true);
+  await p.store.checkRev();
+  pk.release();
+  await p.store.idle();
+  assert.equal(cachedStop(p.storage, SKY.id).time, "16:00", "the newer localStorage copy stays");
+  assert.equal(p.storage.getItem("mat.cacheIn"), null, "no mark for the older save");
+  assert.equal(pk.text, null, "its copy is removed");
+  assert.equal(p.store.state.cacheStorageFailed, false);
+});
+
+test("issue #133: a refused key and Forget delete the IndexedDB plan with the mark; nothing of the plan is left", async () => {
+  for (const how of ["refused", "forget"]) {
+    const pk = fakePlanKeep();
+    const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+    await p.store.boot();
+    assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+    cacheFull(p.storage);
+    await p.store.checkRev();
+    await p.store.idle();
+    assert.notEqual(pk.text, null);
+    if (how === "refused") {
+      p.net.override = () => ({ ok: false, error: "bad_key", message: "test" });
+      await p.store.checkRev();
+      assert.equal(p.store.state.keyRefused, true);
+    } else p.store.forgot();
+    await p.store.idle();
+    assert.deepEqual(pk.wipes, [false], how);
+    assert.equal(pk.text, null, how);
+    assert.equal(p.storage.getItem("mat.cacheIn"), null, how);
+    assert.equal(p.storage.getItem("mat.cache"), null, how);
+  }
+});
+
+test("issue #133: a wipe while the save to IndexedDB is on its way: no mark is written after it", async () => {
+  const pk = fakePlanKeep();
+  const p = phone({ seed: { stops: [SKY] }, planKeep: pk });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(p.storage);
+  pk.slow = true;
+  await p.store.checkRev();
+  p.store.forgot();
+  pk.release();
+  await p.store.idle();
+  assert.equal(p.storage.getItem("mat.cacheIn"), null);
+  assert.equal(pk.text, null);
+});
+
+test("issue #133: two tabs: a wipe heard from another tab is memory only (the plan keep's connection closed, nothing deleted by this tab); a start with the plan in IndexedDB picks it up from the mark", async () => {
+  const c = twoCopies();
+  const pk = fakePlanKeep();
+  const one = phone({ storage: c.a, seed: { stops: [SKY] }, planKeep: pk });
+  await one.store.boot();
+  assert.equal((await one.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(c.a);
+  await one.store.checkRev();
+  await one.store.idle();
+  assert.equal(keptPlan(pk, SKY.id).time, "15:30");
+  c.deliver("b", null);
+  // Tab 2 opens (no signal) on the same storage: the plan from IndexedDB.
+  const two = phone({ fake: one.fake, storage: c.b, planKeep: pk });
+  two.net.offline = true;
+  await two.store.boot();
+  assert.equal(stopOf(two.store, SKY.id).time, "15:30");
+  // Tab 1 forgets; tab 2 hears it.
+  one.store.forgot();
+  await one.store.idle();
+  const before = pk.wipes.length;
+  c.deliver("b", two.store);
+  await two.store.idle();
+  assert.equal(two.store.state.status, "nokey");
+  assert.deepEqual(pk.wipes.slice(before), [true], "tab 2 only lets go");
+  assert.deepEqual([...c.b.map.keys()].filter((k) => k.startsWith("mat.")), []);
+});
+
+test("issue #133: two tabs: a newer plan the other tab saved in IndexedDB clears this tab's out-of-date state when the mark changes", async () => {
+  const c = twoCopies();
+  const pk = fakePlanKeep();
+  const one = phone({ storage: c.a, seed: { stops: [SKY] }, planKeep: pk });
+  await one.store.boot();
+  c.deliver("b", null);
+  const two = phone({ fake: one.fake, storage: c.b, planKeep: pk });
+  await two.store.boot();
+  c.deliver("a", one.store);
+  assert.equal((await one.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(c.a);
+  cacheFull(c.b);
+  // Tab 2 cannot save anywhere (IndexedDB refusing for now).
+  pk.fails = true;
+  await two.store.checkRev();
+  await two.store.idle();
+  assert.equal(two.store.state.cacheStorageFailed, true);
+  // IndexedDB works again; tab 1 loads a newer plan and keeps it there.
+  pk.fails = false;
+  assert.equal((await one.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "16:00" } } })).ok, true);
+  await one.store.checkRev();
+  await one.store.idle();
+  assert.equal(keptPlan(pk, SKY.id).time, "16:00");
+  const puts = pk.puts;
+  let told = 0;
+  two.store.subscribe(() => told++);
+  c.deliver("b", two.store);
+  await two.store.idle();
+  assert.equal(two.store.state.cacheStorageFailed, false, "what is saved is newer than what failed here");
+  assert.ok(told > 0);
+  assert.equal(pk.puts, puts, "nothing written over it");
+  assert.equal(keptPlan(pk, SKY.id).time, "16:00");
+});
+
+test("issue #133: a start with no key, and a new start, use the plan keep as the ticket keep does", async () => {
+  const pk = fakePlanKeep();
+  const storage = memStorage({});
+  const p = phone({ storage, planKeep: pk });
+  await p.store.boot();
+  assert.equal(p.store.state.status, "nokey");
+  storage.setItem("mat.key", KEY);
+  await p.store.boot();
+  assert.ok(pk.restarts >= 1, "a start with a key makes it usable again");
 });
 
 test("a stop added with no Japanese holds both as \"\" at once (STOP_BLANK, #95)", async () => {

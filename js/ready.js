@@ -3,7 +3,8 @@
 // clock of its own. Said about THIS storage (Safari's, or the Home Screen
 // app's: they are separate). Ready when all four hold:
 //  1. the trip is kept here: status "ready", a number loadedAt, and mat.key
-//     and mat.cache in the phone's storage (env.kept), and the plan as shown
+//     and mat.cache in the phone's storage, or the plan in IndexedDB when it
+//     did not fit there (mat.cacheIn, issue #133) (env.kept), and the plan as shown
 //     is the one saved (env.cacheFailed false: a newer one that could not be
 //     saved leaves an older copy, issue #126);
 //  2. pictures last here (env.lasting: IndexedDB open);
