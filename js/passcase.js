@@ -5,8 +5,9 @@
 // the phone already holds: the stops, the ticket rows and which pictures are
 // kept on this phone (have). Nothing new is stored.
 //
-// A ticket is a stop with a 券 mark (js/tickets.js ticketMark): pictures, or
-// the facts alone (reference only). A ticket is used when its stop is over by
+// A ticket is a stop with ticket pictures (js/tickets.js ticketMark). A stop
+// with only a booking (its pages, or the facts alone: kind "bk") is not a
+// ticket (version 50, 1A): no pocket, not the window, not counted. A ticket is used when its stop is over by
 // the Days screen's own rule: an earlier day, or today and past by isPast
 // with the day's next stop (R38) kept. Untimed stops stand after the timed
 // ones of their day (stopsFor) and are used only once their day is over.
@@ -26,13 +27,13 @@
 //   the key's badge.
 // - empty: no stop has a ticket (or the tickets are not loaded yet).
 // Each ticket: { id, date, time, title, detail, seat, day, line, colour,
-//   status: { kind: "have" | "needs" | "ref", label, ref }, first, lead, whose }
+//   status: { kind: "have" | "needs", label, ref }, first, lead, whose }
 // - first: the first picture's id (this phone's person's first) when it is
 //   on this phone, else null.
 // - lead: the window's only: the leave line the departure board prints for
 //   today's next stop (travel minutes, or where the phone is), else null.
 // - whose: whose it is for this phone's person (js/tickets.js whoseOf):
-//   { kind: "mine" | "all" | "none" | "ref", seat, holders, count }.
+//   { kind: "mine" | "all" | "none", seat, holders, count }.
 // - hook: the stay shown tonight (stayShownFor, so before 04:00 last night's)
 //   when it has a booking (stayMark), as { id, name, ref, n, total, state,
 //   mark } (nightOf), else null. It changes nothing else: a stay's pictures
@@ -54,8 +55,7 @@ export function tripStarted(s, nowMs) {
 }
 
 // The status line of a ticket, from its 券 mark.
-function statusOf(mark, stop) {
-  if (mark.kind === "ref") return { kind: "ref", label: "Reference only", ref: str(stop.tkRef) };
+function statusOf(mark) {
   return { kind: mark.saved ? "have" : "needs", label: mark.label, ref: "" };
 }
 
@@ -98,7 +98,8 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
     const h = header(di >= 0 ? days[di] : { date });
     for (const stop of dayStops) {
       const mark = ticketMark(stop, tickets, have);
-      if (!mark) continue;
+      // A booking alone is not a ticket.
+      if (!mark || mark.kind === "bk") continue;
       const pics = tickets.filter((p) => p.stop === stop.id);
       const used = date < now.date || (date === now.date && isPast(stop, now.minutes, nextId));
       all.push({
@@ -115,8 +116,8 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           line: h.line,
           colour: h.colour,
           ink: h.ink,
-          status: statusOf(mark, stop),
-          first: mark.kind === "ref" ? null : firstPicture(pics, s.me, have),
+          status: statusOf(mark),
+          first: firstPicture(pics, s.me, have),
           lead: null,
           whose: whoseOf(stop, pics, me, people),
         },

@@ -4,24 +4,21 @@
 //
 // mountReady(phone, store, { keep, clock, storage, durable, onFetch, beforeOpen, refillShell })
 //   refillShell(): ask the worker to keep the offline copy again (app.js); called on the minute while it is not kept.
-//   -> { el, update(quiet), model(), subscribe(fn), seen(), passStarted(forced), passSettled(again, started), checkShell(), open(from), close(restoreFocus), isOpen() }
-// - el: the line (div role=group "This phone"): a lamp, the words (one
-//   button, it opens the sheet) and, when it has one, the key 取込 (a second
-//   button beside it, onFetch). Days puts it right after the board
-//   (js/views/days.js): under a board that shows it is the board's foot,
-//   with no board it stands alone in the same black glass. From two days
-//   before, while pictures are missing with signal, it is the tall foot under
-//   the board's face (model().big): the sentence and a paper key. It is not
-//   one of the board's two lines and never runs sideways.
+//   -> { el, update(quiet), model(), subscribe(fn), passStarted(forced), passSettled(again, started), checkShell(), open(from), close(restoreFocus), isOpen() }
+// - el: the board's tall foot (div role=group "This phone", data-kind the
+//   model's kind even while it is hidden). Days puts it
+//   right after the board (js/views/days.js). It shows only one and two days
+//   before, while pictures are missing with signal: the board gives its face
+//   to it (model().big), and under the glass are the sentence (a button, it
+//   opens the sheet) and a paper key 取込 (onFetch). Otherwise there is no
+//   line on Days at all (version 50, 2A): when this phone is not ready the
+//   strip at the top says so (js/views/net.js, model().strip), on every tab.
 // - update(quiet): read everything again and redraw; listeners hear of it when
 //   what is said changed (unless quiet: Days' own redraw asks that way).
 //   Also on its own: the store, a picture kept, a minute, the worker taking
 //   the page (controllerchange), online/offline, and a pass starting or
 //   settling (passStarted, passSettled, from app.js's one fetch helper).
-// - seen(): the line is in sight on Days (an IntersectionObserver, the
-//   answer held 300 ms so a flick of the day does not flash the strip; Days
-//   inert, on another tab, is out of sight).
-// - The sheet "This phone" (a tap on the words, or the strip's): the app's
+// - The sheet "This phone" (a tap on the sentence or on the strip's words): the app's
 //   dark sheet, rows in the You sheet's row style. Done, Escape and the
 //   scrim close it; focus goes back to what opened it. #phone has rdy-open
 //   while it is up. It redraws while open.
@@ -29,7 +26,7 @@
 //   for starts ("Fetching 9 ticket pictures") and how it ended.
 // Every word is set with textContent.
 
-import { phoneReady, sheetFor, track, isAmber, KEY_JP, refillAfter, refillTick, REFILL_START } from "../ready.js";
+import { phoneReady, sheetFor, track, KEY_JP, refillAfter, refillTick, REFILL_START } from "../ready.js";
 import { aheadPictures, fetchMode, isFetching } from "../tickets.js";
 import { standalone } from "./first.js";
 
@@ -42,7 +39,6 @@ function el(tag, cls, text) {
 const put = (node, text) => {
   if (node.textContent !== text) node.textContent = text;
 };
-const HOLD_MS = 300;
 const MINUTE_MS = 60000;
 const DECIDE_MS = 4000;
 
@@ -89,29 +85,11 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     }
   };
 
-  // ---- the line ----
-  const line = el("div", "rdy");
+  // ---- the board's tall foot, one and two days before ----
+  const line = el("div", "rdy is-big");
   line.setAttribute("role", "group");
   line.setAttribute("aria-label", "This phone");
   line.hidden = true;
-  const words = el("button", "rdy-w");
-  words.type = "button";
-  words.id = "rdyWords";
-  const lamp = el("span", "rdy-lamp");
-  lamp.setAttribute("aria-hidden", "true");
-  const jp = el("span", "rdy-jp");
-  jp.setAttribute("aria-hidden", "true");
-  const t = el("span", "rdy-t");
-  const right = el("span", "rdy-r");
-  words.append(lamp, jp, t, right);
-  const key = el("button", "rdy-key");
-  key.type = "button";
-  key.id = "rdyKey";
-  const keyJp = el("i", "", KEY_JP);
-  keyJp.setAttribute("aria-hidden", "true");
-  const keyT = el("span");
-  key.append(keyJp, keyT);
-  // The tall foot, from two days before.
   // The sentence under the glass is the way to the sheet while the face shows (fix round I4).
   const note = el("button", "rdy-note");
   note.type = "button";
@@ -123,7 +101,7 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   bigJp.setAttribute("aria-hidden", "true");
   const bigT = el("span");
   bigKey.append(bigJp, bigT);
-  line.append(words, key, note, bigKey);
+  line.append(note, bigKey);
 
   // Said to a screen reader only, once at the start and once at the end of a pass someone asked for.
   const say = el("span", "rdy-say");
@@ -174,7 +152,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   let passing = false; // a pass that has sent a request is running (fix round I2)
   let keepSettled = false; // the keep has answered once (fix round I1): nothing is said before
   const subs = new Set(); // what the line says changed (Days, the strip)
-  const sightSubs = new Set(); // the line came into or went out of sight (the strip only: Days must not redraw for it)
   const env = () => ({
     have: (id) => keep.have(id),
     lasting: keep.lasting === true,
@@ -237,50 +214,26 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     }
   };
 
+  // Only the board's face (m.big) is on Days: no small line, nothing held in its place.
   function drawLine(m) {
-    // Not decided yet, with a trip that will have a line: the line keeps its place, empty and
-    // unseen, so nothing moves when it is decided (a green line is the same 30 px).
-    const s0 = store.state;
-    let can = false;
-    try {
-      can = !m && !(keepSettled && shellKnown) && phoneReady(s0, now(), { have: () => true, lasting: true, mode: "all", shell: true, kept: true }) !== null;
-    } catch {
-      can = false;
+    const on = !!(m && m.big);
+    const hadFocus = line.contains(document.activeElement);
+    // What is said, even while nothing shows (data-kind: the model's kind, "" before it is decided).
+    line.dataset.kind = m ? m.kind : "";
+    line.hidden = !on;
+    if (!on) {
+      // The face went (the pictures came, or the day turned): focus that was in it goes to the strip's words, if they show.
+      if (hadFocus) {
+        const go = document.getElementById("netWords");
+        if (go && !go.hidden && go.getClientRects().length) go.focus({ preventScroll: true });
+      }
+      return;
     }
-    const pending = can;
-    line.classList.toggle("is-pending", pending);
-    line.hidden = !m && !pending;
-    if (!m) return;
-    const amber = isAmber(m.kind);
-    line.dataset.kind = m.kind;
-    line.classList.toggle("is-amber", amber);
-    line.classList.toggle("is-big", !!m.big);
-    line.classList.toggle("is-busy", m.kind === "fetching");
-    put(jp, m.jp);
-    jp.hidden = !m.jp;
-    put(t, m.l1);
-    put(right, m.right);
-    right.hidden = !m.right;
-    words.setAttribute("aria-label", m.aria);
-    put(keyT, m.key);
-    const keyHad = document.activeElement === key;
-    key.hidden = !m.key || !!m.big;
-    // The key goes while a pass runs: focus that was on it goes to the words, not to the page.
-    if (keyHad && key.hidden && !m.big) words.focus({ preventScroll: true });
-    if (m.key) key.setAttribute("aria-label", m.keyAria);
-    const hadFocus = document.activeElement === bigKey || document.activeElement === words || document.activeElement === note || keyHad;
-    words.hidden = !!m.big;
-    note.hidden = !m.big;
-    bigKey.hidden = !m.big;
-    // The tall foot comes or goes: focus stays in the line.
-    if (hadFocus && !line.contains(document.activeElement)) (m.big ? bigKey : m.key ? key : words).focus({ preventScroll: true });
-    if (m.big) {
-      put(note, m.big.note);
-      note.setAttribute("aria-label", m.big.note + " Details");
-      put(bigT, m.big.key);
-      bigKey.setAttribute("aria-disabled", m.big.busy ? "true" : "false");
-      bigKey.setAttribute("aria-label", m.big.busy ? m.big.key + " ticket pictures" : m.kind === "failed" ? m.keyAria : "Fetch " + (m.n === 1 ? "1 ticket picture" : m.n + " ticket pictures") + " now");
-    }
+    put(note, m.big.note);
+    note.setAttribute("aria-label", m.big.note + " Details");
+    put(bigT, m.big.key);
+    bigKey.setAttribute("aria-disabled", m.big.busy ? "true" : "false");
+    bigKey.setAttribute("aria-label", m.big.busy ? m.big.key + " ticket pictures" : m.kind === "failed" ? m.keyAria : "Fetch " + (m.n === 1 ? "1 ticket picture" : m.n + " ticket pictures") + " now");
   }
 
   function drawSheet(m) {
@@ -351,50 +304,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     return m;
   }
 
-  // ---- in sight ----
-  let held = true; // what seen() answers: inView, 300 ms later
-  let holdTimer = null;
-  let view = null;
-  // In sight: the line's bottom is more than 44 px below the top of the screen PLUS the strip's own
-  // height while it shows (--net-h). The strip pushes Days down by that height, so judging without it
-  // would hide the strip, pull Days back up, show it again, forever, where there is no scroll
-  // anchoring (iPhone Safari; review round 4, R4-1). Measured, not the observer's fixed 44 px.
-  const STRIP_CUT = 44;
-  function sightNow() {
-    if (line.hidden || (view && view.inert)) return false;
-    let netH = 0;
-    try {
-      netH = parseFloat(getComputedStyle(phone).getPropertyValue("--net-h")) || 0;
-    } catch {
-      netH = 0;
-    }
-    const top = phone.getBoundingClientRect().top;
-    const r = line.getBoundingClientRect();
-    return r.bottom - top > STRIP_CUT + netH && r.top < innerHeight;
-  }
-  function settleSight() {
-    clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => {
-      const v = sightNow();
-      if (v === held) return;
-      held = v;
-      for (const f of sightSubs) f(current);
-    }, HOLD_MS);
-  }
-  if (typeof IntersectionObserver === "function") {
-    // The strip at the top covers the screen's first 40 px or so: under it is out of sight.
-    // A wake-up only: the answer is measured (sightNow); thresholds every 10% so a slow scroll past the cut is seen.
-    new IntersectionObserver(() => settleSight(), { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] }).observe(line);
-  }
-  function watchView() {
-    if (view || typeof MutationObserver !== "function") return;
-    view = line.closest(".view");
-    if (view) {
-      new MutationObserver(settleSight).observe(view, { attributes: true, attributeFilter: ["inert"] });
-      view.addEventListener("scroll", settleSight, { passive: true });
-    }
-  }
-
   // ---- the sheet's opening and closing ----
   let opened = false;
   let opener = null;
@@ -423,7 +332,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     opener = null;
     if (restoreFocus && back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
   }
-  words.addEventListener("click", () => open(words));
   note.addEventListener("click", () => open(note));
   done.addEventListener("click", () => close());
   scrim.addEventListener("click", () => close());
@@ -434,7 +342,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     if (ev.currentTarget.getAttribute("aria-disabled") === "true") return;
     onFetch();
   };
-  key.addEventListener("click", fetchKey);
   bigKey.addEventListener("click", fetchKey);
   sheetKey.addEventListener("click", fetchKey);
 
@@ -501,24 +408,14 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
 
   return {
     el: line,
-    update(quiet) {
-      watchView();
-      const m = update(quiet);
-      settleSight();
-      return m;
-    },
+    update: (quiet) => update(quiet),
     model: () => current,
     subscribe(fn) {
       subs.add(fn);
       return () => subs.delete(fn);
     },
-    onSight(fn) {
-      sightSubs.add(fn);
-      return () => sightSubs.delete(fn);
-    },
-    // Whether the first answers are in (IndexedDB, the worker): until then the line keeps its place and says nothing.
+    // Whether the first answers are in (IndexedDB, the worker): until then nothing is said.
     decided: () => keepSettled && shellKnown,
-    seen: () => held,
     passStarted,
     passSettled,
     checkShell,

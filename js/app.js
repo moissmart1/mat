@@ -37,6 +37,7 @@ import { readyAnswer } from "./ready.js";
 import { mountStub } from "./views/stub.js";
 import { mountStaySheet } from "./views/staysheet.js";
 import { mountCheck } from "./views/check.js";
+import { mountBookingSheet } from "./views/bookingsheet.js";
 import { tripNow, zoneOf, daySpan } from "./plan.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
@@ -434,7 +435,7 @@ function start() {
   const allDays = mountAllDays(phone, store, { clock, onPick: (i) => days.goDay(i) });
   const stopSheet = mountStopSheet(phone, store, { keep, storage: raw });
   const staySheet = mountStaySheet(phone, store, keep, { onClose: (id) => stayCard.open(id) });
-  // The owner's trip check (issue 86): a line on Days and its sheet (js/views/check.js).
+  // The owner's trip check (issue 86): its sheet, opened from You (js/views/check.js).
   // A row's tap has closed the sheet; this opens the thing to fix, over Days.
   const tripCheck = mountCheck(phone, store, {
     clock,
@@ -455,9 +456,17 @@ function start() {
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
   const stub = mountStub(phone, store, keep, { clock: () => tripNow(store.state, clock.now()) });
+  // A booking (version 50, 1A): its slip on an open stop opens a sheet of the
+  // reservation pad; a page tapped there is enlarged alone by the stub.
+  // Mounted after the stub, so an enlarged page takes Escape first.
+  const bookingSheet = mountBookingSheet(phone, store, keep, {
+    beforeOpen: () => closeForDays(),
+    onPage: (id, box) => stub.openPage(id, box),
+  });
   const closeDaySheets = () => {
     driver.close(false);
     stub.close(false);
+    bookingSheet.close(false);
     stayCard.close(false);
     allDays.close(false);
     stopSheet.close(false);
@@ -532,7 +541,8 @@ function start() {
     checkCount: () => tripCheck.count(),
     onCheck: () => {
       you.close(false);
-      tripCheck.open();
+      // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
+      tripCheck.open(document.getElementById("youBtn"));
     },
     // 一括 Add tickets: its own sheet, where You stands (the Money pane on a computer).
     // On the owner's phone it opens straight on the list's slip (bulk C).
@@ -844,7 +854,6 @@ function start() {
     where,
     storage: raw,
     ready,
-    check: tripCheck,
     onStay: (id) => {
       closeForDays();
       stayCard.open(id);
@@ -861,21 +870,25 @@ function start() {
       closeForDays();
       stopSheet.add(date);
     },
-    onStop: (id) => {
+    // hint { at: "ticket" }: opened at the Ticket part (a real ticket still to come).
+    onStop: (id, hint) => {
       closeForDays();
-      stopSheet.edit(id);
+      stopSheet.edit(id, hint);
     },
     // A stop being added or changed is being looked at: the rail stays put.
-    held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen(),
+    held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen() || bookingSheet.isOpen(),
     tickets: {
       mark: (stop, s) => tixMark(stop, s),
       stayMark: (stay, s) => (s.ticketsReady ? stayMark(stay, s.tickets, keep.have) : null),
       subscribe: (fn) => keep.subscribe(fn),
     },
+    // Show ticket: the stub, for a stop's ticket pictures only (it closes itself on a stop with none).
     onTicket: (id, button) => {
       closeForDays();
       stub.open(id, button);
     },
+    // The booking slip: the booking sheet (it closes the others itself).
+    onBooking: (id, button) => bookingSheet.open(id, button),
     onDriver: (id, button) => openStopDriver(id, button),
   });
   mountMoney(document.getElementById("vMoney"), store, {
@@ -911,8 +924,6 @@ function start() {
     ready: {
       model: () => ready.model(),
       subscribe: (fn) => ready.subscribe(fn),
-      onSight: (fn) => ready.onSight(fn),
-      seen: () => ready.seen(),
       decided: () => ready.decided(),
       onFetch: () => fetchNow(),
       onOpen: (from) => ready.open(from),

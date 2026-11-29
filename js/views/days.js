@@ -13,10 +13,12 @@
 //   the phone, Not now turns it off for good (You can turn it on).
 // - onAllDays(): the counter was tapped. onStay(stayId): a ticket's stay row
 //   was tapped. onAddStop(date): a ticket's ＋ Add a stop was tapped.
-//   onStop(stopId): an open stop's Edit was tapped.
+//   onStop(stopId, hint): an open stop's Edit was tapped; hint { at: "ticket" }
+//   when it was the empty place of a ticket still to come (.r-tk0).
 // - tickets: { mark(stop, state), stayMark(stay, state), subscribe(fn) } (the
 //   券 box and Show ticket, and a stay's booking on its 宿泊 line,
-//   js/tickets.js), or null; onTicket(stopId, button): Show ticket was tapped.
+//   js/tickets.js), or null; onTicket(stopId, button): Show ticket was tapped;
+//   onBooking(stopId, button): an open stop's booking slip (.r-bk) was tapped.
 //   onDriver(stopId, button): an open stop's 行先 block (its Japanese for a
 //   taxi driver) was tapped.
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
@@ -84,12 +86,15 @@ const drawn = new WeakMap();
 // line, and without its distances (they move as the phone does).
 const LEAD = /(<b class="r-lv)(?: is-late)?(">)[^<]*(<\/b>)/;
 const DIST = /(<span class="dist">)[^<]*(<\/span>)/g;
-// And without its 券 line and the words on Show ticket's right (whose it is,
-// a picture reaching this phone, a person's picture changed: issue #83), so a
-// row keeps its node, and Show ticket the focus the stub hands back to it.
+// And without its 券 (or 予) line and the words on Show ticket's right (whose
+// it is, a picture reaching this phone, a person's picture changed: issue
+// #83) and on the booking slip's right (its pages reaching this phone), so a
+// row keeps its node, and Show ticket or the slip the focus handed back to it.
+// A slip or a key that comes or goes changes the rest: the row is redrawn.
 const MARK = /<div class="r-fx tk-mark[^"]*">[\s\S]*?<\/div>/;
 const TKI = /(<button class="r-tk"[^>]*>[\s\S]*?<i>)[^<]*(<\/i>)/;
-const withoutLead = (html) => html.replace(LEAD, "$1$2$3").replace(DIST, "$1$2").replace(MARK, "").replace(TKI, "$1$2");
+const BKI = /(<button class="r-bk"[^>]*>[\s\S]*?<i>)[^<]*(<\/i>)/;
+const withoutLead = (html) => html.replace(LEAD, "$1$2$3").replace(DIST, "$1$2").replace(MARK, "").replace(TKI, "$1$2").replace(BKI, "$1$2");
 
 // Puts the fresh rows into `rows` in order, keeping each old row that is
 // drawn the same. A row that differs only in its leave-by line's words (the
@@ -119,6 +124,9 @@ function patchRows(rows, fresh) {
       const ti = keep.querySelector(".r-tk i");
       const nti = r.querySelector(".r-tk i");
       if (ti && nti && ti.textContent !== nti.textContent) ti.textContent = nti.textContent;
+      const bi = keep.querySelector(".r-bk > i");
+      const nbi = r.querySelector(".r-bk > i");
+      if (bi && nbi && bi.textContent !== nbi.textContent) bi.textContent = nbi.textContent;
       const from = r.querySelectorAll(".dist");
       keep.querySelectorAll(".dist").forEach((d, i) => {
         if (from[i] && d.textContent !== from[i].textContent) d.textContent = from[i].textContent;
@@ -194,7 +202,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, ready = null, check = null, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onDriver = () => {} } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, ready = null, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {} } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -228,27 +236,18 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   demo.hidden = true;
   demoStop.addEventListener("click", () => clock.stop());
   // The departure board (js/views/board.js): between the top line and the rail.
-  // The line "This phone" (js/views/ready.js, issue 84) right after it: the
-  // board's foot when the board shows, alone in the same glass when not.
-  // Between them, the owner's trip check line (js/views/check.js, issue 86):
-  // board, check line and "This phone" are one piece of glass. The board keeps
-  // its foot while either line shows; with no board above, the first line
-  // showing has round top corners, the last one round bottom corners.
+  // Right after it, the tall foot "This phone" (js/views/ready.js, issue 84),
+  // only one and two days before while pictures are missing: the board gives
+  // it its face and the two are one piece of glass. Nothing else stands at the
+  // top of Days (version 50, 2A): the strip at the top says when this phone
+  // is not ready, and the trip check is in You.
   const board = mountBoard({ storage, onToggle: (on) => joinFoot(on) });
   function joinFoot(on = board.isShown()) {
-    if (!ready && !check) return;
-    // The line's place counts while it is being decided too (js/views/ready.js is-pending).
-    const readyOn = !!ready && !ready.el.hidden;
-    const checkOn = !!check && !check.el.hidden;
-    board.foot(on && (checkOn || readyOn));
-    if (ready) ready.el.classList.toggle("is-alone", !on && !checkOn);
-    if (check) {
-      check.el.classList.toggle("is-top", !on);
-      check.el.classList.toggle("is-last", !readyOn);
-    }
+    if (!ready) return;
+    const readyOn = !ready.el.hidden;
+    board.foot(on && readyOn);
   }
   root.replaceChildren(demo, bar, board.el, ...(ready ? [ready.el] : []), rail);
-  if (check) check.attach(root, ready ? ready.el : rail);
 
   let dates = []; // the dates of the drawn tickets, in order
   let states = []; // each one's dayState
@@ -347,7 +346,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   let steer = null; // where keepPlace is moving the view, until it stops
   let steerTimer = null;
   let recheck = false; // a move through the days: measure again once rows have slid
+  // Where a jump that names a day (or a reveal after it) last put the view;
+  // null once the reader has scrolled away from it. Only while the view
+  // still stands there may something arriving later (the slot, the strip)
+  // bring the next stop clear: the reader's place is theirs (v48).
+  let placedAt = null;
   function noteReader(i = cur) {
+    if (placedAt !== null && Math.abs(root.scrollTop - placedAt) > 1) placedAt = null;
     want = root.scrollTop;
     const m = most(i);
     atEnd = m > 0 && want >= m - 2;
@@ -397,6 +402,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       // Where the jump left the view is the reader's place on this day, even
       // when it did not have to move.
       noteReader();
+      placedAt = root.scrollTop;
     } else keepPlace(smooth);
   }
 
@@ -678,6 +684,18 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       if (r) onTicket(r.dataset.id, show);
       return;
     }
+    const slip = ev.target.closest(".r-bk");
+    if (slip) {
+      const r = slip.closest(".r[data-id]");
+      if (r) onBooking(r.dataset.id, slip);
+      return;
+    }
+    const tk0 = ev.target.closest(".r-tk0");
+    if (tk0) {
+      const r = tk0.closest(".r[data-id]");
+      if (r) onStop(r.dataset.id, { at: "ticket" });
+      return;
+    }
     const edit = ev.target.closest(".r-edit");
     if (edit) {
       const r = edit.closest(".r[data-id]");
@@ -760,7 +778,6 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   function wipe() {
     board.clear();
     if (ready) ready.update(true);
-    if (check) check.update();
     joinFoot();
     dates = [];
     states = [];
@@ -791,7 +808,6 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     const stampToday = showStamps(s);
     const ok = s.status === "ready" && s.trip && s.trip.start && list(s.days).length;
     if (ready) ready.update(true);
-    if (check) check.update();
     if (!ok) {
       board.update(null);
       joinFoot();
@@ -1005,15 +1021,28 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // The next ticket's slot comes up over the foot of the day (its tickets
   // arrive after the day is drawn): today's next stop is brought clear of it.
   const phoneEl = root.closest(".phone");
+  // The strip at the top coming (net-on: since version 50 it also says, on Days, that pictures
+  // are missing) pushes the day down by its height: the next stop is brought clear the same way,
+  // with or without the slot (with none, the tab bar can still cover its foot).
+  // Either only while the view stands where the app last put it, and no glide is under way:
+  // never once the reader has scrolled (a phone losing signal in a subway must not move them).
   if (phoneEl) {
     let slotWas = phoneEl.classList.contains("has-slot");
+    let netWas = phoneEl.classList.contains("net-on");
     new MutationObserver(() => {
       const on = phoneEl.classList.contains("has-slot");
-      if (on === slotWas) return;
+      const net = phoneEl.classList.contains("net-on");
+      const came = (on && !slotWas) || (net && !netWas);
       slotWas = on;
+      netWas = net;
+      if (!came) return;
       // Never under something standing over the day (any sheet, the stub, the register, the book).
       const covered = !!phoneEl.querySelector(".sheet.is-open") || /(^|\s)[a-z]+-open(\s|$)/.test(phoneEl.className);
-      if (on && root.classList.contains("is-active") && dates.length && settledOn === cur && !held() && !covered) revealNext();
+      const placed = steer === null && placedAt !== null && Math.abs(root.scrollTop - placedAt) <= 1;
+      if (placed && root.classList.contains("is-active") && dates.length && settledOn === cur && !held() && !covered) {
+        revealNext();
+        placedAt = root.scrollTop;
+      }
     }).observe(phoneEl, { attributes: true, attributeFilter: ["class"] });
   }
 
@@ -1021,8 +1050,6 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   store.subscribe(render);
   // What the line says changed (a picture kept, signal, a pass): the board may give or take back its face.
   if (ready) ready.subscribe(() => render(store.state));
-  // The trip check line comes or goes (a count, the day turning over): the block of lines is placed again.
-  if (check) check.subscribe(() => joinFoot());
   if (where) where.subscribe(() => render(store.state));
   // A picture reaching this phone turns its 券 box solid.
   if (tickets && tickets.subscribe) tickets.subscribe(() => render(store.state));

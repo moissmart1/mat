@@ -7,7 +7,7 @@ var TABS = {
   // tz: a day in its own time zone (blank: the trip's); kind: "eve" for the
   // evening before the first day. Both typed in the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind"],
-  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp"],
+  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"],
   Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room"],
   Expenses: ["id", "day", "title", "amount", "currency", "rate", "paid_by", "split", "split_mode", "split_vals", "note", "kind", "receipt", "added_by", "added_at", "deleted_at", "planner_id"],
   Settlements: ["id", "from", "to", "cad", "stamped_by", "stamped_at", "seed", "rot", "removed_at"],
@@ -20,7 +20,9 @@ var TABS = {
   // planner_id: the line of the planner's Tickets list a picture came from
   // ("T007:<print>"), set only by an add from the list (auto-add).
   // stay: the stay a picture is on (a booking), set instead of stop.
-  Tickets: ["id", "stop", "who", "seat", "page", "mime", "w", "h", "size", "chunks", "by", "at", "gone", "planner_id", "stay"],
+  // role: "" a ticket (every picture until version 50), "booking" a booking
+  // page (confirmation, itinerary, receipt); a stay's pictures are always "".
+  Tickets: ["id", "stop", "who", "seat", "page", "mime", "w", "h", "size", "chunks", "by", "at", "gone", "planner_id", "stay", "role"],
   TicketData: ["ticket", "n", "data"],
 };
 
@@ -374,10 +376,22 @@ function validateStop(input, dayDates) {
   if (!nameJp.ok) return nameJp;
   var addressJp = optText_(input.addressJp, 200, "Keep the address under 200 letters.");
   if (!addressJp.ok) return addressJp;
+  // A real ticket still to come (version 50): not a fact shown to staff.
+  var later = tkLaterOf_(input.tkLater);
+  if (later === null) return fail_("That ticket still to come didn’t come through properly.");
   return {
     ok: true,
-    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, nameJp: nameJp.value, addressJp: addressJp.value },
+    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later },
   };
+}
+
+// A stop's real ticket still to come: "" (none), "boarding" (a boarding pass
+// at check-in), "pickup" (collected there) or "later" (it has not come yet).
+// undefined and null are ""; anything else is null (refused).
+var TK_LATER_ = ["", "boarding", "pickup", "later"];
+function tkLaterOf_(v) {
+  if (v === undefined || v === null) return "";
+  return typeof v === "string" && TK_LATER_.indexOf(v) !== -1 ? v : null;
 }
 
 function validateStay(input) {
@@ -563,6 +577,8 @@ function stopFromRow(o) {
     tkSeat: cellText_(o.tk_seat),
     nameJp: cellText_(o.name_jp),
     addressJp: cellText_(o.address_jp),
+    // Typed in the Sheet too: trimmed and in any case, only the four values read; anything else is "".
+    tkLater: tkLaterOf_(cellText_(o.tk_later).trim().toLowerCase()) || "",
   };
 }
 
@@ -677,6 +693,7 @@ function stopToRow(s) {
   put_(o, "tk_seat", s.tkSeat);
   put_(o, "name_jp", s.nameJp);
   put_(o, "address_jp", s.addressJp);
+  put_(o, "tk_later", s.tkLater);
   return o;
 }
 
@@ -978,7 +995,7 @@ function expenseDiff_(before, after) {
   return "changed " + after.title + (changed.length ? ": " + changed.join(", ") : "");
 }
 
-var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"]];
+var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"]];
 
 function stopDiff_(before, after) {
   if (before.title !== after.title) return "renamed " + before.title + " to " + after.title;
@@ -1039,6 +1056,8 @@ function summarize(action, kind, before, after) {
     var whose = cellText_(tk.who) ? cellText_(tk.who) + "\u2019s ticket" : "a ticket";
     var on = cellText_(tk.stopTitle) || (cellText_(tk.stay) ? "a stay" : "a stop");
     if (action === "remove") return "removed " + whose + " from " + on;
+    // Marked a booking or a ticket (setTicketRole): the page and the stop, never the picture.
+    if (action === "edit") return (tk.role === "booking" ? "made a booking: " : "made a ticket: ") + "page " + (cellNum_(tk.page) || 1) + ", " + on;
     return "added " + whose + " to " + on;
   }
   // A "Before we go" item: its own text (cut) and names, never a planner value.
@@ -1651,7 +1670,21 @@ function validateTicket(input, peopleNames) {
   // from: the list line it came from (auto-add), or "" for a picture added by hand.
   var from = input.from === undefined || input.from === null ? "" : input.from;
   if (typeof from !== "string" || (from !== "" && !TICKET_FROM_RE_.test(from))) return fail_("That ticket’s line on the list didn’t come through properly.");
-  return { ok: true, value: { id: input.id, stop: onStop ? input.stop : "", stay: onStay ? input.stay : "", who: who, seat: seat.value, page: input.page, mime: input.mime, w: input.w, h: input.h, data: data, from: from } };
+  var role = ticketRole_(input.role);
+  if (role === null) return fail_(TICKET_ROLE_BAD_);
+  // A stay's pictures are its booking already: never marked.
+  if (onStay) role = "";
+  return { ok: true, value: { id: input.id, stop: onStop ? input.stop : "", stay: onStay ? input.stay : "", who: who, seat: seat.value, page: input.page, mime: input.mime, w: input.w, h: input.h, data: data, from: from, role: role } };
+}
+
+// A picture's kind: "" a ticket (the default, so nothing is ever demoted
+// unasked), "booking" a booking page. undefined, null and "" are a ticket;
+// anything else is null (refused).
+var TICKET_ROLES_ = ["", "booking"];
+var TICKET_ROLE_BAD_ = "That picture’s kind didn’t come through properly.";
+function ticketRole_(v) {
+  if (v === undefined || v === null) return "";
+  return typeof v === "string" && TICKET_ROLES_.indexOf(v) !== -1 ? v : null;
 }
 
 // A picture's tie to its line of the planner's Tickets list: letters, digits and ":" only, short.
@@ -1691,6 +1724,9 @@ function ticketFromRow(o) {
   if (cellText_(o.planner_id) !== "") t.from = cellText_(o.planner_id);
   // On a stay (its booking): only when the cell is filled, so a stop's picture reads as before.
   if (cellText_(o.stay) !== "") t.stay = cellText_(o.stay);
+  // A booking page (not a ticket): only when marked, so every other picture reads as before.
+  // Typed in the Sheet by hand: read trimmed and in any case ("Booking ", review M3).
+  if (cellText_(o.role).trim().toLowerCase() === "booking") t.role = "booking";
   return t;
 }
 
@@ -1807,9 +1843,10 @@ function deskFileFrom(answer, handle) {
 function ticketSnap_(t, stopTitle) {
   var snap = { id: t.id, stop: t.stop, who: t.who, seat: t.seat, page: t.page, mime: t.mime, w: t.w, h: t.h, size: t.size, chunks: t.chunks, by: t.by, at: t.at, gone: t.gone === true, stopTitle: cellText_(stopTitle) };
   if (t.stay) snap.stay = t.stay;
+  if (t.role === "booking") snap.role = "booking";
   return snap;
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_ };
+  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
 }

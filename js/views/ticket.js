@@ -56,11 +56,19 @@
 //   and that night's .tk-stay row when stay is set) whose rows are
 //   drawn as any stop's, judged by its own state and minutes; local: its zone
 //   is not the trip's (現地 on the right). No ＋ Add a stop for it.
-// - tix: { [stopId]: { kind, label, saved } } (js/tickets.js ticketMark) for
-//   the stops that have a ticket: the 券 box under the name (solid when every
-//   picture is on this phone, dashed when one still needs signal) and, when
-//   open, 切符 Show ticket (.r-tk) above the links. Absent, a stop reads
-//   exactly as it did. With whose ({ kind, seat, count }, js/tickets.js
+// - tix: { [stopId]: { kind, label, saved, bk } } (js/tickets.js ticketMark)
+//   for the stops that have a ticket or a booking. Ticket pictures: the 券 box
+//   under the name (solid when every picture is on this phone, dashed when one
+//   still needs signal) and, when open, 切符 Show ticket (.r-tk) above the
+//   links. A booking (bk: { n, saved, ref, name }, version 50, 1A): when open,
+//   the cream slip of the reservation pad (.r-bk, 控 and its number) after
+//   Show ticket; a booking alone (kind "bk") has 予 and "Booking · 2 pages"
+//   (or its number) in indigo under the name, and no Show ticket. A real
+//   ticket still to come (later: "boarding", "pickup", "later", while there
+//   is no ticket picture) has a dashed 券 and its words under the name, and
+//   when open a dashed empty place (.r-tk0) where Show ticket will stand,
+//   with a sentence, before the slip. Absent, a
+//   stop reads exactly as it did. With whose ({ kind, seat, count }, js/tickets.js
 //   whoseOf) the 券 line says whose it is (a seal and words: Yours, all of
 //   us, none for you yet) and so does Show ticket's right side; seal
 //   ({ name, url }) is your picture for your own code (url a blob: address).
@@ -179,8 +187,8 @@ function more(stop, tix) {
   if (go) inner.append(el("div", "r-go", go));
   const note = str(stop.note);
   if (note) inner.append(el("div", "r-note", note));
-  // 切符 Show ticket: a stub-shaped key (the Days view opens the stub).
-  if (tix) {
+  // 切符 Show ticket: a stub-shaped key (the Days view opens the stub), only for ticket pictures.
+  if (tix && tix.kind !== "bk") {
     const show = el("button", "r-tk");
     show.type = "button";
     const w = el("span");
@@ -188,6 +196,10 @@ function more(stop, tix) {
     show.append(w, el("i", "", showWords(tix)));
     inner.append(show);
   }
+  // A real ticket still to come: its empty place where Show ticket will stand, and a sentence.
+  if (tix && tix.later && LATER[tix.later]) inner.append(...laterPlace(tix.later));
+  // The booking's slip, after Show ticket (the Days view opens the booking sheet).
+  if (tix && tix.bk) inner.append(slip(tix.bk));
   // 行先 (#95): the stop's Japanese, printed for a taxi driver; the whole
   // block is the key to the driver's screen (the Days view sees to the tap).
   const dest = destination(stop);
@@ -250,18 +262,68 @@ function destination(stop) {
   return b;
 }
 
+const pagesWord = (n) => (n === 1 ? "1 page" : n + " pages");
+
+// The 予 line under a stop's name for a booking alone, in indigo: its pages
+// ("Booking · 2 pages", and "needs signal once" while one is not on this
+// phone), else its number ("Booking · TEST6K"), else "Booking".
+function bookingLine(bk) {
+  const fx = el("div", "r-fx tk-mark bk-mark");
+  fx.append(el("b", "", "予"), " ");
+  const words = bk.n ? "Booking · " + pagesWord(bk.n) + (bk.saved ? "" : " · needs signal once") : bk.ref ? "Booking · " + bk.ref : "Booking";
+  fx.append(el("span", "", words));
+  return fx;
+}
+
+// A real ticket still to come (version 50): the words for each kind.
+const LATER = {
+  boarding: { mark: "Boarding pass comes at check-in", jp: "搭乗券", en: "Boarding pass", aria: "Boarding pass, not issued yet. Add it", say: "It comes from the airline’s app when you check in. Add it here then, and this becomes Show ticket." },
+  pickup: { mark: "Ticket is collected there", jp: "引換", en: "Ticket to collect", aria: "Ticket to collect, not collected yet. Add it", say: "You collect it there, with the booking below." },
+  later: { mark: "Ticket still to come", jp: "切符", en: "Ticket", aria: "Ticket, not come yet. Add it", say: "It has not come yet. Add it here when it does, and this becomes Show ticket." },
+};
+
+// The dashed 券 line under a stop's name while its real ticket is still to come.
+function laterLine(later) {
+  const fx = el("div", "r-fx tk-mark");
+  fx.append(el("b", "is-dash", "券"), " ", el("span", "", LATER[later].mark));
+  return fx;
+}
+
+// Where Show ticket will stand: the dashed, empty place (the Days view opens Edit at the Ticket part).
+function laterPlace(later) {
+  const w = LATER[later];
+  const b = el("button", "r-tk0");
+  b.type = "button";
+  b.setAttribute("aria-label", w.aria);
+  const sp = el("span");
+  sp.append(el("b", "", w.jp), w.en);
+  b.append(sp, el("i", "", "Not yet"));
+  return [b, el("p", "r-tk0n", w.say)];
+}
+
+// The slip of the reservation pad on an open stop (the Days view opens the booking sheet).
+function slip(bk) {
+  const b = el("button", "r-bk");
+  b.type = "button";
+  const pages = bk.n ? pagesWord(bk.n) : "";
+  b.setAttribute("aria-label", "Booking" + (bk.ref ? ", reference " + bk.ref : bk.name ? ", under " + bk.name : "") + (pages ? ", " + pages : "") + ". Open");
+  const h = el("b", "r-bk-h", "控");
+  h.setAttribute("aria-hidden", "true");
+  const m = el("span", "r-bk-m");
+  m.append(el("small", "", "予約 Booking"), el("b", "", bk.ref || bk.name || "Confirmation"));
+  b.append(h, m, el("i", "", !bk.n ? "›" : !bk.saved ? "needs signal ›" : pages + " ›"));
+  return b;
+}
+
 // The 券 line under a stop's name: the box (dashed when a picture still
-// needs signal), then whose it is: your seal and seat, 全 and all of us, a
-// dashed seal and none for you yet, or reference only.
+// needs signal), then whose it is: your seal and seat, 全 and all of us, or a
+// dashed seal and none for you yet. A booking alone has its 予 line instead.
 function markLine(tix) {
+  if (tix.kind === "bk") return tix.later && LATER[tix.later] ? laterLine(tix.later) : bookingLine(tix.bk);
   const fx = el("div", "r-fx tk-mark");
   fx.append(el("b", tix.saved ? "" : "is-dash", "券"), " ");
   const w = tix.whose;
   const k = w ? w.kind : "";
-  if (tix.kind === "ref" || k === "ref") {
-    fx.append(el("span", "", "Reference only, no file"));
-    return fx;
-  }
   if (!w) {
     fx.append(el("span", "", tix.label + " · " + (tix.saved ? "on this phone" : "needs signal once")));
     return fx;
@@ -301,7 +363,7 @@ function markLine(tix) {
 // Show ticket's right side: Yours · 1 of 3, Not yours · 2 codes, else the label.
 function showWords(tix) {
   const w = tix.whose;
-  if (!w || tix.kind === "ref") return tix.label;
+  if (!w) return tix.label;
   if (w.kind === "mine") return w.count > 1 ? "Yours · 1 of " + w.count : "Yours";
   if (w.kind === "none") return "Not yours · " + tix.label;
   // Per-person codes with a page for everyone, none yours: the key says so as the 券 line does.

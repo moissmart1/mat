@@ -32,6 +32,19 @@ const SHOTS =
   process.env.MAT_SHOTS ||
   (fs.existsSync(MAC_TMP) ? path.join(MAC_TMP, "mat-shots", "failures") : path.join(require("os").tmpdir(), "mat-shots", "failures"));
 const CASE_TIMEOUT_MS = 30000;
+// Every case that fails and is queued for a second try is written here in
+// full (the message, its stack, the picture), so a failure that passes on the
+// retry is never known by its first line only (review I5, 2026-11-29).
+const FIRST_FAILURES = path.join(SHOTS, "first-failures.log");
+function firstFailure(base, c, error, shot) {
+  try {
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const when = new Date().toISOString();
+    fs.appendFileSync(FIRST_FAILURES, [when + " " + base + " > " + c.name, "  " + String(error && error.stack ? error.stack : error).replace(/\n/g, "\n  "), "  screenshot: " + (shot || "none"), ""].join("\n"));
+  } catch {
+    // nowhere to write it: the line on stdout stays
+  }
+}
 const CLOSE_TIMEOUT_MS = 8000;
 // How long a fresh browser may take to open the app once before its first case.
 const WARM_TIMEOUT_MS = 120000;
@@ -237,7 +250,8 @@ async function main() {
         for (const c of cases) {
           const { error, shot, stuck } = await runCase(browser, base, c);
           if (error && !retrying && !process.env.MAT_E2E_NO_RETRY) {
-            console.log("      (failed once: " + base + " > " + c.name + ": " + error.message.split("\n")[0] + "; queued for a second try)");
+            console.log("      (failed once: " + base + " > " + c.name + ": " + error.message.split("\n")[0] + "; queued for a second try; the whole message is in " + FIRST_FAILURES + ")");
+            firstFailure(base, c, error, shot);
             retries.push({ base, cases: [c] });
           } else if (error) {
             failed++;

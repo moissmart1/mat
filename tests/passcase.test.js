@@ -31,6 +31,9 @@ function full() {
       stop("f", "2026-12-13", "10:08"),
       stop("g", "2026-12-15", "", { tkRef: "TEST-1500" }),
       stop("gone", "2026-12-13", "11:00", { deleted: true, tkRef: "TEST-9" }),
+      // A booking is not a ticket (version 50): its pages alone, or a number alone.
+      stop("bk", "2026-12-12", "16:00"),
+      stop("num", "2026-12-12", "16:30", { tkRef: "TEST-1630" }),
     ],
     tickets: [
       pic("pa", "a"),
@@ -43,6 +46,11 @@ function full() {
       pic("pf", "f"),
       pic("pgone", "gone"),
       pic("old", "f", { gone: true }),
+      pic("py1", "y1"),
+      pic("pe", "e"),
+      pic("pg", "g"),
+      pic("pbk1", "bk", { role: "booking" }),
+      pic("pbk2", "bk", { role: "booking", page: 2 }),
     ],
   });
 }
@@ -65,7 +73,7 @@ test("the pockets: today after the window, later days soonest first, used most r
   assert.deepEqual(ids(c.today), ["d", "e"]);
   assert.deepEqual(ids(c.later), ["f", "g"]);
   assert.deepEqual(ids(c.used), ["b", "a", "y1"]);
-  assert.ok(![c.next, ...c.today, ...c.later, ...c.used].some((x) => x.id === "gone" || x.id === "plain"));
+  assert.ok(![c.next, ...c.today, ...c.later, ...c.used].some((x) => x.id === "gone" || x.id === "plain" || x.id === "bk" || x.id === "num"));
 });
 
 test("the counts: to come is every ticket not used, today left counts the window's when it is today's", () => {
@@ -81,13 +89,13 @@ test("the counts: to come is every ticket not used, today left counts the window
   assert.deepEqual(ids(eve.used), ["e", "d", "c", "b", "a", "y1"]);
 });
 
-test("the three kinds of status: pictures on this phone, pictures still to fetch, reference only", () => {
+test("the two kinds of status: pictures on this phone, pictures still to fetch", () => {
   const c = passCase(full(), NOON, { have });
   assert.deepEqual(c.next.status, { kind: "have", label: "3 codes", ref: "" });
   const d = c.today.find((x) => x.id === "d");
   assert.deepEqual(d.status, { kind: "needs", label: "1 code", ref: "" });
   const e = c.today.find((x) => x.id === "e");
-  assert.deepEqual(e.status, { kind: "ref", label: "Reference only", ref: "TEST-0412" });
+  assert.deepEqual(e.status, { kind: "needs", label: "1 code", ref: "" });
   assert.deepEqual(c.used.find((x) => x.id === "b").status, { kind: "have", label: "2 pages", ref: "" });
   // One of three still to fetch: the stop needs signal once.
   const part = passCase(full(), NOON, { have: (id) => id !== "pc3" && KEPT.has(id) });
@@ -106,24 +114,24 @@ test("a ticket's fields: time, title, detail, seat, the day's number and line, t
   // This phone's person's code first (Mo), as the stub opens on it.
   assert.equal(n.first, "pc2");
   assert.equal(c.today.find((x) => x.id === "d").first, null, "not on this phone: no picture");
-  assert.equal(c.today.find((x) => x.id === "e").first, null, "reference only: no picture");
+  assert.equal(c.today.find((x) => x.id === "e").first, null, "not on this phone either");
 });
 
-test("every ticket says whose it is (window, today, later, used): mine with my seat, all, none with the holders, ref", () => {
+test("every ticket says whose it is (window, today, later, used): mine with my seat, all, none with the holders", () => {
   const people = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
   const base = full();
   base.people = people;
   base.tickets = base.tickets.map((t) => (t.who ? { ...t, seat: t.who === "Mo" ? "Car 3 · 7B" : "" } : t));
-  // Mo: his own code on c, one code for all on a / d / f, pages on b, references on e, g and y1.
+  // Mo: his own code on c, one code for all on a / d / e / f / g / y1, pages on b.
   const c = passCase(base, NOON, { have });
   const all = [c.next, ...c.today, ...c.later, ...c.used];
   assert.ok(all.every((t) => t.whose && typeof t.whose.kind === "string"), "every ticket has whose");
   assert.deepEqual(c.next.whose, { kind: "mine", seat: "Car 3 · 7B", holders: ["Mo", "Ajen", "Trenton"], count: 3 });
   assert.deepEqual(c.today.find((x) => x.id === "d").whose, { kind: "all", seat: "", holders: [], count: 0 });
-  assert.deepEqual(c.today.find((x) => x.id === "e").whose, { kind: "ref", seat: "", holders: [], count: 0 });
+  assert.deepEqual(c.today.find((x) => x.id === "e").whose, { kind: "all", seat: "", holders: [], count: 0 });
   assert.equal(c.later.find((x) => x.id === "f").whose.kind, "all");
   assert.equal(c.used.find((x) => x.id === "b").whose.kind, "all", "pages are for all of us");
-  assert.equal(c.used.find((x) => x.id === "y1").whose.kind, "ref");
+  assert.equal(c.used.find((x) => x.id === "y1").whose.kind, "all");
   // Someone with no code of their own on c: none, and who has theirs.
   const zed = passCase({ ...base, me: "Zed", people: [...people, { name: "Zed" }] }, NOON, { have });
   assert.deepEqual(zed.next.whose, { kind: "none", seat: "", holders: ["Mo", "Ajen", "Trenton"], count: 3 });
@@ -184,6 +192,7 @@ test("the day-1 switch: off before the trip's first day in its own zone, on from
 test("an untimed stop today is never used before the day is over; it stands after the timed ones", () => {
   const s = full();
   s.stops.push(stop("h", "2026-12-12", "", { tkRef: "TEST-77" }));
+  s.tickets.push(pic("ph", "h"));
   const c = passCase(s, at("2026-12-12T23:00:00+09:00"), { have });
   assert.equal(c.next.id, "h");
   assert.equal(c.next.time, "");
@@ -193,10 +202,32 @@ test("an untimed stop today is never used before the day is over; it stands afte
 test("a blank or odd row from the Sheet does not break it", () => {
   const s = full();
   s.stops.push(null, { id: "", date: "2026-12-12" }, { id: "x" }, stop("odd", "2026-12-12", "25:99", { tkRef: "TEST-5" }));
-  s.tickets.push(null, { id: "nostop" });
+  s.tickets.push(null, { id: "nostop" }, pic("podd", "odd"));
   const c = passCase(s, NOON, { have });
   assert.equal(c.next.id, "c");
   assert.ok(c.today.some((x) => x.id === "odd"), "an odd time is treated as no time");
+});
+
+// ---------- a ticket or a booking (version 50, 1A) ----------
+
+test("a booking is not a ticket: a stop with only booking pages, or only a number, has no pocket, is never the window and is not counted; a stop with both is one ticket", () => {
+  const s = state({
+    stops: [stop("bk", "2026-12-12", "14:00"), stop("num", "2026-12-12", "15:00", { tkRef: "TEST-1500" }), stop("both", "2026-12-12", "16:00", { tkRef: "TEST-3001" })],
+    tickets: [pic("b1", "bk", { role: "booking" }), pic("n1", "both", { who: "Mo" }), pic("n2", "both", { role: "booking", page: 2 })],
+  });
+  const c = passCase(s, NOON, { have: () => true });
+  assert.equal(c.next.id, "both", "the window passes over the two bookings");
+  assert.deepEqual([c.toCome, c.todayLeft, c.today.length, c.later.length, c.used.length], [1, 1, 0, 0, 0], "the pill counts one");
+  assert.deepEqual(c.next.status, { kind: "have", label: "1 code", ref: "" }, "the booking page is not counted as a code");
+  assert.equal(c.next.first, "n1", "the first picture is the ticket, not the booking page");
+  // A real ticket still to come (a boarding pass at check-in) is not a ticket yet either.
+  const later = passCase(state({ stops: [stop("fl", "2026-12-12", "19:00", { tkLater: "boarding" })] }), NOON, { have: () => true });
+  assert.equal(later.empty, true, "nothing to show yet");
+  // Only bookings: nothing in the case.
+  const only = passCase(state({ stops: [stop("bk", "2026-12-12", "14:00"), stop("num", "2026-12-12", "15:00", { tkRef: "TEST-1500" })], tickets: [pic("b1", "bk", { role: "booking" })] }), NOON, { have: () => true });
+  assert.equal(only.empty, true);
+  assert.equal(only.next, null);
+  assert.equal(only.todayLeft, 0);
 });
 
 // ---------- the hook: tonight's stay, when it has a booking (S2 鍵札) ----------
@@ -236,9 +267,11 @@ test("the hook shows with no stop ticket at all, on the night and at 01:00 the m
 
 // ---- a day in its own zone and the eve (Dec 9, T1 現地時刻) ----
 import { dec9State, seedState, et } from "./fixtures/dec9.js";
+// The eve's train and the two flights with a ticket picture each (a number alone is a booking, not a ticket).
+const dec9 = (over = {}) => dec9State({ tickets: ["dec9stop0801", "dec9stop0902", "dec9stop0903"].map((id, i) => pic("d9t" + i, id)), ...over });
 
 test("Dec 9 in its own zone: a boarding pass is not Used at 10:01 Eastern (Japan's midnight has passed)", () => {
-  const c = passCase(dec9State(), et("2026-12-09T10:01"));
+  const c = passCase(dec9(), et("2026-12-09T10:01"));
   assert.equal(c.date, "2026-12-09");
   assert.equal(c.next.id, "dec9stop0902", "the first flight is still in the window");
   assert.deepEqual(ids(c.today), ["dec9stop0903"]);
@@ -246,24 +279,24 @@ test("Dec 9 in its own zone: a boarding pass is not Used at 10:01 Eastern (Japan
 });
 
 test("Dec 9 at 11:45 Eastern: the first flight is Used, the second in the window; at 12:50 both are Used", () => {
-  const c = passCase(dec9State(), et("2026-12-09T11:45"));
+  const c = passCase(dec9(), et("2026-12-09T11:45"));
   assert.equal(c.next.id, "dec9stop0903");
   assert.equal(c.next.lead, "In 35 min");
   assert.deepEqual(ids(c.used), ["dec9stop0902", "dec9stop0801"]);
-  const after = passCase(dec9State(), et("2026-12-09T12:50"));
+  const after = passCase(dec9(), et("2026-12-09T12:50"));
   assert.equal(after.date, "2026-12-10");
   assert.equal(after.next, null);
   assert.deepEqual(ids(after.used), ["dec9stop0903", "dec9stop0902", "dec9stop0801"]);
 });
 
 test("the eve's tickets stand by date, with no day number; on the eve the train is in the window", () => {
-  const c = passCase(dec9State(), et("2026-12-08T17:00"));
+  const c = passCase(dec9(), et("2026-12-08T17:00"));
   assert.equal(c.date, "2026-12-08");
   assert.equal(c.on, true);
   assert.deepEqual([c.next.id, c.next.day, c.next.lead], ["dec9stop0801", 0, "In 10 min"]);
   assert.deepEqual(ids(c.later), ["dec9stop0902", "dec9stop0903"]);
-  assert.equal(passCase(dec9State(), et("2026-12-09T07:00")).later.length, 0);
-  assert.equal(passCase(dec9State(), et("2026-12-09T07:00")).today[0].day, 1, "Dec 9 is Day 1");
+  assert.equal(passCase(dec9(), et("2026-12-09T07:00")).later.length, 0);
+  assert.equal(passCase(dec9(), et("2026-12-09T07:00")).today[0].day, 1, "Dec 9 is Day 1");
 });
 
 test("tripStarted from the eve when there is one, by the Days clock; else from the first day", () => {

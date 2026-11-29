@@ -1347,6 +1347,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const onStay = typeof t.stay === "string" && t.stay !== "";
     const meta = { id: t.id, stop: onStay ? "" : t.stop, who: t.who || "", seat: t.seat || "", page: t.page, mime: t.mime, w: t.w, h: t.h };
     if (onStay) meta.stay = t.stay;
+    // A booking page (version 50): marked so, through mat.queue and a reload; a stay's never.
+    if (t.role === "booking" && !onStay) meta.role = "booking";
     // From the planner's list (auto-add): the line it came from, so the backend never takes it twice.
     if (typeof t.from === "string" && t.from) meta.from = t.from;
     const chars = typeof t.data === "string" ? t.data.length : Number(size) || 0;
@@ -1499,10 +1501,12 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     return state.lastChange.token;
   }
 
-  // What an item looks like once `op` is undone.
+  // What an item looks like once `op` is undone. The keys the change added
+  // are put back too (pick gives undefined where before had none): a ticket
+  // has no role key, so "Made a booking" undone shows a ticket at once (review I2).
   function undoneView(op, cur) {
     if (!op.before) return { ...(cur || op.after), [FLAG[op.kind]]: true };
-    return { ...(cur || {}), ...op.before };
+    return { ...(cur || {}), ...(op.patch ? pick(op.before, op.patch) : {}), ...op.before };
   }
 
   // ---- undoing an add or a stamp ----
@@ -1666,7 +1670,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     return err && err.code === "bad_input" && typeof err.message === "string" && err.message ? err.message : UNDO_FAILED;
   }
 
-  const plainVal = (v) => JSON.stringify(typeof v === "string" ? v.trim() : v);
+  // An absent value is the empty one (a ticket has no role key: "Made a ticket" sends role "", review I6).
+  const plainVal = (v) => JSON.stringify(v === undefined || v === null ? "" : typeof v === "string" ? v.trim() : v);
   const sameAs = (item, fields) => Object.keys(fields).every((k) => plainVal(item[k]) === plainVal(fields[k]));
 
   // Undo of an unsure write (runs on the item's chain). With `load`, first
@@ -2130,6 +2135,10 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile,
     // opts as for change(): bulk add's list mode waits on each (quiet, onUnsure).
     removeTicket: (id, opts) => takeBackLive("ticket", id) || change("ticket", id, "remove", "removeTicket", { gone: true }, opts || {}),
+    // A picture on a stop marked a booking page ("booking") or a ticket (""):
+    // shown at once, sent as setTicketRole, an edit with its Undo on the bar.
+    // Not while the picture's own add is still waiting: the backend does not have it yet (review M1).
+    setTicketRole: (id, role) => (ops.some((o) => o.kind === "ticket" && o.id === id && isLiveAdd(o)) ? null : change("ticket", id, "edit", "setTicketRole", { role: role === "booking" ? "booking" : "" }, { args: { id, role: role === "booking" ? "booking" : "" } })),
     addExpense,
     updateExpense: (id, patch) => change("expense", id, "edit", "updateExpense", patch),
     deleteExpense: (id) => takeBackLive("expense", id) || change("expense", id, "delete", "deleteExpense", { deleted: true }),

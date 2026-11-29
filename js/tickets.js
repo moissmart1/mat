@@ -680,8 +680,14 @@ export const isFetching = (store) => running.has(store);
 
 // ---------- what a stop's tickets are ----------
 
+// A booking page (a confirmation, an itinerary, a receipt: version 50, 1A),
+// not a ticket: only when marked, and never a stay's picture (that is its
+// booking already). Everything else is a ticket.
+export const isBooking = (t) => !!t && t.role === "booking" && !t.stay;
+
+// The stop's tickets (its live pictures that are not booking pages).
 export function ticketKinds(list) {
-  const mine = (Array.isArray(list) ? list : []).filter(live);
+  const mine = (Array.isArray(list) ? list : []).filter((t) => live(t) && !isBooking(t));
   if (!mine.length) return { kind: null, list: mine };
   const people = new Set(mine.filter((t) => t.who).map((t) => t.who));
   if (people.size) return { kind: "pp", label: people.size === 1 ? "1 code" : people.size + " codes", list: mine };
@@ -695,9 +701,10 @@ export const hasFacts = (stop) => !!stop && ["tkRef", "tkName", "tkPeople", "tkS
 // stop has no ticket at all, else { kind, seat, holders, count }.
 // - kind: "mine" (a per-person code of mine), "all" (one code, pages, or a
 //   per-person stop's picture for everyone when none is mine), "none" (per-
-//   person codes, none mine, none for everyone), "ref" (the facts alone).
-// - seat: mine, my first picture's seat by page, else the stop's; all and
-//   ref, the stop's; none, "".
+//   person codes, none mine, none for everyone). Ticket pictures only: a stop
+//   with none (a booking, or the facts alone) is null.
+// - seat: mine, my first picture's seat by page, else the stop's; all, the
+//   stop's; none, "".
 // - holders: the names that have their own code, in trip order (people, the
 //   state's names in order; a name not among them after, by name); count:
 //   how many. me "" (nobody chosen) is nobody's. Names match as the backend
@@ -712,7 +719,8 @@ export function whoseOf(stop, pics, me, people = []) {
   if (!stop) return null;
   const tkSeat = typeof stop.tkSeat === "string" ? stop.tkSeat.trim() : "";
   const k = ticketKinds((Array.isArray(pics) ? pics : []).filter((t) => t && t.stop === stop.id));
-  if (!k.kind) return hasFacts(stop) ? { kind: "ref", seat: tkSeat, holders: [], count: 0 } : null;
+  // No ticket picture (a booking, or the facts alone): nothing is whose.
+  if (!k.kind) return null;
   const names = Array.isArray(people) ? people : [];
   const rank = (n) => {
     const i = names.findIndex((x) => sameName(x, n));
@@ -732,12 +740,42 @@ export function whoseOf(stop, pics, me, people = []) {
   return out("none", "");
 }
 
-// The 券 mark for a stop: null (no ticket at all), or { kind, label, saved }.
+// A stop's booking (the slip, 予約票): null, or { n, saved, ref, name }: n
+// its live booking pages, saved when every one is on this phone, ref and name
+// the stop's tkRef and tkName. There is one when the stop has a booking page,
+// or no ticket picture and some facts (a number alone is a booking). A stop
+// with ticket pictures and facts but no booking page has none: its facts are
+// on the stub already.
+export function bookingOf(stop, tickets, have) {
+  if (!stop) return null;
+  const pics = (Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.stop === stop.id);
+  const pages = pics.filter(isBooking);
+  if (!pages.length && (pics.some((t) => !isBooking(t)) || !hasFacts(stop))) return null;
+  const s = (v) => (typeof v === "string" ? v.trim() : "");
+  return { n: pages.length, saved: pages.every((t) => have(t.id)), ref: s(stop.tkRef), name: s(stop.tkName) };
+}
+
+// A real ticket still to come (version 50): the stop's tkLater when it is one
+// of the three, else "".
+const LATER = ["boarding", "pickup", "later"];
+const laterOf = (stop) => (stop && LATER.includes(stop.tkLater) ? stop.tkLater : "");
+
+// The 券 mark for a stop: null (no ticket, no booking, nothing to come), or
+// { kind, label, saved, bk, later }: kind "pp", "one" or "pages" for its
+// ticket pictures (bk its booking too, or null; later ""); "bk" for a booking
+// alone (label "1 page", "N pages", or "" with no page; saved its pages'), or
+// for a real ticket still to come alone (bk null). later: "boarding",
+// "pickup" or "later" while the stop has no ticket picture (ignored, never
+// cleared, once one is added), else "".
 export function ticketMark(stop, tickets, have) {
   if (!stop) return null;
-  const k = ticketKinds((Array.isArray(tickets) ? tickets : []).filter((t) => t && t.stop === stop.id));
-  if (!k.kind) return hasFacts(stop) ? { kind: "ref", label: "Reference", saved: true } : null;
-  return { kind: k.kind, label: k.label, saved: k.list.every((t) => have(t.id)) };
+  const pics = (Array.isArray(tickets) ? tickets : []).filter((t) => t && t.stop === stop.id);
+  const k = ticketKinds(pics);
+  const bk = bookingOf(stop, pics, have);
+  if (k.kind) return { kind: k.kind, label: k.label, saved: k.list.every((t) => have(t.id)), bk, later: "" };
+  const later = laterOf(stop);
+  if (bk || later) return { kind: "bk", label: bk && bk.n ? (bk.n === 1 ? "1 page" : bk.n + " pages") : "", saved: bk ? bk.saved : true, bk, later };
+  return null;
 }
 
 // ---------- a stay's booking (S2 鍵札) ----------

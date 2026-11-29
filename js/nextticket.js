@@ -6,7 +6,7 @@
 // The ticket is yours (fix round, the coordinator's rule after Mo's "Ajen
 // should never be lost"): the first ticket not yet used, in the pass case's
 // order (js/passcase.js), where you have a code of your own, or there is one
-// for all of us, or it is a booking reference. A stop before it where others
+// for all of us (a booking is never a ticket: version 50). A stop before it where others
 // have codes and you have none is said in one line in place of the label
 // ("No code for you at Shibuya Sky · Sat"), so you find out before the gate.
 // With no such ticket of yours at all, the slot holds the next ticket as the
@@ -31,7 +31,7 @@
 //   weekday and day of the month as the pockets print it ("Mon 14"), or
 //   today its time ("14:00", "today" with none).
 // - lineWhose: while warned, whose your ticket is in words ("Yours", "All of
-//   us", "Reference"), and line then starts with it ("Yours · Tue Dec 15 ·
+//   us"), and line then starts with it ("Yours · Tue Dec 15 ·
 //   18:00"), since the warning stands in the label's place; else "".
 // - aria: the button's label, whose in words, then the warning.
 // - colour, ink: the day's line colour and the ink on it (the band).
@@ -44,18 +44,16 @@ import { tidyLine } from "./board.js";
 export const LABELS = {
   mine: { jp: "あなたの切符", en: "Your next ticket" },
   all: { jp: "全員", en: "Next ticket · all of us" },
-  ref: { jp: "番号のみ", en: "Next ticket · reference only" },
   none: { jp: "つぎの切符", en: "Next ticket" },
 };
 const ARIA = {
   mine: "Show your ticket: ",
   all: "Show the ticket for all of us: ",
-  ref: "Show the booking reference: ",
   none: "Show ticket: ",
 };
 export const NONE_YET = "none for you yet";
 // Whose the ticket is, in words, at the start of the second line while a warning has the label's place.
-const WHOSE_WORD = { mine: "Yours", all: "All of us", ref: "Reference" };
+const WHOSE_WORD = { mine: "Yours", all: "All of us" };
 
 const join = (parts, by) => parts.filter(Boolean).join(by);
 
@@ -79,7 +77,7 @@ export function slotModel(s, nowMs, { have = () => false, here = null } = {}) {
       lead = raw ? tidyLine(raw) : null;
     }
   }
-  const whose = t.whose || { kind: t.status.kind === "ref" ? "ref" : "all", seat: t.seat, holders: [], count: 0 };
+  const whose = t.whose || { kind: "all", seat: t.seat, holders: [], count: 0 };
   const kind = LABELS[whose.kind] ? whose.kind : "all";
   const today = t.date === c.date;
   const title = t.title || "Ticket";

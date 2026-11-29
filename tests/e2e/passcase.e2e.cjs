@@ -15,12 +15,12 @@ const { png } = require("./pictures.cjs");
 // Pictures of the case are taken only when MAT_TAB_SHOTS names an output folder.
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
 const KEY = "test-key";
-const SENSO = "planstop1101"; // Dec 11, 10:00: reference only (used)
+const SENSO = "planstop1101"; // Dec 11, 10:00: a number alone, a booking (never in the case)
 const MEIJI = "planstop1201"; // 09:00: one code (used)
 const LUNCH = "planstop1202"; // 12:30: a PDF's two pages (used)
 const SKY = "planstop1203"; // 14:00, 30 min to get there: three per-person codes (the window)
 const TEA = "planstop1206"; // 17:00: one code this phone cannot fetch (needs signal once)
-const DINNER = "planstop1204"; // 19:00: reference only
+const DINNER = "planstop1204"; // 19:00: a number alone, a booking (never in the case)
 const EXPRESS = "planstop1301"; // Dec 13, 10:08: one code (later days)
 
 const PLANNER_ID = "fakePlannerSheet_passcase";
@@ -173,12 +173,13 @@ cases.push({
     await ready(page);
     await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
     await until(() => visible(page, "#ticketsN"), "the badge shows");
-    assert.equal(await text(page, "#ticketsN"), "3");
-    assert.equal(await page.evaluate(() => document.getElementById("ticketsBtn").getAttribute("aria-label")), "Tickets, 3 still to come today");
+    // Sky and the tea ceremony; dinner is a booking (a number alone), not counted.
+    assert.equal(await text(page, "#ticketsN"), "2");
+    assert.equal(await page.evaluate(() => document.getElementById("ticketsBtn").getAttribute("aria-label")), "Tickets, 2 still to come today");
     await goTickets(page);
     await expectText(page, "#pcTitle", "Tickets Sat Dec 12 · today");
-    await expectText(page, ".pc-come", "4 to come");
-    await expectText(page, ".pc-case > .pc-foil", "次 Next本日 Today · 3 left");
+    await expectText(page, ".pc-come", "3 to come");
+    await expectText(page, ".pc-case > .pc-foil", "次 Next本日 Today · 2 left");
     await expectText(page, "#pcWin .pc-tk .pc-title", "Shibuya Sky");
     await expectText(page, "#pcWin .pc-kind", "切符Ticket14:00");
     await expectText(page, "#pcWin .pc-lv", "こんどLeave by 13:30 · in 10 min");
@@ -210,25 +211,24 @@ cases.push({
 });
 
 cases.push({
-  name: "the pockets: today, later days, the back pocket; a slot opens its stub; the three kinds of status",
+  name: "the pockets: today, later days, the back pocket; a slot opens its stub; the two kinds of status; a booking is in no pocket",
   async run({ page }) {
     await ready(page);
     await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
     await goTickets(page);
     const pockets = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".pc-slots")].map((p) => [p.dataset.pocket, [...p.querySelectorAll(".pc-pk")].map((b) => b.dataset.id)])));
-    assert.deepEqual(pockets, { today: ["planstop1206", "planstop1204"], later: ["planstop1301"], used: ["planstop1202", "planstop1201", "planstop1101"] });
+    // A number alone (dinner, Senso-ji) is a booking, not a ticket (version 50): in no pocket, not counted.
+    assert.deepEqual(pockets, { today: ["planstop1206"], later: ["planstop1301"], used: ["planstop1202", "planstop1201"] });
     const foils = await page.evaluate(() => [...document.querySelectorAll(".pc-case > .pc-foil")].map((f) => f.textContent));
-    assert.deepEqual(foils, ["次 Next本日 Today · 3 left", "明日から Later days1 in this pocket", "使用済 Used, in the back pocket3"]);
+    assert.deepEqual(foils, ["次 Next本日 Today · 2 left", "明日から Later days1 in this pocket", "使用済 Used, in the back pocket2"]);
+    await expectText(page, "#ticketsN", "2");
     // Pictures this phone cannot fetch: the dashed outline, needs signal once.
     const slot = (id) => '.pc-pk[data-id="' + id + '"]';
     await until(() => page.evaluate((s) => document.querySelector(s).classList.contains("is-needs"), slot(TEA)), "the tea ceremony needs signal");
     await expectText(page, slot(TEA) + " .pc-st", "券1 code · needs signal once");
     assert.equal(await page.evaluate((s) => getComputedStyle(document.querySelector(s + " .pc-kb")).borderTopStyle, slot(TEA)), "dashed");
     assert.equal(await page.evaluate((s) => getComputedStyle(document.querySelector(s)).borderTopStyle, slot(TEA)), "dashed", "a dashed outline of a ticket");
-    // Reference only: a cream slip, the number where a code would be.
-    await expectText(page, slot(DINNER) + " .pc-st", "番号のみ Reference only");
-    await expectText(page, slot(DINNER) + " .pc-refno", "TEST-0412予約番号");
-    assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-ref"), slot(DINNER)), true);
+    assert.equal(await page.evaluate((s) => !!document.querySelector(s), slot(DINNER)), false, "a booking has no slot");
     // On this phone.
     await expectText(page, slot(EXPRESS) + " .pc-st", "券1 code · on this phone");
     // A later day's date under the time; at the right, whose it is.
@@ -242,10 +242,9 @@ cases.push({
     }, slot(MEIJI));
     assert.deepEqual(used, { line: "line-through", op: "0.55" });
     // Names that read sensibly.
-    assert.equal(await page.evaluate((s) => document.querySelector(s).getAttribute("aria-label"), slot(DINNER)), "Show ticket: Dinner, 19:00, reference only, TEST-0412");
     assert.equal(await page.evaluate((s) => document.querySelector(s).getAttribute("aria-label"), slot(MEIJI)), "Used: Meiji Shrine, 09:00, 1 code, on this phone, one code for all of us");
     // Every slot opens its own stub.
-    for (const [id, title] of [[DINNER, "Dinner"], [EXPRESS, "Limited express to Nara"], [MEIJI, "Meiji Shrine"], [TEA, "Tea ceremony"]]) {
+    for (const [id, title] of [[EXPRESS, "Limited express to Nara"], [MEIJI, "Meiji Shrine"], [TEA, "Tea ceremony"]]) {
       await page.click(slot(id));
       await stubUp(page);
       assert.equal(await stubTitle(page), title);
@@ -253,12 +252,6 @@ cases.push({
       await closeStub(page);
       assert.equal(await page.evaluate(() => document.activeElement.dataset.id), id, "focus back on the slot");
     }
-    // The reference-only stub is the reference, large.
-    await page.click(slot(DINNER));
-    await stubUp(page);
-    await expectText(page, "#tix .ref-big b", "TEST-0412");
-    await torn(page);
-    await closeStub(page);
   },
 });
 

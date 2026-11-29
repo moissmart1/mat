@@ -2,7 +2,8 @@
 // The stop sheet: adding a stop to a day, or changing or removing one. Opened
 // from a ticket's ＋ Add a stop row or an open stop's Edit button.
 //
-// mountStopSheet(root, store) -> { add(date), edit(id), close(restoreFocus), isOpen() }
+// mountStopSheet(root, store) -> { add(date), edit(id, { at }), close(restoreFocus), isOpen() }
+// edit(id, { at: "ticket" }): scrolled to the Ticket part (a ticket still to come was tapped).
 // root is the phone. The fields are filled once, when the sheet opens; a
 // sync or another phone's change never rewrites them while it is open, so
 // nothing half-typed is lost. Save sends the stop (store.addStop), or only
@@ -534,7 +535,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     return true;
   }
 
-  function edit(id) {
+  function edit(id, { at = "" } = {}) {
     if (phase) return false;
     stopId = id;
     const stop = current();
@@ -546,6 +547,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     date = stop.date;
     fill(stop);
     show("Change a stop", stop.date, "Save");
+    if (at === "ticket" && withTix) sheet.scrollTop = Math.max(0, tixBox.offsetTop - 8);
     return true;
   }
 
