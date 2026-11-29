@@ -586,9 +586,12 @@ cases.push({
   },
 });
 
-// The owner's and the shared link's notes, each a case of its own: three phones
-// opened one after another in one case could run past its 30 seconds when two
-// browsers share the machine (it timed out once, 2026-11-28, run 4 of the booking build).
+// The owner's and the shared link's notes, in a case of their own: fewer phones
+// per case. The friend's case timed out once (2026-11-28, run 4 of the booking
+// build) and passed on the retry; the cause was not proven (each phone opens in
+// about a second, so slowness alone does not explain 30 s: something waited).
+// open() now names the step that runs out (tests/e2e/helpers.cjs) and the
+// runner keeps the whole first failure (first-failures.log).
 cases.push({
   name: "the owner's This phone sheet says it the other way; the shared link's says nothing and has no roll call",
   async run(ctx) {

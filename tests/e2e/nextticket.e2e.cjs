@@ -158,11 +158,12 @@ async function slotBackend(page, { nowMs = NOON12, photos = null, only = null } 
   return backend;
 }
 
-// Opens Ajen's phone on Days and waits for the tickets to draw.
+// Opens Ajen's phone on Days and waits for the tickets to draw (15 s: the
+// first page of a brand-new browser context, on a busy machine).
 async function ready(page, opts = {}) {
   const backend = opts.backend || (await slotBackend(page, opts));
   await open(page, { backend, nowMs: opts.nowMs || NOON12, tab: opts.tab === undefined ? "days" : opts.tab, own: "Ajen" });
-  await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+  await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw", 15000);
   return backend;
 }
 const kept = (page, ids) => until(() => page.evaluate((ids) => ids.every((id) => document.querySelector('#rail .r[data-id="' + id + '"] .tk-mark b:not(.is-dash)')), ids), "the pictures reach this phone", 10000);
@@ -444,22 +445,35 @@ cases.push({
 });
 
 cases.push({
-  name: "no seat and no time: the line ends at the time, or is the date alone; today with no time: Today",
-  async run({ page, newPhone }) {
+  name: "no seat: the line ends at the time",
+  async run({ page }) {
     await ready(page, { nowMs: BEFORE, only: [MEIJI] });
-    await waitSlot(page);
+    // Waited on what is asserted, not on the slot showing (review I5).
+    await until(async () => (await slotShown(page)) && (await slot(page)).title === "Meiji Shrine", "the slot holds Meiji Shrine");
     const s = await slot(page);
     assert.deepEqual([s.title, s.line, s.aria], ["Meiji Shrine", "Sat Dec 12 · 09:00", "Show your ticket: Meiji Shrine, Sat Dec 12 09:00"]);
-    // The gloves: no time; one code for all of us, before the trip and on the day.
-    const other = await newPhone();
-    await ready(other, { nowMs: BEFORE, only: [GLOVES] });
-    await waitSlot(other);
-    const g = await slot(other);
+  },
+});
+
+// The three phones of one case are three cases now, one phone each (review I5:
+// it failed once, 2026-11-28, with its message lost; not reproduced since).
+cases.push({
+  name: "no time, before the trip: the line is the date alone",
+  async run({ page }) {
+    // The gloves: no time; one code for all of us.
+    await ready(page, { nowMs: BEFORE, only: [GLOVES] });
+    await until(async () => (await slotShown(page)) && (await slot(page)).title === "Buy gloves", "the slot holds the gloves");
+    const g = await slot(page);
     assert.deepEqual([g.title, g.line, g.aria], ["Buy gloves", "Sat Dec 12", "Show the ticket for all of us: Buy gloves, Sat Dec 12"]);
-    const day = await newPhone();
-    await ready(day, { nowMs: at("2026-12-12T10:00:00"), only: [GLOVES] });
-    await waitSlot(day);
-    const t = await slot(day);
+  },
+});
+
+cases.push({
+  name: "no time, on the day: Today",
+  async run({ page }) {
+    await ready(page, { nowMs: at("2026-12-12T10:00:00"), only: [GLOVES] });
+    await until(async () => (await slotShown(page)) && (await slot(page)).line === "Today", "the slot says Today");
+    const t = await slot(page);
     assert.deepEqual([t.title, t.tag, t.line, t.aria], ["Buy gloves", "こんど", "Today", "Show the ticket for all of us: Buy gloves, today"]);
   },
 });
@@ -832,8 +846,8 @@ cases.push({
 });
 
 cases.push({
-  name: "the window's holder line for all of us and for none for you yet; a person with no picture shows initials",
-  async run({ page, newPhone }) {
+  name: "the window's holder line for all of us",
+  async run({ page }) {
     // 15:00: the tea ceremony, one code for all of us.
     await ready(page, { nowMs: at("2026-12-12T15:00:00") });
     await kept(page, ALL_KEPT);
@@ -841,8 +855,14 @@ cases.push({
     await expectText(page, "#pcWin .wh-name", "全ALL OF US");
     await expectText(page, "#pcShow", "切符Show ticketAll of us");
     assert.equal(await attr(page, "#pcShow", "aria-label"), "Show ticket: Tea ceremony, one code for all of us");
+  },
+});
+
+cases.push({
+  name: "the window's holder line for none for you yet; a person with no picture shows initials",
+  async run({ page }) {
     // Dec 13, 12:00: the lift pass, only Mo and Trenton have codes; Trenton has no picture.
-    const other = await newPhone();
+    const other = page;
     const faces3 = await faces(other);
     await ready(other, { nowMs: at("2026-12-13T12:00:00"), photos: { Mo: faces3.Mo, Ajen: faces3.Ajen } });
     await kept(other, [SNOW]);

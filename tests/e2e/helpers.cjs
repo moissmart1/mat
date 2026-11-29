@@ -136,10 +136,24 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1",
   // to the past". The margin makes the order impossible to reverse.
   await page.clock.install({ time: nowMs - 60000 });
   await page.clock.pauseAt(nowMs);
-  await page.goto(ORIGIN + "/" + hash);
+  // Each step has a limit of its own and says which one ran out (review I5,
+  // 2026-11-29): a load that hangs would otherwise end as the case's own
+  // 30-second time-out, with nothing to say where it stopped.
+  try {
+    await page.goto(ORIGIN + "/" + hash, { timeout: GOTO_MS });
+  } catch (e) {
+    throw new Error("the app did not load within " + GOTO_MS / 1000 + " s: " + e.message.split("\n")[0]);
+  }
   // Initial geometry is measured with the faces the page has requested.
-  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await stepLimit(page.evaluate(() => document.fonts.ready.then(() => true)), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s");
   return be;
+}
+const GOTO_MS = 15000;
+const FONTS_MS = 10000;
+// A promise, or an error naming the step once ms have passed (Node's own timer, whatever the page's clock does).
+function stepLimit(promise, ms, message) {
+  let t;
+  return Promise.race([promise, new Promise((_, reject) => (t = setTimeout(() => reject(new Error(message)), ms)))]).finally(() => clearTimeout(t));
 }
 
 let seedCount = 0;
