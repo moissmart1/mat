@@ -1,4 +1,4 @@
-// A picture is a ticket or a booking (version 49, 1A, Mo's pick on
+// A picture is a ticket or a booking (version 50, 1A, Mo's pick on
 // 2026-11-28). A ticket is torn off as before (切符 Show ticket); a booking is
 // the cream slip of the reservation pad on an open stop (.r-bk, 控 and its
 // number) that opens a sheet of the pad (#bks), never a stub. A stop with only
@@ -234,8 +234,18 @@ cases.push({
     await page.click("#tix .zoom-x");
     await until(() => page.evaluate(() => document.getElementById("tix").hidden), "Back puts it back");
     assert.equal(await page.evaluate(() => document.getElementById("bks").classList.contains("is-open")), true);
-    // The scrim closes the sheet.
-    await page.mouse.click(200, 40);
+    // A page enlarged alone goes when its picture is removed (review M6).
+    backend.failWith = null;
+    await page.evaluate(() => globalThis.__matTest.store.checkRev().catch(() => {}));
+    await until(() => page.evaluate(() => globalThis.__matTest.store.state.online !== false), "signal is back");
+    await page.click("#bks .bks-pages .can-zoom >> nth=0");
+    await until(() => page.evaluate(() => !document.getElementById("tix").hidden), "enlarged");
+    const first = await page.evaluate(() => document.querySelectorAll("#bks .bks-pages .can-zoom")[0].dataset.id);
+    await page.evaluate((id) => globalThis.__matTest.store.removeTicket(id), first);
+    await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the enlarged page goes with its picture");
+    // The scrim closes the sheet (tapped between the undo bar, now at the top, and the sheet).
+    const y = await page.evaluate(() => (document.getElementById("ubar").getBoundingClientRect().bottom + document.getElementById("bks").getBoundingClientRect().top) / 2);
+    await page.mouse.click(200, y);
     await sheetDown(page);
   },
 });

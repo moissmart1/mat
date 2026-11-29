@@ -151,7 +151,7 @@
 .tkp .file-for button .mini.has-pic{border-color:var(--print)}
 .tkp .file-for button.is-on .mini.has-pic{border-color:#fff}
 .tkp .file-seat{grid-column:2 / span 2;grid-row:3}
-/* 切符 Ticket or 予約 Booking (version 49): the For row's pills a second time, under For on a
+/* 切符 Ticket or 予約 Booking (version 50): the For row's pills a second time, under For on a
    picked file (the seat after it), under the name on a picture already on the stop. */
 .tkp .file-role,.tkp .file-role ~ .file-seat{grid-row:auto}
 /* On a picture already on the stop: a row of its own under the name and Remove, full width, so the
@@ -258,7 +258,7 @@
   #tix{left:0;right:calc(50% + var(--rail) / 2)}
 }
 
-/* ---------- a booking (version 49, 1A: the booking is a slip of the reservation pad) ---------- */
+/* ---------- a booking (version 50, 1A: the booking is a slip of the reservation pad) ---------- */
 /* Copied from the mock-up's options-css, block 1A (2026-11-28-mat-booking-and-calm-head-mockup.html). */
 /* On a closed stop: 予 in a thin indigo box, the words in indigo. */
 .r-fx.bk-mark{color:var(--ai);font-weight:700}

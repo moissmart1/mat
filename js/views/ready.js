@@ -11,7 +11,7 @@
 //   before, while pictures are missing with signal: the board gives its face
 //   to it (model().big), and under the glass are the sentence (a button, it
 //   opens the sheet) and a paper key 取込 (onFetch). Otherwise there is no
-//   line on Days at all (version 49, 2A): when this phone is not ready the
+//   line on Days at all (version 50, 2A): when this phone is not ready the
 //   strip at the top says so (js/views/net.js, model().strip), on every tab.
 // - update(quiet): read everything again and redraw; listeners hear of it when
 //   what is said changed (unless quiet: Days' own redraw asks that way).

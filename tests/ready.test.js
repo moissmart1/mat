@@ -168,7 +168,7 @@ test("the strip: green with no signal when ready, the red sentence when missing,
   assert.equal(strip(DAY12, { online: false }, { shell: false }), null, "setup: the strip as today");
 });
 
-// Version 49 (2A): nothing at the top of Days unless something is wrong; the strip says it, on every tab.
+// Version 50 (2A): nothing at the top of Days unless something is wrong; the strip says it, on every tab.
 test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only when I open one, setup, ready, three days out", () => {
   const three = lacking("s1", "s2", "s3");
   const m = (now, s, e) => phoneReady(state(s), now, env(e));

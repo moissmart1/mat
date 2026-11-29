@@ -21,7 +21,7 @@
 //   one"; or this phone cannot keep anything (nokeep) from two days before:
 //   the amber line (is-led is-amber), its words a button that opens the
 //   sheet, its key beside it (nokeep has none). On every screen, Days too:
-//   Days has no line of its own (version 49, 2A), so this follows the
+//   Days has no line of its own (version 50, 2A), so this follows the
 //   model's strip alone.
 // The unsent count and the queue warning are added as before.
 

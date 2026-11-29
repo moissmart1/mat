@@ -20,7 +20,7 @@
 //   "Mo’s code, not yours" in vermilion. The seals under the code are all in
 //   colour, the one in view ringed in vermilion;
 // - one code for everyone; a PDF's pages one under another (tap to enlarge).
-// Ticket pictures only (version 49, 1A): a stop's booking pages, and a stop
+// Ticket pictures only (version 50, 1A): a stop's booking pages, and a stop
 // with no ticket picture, are the booking sheet's (js/views/bookingsheet.js).
 // A picture not on this phone yet is fetched now when there is signal
 // ("Saving to this phone"), else it says it needs signal once. Every name,
@@ -90,13 +90,14 @@ function deskLines(stay, today) {
 }
 
 // A picture's place while it is not on this phone: saving now (with signal),
-// or it needs signal once.
-export function missNode(saving) {
+// or it needs signal once. until: what to show meanwhile, said after it ("" for nothing).
+export const UNTIL_BELOW = " Until then, show the booking ref below; staff can find it.";
+export function missNode(saving, until = UNTIL_BELOW) {
   const m = el("div", "miss");
   if (saving) {
     m.append("Saving to this phone", el("div", "bar-p"), el("span", "", "Once, then it works with no signal."));
   } else {
-    m.append("The picture is not on this phone yet.", el("span", "", "It saves the first time this phone opens MAT with signal. Until then, show the booking ref below; staff can find it."));
+    m.append("The picture is not on this phone yet.", el("span", "", "It saves the first time this phone opens MAT with signal." + until));
   }
   return m;
 }
@@ -690,7 +691,13 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     if (mode === "page" || !zoomOut()) close();
   });
   const again = () => {
-    if (isOpen() && mode !== "page" && signature() !== sig) paint(true);
+    if (!isOpen()) return;
+    // A page enlarged alone: it goes when its picture is removed (on another phone too, review M6).
+    if (mode === "page") {
+      if (!(store.state.tickets || []).some((t) => t && t.id === stopId && !t.gone)) close();
+      return;
+    }
+    if (signature() !== sig) paint(true);
   };
   store.subscribe(again);
   keep.subscribe(again);

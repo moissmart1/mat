@@ -24,7 +24,7 @@ const FLIGHT2 = "dec9stop0903";
 const D1 = '#rail .pg[data-date="2026-12-09"]';
 const D2 = '#rail .pg[data-date="2026-12-10"]';
 const row = (id) => '.r[data-id="' + id + '"]';
-// The eve's train and the two flights with a ticket picture each: a seat alone is a booking, not a ticket (version 49).
+// The eve's train and the two flights with a ticket picture each: a seat alone is a booking, not a ticket (version 50).
 async function ticketedTwelve(nowMs) {
   const { png } = require("./pictures.cjs");
   const backend = makeBackend(TWELVE, { now: nowMs });

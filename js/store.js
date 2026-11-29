@@ -1347,7 +1347,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const onStay = typeof t.stay === "string" && t.stay !== "";
     const meta = { id: t.id, stop: onStay ? "" : t.stop, who: t.who || "", seat: t.seat || "", page: t.page, mime: t.mime, w: t.w, h: t.h };
     if (onStay) meta.stay = t.stay;
-    // A booking page (version 49): marked so, through mat.queue and a reload; a stay's never.
+    // A booking page (version 50): marked so, through mat.queue and a reload; a stay's never.
     if (t.role === "booking" && !onStay) meta.role = "booking";
     // From the planner's list (auto-add): the line it came from, so the backend never takes it twice.
     if (typeof t.from === "string" && t.from) meta.from = t.from;

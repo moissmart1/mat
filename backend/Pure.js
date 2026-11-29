@@ -20,7 +20,7 @@ var TABS = {
   // planner_id: the line of the planner's Tickets list a picture came from
   // ("T007:<print>"), set only by an add from the list (auto-add).
   // stay: the stay a picture is on (a booking), set instead of stop.
-  // role: "" a ticket (every picture until version 49), "booking" a booking
+  // role: "" a ticket (every picture until version 50), "booking" a booking
   // page (confirmation, itinerary, receipt); a stay's pictures are always "".
   Tickets: ["id", "stop", "who", "seat", "page", "mime", "w", "h", "size", "chunks", "by", "at", "gone", "planner_id", "stay", "role"],
   TicketData: ["ticket", "n", "data"],
@@ -376,7 +376,7 @@ function validateStop(input, dayDates) {
   if (!nameJp.ok) return nameJp;
   var addressJp = optText_(input.addressJp, 200, "Keep the address under 200 letters.");
   if (!addressJp.ok) return addressJp;
-  // A real ticket still to come (version 49): not a fact shown to staff.
+  // A real ticket still to come (version 50): not a fact shown to staff.
   var later = tkLaterOf_(input.tkLater);
   if (later === null) return fail_("That ticket still to come didn’t come through properly.");
   return {
@@ -577,8 +577,8 @@ function stopFromRow(o) {
     tkSeat: cellText_(o.tk_seat),
     nameJp: cellText_(o.name_jp),
     addressJp: cellText_(o.address_jp),
-    // Typed in the Sheet too: only the four values read; anything else is "".
-    tkLater: tkLaterOf_(cellText_(o.tk_later)) || "",
+    // Typed in the Sheet too: trimmed and in any case, only the four values read; anything else is "".
+    tkLater: tkLaterOf_(cellText_(o.tk_later).trim().toLowerCase()) || "",
   };
 }
 
@@ -1725,7 +1725,8 @@ function ticketFromRow(o) {
   // On a stay (its booking): only when the cell is filled, so a stop's picture reads as before.
   if (cellText_(o.stay) !== "") t.stay = cellText_(o.stay);
   // A booking page (not a ticket): only when marked, so every other picture reads as before.
-  if (cellText_(o.role) === "booking") t.role = "booking";
+  // Typed in the Sheet by hand: read trimmed and in any case ("Booking ", review M3).
+  if (cellText_(o.role).trim().toLowerCase() === "booking") t.role = "booking";
   return t;
 }
 

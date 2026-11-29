@@ -481,7 +481,7 @@ test("validateTicket: a picture names a stop or a stay, exactly one", () => {
   assert.equal("stay" in P.ticketFromRow({ id: "a", stop: "planstop1203" }), false);
   assert.equal("stay" in P.ticketFromRow({ id: "a", stop: "planstop1203", stay: "" }), false);
   assert.equal(P.ticketFromRow({ id: "a", stop: "", stay: "planstay0001" }).stay, "planstay0001");
-  assert.deepEqual(P.TABS.Tickets.slice(-2), ["stay", "role"], "role (version 49) after stay, so migrate adds it at the end");
+  assert.deepEqual(P.TABS.Tickets.slice(-2), ["stay", "role"], "role (version 50) after stay, so migrate adds it at the end");
   // History: the stay's name where a stop's title goes, under the same field.
   const snap = P.ticketSnap_({ id: "a", stop: "", stay: "planstay0001", who: "" }, "Tsubame-so Guest House");
   assert.equal(snap.stopTitle, "Tsubame-so Guest House");
@@ -833,7 +833,7 @@ test("Days.tz and Days.kind: read from the Sheet, never written by an action", (
   assert.equal(P.validateDayPatch({ kind: "eve" }).message, "Only a day’s city, title, line and places can be changed.");
 });
 
-// ---------- a real ticket still to come (version 49, slice 3) ----------
+// ---------- a real ticket still to come (version 50, slice 3) ----------
 
 test("validateStop: tkLater is \"\", boarding, pickup or later; anything else is refused; the Sheet reads only those", () => {
   for (const v of ["", "boarding", "pickup", "later"]) assert.equal(P.validateStop({ ...STOP, tkLater: v }, DATES).value.tkLater, v);
@@ -841,6 +841,10 @@ test("validateStop: tkLater is \"\", boarding, pickup or later; anything else is
   for (const bad of ["Boarding", "soon", 1, true, {}]) assert.deepEqual(P.validateStop({ ...STOP, tkLater: bad }, DATES), { ok: false, message: "That ticket still to come didn’t come through properly." });
   assert.equal(P.stopFromRow({ id: "a", tk_later: "boarding" }).tkLater, "boarding");
   assert.equal(P.stopFromRow({ id: "a", tk_later: "whenever" }).tkLater, "", "a typo in the Sheet reads as none");
+  // Typed by hand: trimmed and in any case (review M3).
+  assert.equal(P.stopFromRow({ id: "a", tk_later: " Boarding " }).tkLater, "boarding");
+  assert.equal(P.ticketFromRow({ id: "a", stop: "s", role: " Booking " }).role, "booking");
+  assert.equal("role" in P.ticketFromRow({ id: "a", stop: "s", role: "bookings" }), false, "anything else is a ticket");
   assert.equal(P.stopFromRow({ id: "a" }).tkLater, "");
   assert.equal(P.stopToRow({ ...STOP, tkLater: "pickup" }).tk_later, "pickup");
   assert.equal(P.summarize("edit", "stop", { ...STOP, title: "Shibuya Sky", tkLater: "" }, { ...STOP, title: "Shibuya Sky", tkLater: "boarding" }), "changed Shibuya Sky: ticket to come");

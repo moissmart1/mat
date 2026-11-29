@@ -6,7 +6,7 @@
 // three / M / A / T: one file is for all three, as many files as people are
 // theirs in trip order, one tap changes it) and, for a person, their seat;
 // then the four facts shown with the ticket.
-// A ticket or a booking (version 49, 1A): on a stop, each picked file and
+// A ticket or a booking (version 50, 1A): on a stop, each picked file and
 // each picture already on it has a second pill row, 切符 Ticket (the default)
 // or 予約 Booking. A picked file marked Booking has no For row and no seat
 // (a booking is for everyone) and is sent with role "booking"; a picture on

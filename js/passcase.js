@@ -7,7 +7,7 @@
 //
 // A ticket is a stop with ticket pictures (js/tickets.js ticketMark). A stop
 // with only a booking (its pages, or the facts alone: kind "bk") is not a
-// ticket (version 49, 1A): no pocket, not the window, not counted. A ticket is used when its stop is over by
+// ticket (version 50, 1A): no pocket, not the window, not counted. A ticket is used when its stop is over by
 // the Days screen's own rule: an earlier day, or today and past by isPast
 // with the day's next stop (R38) kept. Untimed stops stand after the timed
 // ones of their day (stopsFor) and are used only once their day is over.

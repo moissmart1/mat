@@ -2301,7 +2301,7 @@ function factsNeedMigrate_(stop) {
 }
 
 // A stop with its Japanese for a taxi driver (#95) on a Sheet whose Stops tab lacks the columns: refused rather than dropped.
-// A real ticket still to come (version 49) on a Sheet whose Stops tab lacks tk_later: refused rather than dropped.
+// A real ticket still to come (version 50) on a Sheet whose Stops tab lacks tk_later: refused rather than dropped.
 function laterNeedsMigrate_(stop) {
   return stop.tkLater !== "" && !hasColumn_("Stops", "tk_later");
 }

@@ -1,6 +1,6 @@
 // The owner's trip check (issue 86): the row in You with its count, the sheet
 // it opens, and what each row opens. Owner's phone only: the first person, on
-// their own link. Since version 49 (2A) there is no line on the Days board:
+// their own link. Since version 50 (2A) there is no line on the Days board:
 // nothing stands at the top of Days.
 // The plan is tests/fixtures/plan.json over the seed; the clock is 13:20 on
 // Sat Dec 12 in Japan (the trip: Dec 10 to 20). Every name and place is made

@@ -456,7 +456,7 @@ function start() {
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
   const stub = mountStub(phone, store, keep, { clock: () => tripNow(store.state, clock.now()) });
-  // A booking (version 49, 1A): its slip on an open stop opens a sheet of the
+  // A booking (version 50, 1A): its slip on an open stop opens a sheet of the
   // reservation pad; a page tapped there is enlarged alone by the stub.
   // Mounted after the stub, so an enlarged page takes Escape first.
   const bookingSheet = mountBookingSheet(phone, store, keep, {

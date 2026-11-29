@@ -239,7 +239,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // Right after it, the tall foot "This phone" (js/views/ready.js, issue 84),
   // only one and two days before while pictures are missing: the board gives
   // it its face and the two are one piece of glass. Nothing else stands at the
-  // top of Days (version 49, 2A): the strip at the top says when this phone
+  // top of Days (version 50, 2A): the strip at the top says when this phone
   // is not ready, and the trip check is in You.
   const board = mountBoard({ storage, onToggle: (on) => joinFoot(on) });
   function joinFoot(on = board.isShown()) {

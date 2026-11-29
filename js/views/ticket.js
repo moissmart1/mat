@@ -60,7 +60,7 @@
 //   for the stops that have a ticket or a booking. Ticket pictures: the 券 box
 //   under the name (solid when every picture is on this phone, dashed when one
 //   still needs signal) and, when open, 切符 Show ticket (.r-tk) above the
-//   links. A booking (bk: { n, saved, ref, name }, version 49, 1A): when open,
+//   links. A booking (bk: { n, saved, ref, name }, version 50, 1A): when open,
 //   the cream slip of the reservation pad (.r-bk, 控 and its number) after
 //   Show ticket; a booking alone (kind "bk") has 予 and "Booking · 2 pages"
 //   (or its number) in indigo under the name, and no Show ticket. A real
@@ -275,7 +275,7 @@ function bookingLine(bk) {
   return fx;
 }
 
-// A real ticket still to come (version 49): the words for each kind.
+// A real ticket still to come (version 50): the words for each kind.
 const LATER = {
   boarding: { mark: "Boarding pass comes at check-in", jp: "搭乗券", en: "Boarding pass", aria: "Boarding pass, not issued yet. Add it", say: "It comes from the airline’s app when you check in. Add it here then, and this becomes Show ticket." },
   pickup: { mark: "Ticket is collected there", jp: "引換", en: "Ticket to collect", aria: "Ticket to collect, not collected yet. Add it", say: "You collect it there, with the booking below." },

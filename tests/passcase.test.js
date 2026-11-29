@@ -31,7 +31,7 @@ function full() {
       stop("f", "2026-12-13", "10:08"),
       stop("g", "2026-12-15", "", { tkRef: "TEST-1500" }),
       stop("gone", "2026-12-13", "11:00", { deleted: true, tkRef: "TEST-9" }),
-      // A booking is not a ticket (version 49): its pages alone, or a number alone.
+      // A booking is not a ticket (version 50): its pages alone, or a number alone.
       stop("bk", "2026-12-12", "16:00"),
       stop("num", "2026-12-12", "16:30", { tkRef: "TEST-1630" }),
     ],
@@ -208,7 +208,7 @@ test("a blank or odd row from the Sheet does not break it", () => {
   assert.ok(c.today.some((x) => x.id === "odd"), "an odd time is treated as no time");
 });
 
-// ---------- a ticket or a booking (version 49, 1A) ----------
+// ---------- a ticket or a booking (version 50, 1A) ----------
 
 test("a booking is not a ticket: a stop with only booking pages, or only a number, has no pocket, is never the window and is not counted; a stop with both is one ticket", () => {
   const s = state({

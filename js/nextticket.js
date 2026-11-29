@@ -6,7 +6,7 @@
 // The ticket is yours (fix round, the coordinator's rule after Mo's "Ajen
 // should never be lost"): the first ticket not yet used, in the pass case's
 // order (js/passcase.js), where you have a code of your own, or there is one
-// for all of us (a booking is never a ticket: version 49). A stop before it where others
+// for all of us (a booking is never a ticket: version 50). A stop before it where others
 // have codes and you have none is said in one line in place of the label
 // ("No code for you at Shibuya Sky · Sat"), so you find out before the gate.
 // With no such ticket of yours at all, the slot holds the next ticket as the

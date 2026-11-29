@@ -217,7 +217,7 @@ cases.push({
     await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
     await goTickets(page);
     const pockets = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".pc-slots")].map((p) => [p.dataset.pocket, [...p.querySelectorAll(".pc-pk")].map((b) => b.dataset.id)])));
-    // A number alone (dinner, Senso-ji) is a booking, not a ticket (version 49): in no pocket, not counted.
+    // A number alone (dinner, Senso-ji) is a booking, not a ticket (version 50): in no pocket, not counted.
     assert.deepEqual(pockets, { today: ["planstop1206"], later: ["planstop1301"], used: ["planstop1202", "planstop1201"] });
     const foils = await page.evaluate(() => [...document.querySelectorAll(".pc-case > .pc-foil")].map((f) => f.textContent));
     assert.deepEqual(foils, ["次 Next本日 Today · 2 left", "明日から Later days1 in this pocket", "使用済 Used, in the back pocket2"]);

@@ -644,7 +644,7 @@ test("from the list (auto-add) on a stay: the tie is kept and a second of the sa
   assert.equal(twice.message, "That ticket from the list is already on this stop.");
 });
 
-// ---------- a picture is a ticket or a booking (version 49, 1A) ----------
+// ---------- a picture is a ticket or a booking (version 50, 1A) ----------
 
 test("validateTicket: role is a ticket (\"\", undefined, null) or a booking; anything else is refused; a stay's picture is never marked", () => {
   const ok = (over) => P.validateTicket({ ...pic(), ...over }, ["Mo"]);

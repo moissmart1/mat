@@ -2,7 +2,7 @@
 /* Is this phone ready for no signal (issue 84, look A: the departure board
    says it). One and two days before, while pictures are missing, the tall
    foot with a paper key under the board's face (js/views/ready.js); otherwise
-   nothing on Days (version 49, 2A): the strip at the top (js/views/net.js)
+   nothing on Days (version 50, 2A): the strip at the top (js/views/net.js)
    says it, in the board's own glass, glow and dot screen. The sheet "This
    phone" is the app's ordinary dark sheet. The never-loaded screen
    (js/views/first.js) has the board's glass reading 調整中. */

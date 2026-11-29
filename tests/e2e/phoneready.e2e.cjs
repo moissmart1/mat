@@ -1,5 +1,5 @@
 // Is this phone ready for no signal (issue 84, look A: the departure board
-// says it; version 49, 2A: nothing at the top of Days unless something is
+// says it; version 50, 2A: nothing at the top of Days unless something is
 // wrong). The strip at the top, on every tab; the board's face one and two
 // days before; the sheet "This phone"; and the never-loaded screen (調整中).
 // There is no small line on Days any more: the foot (#vDays .rdy) shows only

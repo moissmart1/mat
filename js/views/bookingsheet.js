@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// The booking sheet (version 49, 1A, Mo's pick on 2026-11-28): a booking is
+// The booking sheet (version 50, 1A, Mo's pick on 2026-11-28): a booking is
 // not a ticket. Its slip on an open stop (.r-bk, js/views/ticket.js) opens a
 // sheet of the reservation pad, the trip check sheet's paper and print: the
 // slip with its counterfoil 控 (the time, the title, the facts), the sentence
@@ -164,7 +164,8 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
           lack: () => {
             const saving = online() && !failedNow.has(t.id);
             if (saving) fetchNow();
-            return missNode(saving);
+            // The number stands above the pages here, and only when there is one (review M7).
+            return missNode(saving, str(stop.tkRef) ? " Until then, show the booking ref above; staff can find it." : "");
           },
         }));
       }

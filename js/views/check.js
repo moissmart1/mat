@@ -3,7 +3,7 @@
 // still missing, opened from You (#setCheck, with its count). What is missing
 // comes from js/check.js; this draws it. Owner's phone only: on any other
 // phone, and on the shared link, none of it exists in the page. There is no
-// line on Days (version 49, 2A).
+// line on Days (version 50, 2A).
 //
 // mountCheck(phone, store, { clock, beforeOpen, onOpenLine })
 //   -> { update(), count(), owner(), open(from), close(restoreFocus), isOpen() }

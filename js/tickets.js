@@ -680,7 +680,7 @@ export const isFetching = (store) => running.has(store);
 
 // ---------- what a stop's tickets are ----------
 
-// A booking page (a confirmation, an itinerary, a receipt: version 49, 1A),
+// A booking page (a confirmation, an itinerary, a receipt: version 50, 1A),
 // not a ticket: only when marked, and never a stay's picture (that is its
 // booking already). Everything else is a ticket.
 export const isBooking = (t) => !!t && t.role === "booking" && !t.stay;
@@ -755,7 +755,7 @@ export function bookingOf(stop, tickets, have) {
   return { n: pages.length, saved: pages.every((t) => have(t.id)), ref: s(stop.tkRef), name: s(stop.tkName) };
 }
 
-// A real ticket still to come (version 49): the stop's tkLater when it is one
+// A real ticket still to come (version 50): the stop's tkLater when it is one
 // of the three, else "".
 const LATER = ["boarding", "pickup", "later"];
 const laterOf = (stop) => (stop && LATER.includes(stop.tkLater) ? stop.tkLater : "");
