@@ -591,6 +591,18 @@ function naturalPlaces(file, found, s) {
 
 const sigEq = (a, b) => !!a && !!b && a.mime === b.mime && a.w === b.w && a.h === b.h && a.size === b.size && (!a.hash || !b.hash || a.hash === b.hash);
 
+// What one person sees on a place (a stop or a stay): the pictures for everyone plus their own; for a
+// picture for everyone (who ""), the worst person's. all: [{ who, n }]. The 8 a place holds is checked against this.
+export function loadOf(all, who) {
+  const sum = (f) => all.filter(f).reduce((n, x) => n + x.n, 0);
+  const everyone = sum((x) => !x.who);
+  if (who) return everyone + sum((x) => x.who === who);
+  return [...new Set(all.map((x) => x.who).filter(Boolean))].reduce((m, w) => Math.max(m, everyone + sum((x) => x.who === w)), everyone);
+}
+// The live pictures on a place as { who, n } (a stay to add or a stop to add has none).
+export const here = (p, tickets) => (tickets || []).filter((t) => t && !t.gone && (p.stay ? t.stay === p.stay : p.newStay || p.newStop ? false : !t.stay && t.stop === p.stop)).map((t) => ({ who: t.who || "", n: 1 }));
+export const viewerLoad = (tickets, place, who) => loadOf(here(place, tickets), who);
+
 export function sortFiles({ files = [], rows = [], listError = null, state = {}, answers = new Map(), isThere = () => false } = {}) {
   const s = state;
   const days = s.days || [];
@@ -657,14 +669,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
   const extra = new Map(); // place -> [{ who, n }] pictures going in
   // The 8 a place holds is per viewer: what a person sees there is the pictures for everyone plus their own
   // (issue 125). The load a new picture for `p.who` meets: everyone's plus that person's; for everyone, the worst person's.
-  const here = (p) => live.filter((t) => (p.stay ? t.stay === p.stay : p.newStay || p.newStop ? false : !t.stay && t.stop === p.stop)).map((t) => ({ who: t.who || "", n: 1 }));
-  const loadOn = (p, pk) => {
-    const all = here(p).concat(extra.get(pk) || []);
-    const sum = (f) => all.filter(f).reduce((n, x) => n + x.n, 0);
-    const everyone = sum((x) => !x.who);
-    if (p.who) return everyone + sum((x) => x.who === p.who);
-    return [...new Set(all.map((x) => x.who).filter(Boolean))].reduce((m, w) => Math.max(m, everyone + sum((x) => x.who === w)), everyone);
-  };
+  const loadOn = (p, pk) => loadOf(here(p, live).concat(extra.get(pk) || []), p.who);
   let trip = live.length;
   const limitCards = [];
   for (const p of placed) {

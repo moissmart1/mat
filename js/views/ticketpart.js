@@ -80,8 +80,8 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   const FACTS = onStay ? STAY_FACTS : STOP_FACTS;
   // The words that differ on a stay.
   const W = onStay
-    ? { none: "No booking on this stay yet.", shown: "Shown with the booking", full: "This stay has no room for more pictures (" + LIMITS.perStop + " at most).", holds: "a stay holds", rest: "The rest are on the stay.", file: "syTkFile", field: "sy" }
-    : { none: "No ticket on this stop yet.", shown: "Shown with the ticket", full: "This stop has no room for more pictures (" + LIMITS.perStop + " at most).", holds: "a stop holds", rest: "The rest are on the stop.", file: "stTkFile", field: "st" };
+    ? { none: "No booking on this stay yet.", shown: "Shown with the booking", full: "This sheet stops at " + LIMITS.perStop + " pictures on a stay in all, so there is no room here. Add tickets counts each person’s own.", holds: "a stay holds", rest: "The rest are on the stay.", file: "syTkFile", field: "sy" }
+    : { none: "No ticket on this stop yet.", shown: "Shown with the ticket", full: "This sheet stops at " + LIMITS.perStop + " pictures on a stop in all, so there is no room here. Add tickets counts each person’s own.", holds: "a stop holds", rest: "The rest are on the stop.", file: "stTkFile", field: "st" };
   box.classList.add("tkp");
   const head = el("div", "st-sec tkp-h");
   const count = el("i", "", "Optional");

@@ -56,7 +56,7 @@
 // keeps its own screens.
 
 import { LIMITS, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate } from "../tickets.js";
-import { parseList, sortFiles, factsFor, stayFactsFor, seatFor, stopLabel, placeKey, placeOf, spanOf, monthDay, nightsOf } from "../bulk.js";
+import { parseList, sortFiles, viewerLoad, factsFor, stayFactsFor, seatFor, stopLabel, placeKey, placeOf, spanOf, monthDay, nightsOf } from "../bulk.js";
 import { newId } from "../time.js";
 import { minutesOf } from "../plan.js";
 import { listPlan, byHand, noticeText, readSkip, writeSkip } from "../autoadd.js";
@@ -269,26 +269,30 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       const got = chgFiles.get(c.key) || [];
       const label = [c.tid, lineTitle(c.row)].filter(Boolean).join(" · ");
       const newPages = got.reduce((n, f) => n + Math.max(1, f.pages || 1), 0);
-      // Where the line's pictures are: a stop, or a stay.
+      // Where the line's pictures are: a stop or a stay, or every one of them (a connection's legs).
       const at = c.stay ? { stay: c.stay } : { stop: c.stop };
       const word = c.stay ? "stay" : "stop";
-      const stopGone = placeGone(at);
+      const places = (c.places && c.places.length ? c.places : [{ ...at, who: c.who || "", seat: "" }]).filter((p) => !placeGone(p));
+      const stopGone = !places.length;
+      const here = places.length > 1 ? places.length + " " + word + "s" : where(places[0] || at);
+      // Adding first has to fit what each person sees on each place (everyone's pictures and their own: at most 8).
+      const fitsAll = () => places.every((p) => viewerLoad(store.state.tickets, p, p.who) + newPages <= LIMITS.perStop);
       if (c.add.length && !got.length && !c.drop.length) continue; // its file could not be fetched: said in the asides
-      const base = { kind: "changed", key: c.key, label, file: got[0] || null, onList: true, rowIds: [c.tid], who: c.who, ...at, drop: c.drop, got, newPages, choices: [] };
+      const base = { kind: "changed", key: c.key, label, file: got[0] || null, onList: true, rowIds: [c.tid], who: c.who, ...at, places, drop: c.drop, got, newPages, choices: [] };
       if (stopGone) {
         out.push({ ...base, slip: "placeGone", row: c.row, ask: c.tid + "’s " + word + " is no longer on the trip.", hint: "Add its new file from Add tickets by hand.", short: "its " + word + " was removed", lchoices: [{ act: "keep", label: "Leave it", sub: "nothing changes" }] });
         continue;
       }
       if (got.length && c.drop.length) {
-        const fits = onPlaceNow(at) + newPages <= LIMITS.perStop;
+        const fits = fitsAll();
         const pics = c.drop.length === 1 ? "its picture" : "its " + c.drop.length + " pictures";
-        out.push({ ...base, slip: fits ? "replace" : "first", row: c.row, ask: c.tid + "’s file changed in the list: replace " + pics + " on " + where(at) + "?", hint: fits ? "The old ones come off afterwards and can be put back from History." : "Adding first would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "file changed", lchoices: [fits ? { act: "replace", label: "Replace them", sub: plural(newPages, "new page", "new pages") + " in, then the old off" } : { act: "first", label: "Take the old ones off first", sub: "then add the new " + plural(newPages, "page", "pages") }, { act: "keep", label: "Keep the old ones", sub: "the new file stays out" }] });
+        out.push({ ...base, slip: fits ? "replace" : "first", row: c.row, ask: c.tid + "’s file changed in the list: replace " + pics + " on " + here + "?", hint: fits ? "The old ones come off afterwards and can be put back from History." : "Adding first would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "file changed", lchoices: [fits ? { act: "replace", label: "Replace them", sub: plural(newPages, "new page", "new pages") + " in, then the old off" } : { act: "first", label: "Take the old ones off first", sub: "then add the new " + plural(newPages, "page", "pages") }, { act: "keep", label: "Keep the old ones", sub: "the new file stays out" }] });
       } else if (got.length) {
-        const fits = onPlaceNow(at) + newPages <= LIMITS.perStop;
-        out.push({ ...base, slip: "another", row: c.row, ask: c.tid + " has another file in the list: add it to " + where(at) + "?", hint: fits ? "Its other pictures stay." : "It would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "another file", lchoices: (fits ? [{ act: "add", label: "Add it", sub: plural(newPages, "page", "pages") }] : []).concat([{ act: "keep", label: "Leave it out", sub: "nothing changes" }]) });
+        const fits = fitsAll();
+        out.push({ ...base, slip: "another", row: c.row, ask: c.tid + " has another file in the list: add it to " + here + "?", hint: fits ? "Its other pictures stay." : "It would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "another file", lchoices: (fits ? [{ act: "add", label: "Add it", sub: plural(newPages, "page", "pages") }] : []).concat([{ act: "keep", label: "Leave it out", sub: "nothing changes" }]) });
       } else {
         const pics = c.drop.length === 1 ? "its picture" : "its " + c.drop.length + " pictures";
-        out.push({ ...base, slip: "filegone", row: c.row, ask: "A file of " + c.tid + " is gone from the list: take " + pics + " off " + where(at) + "?", hint: "They can be put back from History.", short: "file gone from the list", lchoices: [{ act: "off", label: "Take them off", sub: plural(c.drop.length, "picture", "pictures") }, { act: "keep", label: "Leave them", sub: "nothing changes" }] });
+        out.push({ ...base, slip: "filegone", row: c.row, ask: "A file of " + c.tid + " is gone from the list: take " + pics + " off " + here + "?", hint: "They can be put back from History.", short: "file gone from the list", lchoices: [{ act: "off", label: "Take them off", sub: plural(c.drop.length, "picture", "pictures") }, { act: "keep", label: "Leave them", sub: "nothing changes" }] });
       }
     }
     for (const c of plan.cancelled) {
@@ -1365,7 +1369,14 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     const offBefore = [], offAfter = [];
     for (const { card, act } of done) {
       if (act === "replace" || act === "first" || act === "add") {
-        card.got.forEach((f, i) => extra.push({ key: card.key + "#" + i, file: f, label: card.label, ...placeOf(card), who: card.who, rowIds: card.rowIds, pages: Math.min(Math.max(1, f.pages || 1), LIMITS.perStop), cut: "", from: "card" }));
+        // The new file goes back on every place the old ones were, for the same person, each with its own seat
+        // (read from the list the way a new file's is; the seat that was there if the list gives none).
+        const drops = new Set(card.drop.map((t) => t.id));
+        const without = { ...store.state, tickets: (store.state.tickets || []).filter((t) => !drops.has(t.id)) };
+        card.got.forEach((f, i) => {
+          const said = new Map(sortFiles({ files: [f], rows, state: without }).items.map((x) => [placeKey(x), seatFor(x, rows)]));
+          (card.places || [{ ...placeOf(card), who: card.who, seat: "" }]).forEach((pl, n) => extra.push({ key: card.key + "#" + i + (n ? "@" + n : ""), file: f, label: card.label, ...placeOf(pl), who: pl.who || "", seat: said.get(placeKey(pl)) || pl.seat || "", rowIds: card.rowIds, pages: Math.min(Math.max(1, f.pages || 1), LIMITS.perStop), cut: "", from: "card" }));
+        });
       }
       const ids = card.drop.map((t) => ({ id: t.id, label: card.label }));
       if (act === "first" || act === "off") offBefore.push(...ids);
@@ -1553,7 +1564,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       // From the list: its tie, and its page within its own file, so another phone adding the same one is told it is already there.
       const tie = listing && typeof it.file.tie === "string" ? it.file.tie : "";
       const page = tie ? Math.min(LIMITS.perStop, k + 1) : Math.min(LIMITS.perStop, Math.max(k + 1, sameWho + 1));
-      const token = store.addTicket({ id, ...(it.stay ? { stay: it.stay } : { stop: it.stop }), who: it.who, seat: seatFor(it, rows), page, mime: pic.mime, w: pic.w, h: pic.h, data: pic.data, ...(tie ? { from: tie } : {}) }, { kept: kept.then((ok) => ok === true && keep.lasting) });
+      const token = store.addTicket({ id, ...(it.stay ? { stay: it.stay } : { stop: it.stop }), who: it.who, seat: typeof it.seat === "string" ? it.seat : seatFor(it, rows), page, mime: pic.mime, w: pic.w, h: pic.h, data: pic.data, ...(tie ? { from: tie } : {}) }, { kept: kept.then((ok) => ok === true && keep.lasting) });
       const res = await orAbort(store.ticketOutcome(token));
       if (mine !== gen) return;
       if (res && res.saved) it.saved += 1;

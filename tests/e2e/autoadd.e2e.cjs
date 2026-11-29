@@ -474,6 +474,38 @@ cases.push({
 });
 
 cases.push({
+  name: "issue 125: a connection's file changes in the list: the new file goes back on every leg it was on, for the same person with each leg's seat, and the old ones come off",
+  async run({ page }) {
+    const LEG1 = "planstop1301";
+    const LEG2 = "planstop1302";
+    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2026-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }] };
+    const lines = [line({ ticket_id: "T050", start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mo", seat: "4A / 9C", status: "active" })];
+    const folder = [{ h: H(50), name: "T050 Mo.png", mime: "image/png", print: "aaaaaaaaaa50", data: b64(pngBytes(300, 300, 50)) }];
+    const backend = tripWith({ lines, folder, trip });
+    // The older file's pictures are on both legs, tied, for Mo.
+    for (const [id, stop, seat] of [["oldleg0000001", LEG1, "4A"], ["oldleg0000002", LEG2, "9C"]]) {
+      assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic(id, stop, "T050:000000000000"), who: "Mo", seat } })).ok, true);
+    }
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await expectText(page, "#setListNt", "検札1 ticket changed in the listCheck ›");
+    await page.dispatchEvent("#setListNt", "click");
+    await listSorted(page);
+    await page.click('#bulk [data-lchoice="chg:T050|replace"]');
+    const before = backend.requests.length;
+    await page.click("#bulkPunch");
+    await added(page);
+    const seq = backend.requests.slice(before).filter((b) => b.action === "addTicket" || b.action === "removeTicket");
+    const adds = seq.filter((b) => b.action === "addTicket").map((b) => [b.args.ticket.stop, b.args.ticket.who, b.args.ticket.seat, b.args.ticket.from]);
+    assert.deepEqual(adds, [[LEG1, "Mo", "4A", "T050:aaaaaaaaaa50"], [LEG2, "Mo", "9C", "T050:aaaaaaaaaa50"]]);
+    const rows = backend.fake.tables.Tickets;
+    assert.deepEqual(rows.filter((r) => r.gone !== "yes").map((r) => [r.stop, r.planner_id]).sort(), [[LEG1, "T050:aaaaaaaaaa50"], [LEG2, "T050:aaaaaaaaaa50"]], "both legs hold the new one, no duplicates");
+    assert.equal(rows.filter((r) => r.gone === "yes").length, 2);
+  },
+});
+
+cases.push({
   name: "320 px: the notice and the list's review fit with no sideways scroll",
   viewport: { width: 320, height: 568 },
   async run({ page }) {

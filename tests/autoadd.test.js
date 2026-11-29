@@ -191,3 +191,12 @@ test("listPlan: a line dated on the eve is offered like any day's; a date before
   assert.deepEqual(none.fresh, []);
   assert.deepEqual(none.quiet, { unlisted: 0, outside: 2, skipped: 0, noFile: 0 });
 });
+
+test("changed (issue 125): a line whose pictures are on several stops lists every place, for the same person, with the seat that was there", () => {
+  const rows = [R({ ticket_id: "T003", start_date: "2026-12-12", start_time: "09:00", title: "Train", traveler: "B" })];
+  const tickets = [tk("a", "s-tr", "T003:ccccccccccc3", { who: "B", seat: "1A" }), tk("b", "s-aq", "T003:ccccccccccc3", { who: "B", seat: "2B" }), tk("c", "s-aq", "T003:ccccccccccc3", { who: "B", seat: "2B", page: 2 })];
+  const p = listPlan({ rows, files: [F(3, "T003 B train.jpg", "newnewnewnew")], state: state(tickets) });
+  assert.equal(p.changed.length, 1);
+  assert.deepEqual(p.changed[0].places, [{ stop: "s-tr", who: "B", seat: "1A" }, { stop: "s-aq", who: "B", seat: "2B" }]);
+  assert.equal(p.changed[0].drop.length, 3);
+});

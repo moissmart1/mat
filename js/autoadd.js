@@ -11,7 +11,8 @@
 // - listPlan({ rows, files, state, skip }) -> { fresh, changed, cancelled, quiet }:
 //   fresh: the desk's files for lines with no picture on the trip yet
 //     ([{ file, tid, tie }]); changed: [{ key, tid, row, add: [{ file, tie }],
-//     drop: [ticket], stop, who }] (a line whose pictures are on the trip but
+//     drop: [ticket], stop, who, places: [{ stop|stay, who, seat }] (every place the
+//     line's pictures are on) }] (a line whose pictures are on the trip but
 //     whose file is now another); cancelled: [{ key, tid, row, tickets, why }]
 //     (a line not active any more, gone from the list, or with no file, whose
 //     pictures are still on); quiet: counts of what is left alone (files not
@@ -23,7 +24,7 @@
 //   or for everyone) gets nothing from the list.
 // - noticeText(n) -> the notice's words.
 
-import { idsAtStart } from "./bulk.js";
+import { idsAtStart, placeKey } from "./bulk.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const low = (v) => str(v).toLowerCase();
@@ -101,6 +102,15 @@ export function listPlan({ rows = [], files = [], state = {}, skip = new Set() }
     // Where the new file goes: where the line's pictures are now.
     const at = (drop[0] || tied[0] || (byTid.get(tid) || [])[0]);
     const one = { key: "chg:" + tid, tid: label, row, add, drop, stop: at.stop, who: at.who || "" };
+    // Every place the line's pictures are on (a connection's legs, a file naming two lines): the new file goes back on each,
+    // for the same person, keeping the seat that was there until the list's own is read.
+    const seen = new Map();
+    for (const t of byTid.get(tid) || []) {
+      const place = t.stay ? { stay: t.stay } : { stop: t.stop };
+      const k = placeKey(place) + "|" + (t.who || "");
+      if (!seen.has(k)) seen.set(k, { ...place, who: t.who || "", seat: t.seat || "" });
+    }
+    one.places = [...seen.values()];
     if (at.stay) one.stay = at.stay;
     changed.push(one);
   }
