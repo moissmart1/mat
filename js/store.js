@@ -168,6 +168,19 @@ function isData(d) {
 
 // A key that came in the address and the trip refused (the phone keeps its own).
 const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the link it already had.";
+// An address key that could not be checked (no answer, or the trip sheet
+// answering with an error): it is not kept, and the phone says so (wave C2, F-8).
+const ADDRESS_KEY_UNCHECKED_SIGNAL = "That link couldn’t be checked just now. Open it again once you have signal.";
+const ADDRESS_KEY_UNCHECKED = "That link couldn’t be checked just now. Open it again in a few minutes.";
+// Unsent lines written by someone other than the person of the key this
+// phone now works under: held on the phone, never sent (wave C2 fix round 1,
+// I1/I2). heldLine is said in You's Forget row too; heldNotice once on the bar.
+export function heldLine(n, who) {
+  return (n === 1 ? "1 line" : n + " lines") + " by " + (who || "someone else") + (n === 1 ? " is" : " are") + " kept on this phone, not sent.";
+}
+export function heldNotice(n, who) {
+  return heldLine(n, who) + " You → Forget this phone drops " + (n === 1 ? "it." : "them.");
+}
 
 // ticketData(id) -> Promise<base64 | null>: a ticket picture's data from the
 // phone's keep, to send one that was queued (its data is never in mat.queue).
@@ -182,7 +195,7 @@ const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the li
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
+export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: true }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
@@ -201,6 +214,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // The key this copy is working under (set by boot, null once the trip is taken off): another
   // tab storing a different one is told apart from this copy's own (storageEvent, #110).
   let heldKey = null;
+  // The held lines last said on the bar ("n|who"), so they are said once
+  // per visit and again only when they change (fix round 1).
+  let heldSaid = null;
   // How many times the trip was taken off (fix round 1, I1): a reply that
   // left before a wipe and lands after it is dropped, never drawn.
   let wipes = 0;
@@ -263,6 +279,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // personal: this phone opened its own person's link (load said so); me is then theirs.
     // cleared: the trip was taken off this phone after its key was refused ({ kept: own unsent lines kept }).
     personal: false, cleared: null, queueStorageFailed: false,
+    // held: { n, who } while unsent lines by someone other than the key's person are kept here, never sent (wave C2 fix round 1).
+    held: null,
     // cacheStorageFailed: the trip as shown could not be saved as this
     // phone's offline copy (issue #126); mat.cache still holds an older one.
     cacheStorageFailed: false,
@@ -364,7 +382,22 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function changed() {
     dropStalePresses();
     derive();
+    sayHeld();
     emit();
+  }
+
+  // Lines held back (heldBack): state.held for You's Forget row, and the bar
+  // says so once per visit and whenever the count or the person changes, when
+  // no other notice is waiting (a later one does not take it off You's row).
+  function sayHeld() {
+    const h = wiped ? null : heldNow();
+    state.held = h;
+    const sig = h ? h.n + "|" + (h.who || "") : null;
+    if (sig === null) heldSaid = null;
+    else if (sig !== heldSaid && !state.notice) {
+      heldSaid = sig;
+      state.notice = heldNotice(h.n, h.who);
+    }
   }
 
   function find(kind, id) {
@@ -692,8 +725,22 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const hiddenAt = hiddenCount;
     const contactsAt = contacts;
     for (let attempt = 0; ; attempt++) {
+      // A retry that wakes after a wipe or a new start (a new link) belongs to
+      // the old one: never sent (re-review 2, m3). Nor a line whose writer is
+      // no longer the key's person: its saved copy is held (heldBack).
+      if (wipes !== wipesAt || boots !== bootsAt || (opts && typeof opts.actor === "string" && keyPerson() !== null && opts.actor !== keyPerson())) throw lateError();
+      // This copy speaks only under the key it holds, never one read from
+      // storage at send time (wave C2 fix round 2): the person its lines were
+      // checked against (heldBack) is that key's. Another tab that stored
+      // another key since stops it here: the key-changed path (memory
+      // dropped, the page reloads), nothing sent.
+      if (heldKey !== null && getItem("mat.key") !== heldKey) {
+        keyMoved();
+        throw lateError();
+      }
+      const sendOpts = heldKey !== null ? { ...(opts || {}), key: heldKey } : opts;
       try {
-        const r = opts ? await api(action, args, opts) : await api(action, args);
+        const r = sendOpts ? await api(action, args, sendOpts) : await api(action, args);
         if (wipes !== wipesAt) throw lateError();
         const wasOnline = state.online;
         state.online = true;
@@ -745,7 +792,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // Who an entry of mat.queue was made by (null when it does not say).
   function queuedBy(q) {
     if (!q || typeof q !== "object") return null;
-    const who = q.undo === true ? q.actor : q.stamp ? q.who : q.payment ? q.stampedBy : q.addedBy;
+    const who = q.undo === true ? q.actor : q.stamp ? q.who : q.payment ? q.stampedBy : q.ticket ? q.by : q.addedBy;
     return typeof who === "string" ? who : null;
   }
 
@@ -763,19 +810,26 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // Never a ticket picture: every one comes off the phone, unsent ones too.
     const notPicture = (q) => q && typeof q === "object" && !q.ticket && !(q.undo === true && q.kind === "ticket");
     const mine = !Array.isArray(queue) ? [] : myName ? queue.filter((q) => notPicture(q) && queuedBy(q) === myName) : queue.filter(notPicture);
+    // Another person's lines held on this phone (heldBack, on a person's own
+    // key) are kept too (fix round 2): the bar said they are kept, and the
+    // author rule never sends them under anyone else's link.
+    const others = !Array.isArray(queue) || !myName || keyPerson() === null ? [] : queue.filter((q) => notPicture(q) && queuedBy(q) !== myName);
+    const keptLines = mine.concat(others);
+    // This person's unsent ticket pictures, which go with the rest: the screen says how many (wave C2, V-5).
+    const pictures = !Array.isArray(queue) ? 0 : queue.filter((q) => q && typeof q === "object" && q.ticket && typeof q.ticket === "object" && q.undo !== true && (!myName || queuedBy(q) === myName)).length;
     // Only say the trip was taken off when there was one here (a wrong key
     // pasted on an empty phone has nothing to take off).
     const had = base !== null || getItem("mat.cache") !== null || (Array.isArray(queue) && queue.length > 0);
     wiped = true;
     wipes++;
-    const kept = mine.length ? JSON.stringify(mine) : null;
+    const kept = keptLines.length ? JSON.stringify(keptLines) : null;
     try {
       clear(kept, { memoryOnly });
     } catch {
       // storage that cannot be cleared: memory is cleared all the same
     }
     if (!memoryOnly) removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
-    memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? mine : null;
+    memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? keptLines : null;
     base = null;
     ops = [];
     resolving = [];
@@ -791,7 +845,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 },
       loadedAt: null, lastChange: null, notice: null, setAside: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
-      cleared: had ? { kept: mine.length } : null,
+      cleared: had ? (pictures ? { kept: mine.length, pictures } : { kept: mine.length }) : null,
+      held: null,
       linkKept: false, linkFault: null, linkChecking: false,
       queueStorageFailed: memoryQueue !== null,
       cacheStorageFailed: false,
@@ -803,8 +858,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   // The link's own person, when load says so (also from the saved trip, so a
   // phone with no signal is still that person). A line queued earlier under
-  // another name is still sent: the backend writes it as this link's person,
-  // who is the one holding the phone.
+  // another name is held, never sent: the backend would write it as this
+  // link's person (heldBack, wave C2 fix round 1).
   function takeIdentity(data) {
     const personal = !!data && data.personal === true && typeof data.me === "string" && data.me !== "";
     state.personal = personal;
@@ -1128,28 +1183,71 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
   }
 
+  // ---- who wrote a line (wave C2 fix round 1, I1/I2) ----
+
+  // The person of the key this phone works under, once a load or the saved
+  // trip says it is a person's own key; null otherwise (the shared key, or
+  // nothing loaded yet).
+  function keyPerson() {
+    return state.personal && typeof myName === "string" && myName !== "" ? myName : null;
+  }
+
+  // Who wrote a line: the name it was written under (an entry restored from
+  // mat.queue with none counts as the saved trip's person, restoreQueue).
+  function authorOf(op) {
+    const a = op.kind === "expense" ? op.after && op.after.addedBy : op.kind === "payment" ? op.after && op.after.stampedBy : op.kind === "stamp" ? op.after && op.after.who : op.kind === "ticket" ? op.after && op.after.by : null;
+    return typeof a === "string" && a !== "" ? a : typeof op.actor === "string" && op.actor !== "" ? op.actor : null;
+  }
+
+  // A line (or the undo of one) written by someone other than the key's
+  // person is never sent: the backend would write it as the key's person.
+  // It stays on the phone (mat.queue) until that person's own link is opened
+  // here again, or Forget this phone drops it.
+  function heldBack(op) {
+    const p = keyPerson();
+    return p !== null && authorOf(op) !== p;
+  }
+
+  function heldOps() {
+    return ops.filter((op) => isLiveAdd(op) && heldBack(op)).concat(resolving.filter(heldBack));
+  }
+
+  // { n, who } when lines are held, else null (who: the one author, or null for several or none known).
+  function heldNow() {
+    const list = heldOps();
+    if (!list.length) return null;
+    const names = [...new Set(list.map(authorOf))];
+    return { n: list.length, who: names.length === 1 ? names[0] : null };
+  }
+
   // candidate: a key that came in the address while another key is stored
   // (fix round 1, C1). It is tried once, for this visit only, and kept only
-  // when the backend takes it AND it is a personal key or the stored key is
-  // not one (known from the saved trip). Refused, it is dropped and the
-  // phone carries on with its own key: only a refusal of the stored key
-  // takes the trip off. No signal: dropped, nothing stored.
+  // when the backend takes it AND it is a person's own key (wave C2, F-7: a
+  // key that is not, the release check's or a shared one, never replaces the
+  // stored key). Refused, it is dropped and the phone carries on with its
+  // own key: only a refusal of the stored key takes the trip off. Not
+  // checked (no signal, a server error): dropped, nothing stored, and the
+  // phone says so (F-8). Another person's own key opens at once; any unsent
+  // lines of someone else's stay on the phone, held (heldBack).
   async function tryCandidate(candidate) {
-    const storedPersonal = base ? base.personal === true : null;
     const bootAt = boots;
     let r;
     try {
       r = await api("load", {}, { key: candidate });
     } catch (err) {
-      if (bootAt !== boots) return; // a link pasted since: this address key is not tried any more
-      if (err && err.code === "bad_key") state.notice = ADDRESS_KEY_REFUSED;
+      if (bootAt !== boots || wiped) return; // a link pasted since: this address key is not tried any more
+      const code = err && err.code;
+      state.notice = code === "bad_key" ? ADDRESS_KEY_REFUSED : code === "network" ? ADDRESS_KEY_UNCHECKED_SIGNAL : ADDRESS_KEY_UNCHECKED;
       return;
     }
     const personal = !!(r && r.data && r.data.personal === true);
-    if (!(personal || storedPersonal === false) || wiped) return;
+    if (!personal || wiped) return;
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
+    // Who this is, before the key is stored (re-review m2): never a moment
+    // with the new key and the old person (whose lines would then go out).
+    takeIdentity(r.data);
     setItem("mat.key", candidate);
     heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
     // A new link: what the backend last took from this phone was said under the old one.
@@ -1166,12 +1264,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       state.status = "ready";
       state.linkChecking = false;
       saveCache();
-      changed();
     }
+    changed();
   }
 
   async function boot({ candidate = null } = {}) {
     const mine = ++boots;
+    heldSaid = null;
     state.keyRefused = false;
     state.linkKept = false;
     state.linkFault = null;
@@ -1269,6 +1368,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   async function runWrite(op) {
     // An undone add is only ever sent by finishUndo.
     if (op.undone && isAdd(op)) return;
+    // Another person's line is never sent under this key (fix round 1): it stays waiting.
+    if (isAdd(op) && heldBack(op)) {
+      op.status = "queued";
+      settleTicket(op, { saved: false, reason: "queued" });
+      changed();
+      return;
+    }
     // A queued picture's data comes back from the keep; lost there, it is dropped and said.
     // One whose request may have landed is asked about without its data
     // (fix round 1, I5): the backend answers the first add, or that it never had it.
@@ -1708,6 +1814,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // add's fate is unknown and there is no proof of signal yet) or "offline".
   async function finishUndo(op, contact) {
     if (!op.resolving) return "done";
+    if (heldBack(op)) return "wait"; // the undo of another person's line goes with it, or not at all
     try {
       if (op.logId === null) {
         if (!op.lost) {
@@ -1943,7 +2050,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   }
 
   function outbox() {
-    const live = ops.filter((o) => isLiveAdd(o) && o.status !== "failed");
+    // Held lines (another person's) are not on their way: not counted.
+    const live = ops.filter((o) => isLiveAdd(o) && o.status !== "failed" && !heldBack(o));
     return { unsent: live.length, waiting: live.filter((o) => o.status === "queued").length };
   }
 
@@ -1971,6 +2079,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
         if (!isAdd(op) || op.status !== "queued") continue;
         dropTakenBack(); // taken back in another tab since (#111)
         if (op.undone || !ops.includes(op)) continue; // undone since the pass began
+        if (heldBack(op)) continue; // another person's line: held on the phone
         await send(op);
         if (op.keepWait) continue; // its picture could not be read from the keep: the rest still go
         if (op.status === "queued" && !op.undone) return; // still no signal

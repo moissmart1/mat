@@ -37,8 +37,8 @@ module.exports = [
       backend.fake.world.cancelLinkForPerson2(); // Ajen is the second person
       await store(page, () => globalThis.__matTest.store.checkRev());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
-      assert.equal(await text(page, "#gate p"), "That trip link didn’t work. Ask Mo for the current one. The trip was taken off this phone.");
-      assert.deepEqual(await matKeys(page), [], "the saved trip, the key and every setting are gone");
+      assert.equal(await text(page, "#gate p"), "That trip link didn’t work. Ask for the current one. The trip was taken off this phone.");
+      assert.deepEqual(await matKeys(page), ["mat.how"], "the saved trip, the key and every setting are gone, but the how-to seen (wave C2, R1-10)");
       await until(async () => !(await drawsTrip(page)), "nothing of the trip is drawn");
       assert.equal(await page.evaluate(() => document.querySelectorAll("#rc .rc-row").length), 0);
 
@@ -47,7 +47,7 @@ module.exports = [
       assert.equal(await text(page, "#gate p"), "Nothing of the trip is on this phone yet. Open your MAT link from your email again, or paste it here.");
       assert.equal(await drawsTrip(page), false);
       assert.equal(await store(page, () => globalThis.__matTest.store.state.expenses.length), 0);
-      assert.deepEqual(await matKeys(page), []);
+      assert.deepEqual(await matKeys(page), ["mat.how"]);
     },
   },
   {
@@ -59,7 +59,7 @@ module.exports = [
       backend.fake.world.retireSharedLink();
       await store(page, () => globalThis.__matTest.store.checkRev());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
-      assert.deepEqual(await matKeys(page), []);
+      assert.deepEqual(await matKeys(page), ["mat.how"]);
       assert.equal(await drawsTrip(page), false);
     },
   },
@@ -112,8 +112,8 @@ module.exports = [
       const fresh = /#k=([0-9a-f]{64})$/.exec(backend.fake.logged.find((l) => l.startsWith("Ajen’s link")))[1];
       await store(page, () => globalThis.__matTest.store.flush());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
-      assert.equal(await text(page, "#gate p"), "That trip link didn’t work. Ask Mo for the current one. The trip was taken off this phone. Your unsent line is kept: it goes out once you open your new link.");
-      assert.deepEqual(await matKeys(page), ["mat.queue"]);
+      assert.equal(await text(page, "#gate p"), "That trip link didn’t work. Ask for the current one. The trip was taken off this phone. Your unsent line is kept: it goes out once you open your new link.");
+      assert.deepEqual(await matKeys(page), ["mat.how", "mat.queue"]);
       assert.equal(backend.fake.tables.Expenses.some((e) => e.title === "Queued taxi"), false);
 
       await page.fill("#keyPaste", "https://example.test/mat/#k=" + fresh);
@@ -178,6 +178,98 @@ module.exports = [
       await openYou(page);
       await page.dispatchEvent("#setForget", "click");
       assert.equal(await text(page, "#setForgetS"), "Tap again to take everything off this phone. 3 entries not sent yet will be lost.");
+    },
+  },
+  {
+    name: "wave C2 V-1, V-2: a link pasted while Forget is still finishing (IndexedDB not answering) is kept after it; Forget ends by itself",
+    async run({ page }) {
+      const backend = await ready(page, { own: "Mo" });
+      // A phone whose IndexedDB never lists its databases.
+      await page.evaluate(() => {
+        indexedDB.databases = () => new Promise(() => {});
+      });
+      await openYou(page);
+      await page.dispatchEvent("#setForget", "click");
+      await page.dispatchEvent("#setForget", "click");
+      await until(() => visible(page, "#gate"), "the no-key screen shows");
+      assert.equal(await text(page, "#setForgetV"), "Forgetting…");
+      const fresh = backend.fake.personKey("Mo");
+      await page.fill("#keyPaste", "https://example.test/mat/#k=" + fresh);
+      await page.dispatchEvent("#keyGo", "click");
+      assert.equal(await store(page, () => localStorage.getItem("mat.key")), null, "not kept while Forget is still clearing");
+      // The listing is given up on after 3 seconds; then the pasted link is kept and opens.
+      // (The page's clock is paused: moved on in steps until Forget's own limit has passed.)
+      let moved = 0;
+      await until(async () => {
+        if ((await text(page, "#setForgetV")) !== "Forgetting…") return true;
+        await page.clock.fastForward(500);
+        moved += 500;
+        return false;
+      }, "Forget ends by itself");
+      assert.ok(moved >= 3000, "it waited for the listing up to its limit: " + moved);
+      await atRest(page, "#you", { open: false, message: "Forget ended and Settings closed" });
+      await until(async () => !(await visible(page, "#gate")), "the trip opens on the pasted link");
+      assert.equal(await store(page, () => localStorage.getItem("mat.key")), fresh, "the pasted link stays on the phone");
+      assert.ok((await matKeys(page)).includes("mat.cache"));
+      assert.equal(await text(page, "#setForgetV"), "Forget");
+    },
+  },
+  {
+    name: "wave C2 V-4: a start with no key deletes ticket pictures left on the phone",
+    async run({ page }) {
+      await ready(page);
+      const has = () => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "mat-tickets"));
+      await until(has, "the ticket keep is open");
+      // A picture left behind (a refusal whose deletion never finished), and no key any more.
+      await page.evaluate(() => new Promise((done) => {
+        const r = indexedDB.open("mat-tickets", 1);
+        r.onsuccess = () => {
+          const tx = r.result.transaction("pics", "readwrite");
+          tx.objectStore("pics").put({ type: "image/png", bytes: new ArrayBuffer(4) }, "left0001");
+          tx.oncomplete = () => {
+            r.result.close();
+            done();
+          };
+        };
+      }));
+      await page.evaluate(() => {
+        for (const k of Object.keys(localStorage)) if (k.startsWith("mat.")) localStorage.removeItem(k);
+      });
+      await page.reload();
+      await until(() => visible(page, "#gate"), "the no-key screen");
+      await until(async () => !(await has()), "the ticket keep is deleted");
+    },
+  },
+  {
+    name: "wave C2 fix round 1: another person's link opens at once; Ajen's unsent line is held, never written as Mo; the bar and You's Forget row say so; Ajen's own link sends it",
+    async run({ page }) {
+      const backend = await ready(page, { own: "Ajen" });
+      const ajen = backend.ownKeys.Ajen;
+      backend.failWith = "network";
+      await store(page, () => {
+        const s = globalThis.__matTest.store;
+        s.addExpense({ day: "2026-12-12", title: "Held taxi", amount: 3000, currency: "JPY", paidBy: "Ajen", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+        return s.idle();
+      });
+      backend.failWith = null;
+      const mo = backend.fake.personKey("Mo");
+      const adds = () => backend.requests.filter((r) => r.action === "addExpense").length;
+      const addsBefore = adds();
+      await page.goto("about:blank");
+      await page.goto(ORIGIN + "/#k=" + mo);
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Mo"), "the phone is Mo at once");
+      await expectText(page, "#ubarT", "1 line by Ajen is kept on this phone, not sent. You → Forget this phone drops it.");
+      await store(page, () => globalThis.__matTest.store.idle());
+      assert.equal(backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), false, "never written as Mo");
+      assert.equal(adds(), addsBefore, "never sent under Mo's link");
+      await openYou(page);
+      assert.equal(await text(page, "#setForgetS"), "Takes the trip and your link off this phone. 1 line by Ajen is kept on this phone, not sent.");
+      await page.keyboard.press("Escape");
+      // Ajen's own link opened on this phone again: it goes out, as Ajen.
+      await page.goto("about:blank");
+      await page.goto(ORIGIN + "/#k=" + ajen);
+      await until(() => backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), "the held line is sent under Ajen's link");
+      assert.equal(backend.fake.tables.Expenses.find((e) => e.title === "Held taxi").added_by, "Ajen");
     },
   },
 ];

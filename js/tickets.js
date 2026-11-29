@@ -410,10 +410,12 @@ export function createKeep({ indexedDB = globalThis.indexedDB, name = "mat-ticke
       if (known.delete(id)) tell();
       return null;
     },
+    // Refused while wiped (until restart(), a new link), as well as for a
+    // picture begun before a wipe (wave C2, V-3).
     async put(id, blob, { gen: at = gen } = {}) {
-      if (at !== gen) return false;
+      if (wiped || at !== gen) return false;
       await ready;
-      if (at !== gen) return false;
+      if (wiped || at !== gen) return false;
       if (!db) {
         mem.set(id, blob);
         tell();
@@ -421,7 +423,7 @@ export function createKeep({ indexedDB = globalThis.indexedDB, name = "mat-ticke
       }
       try {
         const bytes = await blob.arrayBuffer();
-        if (at !== gen || !db) return false;
+        if (wiped || at !== gen || !db) return false;
         await run("readwrite", (st) => st.put({ type: blob.type, bytes }, id));
         if (at !== gen) return false;
         known.add(id);

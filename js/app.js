@@ -92,7 +92,7 @@ function takeKey(storage) {
   const hash = location.hash.replace(/^#/, "");
   if (!hash) return none;
   const parts = hash.split("&");
-  const found = parts.find((p) => p.startsWith("k="));
+  const found = parts.find((p) => /^k=/.test(p));
   if (found === undefined) return none;
   let key = found.slice(2);
   try {
@@ -272,6 +272,13 @@ function start() {
   // one after each load with signal, so it opens with none (js/tickets.js),
   // unless You says only when one is opened.
   const keep = createKeep();
+  // A start with no key holds no trip: any ticket pictures left in the keep
+  // (a refused key whose deletion was held up, or the page closed before it
+  // finished) are deleted now (wave C2, V-4). A pasted link restarts it.
+  if (!storage.getItem("mat.key")) keep.wipe();
+  // A Forget this phone still finishing (its deletions): a link pasted
+  // meanwhile is kept only after it (wave C2, V-1).
+  let forgetting = null;
   // Where the phone is: kept in memory only, never sent or stored (js/where.js);
   // mat.where holds the choice alone. The trip taken off this phone (a refused
   // link, Forget this phone) resets it and keeps no choice: nothing of it is
@@ -315,7 +322,8 @@ function start() {
       // A wipe heard from another tab is memory only: that tab emptied the storage.
       if (opts && opts.memoryOnly) keep.wipe({ memoryOnly: true });
       else {
-        clearTrip(raw, { queue });
+        // The small settings that say nothing of the trip stay (wave C2, R1-10).
+        clearTrip(raw, { queue, keepSettings: true });
         keep.wipe();
       }
     },
@@ -631,33 +639,43 @@ function start() {
     },
     // Forget this phone: the trip, the key and every setting, the offline
     // copy and the worker, then the no-key screen.
-    onForget: async () => {
-      keyHere = null;
-      // Location first: nothing asks the phone or writes mat.where back after this.
-      resetWhere();
-      // The store is marked wiped first (nothing is written or sent after it),
-      // then the ticket pictures: their open database would hold up its deletion.
-      store.forgot();
-      stub.close(false);
-      await keep.wipe();
-      let session = null;
-      try {
-        session = window.sessionStorage;
-      } catch {
-        session = null;
-      }
-      await forgetPhone({
-        storages: [raw, session].filter(Boolean),
-        indexedDB: globalThis.indexedDB || null,
-        caches: globalThis.caches || null,
-        serviceWorker: (navigator && navigator.serviceWorker) || null,
-        // The worker is registered as "sw.js" next to the page: its scope is
-        // that directory, and only a registration with exactly it is ours.
-        scope: new URL("./", new URL("sw.js", document.baseURI)).href,
-      });
-      you.close(false);
+    onForget: () => {
+      const run = forgetAll();
+      forgetting = run;
+      run
+        .finally(() => {
+          if (forgetting === run) forgetting = null;
+        })
+        .catch(() => {});
+      return run;
     },
   });
+  async function forgetAll() {
+    keyHere = null;
+    // Location first: nothing asks the phone or writes mat.where back after this.
+    resetWhere();
+    // The store is marked wiped first (nothing is written or sent after it),
+    // then the ticket pictures: their open database would hold up its deletion.
+    store.forgot();
+    stub.close(false);
+    await keep.wipe();
+    let session = null;
+    try {
+      session = window.sessionStorage;
+    } catch {
+      session = null;
+    }
+    await forgetPhone({
+      storages: [raw, session].filter(Boolean),
+      indexedDB: globalThis.indexedDB || null,
+      caches: globalThis.caches || null,
+      serviceWorker: (navigator && navigator.serviceWorker) || null,
+      // The worker is registered as "sw.js" next to the page: its scope is
+      // that directory, and only a registration with exactly it is ours.
+      scope: new URL("./", new URL("sw.js", document.baseURI)).href,
+    });
+    you.close(false);
+  }
   // Bulk add of tickets (js/views/bulkadd.js), opened from You. Whatever
   // closes You closes it too (a tab, another sheet, Forget); what it sorted, or
   // its adding, carries on behind and is there when it is opened again.
@@ -1003,30 +1021,36 @@ function start() {
     storage,
     // A key pasted on the no-key screen: keep it and start, without a reload.
     onKey: (key) => {
-      keyHere = key;
-      whereResetSinceKey = false;
-      try {
-        raw.setItem("mat.key", key);
-      } catch {
-        // nowhere to keep it: it works for this visit only
-      }
-      keep.restart();
-      // Forget this phone unregistered the worker and deleted the offline copy:
-      // the trip is back without a reload, so the worker is registered again
-      // here, and the line asks again whether the app can open with no signal (fix round C1).
-      try {
-        if ("serviceWorker" in navigator) {
-          Promise.resolve(navigator.serviceWorker.register("sw.js"))
-            .then(() => refillShell())
-            .catch(() => {});
-        }
-      } catch {
-        // not allowed here
-      }
-      ready.checkShell();
-      store.boot();
+      if (forgetting) {
+        const after = () => takePasted(key);
+        forgetting.then(after, after);
+      } else takePasted(key);
     },
   });
+  function takePasted(key) {
+    keyHere = key;
+    whereResetSinceKey = false;
+    try {
+      raw.setItem("mat.key", key);
+    } catch {
+      // nowhere to keep it: it works for this visit only
+    }
+    keep.restart();
+    // Forget this phone unregistered the worker and deleted the offline copy:
+    // the trip is back without a reload, so the worker is registered again
+    // here, and the line asks again whether the app can open with no signal (fix round C1).
+    try {
+      if ("serviceWorker" in navigator) {
+        Promise.resolve(navigator.serviceWorker.register("sw.js"))
+          .then(() => refillShell())
+          .catch(() => {});
+      }
+    } catch {
+      // not allowed here
+    }
+    ready.checkShell();
+    store.boot();
+  }
 
   document.getElementById("ring").addEventListener("click", () => {
     if (store.state.trip && store.state.trip.start) {

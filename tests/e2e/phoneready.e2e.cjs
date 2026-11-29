@@ -834,7 +834,7 @@ module.exports = [
       await shot(page, "gate-safari");
       await page.fill("#keyPaste", "wrong-key-0000");
       await page.click("#keyGo");
-      await expectText(page, "#gate p", "That trip link didn’t work. Ask Mo for the current one.");
+      await expectText(page, "#gate p", "That trip link didn’t work. Ask for the current one.");
       assert.equal(await visible(page, "#gateGlass"), false);
       assert.equal(await visible(page, "#gateNote"), false);
       void backend;
