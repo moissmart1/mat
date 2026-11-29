@@ -59,6 +59,8 @@
 import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
+import { meetText } from "../meet.js";
+import { copyText } from "../clip.js";
 import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
 import { mountBoard } from "./board.js";
@@ -426,6 +428,71 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (!moves) recheck = false;
   }
 
+  // 伝言: copy a stop's meeting details and pin a note showing exactly what went.
+  const msgTimers = new WeakMap();
+  async function copyMeeting(r, key) {
+    const s = store.state;
+    const stop = list(s.stops).find((x) => x && x.id === r.dataset.id);
+    if (!stop) return;
+    const day = list(s.eves).concat(list(s.days)).find((d) => d && d.date === stop.date) || null;
+    const text = meetText(stop, day, s.trip);
+    const hadFocus = document.activeElement === key;
+    const ok = await copyText(text);
+    if (!r.isConnected || !key.isConnected) return;
+    const btns = key.closest(".r-btns");
+    // The note stands after the keys, and after the caption that belongs to Directions.
+    const anchor = btns.nextElementSibling && btns.nextElementSibling.classList.contains("r-why") ? btns.nextElementSibling : btns;
+    let note = r.querySelector(".r-memo");
+    if (!note) {
+      note = el("div", "r-memo");
+      note.setAttribute("role", "status");
+      const head = el("div", "r-memo-h");
+      const lead = el("span");
+      const jp = el("i", "", "伝言");
+      jp.setAttribute("aria-hidden", "true");
+      lead.append(jp, el("span", "r-memo-t"));
+      const tick = el("b", "", "✓");
+      tick.setAttribute("aria-hidden", "true");
+      head.append(lead, tick);
+      note.append(head, el("pre"), el("small", "", "Only the name, time and place. No link, ticket or booking number."));
+      anchor.after(note);
+    }
+    note.querySelector("pre").textContent = text;
+    // A screen reader announces a live region that changes, so it is emptied
+    // and filled again on the next frame, on every tap.
+    const say = note.querySelector(".r-memo-t");
+    say.textContent = "";
+    const words = ok ? "Copied. Paste it in your chat" : "Couldn’t copy. Press and hold the text to copy it";
+    requestAnimationFrame(() => { say.textContent = words; });
+    note.classList.toggle("is-failed", !ok);
+    note.querySelector(".r-memo-h b").hidden = !ok;
+    clearTimeout(msgTimers.get(key));
+    const rest = () => {
+      if (!key.isConnected) return;
+      key.classList.remove("is-done");
+      const j = el("b", "", "伝言");
+      j.setAttribute("aria-hidden", "true");
+      key.replaceChildren(j, "Copy meeting details");
+    };
+    if (ok) {
+      key.classList.add("is-done");
+      key.textContent = "Copied ✓";
+      msgTimers.set(key, setTimeout(rest, 4000));
+    } else {
+      rest();
+    }
+    // The fallback copy takes focus with it: back on the key.
+    if (hadFocus && (document.activeElement === document.body || !document.activeElement)) key.focus({ preventScroll: true });
+    // Bring the note into view above the slot and the bar, as goStop does.
+    const w = readable();
+    const y = offsetIn(note);
+    const h = note.offsetHeight;
+    let by = 0;
+    if (y + h > w.bottom) by = y + h - w.bottom;
+    if (y - by < w.top) by = y - w.top;
+    if (by) root.scrollTo({ top: root.scrollTop + by, behavior: calm() ? "auto" : "smooth" });
+  }
+
   function applyOpen() {
     const id = chosen ? openId : autoId;
     if (id && !whyId) whyId = id;
@@ -438,6 +505,10 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       if (more) more.inert = !on;
       const why = r.querySelector(".r-why");
       if (why && why.hidden !== (r.dataset.id !== whyId)) why.hidden = r.dataset.id !== whyId;
+      if (!on) {
+        const memo = r.querySelector(".r-memo");
+        if (memo) memo.remove();
+      }
     }
   }
 
@@ -696,6 +767,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       if (r) onStop(r.dataset.id, { at: "ticket" });
       return;
     }
+    const msg = ev.target.closest(".r-msg");
+    if (msg) {
+      const r = msg.closest(".r[data-id]");
+      if (r) copyMeeting(r, msg);
+      return;
+    }
     const edit = ev.target.closest(".r-edit");
     if (edit) {
       const r = edit.closest(".r[data-id]");
@@ -703,6 +780,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       return;
     }
     if (ev.target.closest("a, button")) return;
+    // A tap or drag on the note (to select its text) leaves the stop open.
+    if (ev.target.closest(".r-memo")) return;
     toggle(ev.target.closest(".r[data-id]"));
   });
 
@@ -1072,8 +1151,44 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   }
   wake();
 
+  // A stop found by name (js/find.js): its day, as a jump that names the day,
+  // with that stop open (any other closed) and all of it on screen under the
+  // board. The view's place afterwards is the reader's place (v48). False when
+  // the stop is not on the plan.
+  function goStop(id) {
+    const stop = list(store.state.stops).find((x) => x && x.id === id && !x.deleted);
+    let index = stop ? dates.indexOf(stop.date) : -1;
+    // A stop on the evening before is on the ticket of the day after it.
+    if (stop && index < 0) index = dates.findIndex((d) => { const e = eveBefore(store.state.eves, d); return !!e && e.date === stop.date; });
+    if (index < 0) return false;
+    jump(index, false);
+    const pg = rail.children[cur];
+    const r = pg ? pg.querySelector('.r[data-id="' + CSS.escape(id) + '"]') : null;
+    if (!r) return false;
+    if ((chosen ? openId : autoId) !== id) toggle(r);
+    else {
+      chosen = true;
+      openId = id;
+      applyOpen();
+    }
+    const inner = r.querySelector(".r-more > div");
+    const y = offsetIn(r);
+    const h = r.offsetHeight + (inner ? Math.max(0, inner.scrollHeight - inner.clientHeight) : 0);
+    const w = readable();
+    let by = 0;
+    if (y + h > w.bottom) by = y + h - w.bottom;
+    if (y - by < w.top) by = y - w.top;
+    if (by) root.scrollTop += by;
+    noteReader();
+    placedAt = root.scrollTop;
+    const b = r.querySelector(".r-b");
+    if (b) b.focus({ preventScroll: true });
+    return true;
+  }
+
   return {
     goDay: (index, smooth) => jump(index, smooth),
+    goStop,
     day: () => (cur >= 0 ? dates[cur] : null),
   };
 }

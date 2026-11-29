@@ -220,6 +220,13 @@ function more(stop, tix) {
   const edit = el("button", "r-edit", "Edit");
   edit.type = "button";
   btns.append(edit);
+  // 伝言: copies the stop's name, time and place (the Days view sees to the tap).
+  const msg = el("button", "r-msg");
+  msg.type = "button";
+  const mj = el("b", "", "伝言");
+  mj.setAttribute("aria-hidden", "true");
+  msg.append(mj, "Copy meeting details");
+  btns.append(msg);
   inner.append(btns);
   if (map) {
     const why = el("p", "r-why", "Opens Maps from where your phone is, by train and bus.");

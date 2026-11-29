@@ -36,7 +36,8 @@ export async function copyText(text) {
     t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
     document.body.append(t);
     t.select();
-    const ok = document.execCommand("copy");
+    t.setSelectionRange(0, t.value.length); // an iPhone needs this as well as select()
+    const ok = document.execCommand("copy") === true;
     t.remove();
     return ok;
   } catch {

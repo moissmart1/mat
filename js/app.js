@@ -438,7 +438,7 @@ function start() {
     },
     onBooking: (id, button) => stub.openStay(id, button),
   });
-  const allDays = mountAllDays(phone, store, { clock, onPick: (i) => days.goDay(i) });
+  const allDays = mountAllDays(phone, store, { clock, onPick: (i) => days.goDay(i), onFind: (id) => { tabs.showTab("days", false); days.goStop(id); } });
   const stopSheet = mountStopSheet(phone, store, { keep, storage: raw });
   const staySheet = mountStaySheet(phone, store, keep, { onClose: (id) => stayCard.open(id) });
   // The owner's trip check (issue 86): its sheet, opened from You (js/views/check.js).
