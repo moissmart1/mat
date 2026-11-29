@@ -270,6 +270,7 @@ test("a night on a long-haul flight needs no stay; same-offset neighbours still 
 test("a free ride or entry needs no ticket; a paid fixed stop still does", () => {
   const t = (detail) => ids(st({ stops: [stop("f1", { fixed: true, detail })] })).filter((i) => i.startsWith("ticket"));
   for (const d of ["Free · about 5-10 min", "free for guests", "¥0", "CA$0 each", "$0"]) assert.deepEqual(t(d), [], d);
+  for (const d of ["Admission ¥3,000, free cancellation", "≈ ¥1,000 · free Wi-Fi", "$12 · free refills", "CA$15, free for kids", "Free cancellation, ¥1,200–1,800"]) assert.deepEqual(t(d), ["ticket:f1"], d);
   for (const d of ["paid · ¥8,250 each", "≈ ¥720", "duty-free shop", "freedom pass", "¥0.50", ""]) assert.deepEqual(t(d), ["ticket:f1"], d);
 });
 
