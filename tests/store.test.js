@@ -2677,6 +2677,45 @@ test("a stop: added, shown at once, confirmed, undone", async () => {
   assert.equal(fake.tables.Stops.length, 1);
 });
 
+test("issue #126: a newer plan that cannot be saved keeps the older offline copy and says so until a save works; then the newer one is kept", async () => {
+  const p = phone({ seed: { stops: [SKY] } });
+  await p.store.boot();
+  assert.equal(p.store.state.cacheStorageFailed, false);
+  const cached = () => JSON.parse(p.storage.getItem("mat.cache")).data.stops.find((x) => x.id === SKY.id).time;
+  assert.equal(cached(), "14:00");
+  // Another phone moves the stop; this phone's storage is full for mat.cache.
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  const save = p.storage.setItem;
+  p.storage.setItem = (key, value) => {
+    if (key === "mat.cache") throw new Error("QuotaExceededError");
+    save(key, value);
+  };
+  let told = 0;
+  p.store.subscribe(() => told++);
+  await p.store.checkRev();
+  assert.equal(stopOf(p.store, SKY.id).time, "15:30", "the phone shows the newer plan");
+  assert.equal(cached(), "14:00", "the older offline copy is kept");
+  assert.equal(p.store.state.cacheStorageFailed, true, "and the phone knows it is out of date");
+  // Still full: the check tries again and it stays so.
+  await p.store.checkRev();
+  assert.equal(p.store.state.cacheStorageFailed, true);
+  // Storage works again: the next check saves the newer plan with no load needed, and says so.
+  p.storage.setItem = save;
+  const before = told;
+  const loads = p.net.sent.filter((b) => b.action === "load").length;
+  await p.store.checkRev();
+  assert.equal(p.store.state.cacheStorageFailed, false);
+  assert.equal(cached(), "15:30");
+  assert.equal(p.net.sent.filter((b) => b.action === "load").length, loads, "no load was needed");
+  assert.ok(told > before, "the views are told");
+  // Reopened with no signal: the newer plan.
+  const again = phone({ fake: p.fake, storage: p.storage });
+  again.net.offline = true;
+  await again.store.boot();
+  assert.equal(stopOf(again.store, SKY.id).time, "15:30");
+  assert.equal(again.store.state.cacheStorageFailed, false);
+});
+
 test("a stop added with no Japanese holds both as \"\" at once (STOP_BLANK, #95)", async () => {
   const { store } = phone({ seed: {} });
   await store.boot();

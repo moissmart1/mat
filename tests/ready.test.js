@@ -284,6 +284,31 @@ test("unsent changes this phone could not save: never ready, the line says so, t
   assert.equal(phoneReady(state(), WEEKS, env({ queueFailed: true, standalone: true, noStore: true })).why, "queue");
 });
 
+test("issue #126: the newer plan could not be saved: never ready for that copy, online or not; the strip, the You row and the sheet say the offline copy is out of date; ready again once it is saved", () => {
+  for (const s of [state(), state({ online: false })]) {
+    const m = phoneReady(s, DAY12, env({ cacheFailed: true }));
+    assert.equal(m.kind, "nokeep");
+    assert.equal(m.why, "cache");
+    assert.equal(m.l1, "The offline copy is out of date");
+    assert.equal(readyAnswer(m), false, "the organiser hears not ready");
+    const sheet = sheetFor(m);
+    assert.equal(sheet.verdict, "Not ready for no signal yet.");
+    assert.equal(sheet.rows[0].value, "an older copy on this phone");
+    assert.ok(sheet.notes.includes("The newest plan couldn’t be saved on this phone (it may be full), so with no signal it would show an older one. MAT tries again while it is open."));
+    assert.deepEqual(youRow(m), { small: "The offline copy is out of date", value: "Out of date", not: true });
+  }
+  const m = phoneReady(state(), DAY12, env({ cacheFailed: true }));
+  assert.deepEqual(m.strip, { tone: "amber", text: "The offline copy is out of date", right: "", key: "" }, "the amber strip on the trip, no key");
+  assert.equal(phoneReady(state(), WEEKS, env({ cacheFailed: true })).strip, null, "weeks before: no strip, as for any nokeep");
+  // Unsent changes not saved says that first; a private window says that; nothing kept at all is not "out of date".
+  assert.equal(phoneReady(state(), DAY12, env({ cacheFailed: true, queueFailed: true })).why, "queue");
+  assert.equal(phoneReady(state(), DAY12, env({ cacheFailed: true, noStore: true })).why, "private");
+  assert.equal(phoneReady(state(), DAY12, env({ cacheFailed: true, kept: false })).why, "fails");
+  // Saved again: ready.
+  assert.equal(phoneReady(state(), DAY12, env({ cacheFailed: false })).kind, "ready");
+  assert.equal(phoneReady(state({ online: false }), DAY12, env({ cacheFailed: false })).kind, "ready-off");
+});
+
 test("the sheet's last note tells a friend what the organiser can see; the owner's phone says it the other way; the shared link says nothing", () => {
   const m = phoneReady(state(), WEEKS, env());
   const friend = sheetFor(m, { owner: "Mo", mine: "Ajen" });

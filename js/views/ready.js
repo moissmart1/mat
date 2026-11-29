@@ -160,6 +160,8 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     kept: durable && read("mat.key") !== null && read("mat.cache") !== null,
     // Unsent changes this phone could not save (review round 4, R4-2): never "everything is on this phone".
     queueFailed: store.state.queueStorageFailed === true,
+    // The plan as shown could not be saved here (issue #126): mat.cache is an older copy.
+    cacheFailed: store.state.cacheStorageFailed === true,
     noStore: !durable || keep.none === true,
     standalone: standalone(),
     fetching: passing && isFetching(store),

@@ -3,7 +3,9 @@
 // clock of its own. Said about THIS storage (Safari's, or the Home Screen
 // app's: they are separate). Ready when all four hold:
 //  1. the trip is kept here: status "ready", a number loadedAt, and mat.key
-//     and mat.cache in the phone's storage (env.kept);
+//     and mat.cache in the phone's storage (env.kept), and the plan as shown
+//     is the one saved (env.cacheFailed false: a newer one that could not be
+//     saved leaves an older copy, issue #126);
 //  2. pictures last here (env.lasting: IndexedDB open);
 //  3. every picture still ahead is here (tickets.js aheadPictures: the stay
 //     you are in, then every stop and stay from today on, everyone's; not
@@ -16,7 +18,7 @@
 //
 // phoneReady(state, nowMs, env) -> null (no line anywhere) or
 //   { kind, n, total, where, toGo, mode, big, strip, l1, jp, right, key, aria, keyAria, items, sheet }
-// env = { have, lasting, mode, shell, kept, standalone, online, fetching, progress, failed, noStore }
+// env = { have, lasting, mode, shell, kept, standalone, online, fetching, progress, failed, noStore, queueFailed, cacheFailed }
 // noStore: this window has no lasting storage at all (no IndexedDB, or the
 // phone's storage is a stand-in in memory): a private window. Otherwise a
 // nokeep is storage that exists but did not answer (WebKit's IndexedDB hang),
@@ -81,6 +83,8 @@ function lineWords(kind, n, mode, total, progress) {
       return { jp: "", l1: "Couldn’t save unsent changes", right: "" };
     case "nokeep-fails":
       return { jp: "", l1: "Pictures can’t be saved right now", right: "" };
+    case "nokeep-cache":
+      return { jp: "", l1: "The offline copy is out of date", right: "" };
     default:
       return { jp: "", l1: "Nothing is kept in this window", right: "" };
   }
@@ -126,7 +130,7 @@ export function youRow(m) {
     case "setup":
       return { small: m.l1, value: "A moment", not: true };
     case "nokeep":
-      return { small: m.l1, value: "Not kept", not: true };
+      return { small: m.l1, value: m.why === "cache" ? "Out of date" : "Not kept", not: true };
     default:
       return null;
   }
@@ -182,7 +186,7 @@ export function phoneReady(s, nowMs, env) {
   const mode = env.mode === "open" ? "open" : "all";
   const where = env.standalone ? "home" : "safari";
   const online = s.online !== false;
-  const kept = env.kept === true && typeof s.loadedAt === "number" && env.queueFailed !== true;
+  const kept = env.kept === true && typeof s.loadedAt === "number" && env.queueFailed !== true && env.cacheFailed !== true;
   let kind;
   if (!kept || env.lasting !== true) kind = "nokeep";
   else if (env.fetching && n > 0) kind = "fetching";
@@ -194,8 +198,9 @@ export function phoneReady(s, nowMs, env) {
   else kind = "ready";
   const progress = kind === "fetching" ? env.progress || { at: 1, of: n, left: n } : null;
   // Private window only when there is no storage at all and this is not the Home Screen app.
-  const why = kind !== "nokeep" ? "" : env.queueFailed === true ? "queue" : env.noStore === true && !env.standalone ? "private" : "fails";
-  const w = lineWords(why === "fails" ? "nokeep-fails" : why === "queue" ? "nokeep-queue" : kind, n, mode, total, progress);
+  const why =
+    kind !== "nokeep" ? "" : env.queueFailed === true ? "queue" : env.noStore === true && !env.standalone ? "private" : env.cacheFailed === true && env.kept === true ? "cache" : "fails";
+  const w = lineWords(why === "fails" ? "nokeep-fails" : why === "queue" ? "nokeep-queue" : why === "cache" ? "nokeep-cache" : kind, n, mode, total, progress);
   const big = MISSING.includes(kind) && online && (toGo === 1 || toGo === 2) ? bigFace(kind, n, mode, toGo, progress) : null;
   let strip = null;
   if (kind === "ready-off") strip = { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" };
@@ -251,7 +256,7 @@ export function seenNote({ owner = "", mine = "" } = {}) {
 // -> { verdict, rows: [{ label, value, lines? }], notes: [..], key }
 export function sheetFor(m, who = {}) {
   const ready = m.kind === "ready" || m.kind === "ready-off";
-  const rows = [{ id: "trip", label: "The trip", value: "on this phone" }];
+  const rows = [{ id: "trip", label: "The trip", value: m.why === "cache" ? "an older copy on this phone" : "on this phone" }];
   const here = m.total - m.n;
   if (m.n === 0) rows.push({ id: "tix", label: "Tickets", value: m.total === 0 ? "no tickets yet" : m.total === 1 ? "1 picture on this phone" : "all " + m.total + " pictures on this phone" });
   else {
@@ -273,6 +278,8 @@ export function sheetFor(m, who = {}) {
         ? "Couldn’t save unsent changes on this device. Keep the app open to avoid losing them."
         : m.why === "private"
         ? "This window keeps nothing after it is closed (a private window, or storage is off). Open your link in an ordinary Safari window."
+        : m.why === "cache"
+        ? "The newest plan couldn’t be saved on this phone (it may be full), so with no signal it would show an older one. MAT tries again while it is open."
         : "Pictures can’t be saved on this phone right now. Close MAT and open it again.",
     );
   if (m.kind === "setup") notes.push("The app is still saving itself to this phone. It takes a moment with signal.");

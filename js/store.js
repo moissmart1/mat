@@ -260,6 +260,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // personal: this phone opened its own person's link (load said so); me is then theirs.
     // cleared: the trip was taken off this phone after its key was refused ({ kept: own unsent lines kept }).
     personal: false, cleared: null, queueStorageFailed: false,
+    // cacheStorageFailed: the trip as shown could not be saved as this
+    // phone's offline copy (issue #126); mat.cache still holds an older one.
+    cacheStorageFailed: false,
     history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
   };
 
@@ -373,9 +376,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   // ---- persistence ----
 
+  // A write that fails (the phone's storage full: issue #126) leaves the
+  // older saved copy as it was, still usable with no signal, and says so:
+  // cacheStorageFailed holds until a save works (checkRev tries again).
   function saveCache() {
     if (!base) return;
-    setItem("mat.cache", JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt }));
+    const saved = setItem("mat.cache", JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt }));
+    state.cacheStorageFailed = !saved && !wiped;
   }
 
   const isAdd = (op) => op.api === ADD_API[op.kind];
@@ -635,6 +642,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       cleared: had ? { kept: mine.length } : null,
       linkKept: false, linkFault: null, linkChecking: false,
       queueStorageFailed: memoryQueue !== null,
+      cacheStorageFailed: false,
       settlementProvisional: false,
     });
     historyLoaded = false;
@@ -849,6 +857,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   async function checkRev() {
     // Storage can recover even while the backend is still unreachable.
     if (state.queueStorageFailed && durableStorage && state.status === "ready") saveQueue();
+    // So can the offline copy (issue #126): saved now, the views are told.
+    if (state.cacheStorageFailed && state.status === "ready") {
+      saveCache();
+      if (!state.cacheStorageFailed) emit();
+    }
     let r;
     const retry = retryFirst;
     retryFirst = false;
