@@ -471,26 +471,75 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     return null;
   }
 
+  // The saved form of one live add (see ownQueue).
+  function liveEntry(op) {
+    return op.kind === "payment"
+      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost }
+      : op.kind === "stamp"
+      ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
+      : op.kind === "ticket"
+      ? { ticket: ticketMeta(op.args.ticket), by: op.after.by, at: op.after.at, size: op.after.size, sent: op.inFlight || op.lost, kept: op.kept === true }
+      : {
+          expense: op.args.expense,
+          addedAt: op.after.addedAt,
+          rate: op.after.rate,
+          addedBy: op.after.addedBy,
+          failed: op.status === "failed",
+          sent: op.inFlight || op.lost,
+        };
+  }
+
   // This copy's own entries, in the order they were made.
   function ownQueue() {
-    const live = ops.filter(isLiveAdd).map((op) =>
-      op.kind === "payment"
-        ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost }
-        : op.kind === "stamp"
-        ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
-        : op.kind === "ticket"
-        ? { ticket: ticketMeta(op.args.ticket), by: op.after.by, at: op.after.at, size: op.after.size, sent: op.inFlight || op.lost, kept: op.kept === true }
-        : {
-            expense: op.args.expense,
-            addedAt: op.after.addedAt,
-            rate: op.after.rate,
-            addedBy: op.after.addedBy,
-            failed: op.status === "failed",
-            sent: op.inFlight || op.lost,
-          },
-    );
+    const live = ops.filter(isLiveAdd).map(liveEntry);
     const undos = resolving.map((op) => ({ undo: true, kind: op.kind, args: op.kind === "ticket" ? { ticket: ticketMeta(op.args.ticket) } : op.args, logId: op.logId, actor: op.actor || null }));
     return live.concat(undos);
+  }
+
+  // Lines taken back (#111). Another tab may hold a line this copy takes back
+  // (it restored it from the saved queue when it opened), and would send it.
+  // So a take-back also notes the line's key in mat.taken, { key: moment }, which
+  // every tab reads before it sends a queued line, when it hears of a change to
+  // the queue or to mat.taken, and when it restores the queue. The note is kept
+  // TAKEN_KEEP_MS (long past any tab that is still holding the line: a tab that
+  // never heard the event sees the note at its next send) and at most TAKEN_MAX
+  // of them, newest first; a wipe takes it with the rest (clearTrip).
+  const TAKEN_KEEP_MS = 2 * 24 * 3600 * 1000;
+  const TAKEN_MAX = 50;
+
+  function takenMap() {
+    const stored = getJson("mat.taken");
+    const out = new Map();
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
+    const t = now();
+    for (const [k, at] of Object.entries(stored)) if (typeof at === "number" && t - at <= TAKEN_KEEP_MS) out.set(k, at);
+    return out;
+  }
+
+  function markTaken(op) {
+    if (wiped) return;
+    const k = entryKey(liveEntry(op));
+    if (k === null) return;
+    const map = takenMap();
+    map.set(k, now());
+    const newest = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, TAKEN_MAX);
+    setItem("mat.taken", JSON.stringify(Object.fromEntries(newest)));
+  }
+
+  // This copy's unsent lines that another tab took back are taken back here
+  // too, as Undo does (so one that is already on its way is also undone on the
+  // backend), without noting it again: the note is the other tab's.
+  function dropTakenBack() {
+    if (wiped) return;
+    const taken = takenMap();
+    if (!taken.size) return;
+    for (const op of ops.slice()) {
+      if (!isLiveAdd(op) || op.resolving) continue;
+      const k = entryKey(liveEntry(op));
+      if (k === null || !taken.has(k)) continue;
+      op.undone = true;
+      track(takeBack(op, { mark: false }));
+    }
   }
 
   // The saved queue with this copy's entries laid over it (see queueKeys).
@@ -539,6 +588,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // The trip was taken off this storage in the other tab (Forget, or its key
     // refused): nothing is put back.
     if (getItem("mat.key") === null || getItem("mat.cache") === null) return;
+    dropTakenBack();
     const own = ownQueue();
     if (!own.length) return;
     const stored = getJson("mat.queue");
@@ -560,7 +610,31 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // A wipe that keeps lines writes them last, after the key is gone, and
   // queueChanged's own guard leaves that alone.
   function storageEvent(ev) {
-    if (ev && ev.key === "mat.queue" && ev.newValue !== null && ev.newValue !== undefined) queueChanged();
+    if (!ev) return;
+    // mat.key removed (Forget this phone or a refused key in another tab), or
+    // the whole storage cleared (#110): the trip comes off this tab too, by the
+    // same wipe. A key stored again since (or changed to another) is not this.
+    if (ev.key === null || (ev.key === "mat.key" && ev.newValue === null)) {
+      if (!wiped && getItem("mat.key") === null) tripGoneElsewhere();
+      return;
+    }
+    if (ev.key === "mat.queue" && ev.newValue !== null && ev.newValue !== undefined) queueChanged();
+    else if (ev.key === "mat.taken" && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status !== "boot") dropTakenBack();
+  }
+
+  // Another tab took the trip off this storage: this tab does the same, to the
+  // no-key screen. What it keeps is what the storage still holds of this
+  // person's unsent lines (a refused key leaves them; Forget leaves none), so
+  // nothing is written back that the other tab did not leave.
+  function tripGoneElsewhere() {
+    takeTripOff();
+    if (state.cleared && state.cleared.kept > 0) state.keyRefused = true;
+    else {
+      state.keyRefused = false;
+      state.cleared = null;
+    }
+    state.status = "nokey";
+    emit();
   }
 
   // ---- talking to the backend ----
@@ -950,12 +1024,15 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function restoreQueue() {
     const queue = memoryQueue || getJson("mat.queue");
     if (!Array.isArray(queue)) return;
+    const taken = takenMap();
     for (const q of queue) {
       if (!q || typeof q !== "object") continue;
       // Read here, so this copy's (see queueKeys): a later write keeps it while
       // it is waiting here and takes it out once it is sent or taken back.
       const k = entryKey(q);
       if (k !== null) queueKeys.add(k);
+      // A line another tab took back is not restored (#111); the write that follows takes it out.
+      if (k !== null && q.undo !== true && taken.has(k)) continue;
       if (q.undo === true) {
         const kind = q.kind;
         // A press carries { def, at, seed }; the press is found by its definition and who made it.
@@ -1661,8 +1738,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   // Takes an add back: forgotten when it provably never left the phone,
   // otherwise resolved as add-then-undo on the next contact.
-  function takeBack(op) {
+  function takeBack(op, { mark = true } = {}) {
     removeOp(op);
+    if (mark) markTaken(op);
     if (!mayHaveLanded(op)) {
       saveQueue();
       changed();
@@ -1855,6 +1933,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     flushing = (async () => {
       for (const op of ops.slice()) {
         if (!isAdd(op) || op.status !== "queued") continue;
+        dropTakenBack(); // taken back in another tab since (#111)
         if (op.undone || !ops.includes(op)) continue; // undone since the pass began
         await send(op);
         if (op.keepWait) continue; // its picture could not be read from the keep: the rest still go

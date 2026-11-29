@@ -1096,7 +1096,21 @@ function start() {
   // Another open copy of the app (a second tab) wrote the unsent queue (#108):
   // this copy's own waiting lines are put back if that write left any out.
   // A removal (a wipe in the other tab) is never answered (js/store.js storageEvent).
-  window.addEventListener("storage", (ev) => store.storageEvent(ev));
+  // The same listener hears mat.key removed or the storage cleared (#110: Forget
+  // this phone in another tab): the store then takes the trip off this tab by
+  // the wipe Forget uses (its clear above: Location reset, pictures, storage).
+  // This tab's own copy of the key goes first, or storage would still answer
+  // with it (withKey).
+  window.addEventListener("storage", (ev) => {
+    if (ev && (ev.key === null || (ev.key === "mat.key" && ev.newValue === null))) {
+      try {
+        if (raw.getItem("mat.key") === null) keyHere = null;
+      } catch {
+        // storage that will not answer: the event is left to the store
+      }
+    }
+    store.storageEvent(ev);
+  });
 
   // Once started, the list is fetched if it is an hour old.
   if (connected) store.boot({ candidate: taken.candidate }).then(() => {
