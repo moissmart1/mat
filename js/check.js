@@ -55,6 +55,14 @@ const offsetMin = (zone, date) => {
 const flightNight = (s, date) => Math.abs(offsetMin(zoneOn(s, dayPlus(date, 1)), date) - offsetMin(zoneOn(s, date), date)) >= 180;
 // A cost line that says free: the whole word, or an amount of exactly 0.
 const FREE_RE = /(?<![\w-])free(?![\w-])|[¥$]\s?0(?![\d,.]*\d)/i;
+// Any amount above zero: a ¥, ￥ or $ sign (CA$15 too) before a number, or a number before 円 or yen.
+const PAID_RE = /[¥￥$]\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:円|yen\b)/gi;
+// Free only when the cost line says the thing itself is free and carries no paid amount ("free cancellation" beside ¥3,000 is not free).
+const isFree = (detail) => {
+  if (!FREE_RE.test(detail)) return false;
+  for (const m of detail.matchAll(PAID_RE)) if (Number((m[1] || m[2]).replace(/,/g, "")) > 0) return false;
+  return true;
+};
 
 const STAY_LABEL = "宿泊 Stay";
 const TICKET_LABEL = "券 Ticket";
@@ -130,7 +138,7 @@ export function missing(s, nowMs) {
     const title = (str(stop.title) || "A stop") + (time ? ", " + time : "");
     const mine = tickets.filter((t) => t && t.stop === stop.id && typeof t.id === "string" && t.id && !t.gone);
     const base = { date: stop.date, time, title, open: { type: "stop", id: stop.id } };
-    if (stop.fixed === true && !FREE_RE.test(str(stop.detail)) && !mine.length && !ticketMark(stop, tickets, () => true)) {
+    if (stop.fixed === true && !isFree(str(stop.detail)) && !mine.length && !ticketMark(stop, tickets, () => true)) {
       out.push({ ...base, id: "ticket:" + stop.id, kind: "ticket", label: TICKET_LABEL, why: "Fixed time, no ticket or reference" });
     }
     const k = ticketKinds(mine);
