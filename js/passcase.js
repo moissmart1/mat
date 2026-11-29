@@ -28,8 +28,9 @@
 // - empty: no stop has a ticket (or the tickets are not loaded yet).
 // Each ticket: { id, date, time, title, detail, seat, day, line, colour,
 //   status: { kind: "have" | "needs", label, ref }, first, lead, whose }
-// - first: the first picture's id (this phone's person's first) when it is
-//   on this phone, else null.
+// - first: the first picture's id (the stub's first: this phone's person's
+//   own, else the one for everyone; js/tickets.js openOrder) when it is on
+//   this phone, else null.
 // - lead: the window's only: the leave line the departure board prints for
 //   today's next stop (travel minutes, or where the phone is), else null.
 // - whose: whose it is for this phone's person (js/tickets.js whoseOf):
@@ -40,7 +41,7 @@
 //   are never in the window, a pocket or a count.
 
 import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf } from "./plan.js";
-import { ticketMark, ticketKinds, stayMark, whoseOf, sameName } from "./tickets.js";
+import { ticketMark, stayMark, whoseOf, openOrder } from "./tickets.js";
 import { tidyLine } from "./board.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -59,12 +60,10 @@ function statusOf(mark) {
   return { kind: mark.saved ? "have" : "needs", label: mark.label, ref: "" };
 }
 
-// The first picture: this phone's person's first, then by page.
-function firstPicture(pics, me, have) {
-  const k = ticketKinds(pics);
-  if (!k.kind) return null;
-  const sorted = k.list.slice().sort((a, b) => (sameName(a.who, me) ? 0 : 1) - (sameName(b.who, me) ? 0 : 1) || (Number(a.page) || 0) - (Number(b.page) || 0));
-  const first = sorted[0];
+// The first picture: the one the stub opens on (js/tickets.js openOrder:
+// this phone's person's own, else the one for everyone, issue #127).
+function firstPicture(pics, me, people, have) {
+  const first = openOrder(pics, me, people)[0];
   return first && have(first.id) ? first.id : null;
 }
 
@@ -117,7 +116,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           colour: h.colour,
           ink: h.ink,
           status: statusOf(mark),
-          first: firstPicture(pics, s.me, have),
+          first: firstPicture(pics, me, people, have),
           lead: null,
           whose: whoseOf(stop, pics, me, people),
         },

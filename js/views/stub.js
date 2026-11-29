@@ -14,7 +14,9 @@
 //
 // What it shows, by the stop's pictures (js/tickets.js ticketKinds):
 // - per-person codes: one page each, swiped or picked with the seals; it
-//   opens on this phone's person first, then the others in trip order. Each
+//   opens on this phone's person first, then the code for everyone (when
+//   there is one), then the others in trip order (js/tickets.js openOrder,
+//   issue #127: "Show the ticket for all of us" opens on it). Each
 //   person's page says whose it is at its head (issue #83, Mo's pick A-2):
 //   their seal with their picture, the name, and あなたの券 Your code, or
 //   "Mo’s code, not yours" in vermilion. The seals under the code are all in
@@ -45,7 +47,7 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking } from "../tickets.js";
+import { ticketKinds, openOrder, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking } from "../tickets.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
 
@@ -304,17 +306,15 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     const p = el("div", "stub-p");
     const byPage = (a, b) => a.page - b.page;
     if (k.kind === "pp") {
+      // Pages in the order they open (openOrder, issue #127): mine, then the
+      // code for everyone, then the others'; never by upload order.
       const groups = new Map();
-      for (const t of k.list.slice().sort(byPage)) {
+      for (const t of openOrder(k.list, me, people)) {
         const g = t.who || "";
         if (!groups.has(g)) groups.set(g, []);
         groups.get(g).push(t);
       }
-      const order = [...groups.keys()].sort((a, b) => {
-        const at = (n) => people.findIndex((x) => sameName(x, n));
-        const rank = (n) => (n === "" ? 1e6 : sameName(n, me) ? -1 : at(n) === -1 ? 1e5 : at(n));
-        return rank(a) - rank(b);
-      });
+      const order = [...groups.keys()];
       const pp = el("div", "pp");
       pp.dataset.pp = "";
       order.forEach((who) => {

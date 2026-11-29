@@ -924,6 +924,115 @@ cases.push({
   },
 });
 
+// Issue #127: a stop with a booking page, one code for everyone and Mo's own
+// code (and, with own, Ajen's own too), uploaded in the order given. Ajen's
+// phone, Dec 15 at 12:00: the kaiseki dinner is the next ticket.
+async function mixedBackend(page, order, { own = false } = {}) {
+  const backend = await slotBackend(page, { nowMs: at("2026-12-15T12:00:00"), only: [] });
+  const as = backend.call;
+  assert.equal((await as("updateStop", { id: KAISEKI, patch: { tkSeat: "Counter 1–3" } })).ok, true);
+  const ids = {};
+  const pics = {
+    booking: { who: "", seat: "", data: png(300, 300, 51), role: "booking" },
+    all: { who: "", seat: "", data: png(300, 300, 52) },
+    mo: { who: "Mo", seat: "Counter 1", data: png(300, 300, 53) },
+    ajen: { who: "Ajen", seat: "Counter 2", data: png(300, 300, 54) },
+  };
+  for (const name of order) {
+    if (name === "ajen" && !own) continue;
+    const p = pics[name];
+    const ticket = { id: tid(), stop: KAISEKI, who: p.who, seat: p.seat, page: 1, mime: "image/png", w: 300, h: 300, data: p.data };
+    if (p.role) ticket.role = p.role;
+    const r = await as("addTicket", { ticket });
+    assert.equal(r.ok, true, r.message);
+    ids[name] = r.data.ticket.id;
+  }
+  backend.requests.length = 0;
+  backend.ids = ids;
+  return backend;
+}
+// The stub as it first stands: the page in view (whose, its first picture,
+// where the pages are scrolled), the seal ringed under it, and the seat in the facts.
+const stubFirst = (page) => page.evaluate(() => {
+  const pp = document.querySelector("#tix [data-pp]");
+  const pg = pp.querySelector(".pp-pg");
+  const on = [...document.querySelectorAll("#tix .who3 button")].filter((b) => b.querySelector(".seal").classList.contains("is-on"));
+  const seat = [...document.querySelectorAll("#tix [data-facts] dl > div")].find((d) => d.querySelector("dt").textContent.startsWith("座席"));
+  return {
+    who: pg.dataset.who,
+    pic: pg.querySelector(".stub-code").dataset.id,
+    at: pp.scrollLeft,
+    on: on.map((b) => b.textContent),
+    seat: seat ? seat.querySelector("dd").textContent : "",
+    pages: [...pp.querySelectorAll(".stub-code")].map((c) => c.dataset.id),
+  };
+});
+const MIXED_ORDERS = [["booking", "mo", "all", "ajen"], ["ajen", "all", "mo", "booking"]];
+
+for (const order of MIXED_ORDERS) {
+  cases.push({
+    name: "issue #127, uploaded " + order.join(", ") + ": no code of yours, so “Show the ticket for all of us” opens on the code for everyone (picture, seal and seat agree) from the slot, the row and the Tickets tab; Mo’s is a swipe away; a booking page is never a page",
+    async run({ page }) {
+      const backend = await mixedBackend(page, order);
+      const ids = backend.ids;
+      await ready(page, { backend, nowMs: at("2026-12-15T12:00:00") });
+      await kept(page, [KAISEKI]);
+      await waitSlot(page);
+      const s = await slot(page);
+      assert.equal(s.whose, "all");
+      assert.match(s.aria, /^Show the ticket for all of us: Kaiseki dinner/);
+      const want = { who: "", pic: ids.all, at: 0, on: ["全All"], seat: "Counter 1–3", pages: [ids.all, ids.mo] };
+      // From the slot.
+      await page.click("#ntBtn");
+      await stubUp(page);
+      assert.deepEqual(await stubFirst(page), want, "from the slot");
+      // Switching by hand still works: Mo's code, his seat.
+      await page.click('#tix .who3 button[data-k="1"]');
+      await until(() => page.evaluate(() => document.querySelectorAll("#tix .who3 .seal")[1].classList.contains("is-on")), "Mo's seal is on");
+      await until(async () => (await stubFirst(page)).seat === "Counter 1", "Mo's seat in the facts");
+      await closeStub(page);
+      // From the row's Show ticket.
+      await openRow(page, KAISEKI);
+      await page.click('#rail .r[data-id="' + KAISEKI + '"] .r-tk');
+      await stubUp(page);
+      assert.deepEqual(await stubFirst(page), want, "from the row");
+      await closeStub(page);
+      // From the Tickets tab: the window's picture and Show ticket.
+      await goTickets(page);
+      await expectText(page, "#pcWin .wh-name", "全ALL OF USCounter 1–3");
+      await until(() => page.evaluate(() => !!document.querySelector("#pcWin .pc-th img")), "the window's picture draws");
+      assert.equal(await page.evaluate(() => document.querySelector("#pcWin .pc-th").dataset.id), ids.all, "the window shows the code for everyone");
+      await page.click("#pcShow");
+      await stubUp(page);
+      assert.deepEqual(await stubFirst(page), want, "from the Tickets tab");
+      await closeStub(page);
+    },
+  });
+  cases.push({
+    name: "issue #127, uploaded " + order.join(", ") + ": with a code of your own, the stub opens on yours (picture, seal and seat agree) from the slot and the Tickets tab, then everyone’s, then Mo’s",
+    async run({ page }) {
+      const backend = await mixedBackend(page, order, { own: true });
+      const ids = backend.ids;
+      await ready(page, { backend, nowMs: at("2026-12-15T12:00:00") });
+      await kept(page, [KAISEKI]);
+      await waitSlot(page);
+      assert.equal((await slot(page)).whose, "mine");
+      const want = { who: "Ajen", pic: ids.ajen, at: 0, on: ["You"], seat: "Counter 2", pages: [ids.ajen, ids.all, ids.mo] };
+      await page.click("#ntBtn");
+      await stubUp(page);
+      assert.deepEqual(await stubFirst(page), want, "from the slot");
+      await expectText(page, "#tix .who3", "You全AllMo");
+      await closeStub(page);
+      await goTickets(page);
+      await until(() => page.evaluate(() => !!document.querySelector("#pcWin .pc-th img")), "the window's picture draws");
+      assert.equal(await page.evaluate(() => document.querySelector("#pcWin .pc-th").dataset.id), ids.ajen, "the window shows your code");
+      await page.click("#pcShow");
+      await stubUp(page);
+      assert.deepEqual(await stubFirst(page), want, "from the Tickets tab");
+    },
+  });
+}
+
 cases.push({
   name: "320 × 568: the pass case with whose marks fits without sideways scroll; the holder line ends in an ellipsis rather than run off",
   viewport: { width: 320, height: 568 },
