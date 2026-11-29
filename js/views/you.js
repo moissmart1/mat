@@ -777,7 +777,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   // never written into a manifest or its start_url. The key is never drawn.
   function stripKeyFromAddress() {
     const parts = location.hash.replace(/^#/, "").split("&").filter(Boolean);
-    const rest = parts.filter((p) => !p.startsWith("k="));
+    const rest = parts.filter((p) => !/^k=/.test(p));
     if (rest.length === parts.length) return;
     history.replaceState(history.state, "", location.pathname + location.search + (rest.length ? "#" + rest.join("&") : ""));
   }

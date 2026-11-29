@@ -463,7 +463,7 @@ module.exports = [
       await page.fill("#keyPaste", "wrong-key-123");
       await page.click("#keyGo");
       await until(() => backend.requests.some((r) => r.action === "load"), "it tries the key");
-      await expectText(page, "#gate p", "That trip link didn’t work. Ask Mo for the current one.");
+      await expectText(page, "#gate p", "That trip link didn’t work. Ask for the current one.");
       assert.ok(await visible(page, "#keyPaste"));
       assert.equal(await rowCount(page), 0);
 

@@ -123,12 +123,12 @@ function keyInQuery(text) {
   return out;
 }
 
-test("no script or click-through test builds an address with a key in its query string", () => {
+test("no script, click-through test or phone code (js/, wave C2) builds an address with a key in its query string", () => {
   assert.deepEqual(keyInQuery('page.goto(SITE + "?k=" + key)'), [1], "the check catches one");
   assert.deepEqual(keyInQuery('u.searchParams.set("k", key)'), [1]);
   assert.deepEqual(keyInQuery('page.goto(SITE + "#k=" + key)'), [], "a fragment is fine");
   const bad = [];
-  for (const f of [...filesIn("scripts", /\.(mjs|cjs|js)$/), ...filesIn("tests/e2e", /\.(cjs|js)$/)]) {
+  for (const f of [...filesIn("scripts", /\.(mjs|cjs|js)$/), ...filesIn("tests/e2e", /\.(cjs|js)$/), ...filesIn("js", /\.js$/)]) {
     for (const line of keyInQuery(readFileSync(join(ROOT, f), "utf8"))) bad.push(f + ":" + line);
   }
   assert.deepEqual(bad, []);

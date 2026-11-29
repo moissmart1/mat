@@ -24,12 +24,16 @@ const NO_KEY = "This phone needs the trip link. Open it from your email again, o
 const HOME_STEPS = "Find the email with your own MAT link, press and hold the link, tap Copy Link, then paste it here.";
 const NO_KEY_HOME = "The Home Screen app keeps its own sign-in. " + HOME_STEPS;
 const KEY_REFUSED_HOME = "That link no longer works here. " + HOME_STEPS;
-const KEY_REFUSED = "That trip link didn’t work. Ask Mo for the current one.";
+// Names nobody (wave C2, R1-16): whoever sent the link knows the current one.
+export const KEY_REFUSED = "That trip link didn’t work. Ask for the current one.";
 // After a refused key the trip is taken off the phone (js/store.js), and the screen says so.
 const CLEARED = "The trip was taken off this phone.";
-export function clearedText(kept) {
-  if (!(kept > 0)) return CLEARED;
-  return CLEARED + (kept === 1 ? " Your unsent line is kept: it goes out once you open your new link." : " Your " + kept + " unsent lines are kept: they go out once you open your new link.");
+// pictures: this person's unsent ticket pictures, which a refusal never keeps (wave C2, V-5).
+export function clearedText(kept, pictures = 0) {
+  let said = CLEARED;
+  if (kept > 0) said += kept === 1 ? " Your unsent line is kept: it goes out once you open your new link." : " Your " + kept + " unsent lines are kept: they go out once you open your new link.";
+  if (pictures > 0) said += pictures === 1 ? " Your unsent ticket picture was not kept: add it again once you open your new link." : " Your " + pictures + " unsent ticket pictures were not kept: add them again once you open your new link.";
+  return said;
 }
 // With no key, unsent changes the phone could not save are only in this page's
 // memory (js/store.js takeTripOff): pasting the link here keeps them; the Home
@@ -75,7 +79,7 @@ export function keyFromPaste(text) {
   let key = t;
   const hash = t.indexOf("#");
   if (hash >= 0) {
-    const found = t.slice(hash + 1).split("&").find((p) => p.startsWith("k="));
+    const found = t.slice(hash + 1).split("&").find((p) => /^k=/.test(p));
     if (found === undefined) return null;
     try {
       key = decodeURIComponent(found.slice(2)).trim();
@@ -291,7 +295,7 @@ export function mountFirst(root, store, { connected = true, storage = defaultSto
 
   function render(s) {
     const keyless = connected && s.status === "nokey";
-    const refused = s.keyRefused ? (standalone() ? KEY_REFUSED_HOME : KEY_REFUSED) + (s.cleared ? " " + clearedText(s.cleared.kept) : "") : standalone() ? NO_KEY_HOME : NO_KEY;
+    const refused = s.keyRefused ? (standalone() ? KEY_REFUSED_HOME : KEY_REFUSED) + (s.cleared ? " " + clearedText(s.cleared.kept, s.cleared.pictures) : "") : standalone() ? NO_KEY_HOME : NO_KEY;
     const blocked = !connected ? NOT_CONNECTED : keyless ? refused : null;
     const waiting = keyless && !s.keyRefused && s.linkChecking === true;
     if (!waiting) {

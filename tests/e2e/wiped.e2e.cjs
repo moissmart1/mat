@@ -41,6 +41,8 @@ async function ready(page, desktop) {
     await page.evaluate(() => globalThis.__matTest.store.idle());
     await page.keyboard.press("Escape");
   }
+  // A field holds a word of the trip before the wipe (so the field check below can fail).
+  assert.ok(await page.evaluate((m) => [...document.querySelectorAll("input, textarea")].some((f) => f.value.includes(m)), MINE), "the You address field holds it before the wipe");
   // A stop sheet open on Days.
   await page.evaluate(() => {
     const r = document.querySelector("#vDays .r[data-id]");
@@ -64,6 +66,10 @@ async function assertGone(page) {
   for (const word of WORDS) {
     assert.equal(t.includes(word), false, word + " is still in the page");
   }
+  // Nor in what a field holds, which the page's text leaves out (wave C2, V-8).
+  const held = await page.evaluate(() => [...document.querySelectorAll("input, textarea, select")].map((f) => [f.id || f.name || f.tagName, String(f.value || "")]));
+  const inFields = held.filter(([, v]) => WORDS.some((w) => v.includes(w)));
+  assert.deepEqual(inFields, [], "nothing of the trip is left in a field");
   assert.equal(await page.evaluate(() => document.querySelectorAll("#vDays .r[data-id], #vDays .pg > *").length), 0, "no day ticket is drawn");
 }
 

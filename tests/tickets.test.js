@@ -990,8 +990,23 @@ test("keep.wipe: every picture off the phone, the database deleted; a put begun 
   assert.ok(told >= 1);
   assert.equal(await keep.put("late", blobOf(PNG, 10), { gen: before }), false, "a reply from before the wipe is not kept");
   assert.equal(keep.have("late"), false);
+  // C2 V-3: nothing is kept while wiped, not even in memory; a new link (restart) makes it usable again.
+  assert.equal(await keep.put("b", blobOf(PNG, 10)), false, "refused while wiped");
+  assert.equal(keep.have("b"), false);
+  await keep.restart();
   assert.equal(await keep.put("b", blobOf(PNG, 10)), true);
   assert.equal(keep.have("b"), true);
+});
+
+test("C2 V-3: a keep wiped with no IndexedDB at all (memory only) refuses a put until restart", async () => {
+  const keep = createKeep({ indexedDB: null });
+  await keep.ready;
+  assert.equal(await keep.put("a", blobOf(PNG, 10)), true);
+  await keep.wipe({ memoryOnly: true });
+  assert.equal(await keep.put("b", blobOf(PNG, 10)), false);
+  assert.deepEqual(keep.ids(), []);
+  keep.restart();
+  assert.equal(await keep.put("c", blobOf(PNG, 10)), true);
 });
 
 test("a fetch on its way when the phone is wiped keeps nothing", async () => {

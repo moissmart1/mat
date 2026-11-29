@@ -168,6 +168,15 @@ function isData(d) {
 
 // A key that came in the address and the trip refused (the phone keeps its own).
 const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the link it already had.";
+// An address key that could not be checked (no answer, or the trip sheet
+// answering with an error): it is not kept, and the phone says so (wave C2, F-8).
+const ADDRESS_KEY_UNCHECKED_SIGNAL = "That link couldn’t be checked just now. Open it again once you have signal.";
+const ADDRESS_KEY_UNCHECKED = "That link couldn’t be checked just now. Open it again in a few minutes.";
+// Another person's own link while this phone holds someone else's unsent
+// entries: it waits until they are sent (wave C2, F-2).
+export function linkWaitText(n, who) {
+  return "This phone still has " + (n === 1 ? "1 entry" : n + " entries") + " from " + (who || "someone else") + " not sent yet. Your link opens once " + (n === 1 ? "it is" : "they are") + " sent.";
+}
 
 // ticketData(id) -> Promise<base64 | null>: a ticket picture's data from the
 // phone's keep, to send one that was queued (its data is never in mat.queue).
@@ -182,7 +191,7 @@ const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the li
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
+export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: true }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
@@ -201,6 +210,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // The key this copy is working under (set by boot, null once the trip is taken off): another
   // tab storing a different one is told apart from this copy's own (storageEvent, #110).
   let heldKey = null;
+  // Another person's own link from the address, waiting while this phone
+  // holds unsent entries of someone else's ({ key, me, said }; wave C2, F-2):
+  // memory only, for this visit. Tried again once none are left.
+  let waitingLink = null;
+  let takingWaiting = null;
   // How many times the trip was taken off (fix round 1, I1): a reply that
   // left before a wipe and lands after it is dropped, never drawn.
   let wipes = 0;
@@ -745,7 +759,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // Who an entry of mat.queue was made by (null when it does not say).
   function queuedBy(q) {
     if (!q || typeof q !== "object") return null;
-    const who = q.undo === true ? q.actor : q.stamp ? q.who : q.payment ? q.stampedBy : q.addedBy;
+    const who = q.undo === true ? q.actor : q.stamp ? q.who : q.payment ? q.stampedBy : q.ticket ? q.by : q.addedBy;
     return typeof who === "string" ? who : null;
   }
 
@@ -763,11 +777,14 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // Never a ticket picture: every one comes off the phone, unsent ones too.
     const notPicture = (q) => q && typeof q === "object" && !q.ticket && !(q.undo === true && q.kind === "ticket");
     const mine = !Array.isArray(queue) ? [] : myName ? queue.filter((q) => notPicture(q) && queuedBy(q) === myName) : queue.filter(notPicture);
+    // This person's unsent ticket pictures, which go with the rest: the screen says how many (wave C2, V-5).
+    const pictures = !Array.isArray(queue) ? 0 : queue.filter((q) => q && typeof q === "object" && q.ticket && typeof q.ticket === "object" && q.undo !== true && (!myName || queuedBy(q) === myName)).length;
     // Only say the trip was taken off when there was one here (a wrong key
     // pasted on an empty phone has nothing to take off).
     const had = base !== null || getItem("mat.cache") !== null || (Array.isArray(queue) && queue.length > 0);
     wiped = true;
     wipes++;
+    waitingLink = null;
     const kept = mine.length ? JSON.stringify(mine) : null;
     try {
       clear(kept, { memoryOnly });
@@ -791,7 +808,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 },
       loadedAt: null, lastChange: null, notice: null, setAside: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
-      cleared: had ? { kept: mine.length } : null,
+      cleared: had ? (pictures ? { kept: mine.length, pictures } : { kept: mine.length }) : null,
       linkKept: false, linkFault: null, linkChecking: false,
       queueStorageFailed: memoryQueue !== null,
       cacheStorageFailed: false,
@@ -864,6 +881,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const waiting = resolving.length > 0 || ops.some((op) => isLiveAdd(op) && op.status === "queued");
     if (waiting) track(flush());
     for (const op of unsureUndos.splice(0)) track(enqueue(chainKey(op.kind, op.id), () => undoUnsure(op, false)));
+    takeWaitingLink();
   }
 
   function reloadOnContact() {
@@ -1128,30 +1146,74 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
   }
 
+  // This copy's unsent entries made by anyone but `who` (wave C2, F-2).
+  function othersUnsent(who) {
+    return ownQueue().filter((q) => queuedBy(q) !== who);
+  }
+
+  // The waiting link (F-2) is tried again once nothing of anyone else's is
+  // left to send: after each contact and each pass of sending.
+  function takeWaitingLink() {
+    if (waitingLink === null || wiped || takingWaiting) return;
+    if (othersUnsent(waitingLink.me).length) return;
+    const mine = (takingWaiting = track(tryCandidate(waitingLink.key, { again: true }).finally(() => {
+      if (takingWaiting === mine) takingWaiting = null;
+    })));
+  }
+
   // candidate: a key that came in the address while another key is stored
   // (fix round 1, C1). It is tried once, for this visit only, and kept only
-  // when the backend takes it AND it is a personal key or the stored key is
-  // not one (known from the saved trip). Refused, it is dropped and the
-  // phone carries on with its own key: only a refusal of the stored key
-  // takes the trip off. No signal: dropped, nothing stored.
-  async function tryCandidate(candidate) {
-    const storedPersonal = base ? base.personal === true : null;
+  // when the backend takes it AND it is a person's own key (wave C2, F-7: a
+  // key that is not, the release check's or a shared one, never replaces the
+  // stored key). Refused, it is dropped and the phone carries on with its
+  // own key: only a refusal of the stored key takes the trip off. Not
+  // checked (no signal, a server error): dropped, nothing stored, and the
+  // phone says so (F-8). Another person's own key while this phone holds
+  // unsent entries of someone else's: it waits (waitingLink, F-2), and the
+  // phone says so, until they are sent; the person is never switched under
+  // them. again: the waiting link tried once more (takeWaitingLink); it stays
+  // waiting quietly when it cannot be checked.
+  async function tryCandidate(candidate, { again = false } = {}) {
     const bootAt = boots;
     let r;
     try {
       r = await api("load", {}, { key: candidate });
     } catch (err) {
-      if (bootAt !== boots) return; // a link pasted since: this address key is not tried any more
-      if (err && err.code === "bad_key") state.notice = ADDRESS_KEY_REFUSED;
+      if (bootAt !== boots || wiped) return; // a link pasted since: this address key is not tried any more
+      const code = err && err.code;
+      if (code === "bad_key") {
+        waitingLink = null;
+        state.notice = ADDRESS_KEY_REFUSED;
+      } else if (!again) state.notice = code === "network" ? ADDRESS_KEY_UNCHECKED_SIGNAL : ADDRESS_KEY_UNCHECKED;
+      if (again) changed();
       return;
     }
     const personal = !!(r && r.data && r.data.personal === true);
-    if (!(personal || storedPersonal === false) || wiped) return;
+    if (!personal || wiped) {
+      waitingLink = null;
+      return;
+    }
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
+    const who = typeof r.data.me === "string" ? r.data.me : "";
+    const others = othersUnsent(who);
+    if (others.length) {
+      const names = [...new Set(others.map(queuedBy))];
+      const said = linkWaitText(others.length, names.length === 1 ? names[0] : null);
+      waitingLink = { key: candidate, me: who, said };
+      state.notice = said;
+      changed();
+      return;
+    }
+    const said = waitingLink && waitingLink.said;
+    waitingLink = null;
+    if (said && state.notice === said) state.notice = null;
     setItem("mat.key", candidate);
     heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
+    // Taken after waiting (not within a boot): a reply to anything asked under
+    // the old key is an earlier boot's from now on, never drawn as this one's.
+    if (again) boots++;
     // A new link: what the backend last took from this phone was said under the old one.
     removeItem("mat.readySaid");
     readySaidHere = null;
@@ -1167,11 +1229,12 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       state.linkChecking = false;
       saveCache();
       changed();
-    }
+    } else if (said) changed();
   }
 
   async function boot({ candidate = null } = {}) {
     const mine = ++boots;
+    waitingLink = null;
     state.keyRefused = false;
     state.linkKept = false;
     state.linkFault = null;
@@ -1982,6 +2045,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       }
     })().finally(() => {
       flushing = null;
+      takeWaitingLink();
     });
     return flushing;
   }
