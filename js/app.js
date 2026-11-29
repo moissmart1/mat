@@ -870,9 +870,10 @@ function start() {
       closeForDays();
       stopSheet.add(date);
     },
-    onStop: (id) => {
+    // hint { at: "ticket" }: opened at the Ticket part (a real ticket still to come).
+    onStop: (id, hint) => {
       closeForDays();
-      stopSheet.edit(id);
+      stopSheet.edit(id, hint);
     },
     // A stop being added or changed is being looked at: the rail stays put.
     held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen() || bookingSheet.isOpen(),

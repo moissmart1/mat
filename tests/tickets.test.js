@@ -416,12 +416,12 @@ test("ticketKinds and ticketMark: per-person codes, one code, pages, a booking, 
   const none = () => false;
   assert.equal(ticketMark({ id: "s" }, [], has), null, "no facts and no pictures: nothing");
   // A number alone is a booking (version 49: the old "ref" kind is gone from stops).
-  assert.deepEqual(ticketMark({ id: "s", tkRef: "R1" }, [], has), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "R1", name: "" } });
+  assert.deepEqual(ticketMark({ id: "s", tkRef: "R1" }, [], has), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "R1", name: "" }, later: "" });
   const three = people.map((who, i) => T("p" + i, "s", { who }));
-  assert.deepEqual(ticketMark({ id: "s" }, three, has), { kind: "pp", label: "3 codes", saved: true, bk: null });
-  assert.deepEqual(ticketMark({ id: "s" }, three, (id) => id !== "p1"), { kind: "pp", label: "3 codes", saved: false, bk: null });
-  assert.deepEqual(ticketMark({ id: "s" }, [T("o", "s")], none), { kind: "one", label: "1 code", saved: false, bk: null });
-  assert.deepEqual(ticketMark({ id: "s" }, [T("a", "s", { page: 1 }), T("b", "s", { page: 2 })], has), { kind: "pages", label: "2 pages", saved: true, bk: null });
+  assert.deepEqual(ticketMark({ id: "s" }, three, has), { kind: "pp", label: "3 codes", saved: true, bk: null, later: "" });
+  assert.deepEqual(ticketMark({ id: "s" }, three, (id) => id !== "p1"), { kind: "pp", label: "3 codes", saved: false, bk: null, later: "" });
+  assert.deepEqual(ticketMark({ id: "s" }, [T("o", "s")], none), { kind: "one", label: "1 code", saved: false, bk: null, later: "" });
+  assert.deepEqual(ticketMark({ id: "s" }, [T("a", "s", { page: 1 }), T("b", "s", { page: 2 })], has), { kind: "pages", label: "2 pages", saved: true, bk: null, later: "" });
   assert.equal(ticketKinds([T("a", "s", { gone: true })]).kind, null);
   // Only this stop's, and never a removed one.
   assert.equal(ticketMark({ id: "s" }, [T("x", "other")], has), null);
@@ -501,11 +501,11 @@ test("bookingOf: pictures only, facts only, ticket and booking, ticket and facts
 test("ticketMark: a booking alone is kind bk (with and without pages, saved or not); with a ticket it rides along", () => {
   const has = () => true;
   const none = () => false;
-  assert.deepEqual(ticketMark({ id: "s" }, [T("b1", "s", { role: "booking" })], has), { kind: "bk", label: "1 page", saved: true, bk: { n: 1, saved: true, ref: "", name: "" } });
-  assert.deepEqual(ticketMark({ id: "s", tkRef: "R" }, [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 })], none), { kind: "bk", label: "2 pages", saved: false, bk: { n: 2, saved: false, ref: "R", name: "" } });
-  assert.deepEqual(ticketMark({ id: "s", tkRef: "TEST6K" }, [], none), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "TEST6K", name: "" } });
+  assert.deepEqual(ticketMark({ id: "s" }, [T("b1", "s", { role: "booking" })], has), { kind: "bk", label: "1 page", saved: true, bk: { n: 1, saved: true, ref: "", name: "" }, later: "" });
+  assert.deepEqual(ticketMark({ id: "s", tkRef: "R" }, [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 })], none), { kind: "bk", label: "2 pages", saved: false, bk: { n: 2, saved: false, ref: "R", name: "" }, later: "" });
+  assert.deepEqual(ticketMark({ id: "s", tkRef: "TEST6K" }, [], none), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "TEST6K", name: "" }, later: "" });
   const both = ticketMark({ id: "s", tkRef: "TEST-3001" }, [T("t", "s", { who: "Mo" }), T("b", "s", { role: "booking", page: 2 })], (id) => id === "t");
-  assert.deepEqual(both, { kind: "pp", label: "1 code", saved: true, bk: { n: 1, saved: false, ref: "TEST-3001", name: "" } }, "the ticket's saved is its own pictures'");
+  assert.deepEqual(both, { kind: "pp", label: "1 code", saved: true, bk: { n: 1, saved: false, ref: "TEST-3001", name: "" }, later: "" }, "the ticket's saved is its own pictures'");
 });
 
 test("whoseOf: a booking beside per-person codes changes nothing; a booking alone or facts alone is nobody's", () => {
@@ -517,6 +517,17 @@ test("whoseOf: a booking beside per-person codes changes nothing; a booking alon
   assert.equal(whoseOf({ id: "s" }, [T("m", "s", { who: "Mo" }), T("b", "s", { role: "booking" })], "Ajen", people).kind, "none");
   assert.equal(whoseOf({ id: "s" }, [T("b", "s", { role: "booking" })], "Ajen", people), null);
   assert.equal(whoseOf({ id: "s", tkRef: "R" }, [], "Ajen", people), null);
+});
+
+test("ticketMark: a real ticket still to come, alone or with a booking; gone once a ticket picture exists; only the three values", () => {
+  const has = () => true;
+  assert.deepEqual(ticketMark({ id: "s", tkLater: "boarding" }, [], has), { kind: "bk", label: "", saved: true, bk: null, later: "boarding" }, "alone: still a mark, so the trip check does not call it ticketless");
+  assert.deepEqual(ticketMark({ id: "s", tkLater: "boarding", tkRef: "TEST6K" }, [T("b", "s", { role: "booking" })], has), { kind: "bk", label: "1 page", saved: true, bk: { n: 1, saved: true, ref: "TEST6K", name: "" }, later: "boarding" });
+  assert.deepEqual(ticketMark({ id: "s", tkLater: "pickup", tkRef: "R" }, [], has).later, "pickup");
+  const withTicket = ticketMark({ id: "s", tkLater: "boarding" }, [T("t", "s")], has);
+  assert.deepEqual([withTicket.kind, withTicket.later], ["one", ""], "a ticket picture: read as any ticketed stop, tkLater ignored");
+  assert.equal(ticketMark({ id: "s", tkLater: "soon" }, [], has), null);
+  assert.equal(ticketMark({ id: "s", tkLater: "" }, [], has), null);
 });
 
 // ---------- the store ----------

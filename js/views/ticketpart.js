@@ -11,7 +11,9 @@
 // or 予約 Booking. A picked file marked Booking has no For row and no seat
 // (a booking is for everyone) and is sent with role "booking"; a picture on
 // the stop is marked at once (store.setTicketRole, Undo on the bar), not on
-// Save. The heading reads 券 Ticket or booking. A stay shows none of this.
+// Save. The heading reads 券 Ticket or booking. Under the facts, one more pill
+// row: Real ticket still to come? No / Boarding pass / Collect there / Later
+// (tkLater), saved with the stop's other fields. A stay shows none of this.
 //
 // mountTicketPart(box, store, keep, { on }) -> { fill(stop), read(), fieldsOf(stop),
 //   changed(), pending(), setBusy(on), upload(stopId), clear(), inputs() }
@@ -115,6 +117,22 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     fields[k] = f;
   });
   facts.append(fhead, ...rows);
+  // A real ticket still to come (a stop's only): saved with the facts by read().
+  const LATER_OPTS = [["", "No"], ["boarding", "Boarding pass"], ["pickup", "Collect there"], ["later", "Later"]];
+  let later = "";
+  let laterWas = "";
+  const laterRow = el("div", "file-for tkp-later");
+  function drawLater() {
+    laterRow.replaceChildren("Real ticket still to come? ", ...LATER_OPTS.map(([v, label]) => {
+      const b = el("button", later === v ? "is-on" : "", label);
+      b.type = "button";
+      b.dataset.later = v;
+      b.setAttribute("aria-pressed", String(later === v));
+      b.disabled = busy;
+      return b;
+    }));
+  }
+  if (!onStay) facts.append(laterRow);
   box.replaceChildren(head, have, none, picked, pick, say, facts);
 
   let stop = null;
@@ -347,6 +365,13 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     });
   });
   box.addEventListener("click", (ev) => {
+    const lt = ev.target.closest("[data-later]");
+    if (lt && !busy) {
+      later = lt.dataset.later;
+      drawLater();
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
     const pr = ev.target.closest("[data-role]");
     if (pr && !busy) {
       const [key, role] = pr.dataset.role.split("|");
@@ -408,9 +433,11 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     have.replaceChildren();
   }
 
+  const laterIn = (v) => (LATER_OPTS.some(([k]) => k && k === v) ? v : "");
   function fieldsOf(s) {
     const out = {};
     for (const [k] of FACTS) out[k] = str(s && s[k]).trim();
+    if (!onStay) out.tkLater = laterIn(s && s.tkLater);
     return out;
   }
 
@@ -419,16 +446,19 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     stop = s && s.id ? s : null;
     for (const [k] of FACTS) fields[k].value = str(s && s[k]);
     was = fieldsOf(s);
+    later = laterWas = onStay ? "" : laterIn(s && s.tkLater);
+    drawLater();
     drawHave();
   }
 
   function read() {
     const out = {};
     for (const [k] of FACTS) out[k] = fields[k].value.trim();
+    if (!onStay) out.tkLater = later;
     return out;
   }
 
-  const changed = () => picks.length > 0 || reading > 0 || FACTS.some(([k]) => fields[k].value.trim() !== was[k]);
+  const changed = () => picks.length > 0 || reading > 0 || FACTS.some(([k]) => fields[k].value.trim() !== was[k]) || later !== laterWas;
 
   function setBusy(on) {
     if (busy === on) return;
@@ -436,6 +466,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     input.disabled = on;
     pick.classList.toggle("is-off", on);
     for (const [k] of FACTS) fields[k].disabled = on;
+    drawLater();
     drawPicked();
   }
 

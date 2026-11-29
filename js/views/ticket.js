@@ -63,7 +63,11 @@
 //   links. A booking (bk: { n, saved, ref, name }, version 49, 1A): when open,
 //   the cream slip of the reservation pad (.r-bk, 控 and its number) after
 //   Show ticket; a booking alone (kind "bk") has 予 and "Booking · 2 pages"
-//   (or its number) in indigo under the name, and no Show ticket. Absent, a
+//   (or its number) in indigo under the name, and no Show ticket. A real
+//   ticket still to come (later: "boarding", "pickup", "later", while there
+//   is no ticket picture) has a dashed 券 and its words under the name, and
+//   when open a dashed empty place (.r-tk0) where Show ticket will stand,
+//   with a sentence, before the slip. Absent, a
 //   stop reads exactly as it did. With whose ({ kind, seat, count }, js/tickets.js
 //   whoseOf) the 券 line says whose it is (a seal and words: Yours, all of
 //   us, none for you yet) and so does Show ticket's right side; seal
@@ -192,6 +196,8 @@ function more(stop, tix) {
     show.append(w, el("i", "", showWords(tix)));
     inner.append(show);
   }
+  // A real ticket still to come: its empty place where Show ticket will stand, and a sentence.
+  if (tix && tix.later && LATER[tix.later]) inner.append(...laterPlace(tix.later));
   // The booking's slip, after Show ticket (the Days view opens the booking sheet).
   if (tix && tix.bk) inner.append(slip(tix.bk));
   // 行先 (#95): the stop's Japanese, printed for a taxi driver; the whole
@@ -269,6 +275,32 @@ function bookingLine(bk) {
   return fx;
 }
 
+// A real ticket still to come (version 49): the words for each kind.
+const LATER = {
+  boarding: { mark: "Boarding pass comes at check-in", jp: "搭乗券", en: "Boarding pass", aria: "Boarding pass, not issued yet. Add it", say: "It comes from the airline’s app when you check in. Add it here then, and this becomes Show ticket." },
+  pickup: { mark: "Ticket is collected there", jp: "引換", en: "Ticket to collect", aria: "Ticket to collect, not collected yet. Add it", say: "You collect it there, with the booking below." },
+  later: { mark: "Ticket still to come", jp: "切符", en: "Ticket", aria: "Ticket, not come yet. Add it", say: "It has not come yet. Add it here when it does, and this becomes Show ticket." },
+};
+
+// The dashed 券 line under a stop's name while its real ticket is still to come.
+function laterLine(later) {
+  const fx = el("div", "r-fx tk-mark");
+  fx.append(el("b", "is-dash", "券"), " ", el("span", "", LATER[later].mark));
+  return fx;
+}
+
+// Where Show ticket will stand: the dashed, empty place (the Days view opens Edit at the Ticket part).
+function laterPlace(later) {
+  const w = LATER[later];
+  const b = el("button", "r-tk0");
+  b.type = "button";
+  b.setAttribute("aria-label", w.aria);
+  const sp = el("span");
+  sp.append(el("b", "", w.jp), w.en);
+  b.append(sp, el("i", "", "Not yet"));
+  return [b, el("p", "r-tk0n", w.say)];
+}
+
 // The slip of the reservation pad on an open stop (the Days view opens the booking sheet).
 function slip(bk) {
   const b = el("button", "r-bk");
@@ -287,7 +319,7 @@ function slip(bk) {
 // needs signal), then whose it is: your seal and seat, 全 and all of us, or a
 // dashed seal and none for you yet. A booking alone has its 予 line instead.
 function markLine(tix) {
-  if (tix.kind === "bk") return bookingLine(tix.bk);
+  if (tix.kind === "bk") return tix.later && LATER[tix.later] ? laterLine(tix.later) : bookingLine(tix.bk);
   const fx = el("div", "r-fx tk-mark");
   fx.append(el("b", tix.saved ? "" : "is-dash", "券"), " ");
   const w = tix.whose;

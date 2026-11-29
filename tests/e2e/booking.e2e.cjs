@@ -326,4 +326,92 @@ cases.push({
   },
 });
 
+// ---------- a real ticket still to come (slice 3): dinner stands in for the flight ----------
+
+for (const size of [SIZES[0], SIZES[1]]) {
+  cases.push({
+    name: size.tag + ": a ticket still to come: the dashed 券 and its words, the empty place and its sentence, then the slip; no Show ticket; the empty place opens Edit at the Ticket part",
+    viewport: size.viewport,
+    async run({ page }) {
+      const backend = await booked();
+      assert.equal((await as(backend, "updateStop", { id: DINNER, patch: { tkLater: "boarding" } })).ok, true);
+      await ready(page, { backend });
+      await expectText(page, row(DINNER) + " .tk-mark", "券 Boarding pass comes at check-in");
+      assert.equal(await page.evaluate((s) => document.querySelector(s + " .tk-mark b").classList.contains("is-dash"), row(DINNER)), true, "the dashed box: not here yet");
+      await openRow(page, DINNER);
+      assert.equal(await page.evaluate((s) => document.querySelectorAll(s + " .r-tk").length, row(DINNER)), 0);
+      await expectText(page, row(DINNER) + " .r-tk0", "搭乗券Boarding passNot yet");
+      assert.equal(await page.getAttribute(row(DINNER) + " .r-tk0", "aria-label"), "Boarding pass, not issued yet. Add it");
+      await expectText(page, row(DINNER) + " .r-tk0n", "It comes from the airline’s app when you check in. Add it here then, and this becomes Show ticket.");
+      assert.deepEqual((await parts(page, DINNER)).filter((c) => /^r-(tk0|tk0n|bk|tk)$/.test(c)), ["r-tk0", "r-tk0n", "r-bk"]);
+      await expectText(page, row(DINNER) + " .r-bk", "控予約 BookingTEST6K›");
+      assert.ok((await page.evaluate((s) => document.querySelector(s + " .r-tk0").getBoundingClientRect().height, row(DINNER))) >= 44);
+      assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true);
+      await shot(page, "1A-flight-" + size.tag);
+      // The empty place opens the stop's Edit sheet at its Ticket part.
+      await page.click(row(DINNER) + " .r-tk0");
+      await atRest(page, "#stop", { message: "the stop sheet opens" });
+      const at = await page.evaluate(() => {
+        const s = document.getElementById("stop").getBoundingClientRect();
+        const t = document.getElementById("stTix").getBoundingClientRect();
+        return { inView: t.top >= s.top - 1 && t.top < s.bottom - 40, scrolled: document.getElementById("stop").scrollTop > 0 };
+      });
+      assert.deepEqual(at, { inView: true, scrolled: true }, "scrolled to the Ticket part");
+      assert.equal(await page.getAttribute("#stTix [data-later='boarding']", "aria-pressed"), "true");
+      await expectText(page, "#stTix .tkp-later", /^Real ticket still to come\? NoBoarding passCollect thereLater$/);
+      await page.click("#stDone");
+      await atRest(page, "#stop", { open: false });
+    },
+  });
+}
+
+cases.push({
+  name: "a ticket still to come is set and cleared from the pills, and once a picture is added as a ticket the row reads Show ticket (tk_later kept, ignored)",
+  viewport: { width: 375, height: 812 },
+  async run({ page }) {
+    const backend = await booked();
+    await ready(page, { backend });
+    const editDinner = async () => {
+      await openRow(page, DINNER);
+      await page.dispatchEvent(row(DINNER) + " .r-edit", "click");
+      await atRest(page, "#stop", { message: "the stop sheet opens" });
+    };
+    const save = async () => {
+      await page.dispatchEvent("#stSave", "click");
+      await atRest(page, "#stop", { open: false, timeout: 15000, message: "the sheet closes" });
+    };
+    const dinnerRow = () => backend.fake.tables.Stops.find((s) => s.id === DINNER);
+    await editDinner();
+    assert.equal(await page.getAttribute("#stTix [data-later='']", "aria-pressed"), "true", "No by default");
+    await page.click("#stTix [data-later='pickup']");
+    await save();
+    await until(() => dinnerRow().tk_later === "pickup", "saved");
+    await expectText(page, row(DINNER) + " .tk-mark", "券 Ticket is collected there");
+    await openRow(page, DINNER);
+    await expectText(page, row(DINNER) + " .r-tk0", "引換Ticket to collectNot yet");
+    await expectText(page, row(DINNER) + " .r-tk0n", "You collect it there, with the booking below.");
+    // Cleared: a number alone again.
+    await editDinner();
+    await page.click("#stTix [data-later='']");
+    await save();
+    await until(() => dinnerRow().tk_later === "", "cleared");
+    await expectText(page, row(DINNER) + " .tk-mark", "予 Booking · TEST6K");
+    // Later, then a picture added as a ticket: Show ticket, no empty place; tk_later is kept.
+    await editDinner();
+    await page.click("#stTix [data-later='later']");
+    await save();
+    await until(() => dinnerRow().tk_later === "later", "set to later");
+    await expectText(page, row(DINNER) + " .tk-mark", "券 Ticket still to come");
+    await editDinner();
+    await page.setInputFiles("#stTkFile", [{ name: "ticket.png", mimeType: "image/png", buffer: pngBytes(300, 300, 91) }]);
+    await until(() => page.evaluate(() => document.querySelectorAll("#stTix .tkp-picked .file").length === 1), "picked");
+    await save();
+    await until(() => backend.fake.tables.Tickets.some((r) => r.stop === DINNER && r.role === "" && r.gone === ""), "the ticket is saved");
+    await openRow(page, DINNER);
+    await until(() => page.evaluate((s) => !!document.querySelector(s + " .r-tk"), row(DINNER)), "Show ticket");
+    assert.equal(await page.evaluate((s) => document.querySelectorAll(s + " .r-tk0, " + s + " .r-tk0n").length, row(DINNER)), 0, "no empty place");
+    assert.equal(dinnerRow().tk_later, "later", "kept, not cleared");
+  },
+});
+
 module.exports = cases;

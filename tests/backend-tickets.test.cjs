@@ -399,7 +399,7 @@ test("Sheets.js: appendObjs_ writes one block, columnValues_ and cellsAt_ read i
   const ctx = vm.createContext({ SpreadsheetApp: { getActiveSpreadsheet: () => ss } });
   for (const f of ["Pure.js", "Sheets.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "backend", f), "utf8"), ctx, { filename: f });
   const added = Array.from(ctx.ensureColumns_());
-  assert.deepEqual(added, [...["tk_ref", "tk_name", "tk_people", "tk_seat"].map((h) => "Stops." + h), ...P.TABS.Tickets.map((h) => "Tickets." + h), ...P.TABS.TicketData.map((h) => "TicketData." + h)]);
+  assert.deepEqual(added, [...["tk_ref", "tk_name", "tk_people", "tk_seat", "tk_later"].map((h) => "Stops." + h), ...P.TABS.Tickets.map((h) => "Tickets." + h), ...P.TABS.TicketData.map((h) => "TicketData." + h)]);
   assert.deepEqual(Array.from(ctx.ensureColumns_()), []);
   assert.deepEqual(sheets.get("TicketData").grid[0], ["ticket", "n", "data"]);
 
@@ -783,4 +783,21 @@ test("a booking page counts toward a stop's eight pictures as a ticket does", as
   const call = trip();
   for (let i = 1; i <= 8; i++) assert.equal((await add(call, { page: i, role: i % 2 ? "booking" : "" })).ok, true);
   assert.equal((await add(call, { page: 8, role: "booking" })).error, "bad_input");
+});
+
+test("a real ticket still to come: set, cleared and loaded; History names it; a bad one refused; before migrate a value says migrate, an empty one saves", async () => {
+  const call = trip();
+  const r = await call("updateStop", { id: SKY, patch: { tkLater: "boarding" } });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.data.stop.tkLater, "boarding");
+  assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).tk_later, "boarding");
+  assert.equal((await call("load")).data.stops.find((s) => s.id === SKY).tkLater, "boarding");
+  assert.equal((await call("history")).data.entries[0].summary, "changed Shibuya Sky: ticket to come");
+  assert.equal((await call("updateStop", { id: SKY, patch: { tkLater: "soon" } })).error, "bad_input");
+  assert.equal((await call("updateStop", { id: SKY, patch: { tkLater: "" } })).data.stop.tkLater, "");
+  const old = trip({ missingColumns: ["Stops.tk_later"] });
+  assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "later" } })).error, "needs_migrate");
+  assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "", note: "x" } })).ok, true, "empty saves as before");
+  assert.deepEqual((await old("migrate")).data.added, ["Stops.tk_later"]);
+  assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "later" } })).ok, true);
 });

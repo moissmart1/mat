@@ -318,7 +318,7 @@ const STOP = { id: "stopAAAA0001", date: "2026-12-12", title: " Shibuya Sky ", t
 
 test("validateStop fills the blanks and trims", () => {
   const v = P.validateStop(STOP, DATES);
-  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2026-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "" });
+  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2026-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "" });
 });
 test("validateStop refuses what it must", () => {
   const bad = (patch, message) => assert.deepEqual(P.validateStop({ ...STOP, ...patch }, DATES), { ok: false, message });
@@ -355,7 +355,7 @@ test("a stop's Japanese for a taxi driver (#95): taken trimmed, kept to the stay
   bad({ nameJp: 5 }, "That didn’t come through properly.");
   assert.equal(P.validateStop({ ...STOP, nameJp: "あ".repeat(80), addressJp: "あ".repeat(200) }, DATES).ok, true);
   // Both columns at the end of Stops, after the ticket's facts: an existing Sheet never shifts.
-  assert.deepEqual(P.TABS.Stops.slice(-6), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp"]);
+  assert.deepEqual(P.TABS.Stops.slice(-7), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"]);
   // A row round-trips both; a row from before migrate (no columns) reads them as "".
   const s = P.validateStop({ ...STOP, nameJp: "鳥花", addressJp: "架空県湖畔市1-2-3" }, DATES).value;
   const row = P.stopToRow(s);
@@ -831,4 +831,17 @@ test("Days.tz and Days.kind: read from the Sheet, never written by an action", (
   assert.equal(P.DAY_PATCH_KEYS.includes("tz") || P.DAY_PATCH_KEYS.includes("kind"), false);
   assert.equal(P.validateDayPatch({ tz: "America/New_York" }).message, "Only a day’s city, title, line and places can be changed.");
   assert.equal(P.validateDayPatch({ kind: "eve" }).message, "Only a day’s city, title, line and places can be changed.");
+});
+
+// ---------- a real ticket still to come (version 49, slice 3) ----------
+
+test("validateStop: tkLater is \"\", boarding, pickup or later; anything else is refused; the Sheet reads only those", () => {
+  for (const v of ["", "boarding", "pickup", "later"]) assert.equal(P.validateStop({ ...STOP, tkLater: v }, DATES).value.tkLater, v);
+  assert.equal(P.validateStop({ ...STOP, tkLater: null }, DATES).value.tkLater, "");
+  for (const bad of ["Boarding", "soon", 1, true, {}]) assert.deepEqual(P.validateStop({ ...STOP, tkLater: bad }, DATES), { ok: false, message: "That ticket still to come didn’t come through properly." });
+  assert.equal(P.stopFromRow({ id: "a", tk_later: "boarding" }).tkLater, "boarding");
+  assert.equal(P.stopFromRow({ id: "a", tk_later: "whenever" }).tkLater, "", "a typo in the Sheet reads as none");
+  assert.equal(P.stopFromRow({ id: "a" }).tkLater, "");
+  assert.equal(P.stopToRow({ ...STOP, tkLater: "pickup" }).tk_later, "pickup");
+  assert.equal(P.summarize("edit", "stop", { ...STOP, title: "Shibuya Sky", tkLater: "" }, { ...STOP, title: "Shibuya Sky", tkLater: "boarding" }), "changed Shibuya Sky: ticket to come");
 });

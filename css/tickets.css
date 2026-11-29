@@ -291,6 +291,15 @@
 .bks-kept b{border:1.5px solid currentColor;border-radius:2px;padding:0 4px 1px;font-size:12px;font-weight:900}
 .bks-kept b.is-dash{border-style:dashed}
 /* While it is open the undo bar sits at the top, clear of the sheet. */
+/* A real ticket that does not exist yet: the dashed, empty place where Show ticket will stand (mock-up block 1A). */
+.r-tk0{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;margin:10px 0 0;padding:0 13px;border:1.5px dashed rgba(21,18,15,.6);border-radius:3px;background:none;color:var(--print);text-align:left}
+.r-tk0 span{font-size:14.5px;font-weight:900;white-space:nowrap}
+.r-tk0 span b{margin-right:8px;letter-spacing:.06em}
+.r-tk0 i{font-size:12.5px;font-weight:700;white-space:nowrap}
+.r-tk0n{margin:5px 0 0;font-size:12.5px;font-weight:500;line-height:1.35}
+.r-tk0:focus-visible{outline:2px solid var(--print);outline-offset:2px}
+/* Its pill row in the Ticket part, under the facts. */
+.tkp .tkp-later{margin-top:10px}
 .phone.bk-open .ubar{top:calc(12px + env(safe-area-inset-top, 0px));bottom:auto}
 #bks.is-open{z-index:26}
 @media (max-width:350px){ .r-bk-m b{font-size:13.5px} .bks-f{grid-template-columns:1fr} .bks-say{padding-left:var(--gl)} }

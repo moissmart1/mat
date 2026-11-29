@@ -755,17 +755,26 @@ export function bookingOf(stop, tickets, have) {
   return { n: pages.length, saved: pages.every((t) => have(t.id)), ref: s(stop.tkRef), name: s(stop.tkName) };
 }
 
-// The 券 mark for a stop: null (no ticket and no booking), or { kind, label,
-// saved, bk }: kind "pp", "one" or "pages" for its ticket pictures (bk its
-// booking too, or null); "bk" for a booking alone (label "1 page", "N pages",
-// or "" with no page; saved its pages').
+// A real ticket still to come (version 49): the stop's tkLater when it is one
+// of the three, else "".
+const LATER = ["boarding", "pickup", "later"];
+const laterOf = (stop) => (stop && LATER.includes(stop.tkLater) ? stop.tkLater : "");
+
+// The 券 mark for a stop: null (no ticket, no booking, nothing to come), or
+// { kind, label, saved, bk, later }: kind "pp", "one" or "pages" for its
+// ticket pictures (bk its booking too, or null; later ""); "bk" for a booking
+// alone (label "1 page", "N pages", or "" with no page; saved its pages'), or
+// for a real ticket still to come alone (bk null). later: "boarding",
+// "pickup" or "later" while the stop has no ticket picture (ignored, never
+// cleared, once one is added), else "".
 export function ticketMark(stop, tickets, have) {
   if (!stop) return null;
   const pics = (Array.isArray(tickets) ? tickets : []).filter((t) => t && t.stop === stop.id);
   const k = ticketKinds(pics);
   const bk = bookingOf(stop, pics, have);
-  if (k.kind) return { kind: k.kind, label: k.label, saved: k.list.every((t) => have(t.id)), bk };
-  if (bk) return { kind: "bk", label: bk.n ? (bk.n === 1 ? "1 page" : bk.n + " pages") : "", saved: bk.saved, bk };
+  if (k.kind) return { kind: k.kind, label: k.label, saved: k.list.every((t) => have(t.id)), bk, later: "" };
+  const later = laterOf(stop);
+  if (bk || later) return { kind: "bk", label: bk && bk.n ? (bk.n === 1 ? "1 page" : bk.n + " pages") : "", saved: bk ? bk.saved : true, bk, later };
   return null;
 }
 

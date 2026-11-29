@@ -220,6 +220,9 @@ test("a booking is not a ticket: a stop with only booking pages, or only a numbe
   assert.deepEqual([c.toCome, c.todayLeft, c.today.length, c.later.length, c.used.length], [1, 1, 0, 0, 0], "the pill counts one");
   assert.deepEqual(c.next.status, { kind: "have", label: "1 code", ref: "" }, "the booking page is not counted as a code");
   assert.equal(c.next.first, "n1", "the first picture is the ticket, not the booking page");
+  // A real ticket still to come (a boarding pass at check-in) is not a ticket yet either.
+  const later = passCase(state({ stops: [stop("fl", "2026-12-12", "19:00", { tkLater: "boarding" })] }), NOON, { have: () => true });
+  assert.equal(later.empty, true, "nothing to show yet");
   // Only bookings: nothing in the case.
   const only = passCase(state({ stops: [stop("bk", "2026-12-12", "14:00"), stop("num", "2026-12-12", "15:00", { tkRef: "TEST-1500" })], tickets: [pic("b1", "bk", { role: "booking" })] }), NOON, { have: () => true });
   assert.equal(only.empty, true);

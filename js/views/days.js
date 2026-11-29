@@ -13,7 +13,8 @@
 //   the phone, Not now turns it off for good (You can turn it on).
 // - onAllDays(): the counter was tapped. onStay(stayId): a ticket's stay row
 //   was tapped. onAddStop(date): a ticket's ＋ Add a stop was tapped.
-//   onStop(stopId): an open stop's Edit was tapped.
+//   onStop(stopId, hint): an open stop's Edit was tapped; hint { at: "ticket" }
+//   when it was the empty place of a ticket still to come (.r-tk0).
 // - tickets: { mark(stop, state), stayMark(stay, state), subscribe(fn) } (the
 //   券 box and Show ticket, and a stay's booking on its 宿泊 line,
 //   js/tickets.js), or null; onTicket(stopId, button): Show ticket was tapped;
@@ -680,6 +681,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (slip) {
       const r = slip.closest(".r[data-id]");
       if (r) onBooking(r.dataset.id, slip);
+      return;
+    }
+    const tk0 = ev.target.closest(".r-tk0");
+    if (tk0) {
+      const r = tk0.closest(".r[data-id]");
+      if (r) onStop(r.dataset.id, { at: "ticket" });
       return;
     }
     const edit = ev.target.closest(".r-edit");
