@@ -513,9 +513,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // The notes still in force: one is dropped only when it is old AND no saved
   // queue holds its line (an old note whose line is still in the saved queue,
   // in a copy some tab might restore, stays). Past TAKEN_MAX notes the oldest
-  // go first, those whose line is in no saved queue before the others: only
-  // then can a tab still holding a taken-back line send it (after 50 take-backs
-  // since, which one phone does not make in a trip).
+  // go first, by age only: only then can a tab still holding a taken-back line
+  // send it (after 50 take-backs since, which one phone does not make in a trip).
   function takenMap() {
     const stored = getJson("mat.taken");
     const out = new Map();
@@ -1152,6 +1151,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
     setItem("mat.key", candidate);
+    heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
     // A new link: what the backend last took from this phone was said under the old one.
     removeItem("mat.readySaid");
     readySaidHere = null;
