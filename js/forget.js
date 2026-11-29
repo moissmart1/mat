@@ -19,9 +19,10 @@
 //   databases named mat-* or mat.*. A sibling app on the same host (another
 //   path) keeps its databases, caches and worker. No scope: no worker is
 //   touched. Each step is best effort: resolves when all have been tried.
-//   IndexedDB can fail to answer at all (a known WebKit fault): its listing
-//   and each delete are waited on at most waitMs (FORGET_WAIT_MS), so Forget
-//   always ends (wave C2).
+//   Every step is waited on at most waitMs (FORGET_WAIT_MS): IndexedDB can
+//   fail to answer at all (a known WebKit fault), and so can the caches or
+//   the worker, so Forget always ends within a few times that (wave C2, and
+//   its fix round 1, I3).
 
 const PREFIX = "mat.";
 export const SETTINGS = ["mat.sound", "mat.how", "mat.tixFetch"];
@@ -84,13 +85,13 @@ export async function forgetPhone({ storages = [], indexedDB = null, caches = nu
   for (const s of storages) clearTrip(s);
   const tries = [];
   try {
-    if (caches && typeof caches.keys === "function") for (const name of await caches.keys()) if (name.startsWith("mat-")) tries.push(Promise.resolve(caches.delete(name)).catch(() => {}));
+    if (caches && typeof caches.keys === "function") for (const name of (await within(caches.keys(), waitMs)) || []) if (typeof name === "string" && name.startsWith("mat-")) tries.push(within(caches.delete(name), waitMs));
   } catch {
     // no caches here
   }
   try {
     if (serviceWorker && typeof serviceWorker.getRegistrations === "function") {
-      for (const r of await serviceWorker.getRegistrations()) if (scope && r && r.scope === scope) tries.push(Promise.resolve(r.unregister()).catch(() => {}));
+      for (const r of (await within(serviceWorker.getRegistrations(), waitMs)) || []) if (scope && r && r.scope === scope) tries.push(within(r.unregister(), waitMs));
     }
   } catch {
     // no worker here

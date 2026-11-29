@@ -231,4 +231,36 @@ module.exports = [
       await until(async () => !(await has()), "the ticket keep is deleted");
     },
   },
+  {
+    name: "wave C2 fix round 1: another person's link opens at once; Ajen's unsent line is held, never written as Mo; the bar and You's Forget row say so; Ajen's own link sends it",
+    async run({ page }) {
+      const backend = await ready(page, { own: "Ajen" });
+      const ajen = backend.ownKeys.Ajen;
+      backend.failWith = "network";
+      await store(page, () => {
+        const s = globalThis.__matTest.store;
+        s.addExpense({ day: "2026-12-12", title: "Held taxi", amount: 3000, currency: "JPY", paidBy: "Ajen", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+        return s.idle();
+      });
+      backend.failWith = null;
+      const mo = backend.fake.personKey("Mo");
+      const adds = () => backend.requests.filter((r) => r.action === "addExpense").length;
+      const addsBefore = adds();
+      await page.goto("about:blank");
+      await page.goto(ORIGIN + "/#k=" + mo);
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Mo"), "the phone is Mo at once");
+      await expectText(page, "#ubarT", "1 line by Ajen is kept on this phone, not sent. You → Forget this phone drops it.");
+      await store(page, () => globalThis.__matTest.store.idle());
+      assert.equal(backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), false, "never written as Mo");
+      assert.equal(adds(), addsBefore, "never sent under Mo's link");
+      await openYou(page);
+      assert.equal(await text(page, "#setForgetS"), "Takes the trip and your link off this phone. 1 line by Ajen is kept on this phone, not sent.");
+      await page.keyboard.press("Escape");
+      // Ajen's own link opened on this phone again: it goes out, as Ajen.
+      await page.goto("about:blank");
+      await page.goto(ORIGIN + "/#k=" + ajen);
+      await until(() => backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), "the held line is sent under Ajen's link");
+      assert.equal(backend.fake.tables.Expenses.find((e) => e.title === "Held taxi").added_by, "Ajen");
+    },
+  },
 ];

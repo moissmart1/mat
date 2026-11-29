@@ -172,10 +172,14 @@ const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the li
 // answering with an error): it is not kept, and the phone says so (wave C2, F-8).
 const ADDRESS_KEY_UNCHECKED_SIGNAL = "That link couldn’t be checked just now. Open it again once you have signal.";
 const ADDRESS_KEY_UNCHECKED = "That link couldn’t be checked just now. Open it again in a few minutes.";
-// Another person's own link while this phone holds someone else's unsent
-// entries: it waits until they are sent (wave C2, F-2).
-export function linkWaitText(n, who) {
-  return "This phone still has " + (n === 1 ? "1 entry" : n + " entries") + " from " + (who || "someone else") + " not sent yet. Your link opens once " + (n === 1 ? "it is" : "they are") + " sent.";
+// Unsent lines written by someone other than the person of the key this
+// phone now works under: held on the phone, never sent (wave C2 fix round 1,
+// I1/I2). heldLine is said in You's Forget row too; heldNotice once on the bar.
+export function heldLine(n, who) {
+  return (n === 1 ? "1 line" : n + " lines") + " by " + (who || "someone else") + (n === 1 ? " is" : " are") + " kept on this phone, not sent.";
+}
+export function heldNotice(n, who) {
+  return heldLine(n, who) + " You → Forget this phone drops " + (n === 1 ? "it." : "them.");
 }
 
 // ticketData(id) -> Promise<base64 | null>: a ticket picture's data from the
@@ -210,11 +214,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // The key this copy is working under (set by boot, null once the trip is taken off): another
   // tab storing a different one is told apart from this copy's own (storageEvent, #110).
   let heldKey = null;
-  // Another person's own link from the address, waiting while this phone
-  // holds unsent entries of someone else's ({ key, me, said }; wave C2, F-2):
-  // memory only, for this visit. Tried again once none are left.
-  let waitingLink = null;
-  let takingWaiting = null;
+  // The held lines last said on the bar ("n|who"), so they are said once
+  // per visit and again only when they change (fix round 1).
+  let heldSaid = null;
   // How many times the trip was taken off (fix round 1, I1): a reply that
   // left before a wipe and lands after it is dropped, never drawn.
   let wipes = 0;
@@ -277,6 +279,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // personal: this phone opened its own person's link (load said so); me is then theirs.
     // cleared: the trip was taken off this phone after its key was refused ({ kept: own unsent lines kept }).
     personal: false, cleared: null, queueStorageFailed: false,
+    // held: { n, who } while unsent lines by someone other than the key's person are kept here, never sent (wave C2 fix round 1).
+    held: null,
     // cacheStorageFailed: the trip as shown could not be saved as this
     // phone's offline copy (issue #126); mat.cache still holds an older one.
     cacheStorageFailed: false,
@@ -378,7 +382,22 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function changed() {
     dropStalePresses();
     derive();
+    sayHeld();
     emit();
+  }
+
+  // Lines held back (heldBack): state.held for You's Forget row, and the bar
+  // says so once per visit and whenever the count or the person changes, when
+  // no other notice is waiting (a later one does not take it off You's row).
+  function sayHeld() {
+    const h = wiped ? null : heldNow();
+    state.held = h;
+    const sig = h ? h.n + "|" + (h.who || "") : null;
+    if (sig === null) heldSaid = null;
+    else if (sig !== heldSaid && !state.notice) {
+      heldSaid = sig;
+      state.notice = heldNotice(h.n, h.who);
+    }
   }
 
   function find(kind, id) {
@@ -784,7 +803,6 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const had = base !== null || getItem("mat.cache") !== null || (Array.isArray(queue) && queue.length > 0);
     wiped = true;
     wipes++;
-    waitingLink = null;
     const kept = mine.length ? JSON.stringify(mine) : null;
     try {
       clear(kept, { memoryOnly });
@@ -809,6 +827,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       loadedAt: null, lastChange: null, notice: null, setAside: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
       cleared: had ? (pictures ? { kept: mine.length, pictures } : { kept: mine.length }) : null,
+      held: null,
       linkKept: false, linkFault: null, linkChecking: false,
       queueStorageFailed: memoryQueue !== null,
       cacheStorageFailed: false,
@@ -820,8 +839,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   // The link's own person, when load says so (also from the saved trip, so a
   // phone with no signal is still that person). A line queued earlier under
-  // another name is still sent: the backend writes it as this link's person,
-  // who is the one holding the phone.
+  // another name is held, never sent: the backend would write it as this
+  // link's person (heldBack, wave C2 fix round 1).
   function takeIdentity(data) {
     const personal = !!data && data.personal === true && typeof data.me === "string" && data.me !== "";
     state.personal = personal;
@@ -881,7 +900,6 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const waiting = resolving.length > 0 || ops.some((op) => isLiveAdd(op) && op.status === "queued");
     if (waiting) track(flush());
     for (const op of unsureUndos.splice(0)) track(enqueue(chainKey(op.kind, op.id), () => undoUnsure(op, false)));
-    takeWaitingLink();
   }
 
   function reloadOnContact() {
@@ -1146,19 +1164,41 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
   }
 
-  // This copy's unsent entries made by anyone but `who` (wave C2, F-2).
-  function othersUnsent(who) {
-    return ownQueue().filter((q) => queuedBy(q) !== who);
+  // ---- who wrote a line (wave C2 fix round 1, I1/I2) ----
+
+  // The person of the key this phone works under, once a load or the saved
+  // trip says it is a person's own key; null otherwise (the shared key, or
+  // nothing loaded yet).
+  function keyPerson() {
+    return state.personal && typeof myName === "string" && myName !== "" ? myName : null;
   }
 
-  // The waiting link (F-2) is tried again once nothing of anyone else's is
-  // left to send: after each contact and each pass of sending.
-  function takeWaitingLink() {
-    if (waitingLink === null || wiped || takingWaiting) return;
-    if (othersUnsent(waitingLink.me).length) return;
-    const mine = (takingWaiting = track(tryCandidate(waitingLink.key, { again: true }).finally(() => {
-      if (takingWaiting === mine) takingWaiting = null;
-    })));
+  // Who wrote a line: the name it was written under (an entry restored from
+  // mat.queue with none counts as the saved trip's person, restoreQueue).
+  function authorOf(op) {
+    const a = op.kind === "expense" ? op.after && op.after.addedBy : op.kind === "payment" ? op.after && op.after.stampedBy : op.kind === "stamp" ? op.after && op.after.who : op.kind === "ticket" ? op.after && op.after.by : null;
+    return typeof a === "string" && a !== "" ? a : typeof op.actor === "string" && op.actor !== "" ? op.actor : null;
+  }
+
+  // A line (or the undo of one) written by someone other than the key's
+  // person is never sent: the backend would write it as the key's person.
+  // It stays on the phone (mat.queue) until that person's own link is opened
+  // here again, or Forget this phone drops it.
+  function heldBack(op) {
+    const p = keyPerson();
+    return p !== null && authorOf(op) !== p;
+  }
+
+  function heldOps() {
+    return ops.filter((op) => isLiveAdd(op) && heldBack(op)).concat(resolving.filter(heldBack));
+  }
+
+  // { n, who } when lines are held, else null (who: the one author, or null for several or none known).
+  function heldNow() {
+    const list = heldOps();
+    if (!list.length) return null;
+    const names = [...new Set(list.map(authorOf))];
+    return { n: list.length, who: names.length === 1 ? names[0] : null };
   }
 
   // candidate: a key that came in the address while another key is stored
@@ -1168,12 +1208,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // stored key). Refused, it is dropped and the phone carries on with its
   // own key: only a refusal of the stored key takes the trip off. Not
   // checked (no signal, a server error): dropped, nothing stored, and the
-  // phone says so (F-8). Another person's own key while this phone holds
-  // unsent entries of someone else's: it waits (waitingLink, F-2), and the
-  // phone says so, until they are sent; the person is never switched under
-  // them. again: the waiting link tried once more (takeWaitingLink); it stays
-  // waiting quietly when it cannot be checked.
-  async function tryCandidate(candidate, { again = false } = {}) {
+  // phone says so (F-8). Another person's own key opens at once; any unsent
+  // lines of someone else's stay on the phone, held (heldBack).
+  async function tryCandidate(candidate) {
     const bootAt = boots;
     let r;
     try {
@@ -1181,39 +1218,16 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     } catch (err) {
       if (bootAt !== boots || wiped) return; // a link pasted since: this address key is not tried any more
       const code = err && err.code;
-      if (code === "bad_key") {
-        waitingLink = null;
-        state.notice = ADDRESS_KEY_REFUSED;
-      } else if (!again) state.notice = code === "network" ? ADDRESS_KEY_UNCHECKED_SIGNAL : ADDRESS_KEY_UNCHECKED;
-      if (again) changed();
+      state.notice = code === "bad_key" ? ADDRESS_KEY_REFUSED : code === "network" ? ADDRESS_KEY_UNCHECKED_SIGNAL : ADDRESS_KEY_UNCHECKED;
       return;
     }
     const personal = !!(r && r.data && r.data.personal === true);
-    if (!personal || wiped) {
-      waitingLink = null;
-      return;
-    }
+    if (!personal || wiped) return;
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
-    const who = typeof r.data.me === "string" ? r.data.me : "";
-    const others = othersUnsent(who);
-    if (others.length) {
-      const names = [...new Set(others.map(queuedBy))];
-      const said = linkWaitText(others.length, names.length === 1 ? names[0] : null);
-      waitingLink = { key: candidate, me: who, said };
-      state.notice = said;
-      changed();
-      return;
-    }
-    const said = waitingLink && waitingLink.said;
-    waitingLink = null;
-    if (said && state.notice === said) state.notice = null;
     setItem("mat.key", candidate);
     heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
-    // Taken after waiting (not within a boot): a reply to anything asked under
-    // the old key is an earlier boot's from now on, never drawn as this one's.
-    if (again) boots++;
     // A new link: what the backend last took from this phone was said under the old one.
     removeItem("mat.readySaid");
     readySaidHere = null;
@@ -1229,12 +1243,12 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       state.linkChecking = false;
       saveCache();
       changed();
-    } else if (said) changed();
+    }
   }
 
   async function boot({ candidate = null } = {}) {
     const mine = ++boots;
-    waitingLink = null;
+    heldSaid = null;
     state.keyRefused = false;
     state.linkKept = false;
     state.linkFault = null;
@@ -1332,6 +1346,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   async function runWrite(op) {
     // An undone add is only ever sent by finishUndo.
     if (op.undone && isAdd(op)) return;
+    // Another person's line is never sent under this key (fix round 1): it stays waiting.
+    if (isAdd(op) && heldBack(op)) {
+      op.status = "queued";
+      settleTicket(op, { saved: false, reason: "queued" });
+      changed();
+      return;
+    }
     // A queued picture's data comes back from the keep; lost there, it is dropped and said.
     // One whose request may have landed is asked about without its data
     // (fix round 1, I5): the backend answers the first add, or that it never had it.
@@ -1771,6 +1792,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // add's fate is unknown and there is no proof of signal yet) or "offline".
   async function finishUndo(op, contact) {
     if (!op.resolving) return "done";
+    if (heldBack(op)) return "wait"; // the undo of another person's line goes with it, or not at all
     try {
       if (op.logId === null) {
         if (!op.lost) {
@@ -2006,7 +2028,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   }
 
   function outbox() {
-    const live = ops.filter((o) => isLiveAdd(o) && o.status !== "failed");
+    // Held lines (another person's) are not on their way: not counted.
+    const live = ops.filter((o) => isLiveAdd(o) && o.status !== "failed" && !heldBack(o));
     return { unsent: live.length, waiting: live.filter((o) => o.status === "queued").length };
   }
 
@@ -2034,6 +2057,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
         if (!isAdd(op) || op.status !== "queued") continue;
         dropTakenBack(); // taken back in another tab since (#111)
         if (op.undone || !ops.includes(op)) continue; // undone since the pass began
+        if (heldBack(op)) continue; // another person's line: held on the phone
         await send(op);
         if (op.keepWait) continue; // its picture could not be read from the keep: the rest still go
         if (op.status === "queued" && !op.undone) return; // still no signal
@@ -2045,7 +2069,6 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       }
     })().finally(() => {
       flushing = null;
-      takeWaitingLink();
     });
     return flushing;
   }

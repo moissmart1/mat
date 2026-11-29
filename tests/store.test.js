@@ -5319,76 +5319,153 @@ test("Forget in tab 1 with mat.key removed BEFORE mat.queue: tab 2 hears only th
 
 // ---------- wave C2 (#7): the phone side of the security minor items ----------
 
-const C2_WAIT = (n, who) => "This phone still has " + (n === 1 ? "1 entry" : n + " entries") + " from " + who + " not sent yet. Your link opens once " + (n === 1 ? "it is" : "they are") + " sent.";
+const HELD = (n, who) => (n === 1 ? "1 line" : n + " lines") + " by " + who + (n === 1 ? " is" : " are") + " kept on this phone, not sent. You → Forget this phone drops " + (n === 1 ? "it." : "them.");
 const notices = (p) => {
   const seen = [];
   p.store.subscribe((s) => { if (s.notice && seen.at(-1) !== s.notice) seen.push(s.notice); });
   return seen;
 };
 const addedByOf = async (fake, title) => (await backend(fake)).expenses.filter((e) => e.title === title).map((e) => e.addedBy);
+// A phone on `key` that adds the lines `titles` with no signal (as `who`).
+async function offlineLines(fake, storage, who, titles) {
+  const p = phone({ fake, storage });
+  await p.store.boot();
+  p.net.offline = true;
+  for (const title of titles) p.store.addExpense(draft({ paidBy: who, title }));
+  await p.store.idle();
+  p.net.offline = false;
+  return p;
+}
 
-test("C2 F-2: another person's link opened on a phone holding someone's unsent line waits until the line is sent as its own person, then opens", async () => {
+test("C2 F-2 (fix round 1): another person's link opens at once; the other person's line is held on the phone, never sent, and the bar says so once", async () => {
   const fake = createFakeBackend(SEED);
   const ajen = fake.personKey("Ajen");
   const mo = fake.personKey("Mo");
   const storage = memStorage({ "mat.key": ajen });
-  const p = phone({ fake, storage });
-  await p.store.boot();
-  p.net.offline = true;
-  p.store.addExpense(draft({ paidBy: "Ajen", title: "Ajen's ramen" }));
-  await p.store.idle();
-  // Signal back, but the line cannot go yet: the address carries Mo's own link.
-  p.net.offline = false;
-  p.net.failing.add("addExpense");
+  const p = await offlineLines(fake, storage, "Ajen", ["Ajen's ramen"]);
   const said = notices(p);
+  const sentBefore = p.net.sent.length;
   await p.store.boot({ candidate: mo });
   await p.store.idle();
-  assert.equal(storage.getItem("mat.key"), ajen, "the person is not switched while Ajen's line waits");
-  assert.deepEqual([p.store.state.me, p.store.state.personal], ["Ajen", true]);
-  assert.deepEqual(said, [C2_WAIT(1, "Ajen")]);
-  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), []);
-  // The line goes out (as Ajen, on Ajen's key); then the waiting link opens by itself.
-  p.net.failing.delete("addExpense");
   await p.store.checkRev();
+  await p.store.flush();
   await p.store.idle();
-  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), ["Ajen"], "sent as its own person");
-  assert.equal(storage.getItem("mat.key"), mo);
+  assert.equal(storage.getItem("mat.key"), mo, "the link opens at once");
   assert.deepEqual([p.store.state.me, p.store.state.personal, p.store.state.status], ["Mo", true, "ready"]);
-  assert.equal(JSON.parse(storage.getItem("mat.cache")).data.me, "Mo");
+  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), [], "never written as Mo");
+  assert.equal(p.net.sent.slice(sentBefore).some((b) => b.action === "addExpense"), false, "never even sent");
+  assert.deepEqual(queueOf(storage).map((q) => q.expense.title), ["Ajen's ramen"], "kept on the phone");
+  assert.deepEqual(p.store.state.held, { n: 1, who: "Ajen" });
+  assert.deepEqual(said, [HELD(1, "Ajen")], "said once");
+  assert.deepEqual([p.store.outbox().unsent, p.store.outbox().waiting, p.store.unsentCount()], [0, 0, 1], "not counted as on its way; Forget still counts it");
+  // Mo's own new line goes out as Mo.
+  p.store.addExpense(draft({ title: "Mo's tea" }));
+  await p.store.idle();
+  assert.deepEqual(await addedByOf(fake, "Mo's tea"), ["Mo"]);
+  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), []);
+  // Ajen's own link opened here again: the held line goes out, as Ajen.
+  await p.store.boot({ candidate: ajen });
+  await p.store.idle();
+  assert.equal(storage.getItem("mat.key"), ajen);
+  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), ["Ajen"]);
+  assert.equal(p.store.state.held, null);
+  assert.deepEqual(queueOf(storage), []);
 });
 
-test("C2 F-2: with signal the whole way, the waiting link opens right after the line is sent in the same start", async () => {
+test("C2 fix round 1, I1: a refused phone's kept line is held under the next person's link, and goes out when its own person's new link is opened", async () => {
+  const fake = createFakeBackend(SEED);
+  const storage = memStorage({ "mat.key": fake.personKey("Ajen") });
+  const p = await offlineLines(fake, storage, "Ajen", ["Ajen line"]);
+  fake.world.newLinkForPerson2(); // Ajen's link is replaced: this phone is refused
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.deepEqual(p.store.state.cleared, { kept: 1 });
+  // Mo's link is put on this phone (pasted, or opened from the address on a phone with no key).
+  storage.setItem("mat.key", fake.personKey("Mo"));
+  const q = phone({ fake, storage });
+  const said = notices(q);
+  await q.store.boot();
+  await q.store.idle();
+  await q.store.checkRev();
+  await q.store.idle();
+  assert.equal(q.store.state.me, "Mo");
+  assert.deepEqual(await addedByOf(fake, "Ajen line"), [], "never written as Mo");
+  assert.equal(q.net.sent.some((b) => b.action === "addExpense"), false);
+  assert.deepEqual(q.store.state.held, { n: 1, who: "Ajen" });
+  assert.deepEqual(said, [HELD(1, "Ajen")]);
+  // Ajen's new link (from the owner) opened on this phone: it goes out as Ajen.
+  const fresh = fake.personKey("Ajen");
+  const r = phone({ fake, storage });
+  await r.store.boot({ candidate: fresh });
+  await r.store.idle();
+  assert.deepEqual(await addedByOf(fake, "Ajen line"), ["Ajen"]);
+  assert.deepEqual(queueOf(storage), []);
+});
+
+test("C2 fix round 1, I2: two tabs on Ajen, another person's link taken in one: neither Ajen line is ever written as Mo, in either tab or after a reload", async () => {
   const fake = createFakeBackend(SEED);
   const ajen = fake.personKey("Ajen");
-  const trenton = fake.personKey("Trenton");
+  const mo = fake.personKey("Mo");
   const storage = memStorage({ "mat.key": ajen });
-  const p = phone({ fake, storage });
-  await p.store.boot();
-  p.net.offline = true;
-  p.store.addExpense(draft({ paidBy: "Ajen", title: "One" }));
-  p.store.addExpense(draft({ paidBy: "Ajen", title: "Two" }));
-  await p.store.idle();
-  p.net.offline = false;
+  const a = await offlineLines(fake, storage, "Ajen", ["L1"]);
+  // Tab B, on the same storage and still Ajen, adds L2 with no signal; tab A hears it.
+  const b = phone({ fake, storage });
+  b.net.offline = true;
+  await b.store.boot();
+  b.store.addExpense(draft({ paidBy: "Ajen", title: "L2" }));
+  await b.store.idle();
+  a.store.storageEvent({ key: "mat.queue", newValue: storage.getItem("mat.queue") });
+  // Mo's link comes in on tab A.
+  await a.store.boot({ candidate: mo });
+  await a.store.idle();
+  assert.equal(storage.getItem("mat.key"), mo);
+  // Tab B hears the key change (it reloads in the app); and every tab starts again on this storage.
+  b.store.storageEvent({ key: "mat.key", newValue: mo });
+  b.net.offline = false;
+  await a.store.checkRev();
+  await a.store.flush();
+  await a.store.idle();
+  for (let i = 0; i < 2; i++) {
+    const again = phone({ fake, storage });
+    await again.store.boot();
+    await again.store.flush();
+    await again.store.idle();
+    assert.deepEqual(again.store.state.held, { n: 2, who: "Ajen" }, "start " + (i + 1));
+  }
+  assert.deepEqual([...(await addedByOf(fake, "L1")), ...(await addedByOf(fake, "L2"))], [], "never written as Mo");
+  assert.deepEqual(queueOf(storage).map((q) => q.expense.title).sort(), ["L1", "L2"]);
+});
+
+test("C2 fix round 1: the held line is said once per start (and when it changes); You's row keeps it (state.held) after a later notice", async () => {
+  const fake = createFakeBackend(SEED);
+  const ajen = fake.personKey("Ajen");
+  const storage = memStorage({ "mat.key": ajen });
+  const p = await offlineLines(fake, storage, "Ajen", ["One", "Two"]);
   const said = notices(p);
-  await p.store.boot({ candidate: trenton });
+  await p.store.boot({ candidate: fake.personKey("Trenton") });
   await p.store.idle();
-  assert.deepEqual(said[0], C2_WAIT(2, "Ajen"));
-  assert.deepEqual([...(await addedByOf(fake, "One")), ...(await addedByOf(fake, "Two"))], ["Ajen", "Ajen"]);
-  assert.equal(storage.getItem("mat.key"), trenton);
-  assert.equal(p.store.state.me, "Trenton");
+  assert.deepEqual(said, [HELD(2, "Ajen")]);
+  p.store.clearNotice();
+  p.store.notify("Something else.");
+  p.store.clearNotice();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.deepEqual(said, [HELD(2, "Ajen"), "Something else."], "not said again while unchanged");
+  assert.deepEqual(p.store.state.held, { n: 2, who: "Ajen" }, "still there for You's row");
+  // Said again at the next start.
+  const again = phone({ fake, storage });
+  const saidAgain = notices(again);
+  await again.store.boot();
+  await again.store.idle();
+  assert.deepEqual(saidAgain, [HELD(2, "Ajen")]);
 });
 
 test("C2 F-2: the same person's new link switches at once with their unsent line (it goes out as them)", async () => {
   const fake = createFakeBackend(SEED);
   const old = fake.personKey("Ajen");
   const storage = memStorage({ "mat.key": old });
-  const p = phone({ fake, storage });
-  await p.store.boot();
-  p.net.offline = true;
-  p.store.addExpense(draft({ paidBy: "Ajen", title: "Kept" }));
-  await p.store.idle();
+  const p = await offlineLines(fake, storage, "Ajen", ["Kept"]);
   const fresh = fake.personKey("Ajen"); // the owner replaced Ajen's link
-  p.net.offline = false;
   const said = notices(p);
   await p.store.boot({ candidate: fresh });
   await p.store.idle();
@@ -5397,29 +5474,21 @@ test("C2 F-2: the same person's new link switches at once with their unsent line
   assert.deepEqual(said, []);
 });
 
-test("C2 F-2: Forget this phone drops a waiting link with everything else; nothing is switched or sent after it", async () => {
+test("C2 F-2: Forget this phone drops held lines with everything else; nothing is sent after it", async () => {
   const fake = createFakeBackend(SEED);
-  const ajen = fake.personKey("Ajen");
-  const mo = fake.personKey("Mo");
-  const storage = memStorage({ "mat.key": ajen });
-  const p = phone({ fake, storage });
-  await p.store.boot();
-  p.net.offline = true;
-  p.store.addExpense(draft({ paidBy: "Ajen", title: "Lost" }));
+  const storage = memStorage({ "mat.key": fake.personKey("Ajen") });
+  const p = await offlineLines(fake, storage, "Ajen", ["Lost"]);
+  await p.store.boot({ candidate: fake.personKey("Mo") });
   await p.store.idle();
-  p.net.offline = false;
-  p.net.failing.add("addExpense");
-  await p.store.boot({ candidate: mo });
-  await p.store.idle();
+  assert.deepEqual(p.store.state.held, { n: 1, who: "Ajen" });
   p.store.forgot();
-  p.net.failing.delete("addExpense");
   const before = p.net.sent.length;
   await p.store.checkRev();
   await p.store.flush();
   await p.store.idle();
   assert.equal(p.net.sent.length, before);
   assert.deepEqual([...storage.map.keys()], []);
-  assert.equal(p.store.state.status, "nokey");
+  assert.deepEqual([p.store.state.status, p.store.state.held], ["nokey", null]);
 });
 
 test("C2 F-7: the release check's key in the address never replaces a stored shared key (only a person's own link does)", async () => {

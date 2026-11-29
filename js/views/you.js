@@ -45,6 +45,7 @@ import { youRow } from "../ready.js";
 import { clock, dayHead, dayShort, localDay, freshText, historySentence } from "../format.js";
 import { HOW_LINES, standalone } from "./first.js";
 import { copyText } from "../clip.js";
+import { heldLine } from "../store.js";
 import { fillSeal, choosePicture, isPicture } from "../picture.js";
 
 const NOT_YET = "Not updated yet";
@@ -172,6 +173,8 @@ const WHO_PICK = "Which one are you?";
 const WHO_IS = "This phone is";
 const FORGET_FOR = "Takes the trip and your link off this phone";
 const FORGET_SURE = "Tap again to take everything off this phone";
+// While another person's lines are held on this phone (js/store.js heldBack), the row says so too.
+const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
 export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onListCheck = () => {}, onCheck = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {} } = {}) {
@@ -390,6 +393,8 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     drawTix();
     bulkRow.hidden = store.state.ticketsReady !== true;
     drawListNotice();
+    // The Forget row's line, unless it is asking for the second tap or forgetting.
+    if (forgetS && forgetArmed === null && !forgetting && forgetS.textContent !== forgetFor(s)) forgetS.textContent = forgetFor(s);
     drawCheck(s);
     drawPhone();
     drawWhere();
@@ -810,7 +815,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     clearTimeout(forgetArmed);
     forgetArmed = null;
     forget.classList.remove("is-sure");
-    forgetS.textContent = FORGET_FOR;
+    forgetS.textContent = forgetFor(store.state);
     forgetV.textContent = "Forget";
   };
   forget.addEventListener("click", async () => {
