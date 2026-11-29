@@ -499,16 +499,47 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       setCur(i);
       showDay();
     }
-    if (!("onscrollend" in rail)) {
+    // Swiped by a finger, the rail is also at rest once it has stood still
+    // (below): a glide stopped part way may never send scrollend.
+    if (!("onscrollend" in rail) || touched) {
       clearTimeout(restTimer);
       restTimer = setTimeout(stillRail, 150);
     }
   }, { passive: true });
-  // A swipe has come to rest on another day.
+
+  // The rail squarely on the day in view: that page's middle at the rail's.
+  // The browser's snapping nearly always leaves it so, but on an iPhone a
+  // glide stopped part way (a quick swipe catching the last one's glide) can
+  // stay where it stopped, between two days (Mo's recording, 2026-11-28).
+  function offDay() {
+    const pg = rail.children[cur];
+    if (!pg || !rail.clientWidth || resizing()) return 0;
+    const a = pg.getBoundingClientRect();
+    const b = rail.getBoundingClientRect();
+    const by = a.left + a.width / 2 - (b.left + b.width / 2);
+    return Math.abs(by) > 2 ? by : 0;
+  }
+  // Left between two days: on to the nearer one. True while it glides there
+  // (its own rest follows); a calm one moves at once.
+  function toDay() {
+    const by = offDay();
+    if (!by) return false;
+    rail.scrollTo({ left: rail.scrollLeft + by, behavior: calm() ? "auto" : "smooth" });
+    return !calm();
+  }
+
+  // A swipe has come to rest on another day. Never with a finger on the rail
+  // (when it lifts), and never between two days: the rail is put on one
+  // first, so the view keeps the reader's place on a day that is in view.
   let restTimer = null;
   const atRest = () => {
+    if (touching) {
+      restLate = true;
+      return;
+    }
     aim = null;
     if (!dates.length) return;
+    if (toDay()) return;
     if (cur !== settledOn) settle(false, true);
     else if (recheck) keepPlace(true);
     // Rows slide only while the day in view changes: later ones (a minute
@@ -516,17 +547,19 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     recheck = false;
   };
   rail.addEventListener("scrollend", atRest);
-  // Without scrollend (older iPhone Safari) the rail is at rest once it has
-  // not moved for 150 ms and no finger is on it: a finger held still mid-drag
-  // is a peek at the next day, not a move to it.
+  // Without scrollend (older iPhone Safari), or after a finger, the rail is at
+  // rest once it has not moved for 150 ms and no finger is on it: a finger
+  // held still mid-drag is a peek at the next day, not a move to it.
   let touching = false;
+  let touched = false; // a finger has swiped the rail (a mouse or trackpad never sets it)
   let restLate = false;
   function stillRail() {
     if (touching) restLate = true;
     else atRest();
   }
-  rail.addEventListener("touchstart", () => (touching = true), { passive: true });
-  const lift = () => {
+  rail.addEventListener("touchstart", () => (touching = touched = true), { passive: true });
+  const lift = (ev) => {
+    if (ev && ev.touches && ev.touches.length) return; // another finger is still on it
     touching = false;
     if (!restLate) return;
     restLate = false;
@@ -539,7 +572,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // view changed, so a stop opened by hand closed and today's next opened):
   // the place is measured again on its final height.
   rail.addEventListener("transitionend", (ev) => {
-    if (recheck && ev.propertyName === "grid-template-rows" && settledOn === cur) keepPlace(true);
+    // Not while the rail is being swiped or stands between two days: its rest measures again.
+    if (recheck && ev.propertyName === "grid-template-rows" && settledOn === cur && !touching && !offDay()) keepPlace(true);
   });
   pager.addEventListener("click", (ev) => {
     const b = ev.target.closest(".sq");
@@ -910,10 +944,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     // Keep the day in view where it was, without animation.
     const keep = inView ? dates.indexOf(inView) : -1;
     if (!sameDays) goDay(keep >= 0 ? keep : cur);
-    else {
-      if (rail.scrollLeft !== left) rail.scrollLeft = left;
-      showDay();
-    }
+    // Moved by the redraw: back on the day in view, never on the spot it was
+    // read at (that may be part way through a glide, and writing it stops the
+    // glide there, between two days, with no snap and no scrollend).
+    else if (rail.scrollLeft !== left) goDay(cur);
+    else showDay();
   }
 
   const tzOf = (s) => s.trip.tz || "Asia/Tokyo";
