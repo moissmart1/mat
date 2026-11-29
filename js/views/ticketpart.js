@@ -199,7 +199,8 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       x.setAttribute("aria-label", "Remove " + whoLabel(t));
       r.append(th, n, x);
       // A ticket or a booking: marked at once (not on Save), never while saving or still being sent.
-      if (!onStay) r.append(roleRow("set", t.id, isBooking(t) ? "booking" : "", busy || !!t.pending));
+      // Off with no signal too, as Remove is: the change could not be saved (review M2).
+      if (!onStay) r.append(roleRow("set", t.id, isBooking(t) ? "booking" : "", busy || !!t.pending || store.state.online === false));
       return r;
     });
     have.replaceChildren(...nodes);

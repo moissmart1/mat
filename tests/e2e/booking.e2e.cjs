@@ -99,6 +99,14 @@ const noSideways = (page) => page.evaluate((stop) => {
   const r = document.querySelector(stop);
   return { doc: document.scrollingElement.scrollWidth <= innerWidth, rail: over(r, r.getBoundingClientRect().right).length === 0, sheet: s.classList.contains("is-open") ? over(s, Math.min(innerWidth, s.getBoundingClientRect().right)) : [] };
 }, row(LUNCH));
+// Every pill matching sel is 44 px to touch: a tap 6 px above its top edge and 6 px below its
+// bottom edge (at its middle) lands on it (review I4). Returns the ones that do not.
+const short44 = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((b) => b.getClientRects().length).filter((b) => {
+  b.scrollIntoView({ block: "center" });
+  const r = b.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  return ![r.top - 6, r.bottom + 6].every((y) => { const hit = document.elementFromPoint(x, y); return hit === b || b.contains(hit); });
+}).map((b) => b.textContent + " (" + Math.round(b.getBoundingClientRect().height) + " px)"), sel);
 const focusIs = (page, sel) => page.evaluate((s) => document.activeElement === document.querySelector(s), sel);
 
 const cases = [];
@@ -280,6 +288,7 @@ cases.push({
     await expectText(page, "#stTix .tkp-h", /^券Ticket or booking/);
     const pill = (v) => "#stTix .tkp-have .file .file-role [data-setrole$='|" + v + "']";
     assert.equal(await page.getAttribute(pill(""), "aria-pressed"), "true", "a ticket by default");
+    assert.deepEqual(await short44(page, "#stTix .file-role button, #stTix .tkp-later button"), [], "every pill 44 px to touch");
     await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center" }), "#stTix .tkp-have");
     await shot(page, "1A-edit-have-375");
     await page.click(pill("booking"));
@@ -290,6 +299,11 @@ cases.push({
     await until(() => backend.fake.tables.Tickets.find((r) => r.stop === MEIJI).role === "", "Undo puts it back");
     assert.equal(backend.fake.tables.Tickets.find((r) => r.stop === MEIJI).gone, "", "still on the stop");
     await until(async () => (await page.getAttribute(pill(""), "aria-pressed")) === "true", "a ticket again");
+    // With no signal the pills are off, as Remove is (review M2).
+    backend.failWith = "network";
+    await page.evaluate(() => globalThis.__matTest.store.checkRev().catch(() => {}));
+    await until(() => page.evaluate((s) => document.querySelector(s).disabled, pill("booking")), "the pill is off with no signal");
+    backend.failWith = null;
   },
 });
 
@@ -309,6 +323,7 @@ cases.push({
     await page.click(pickedRow + " [data-role$='|booking']");
     assert.equal(await page.evaluate((s) => document.querySelectorAll(s + " .file-for:not(.file-role)").length, pickedRow), 0, "no For row for a booking");
     assert.equal(await page.getAttribute(pickedRow + " [data-role$='|booking']", "aria-pressed"), "true");
+    assert.deepEqual(await short44(page, "#stTix .file-for button"), [], "every pill 44 px to touch, the For row's too");
     await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center" }), pickedRow);
     await shot(page, "1A-edit-picked-375");
     await page.dispatchEvent("#stSave", "click");

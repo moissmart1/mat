@@ -154,9 +154,18 @@
 /* 切符 Ticket or 予約 Booking (version 49): the For row's pills a second time, under For on a
    picked file (the seat after it), under the name on a picture already on the stop. */
 .tkp .file-role,.tkp .file-role ~ .file-seat{grid-row:auto}
-.tkp .file.is-on:has(.file-role) .file-n{grid-row:1}
-.tkp .file.is-on .file-role{grid-column:2}
+/* On a picture already on the stop: a row of its own under the name and Remove, full width, so the
+   two pills stand on one line (wrapped, a pill's touch area would reach into the one below it). */
+.tkp .file.is-on .file-role{grid-column:2 / span 2}
 .tkp .file-role button:disabled{opacity:.3}
+/* 44 px to touch, the look unchanged (review I4): each pill keeps 30 px and its 5 px gap, and has an
+   invisible area 7 px above and below; rows of pills stand 14 px apart so two rows' areas never overlap. */
+.tkp .file-for button{position:relative}
+/* Measured from the pill's padding edge, inside its 1.5 px border: 7 px beyond the border is -8.5 px. */
+.tkp .file-for button::after{content:"";position:absolute;top:-8.5px;bottom:-8.5px;left:-3.5px;right:-3.5px}
+.tkp .file-for button:first-of-type::after{left:-15.5px} /* "No" and a one-letter For pill: the room is over the row's own label */
+.tkp .file-for{row-gap:14px} /* a wrapped row (the four "still to come" pills at 375 px) */
+.tkp .file-role,.tkp .tkp-later,.tkp .file-seat{margin-top:14px} /* stacked rows: 30 + 7 + 7 each */
 
 /* ---------- a stay's booking: look A 予約票 ----------
    Rules and type only, in the app's own ink (js/staywords.js has the words):
@@ -298,8 +307,6 @@
 .r-tk0 i{font-size:12.5px;font-weight:700;white-space:nowrap}
 .r-tk0n{margin:5px 0 0;font-size:12.5px;font-weight:500;line-height:1.35}
 .r-tk0:focus-visible{outline:2px solid var(--print);outline-offset:2px}
-/* Its pill row in the Ticket part, under the facts. */
-.tkp .tkp-later{margin-top:10px}
 .phone.bk-open .ubar{top:calc(12px + env(safe-area-inset-top, 0px));bottom:auto}
 #bks.is-open{z-index:26}
 @media (max-width:350px){ .r-bk-m b{font-size:13.5px} .bks-f{grid-template-columns:1fr} .bks-say{padding-left:var(--gl)} }
