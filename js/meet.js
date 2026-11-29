@@ -9,7 +9,7 @@ import { dayHead } from "./format.js";
 import { zoneOf } from "./plan.js";
 
 // Only the first line of a field, trimmed (a Sheet cell may hold line breaks).
-const words = (v) => (typeof v === "string" ? v.trim().split(/\r?\n/)[0].trim() : "");
+const words = (v) => (typeof v === "string" ? v.trim().split(/[\n\r\u2028\u2029]/)[0].trim() : "");
 // Anything that could carry a link, a key or a position is not words: a scheme,
 // www., a domain-like token (x.y/path, goo.gl, maps.app, github.io), a key
 // fragment (#k= or k=), or a pair of coordinates.
@@ -31,8 +31,9 @@ export function meetText(stop, day, trip) {
   const sign = isWords(words(s.signJp)) ? words(s.signJp) : "";
   // The saved place when it is words, else what the sign says, else nothing.
   const out = [title, when];
+  // The sign stands in only for a place that is a link; an empty place is "place not set".
   if (isWords(place)) out.push("Meet: " + place);
-  else if (sign) out.push("Meet: " + sign);
+  else if (place !== "" && sign) out.push("Meet: " + sign);
   else out.push("Meet: place not set");
   if (sign && isWords(place)) out.push(sign);
   return out.join("\n");

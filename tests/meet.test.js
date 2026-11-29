@@ -55,3 +55,13 @@ test("it reads only the allowed fields", () => {
 test("markup in a title stays text", () => {
   assert.equal(meetText({ ...sky, title: "<b>Hi</b>" }, day, trip).split("\n")[0], "<b>Hi</b>");
 });
+test("an empty place is place not set, never the sign; the sign stands in only for a link", () => {
+  assert.equal(meetText({ ...sky, place: "", signJp: "列車" }, day, trip).split("\n")[2], "Meet: place not set");
+  assert.equal(meetText({ ...sky, place: "   ", signJp: "送迎" }, day, trip).split("\n")[2], "Meet: place not set");
+  assert.equal(meetText({ ...sky, place: "https://x.test/y", signJp: "渋谷" }, day, trip).split("\n")[2], "Meet: 渋谷");
+});
+test("U+2028 and U+2029 are line breaks", () => {
+  assert.equal(meetText({ ...sky, place: "Lobby\u2028Conf 99887766" }, day, trip).split("\n")[2], "Meet: Lobby");
+  assert.equal(meetText({ ...sky, title: "Sky\u2029REF1" }, day, trip).split("\n")[0], "Sky");
+  assert.equal(meetText({ ...sky, place: "Lobby\rRoom 5" }, day, trip).split("\n")[2], "Meet: Lobby");
+});

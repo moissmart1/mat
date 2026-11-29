@@ -436,6 +436,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (!stop) return;
     const day = list(s.eves).concat(list(s.days)).find((d) => d && d.date === stop.date) || null;
     const text = meetText(stop, day, s.trip);
+    const hadFocus = document.activeElement === key;
     const ok = await copyText(text);
     if (!r.isConnected || !key.isConnected) return;
     const btns = key.closest(".r-btns");
@@ -481,7 +482,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       rest();
     }
     // The fallback copy takes focus with it: back on the key.
-    if (document.activeElement === document.body || !document.activeElement) key.focus({ preventScroll: true });
+    if (hadFocus && (document.activeElement === document.body || !document.activeElement)) key.focus({ preventScroll: true });
     // Bring the note into view above the slot and the bar, as goStop does.
     const w = readable();
     const y = offsetIn(note);
