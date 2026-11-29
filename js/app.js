@@ -434,7 +434,7 @@ function start() {
   const allDays = mountAllDays(phone, store, { clock, onPick: (i) => days.goDay(i) });
   const stopSheet = mountStopSheet(phone, store, { keep, storage: raw });
   const staySheet = mountStaySheet(phone, store, keep, { onClose: (id) => stayCard.open(id) });
-  // The owner's trip check (issue 86): a line on Days and its sheet (js/views/check.js).
+  // The owner's trip check (issue 86): its sheet, opened from You (js/views/check.js).
   // A row's tap has closed the sheet; this opens the thing to fix, over Days.
   const tripCheck = mountCheck(phone, store, {
     clock,
@@ -532,7 +532,8 @@ function start() {
     checkCount: () => tripCheck.count(),
     onCheck: () => {
       you.close(false);
-      tripCheck.open();
+      // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
+      tripCheck.open(document.getElementById("youBtn"));
     },
     // 一括 Add tickets: its own sheet, where You stands (the Money pane on a computer).
     // On the owner's phone it opens straight on the list's slip (bulk C).
@@ -844,7 +845,6 @@ function start() {
     where,
     storage: raw,
     ready,
-    check: tripCheck,
     onStay: (id) => {
       closeForDays();
       stayCard.open(id);
@@ -911,8 +911,6 @@ function start() {
     ready: {
       model: () => ready.model(),
       subscribe: (fn) => ready.subscribe(fn),
-      onSight: (fn) => ready.onSight(fn),
-      seen: () => ready.seen(),
       decided: () => ready.decided(),
       onFetch: () => fetchNow(),
       onOpen: (from) => ready.open(from),

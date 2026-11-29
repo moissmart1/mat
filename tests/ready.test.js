@@ -165,8 +165,41 @@ test("the strip: green with no signal when ready, the red sentence when missing,
   assert.deepEqual(strip(TWO, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be fetched", right: "", key: "Try again" });
   assert.equal(strip(THREE, {}, { have: three }), null, "earlier than two days before: the line on Days only");
   assert.equal(strip(DAY12, {}, {}), null, "signal and ready: nothing");
-  assert.equal(strip(DAY12, { online: false }, { kept: false }), null, "nokeep: the strip as today");
   assert.equal(strip(DAY12, { online: false }, { shell: false }), null, "setup: the strip as today");
+});
+
+// Version 49 (2A): nothing at the top of Days unless something is wrong; the strip says it, on every tab.
+test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only when I open one, setup, ready, three days out", () => {
+  const three = lacking("s1", "s2", "s3");
+  const m = (now, s, e) => phoneReady(state(s), now, env(e));
+  const strip = (now, s, e) => m(now, s, e).strip;
+  // ready-off: green, as today.
+  assert.equal(strip(DAY12, { online: false }, {}).tone, "green");
+  // wait: red, as today.
+  assert.equal(strip(DAY12, { online: false }, { have: three }).tone, "red");
+  // missing, failed with signal, two days before and on the trip, mode all: amber with its key.
+  assert.deepEqual(strip(TWO, {}, { have: three }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" });
+  assert.deepEqual(strip(DAY12, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be fetched", right: "", key: "Try again" });
+  // fetching: amber, its progress and Keep MAT open.
+  assert.deepEqual(strip(DAY12, {}, { have: three, fetching: true, progress: { at: 3, of: 7, left: 5 } }), { tone: "amber", text: "Fetching 3 of 7", right: "Keep MAT open", key: "" });
+  // nokeep, two days before or on the trip: amber, the line's own words, no key.
+  assert.deepEqual(strip(TWO, {}, { lasting: false }), { tone: "amber", text: "Pictures can’t be saved right now", right: "", key: "" });
+  assert.deepEqual(strip(DAY12, {}, { lasting: false }), { tone: "amber", text: "Pictures can’t be saved right now", right: "", key: "" });
+  assert.deepEqual(strip(DAY12, {}, { kept: false, noStore: true }), { tone: "amber", text: "Nothing is kept in this window", right: "", key: "" });
+  assert.equal(strip(THREE, {}, { lasting: false }), null, "nokeep three days before: no strip");
+  assert.equal(strip(DAY12, {}, { queueFailed: true }), null, "unsent changes not saved: the strip's own warning says it, not twice");
+  // Only when I open one: no strip, whatever the kind; the board's face one and two days before still says it.
+  assert.equal(strip(DAY12, {}, { have: three, mode: "open" }), null, "missing, on the trip");
+  assert.equal(strip(DAY12, {}, { have: three, mode: "open", failed: true }), null, "failed");
+  assert.equal(strip(DAY12, {}, { have: three, mode: "open", fetching: true }), null, "fetching");
+  assert.notEqual(m(TWO, {}, { have: three, mode: "open" }).big, null, "two days before: the face");
+  assert.notEqual(m(ONE, {}, { have: three, mode: "open" }).big, null, "one day before: the face");
+  assert.equal(m(TWO, {}, { have: three, mode: "open" }).strip, null);
+  // setup, ready, and anything three days out: no strip.
+  assert.equal(strip(DAY12, {}, { shell: false }), null, "setup");
+  assert.equal(strip(DAY12, {}, {}), null, "ready");
+  assert.equal(strip(THREE, {}, { have: three }), null, "missing three days out");
+  assert.equal(strip(THREE, {}, { have: three, failed: true }), null, "failed three days out");
 });
 
 test("track: a pass's progress", () => {

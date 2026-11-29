@@ -1,7 +1,10 @@
 // Is this phone ready for no signal (issue 84, look A: the departure board
-// says it). The line at the foot of the board, the sheet "This phone", the
-// board's face from two days before, the strip at the top, and the
-// never-loaded screen (調整中).
+// says it; version 49, 2A: nothing at the top of Days unless something is
+// wrong). The strip at the top, on every tab; the board's face one and two
+// days before; the sheet "This phone"; and the never-loaded screen (調整中).
+// There is no small line on Days any more: the foot (#vDays .rdy) shows only
+// with the board's face, and its data-kind says the model's kind even while
+// it is hidden, so these tests can follow what is said.
 //
 // Rule 4 (the app opens with no signal) is "a registration with an active
 // worker and a mat-shell- cache". The runner blocks workers, so helpers.cjs
@@ -126,14 +129,18 @@ function hold(backend, { refuse = () => false } = {}) {
   return { release: () => open(), asked, restore: () => (backend.handle = real) };
 }
 
-// Every kind the line has said since the page started, in order (window.__kinds).
+// Every kind said since the page started, in order (window.__kinds), and
+// whether the strip at the top ever showed (window.__strip).
 const recordKinds = (page) =>
   page.addInitScript(() => {
     window.__kinds = [];
+    window.__strip = 0;
     new MutationObserver(() => {
       const l = document.querySelector("#vDays .rdy");
-      const k = l && !l.hidden ? l.dataset.kind : null;
+      const k = l ? l.dataset.kind : "";
       if (k && window.__kinds[window.__kinds.length - 1] !== k) window.__kinds.push(k);
+      const net = document.getElementById("net");
+      if (net && !net.hidden) window.__strip++;
     }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-kind", "hidden"] });
   });
 const kinds = (page) => page.evaluate(() => window.__kinds.slice());
@@ -144,14 +151,14 @@ async function openDays(page, { backend, nowMs, storage = {}, shell = true }) {
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
 }
 
+// What is said (the model's kind), whether or not anything shows on Days.
 const lineKind = (page) => page.evaluate(() => {
   const l = document.querySelector("#vDays .rdy");
-  return l && !l.hidden ? l.dataset.kind : null;
+  return l && l.dataset.kind ? l.dataset.kind : null;
 });
 const waitKind = (page, kind, timeout = 10000) => until(async () => (await lineKind(page)) === kind, "the line says " + kind + " (it says " + "…)", timeout).catch(async (e) => {
   throw new Error("the line says " + (await lineKind(page)) + ", not " + kind);
 });
-const lineText = (page) => text(page, "#vDays .rdy .rdy-w");
 const colorOf = (page, sel) => page.evaluate((s) => {
   const n = document.querySelector(s);
   return n ? getComputedStyle(n).color : null;
@@ -165,13 +172,35 @@ const height = (page, sel) => page.evaluate((s) => {
 const sheetAtRest = (page, up = true) => atRest(page, "#rdy", { open: up });
 const sheetRows = (page) => page.evaluate(() => [...document.querySelectorAll("#rdy .rdy-rows > *")].map((r) => r.innerText.replace(/\s+/g, " ").trim()));
 
+// The sheet "This phone", opened as the strip's words or the board's sentence open it.
+const openSheet = async (page) => {
+  await page.evaluate(() => globalThis.__matTest.ready.open(document.getElementById("youBtn")));
+  await sheetAtRest(page);
+};
+// Nothing stands at the top of Days: no foot, no trip check line, no strip; the board (if any) has no foot.
+const calmTop = (page) => page.evaluate(() => {
+  const l = document.querySelector("#vDays .rdy");
+  const brd = document.querySelector("#vDays .brd");
+  return {
+    line: !!l && !l.hidden && l.getClientRects().length > 0,
+    check: !!document.getElementById("ckLine"),
+    strip: !document.getElementById("net").hidden,
+    foot: !!brd && brd.classList.contains("has-foot"),
+  };
+});
+const CALM = { line: false, check: false, strip: false, foot: false };
+// The amber strip is up, on whichever tab shows.
+const amberStrip = (page) => page.evaluate(() => {
+  const n = document.getElementById("net");
+  return !n.hidden && n.classList.contains("is-amber");
+});
+
 // Nine pictures kept, then the phone set to "Only when I open one" and three more added by another phone.
 async function nineThenThree(page, nowMs) {
   const backend = await backendAt(nowMs);
   await nine(backend);
   await openDays(page, { backend, nowMs });
   await waitKind(page, "ready");
-  assert.equal(await text(page, "#vDays .rdy .rdy-r"), "trip · all 9 tickets");
   await page.evaluate(() => localStorage.setItem("mat.tixFetch", "open"));
   await twelve(backend, { later: true });
   await page.evaluate(() => globalThis.__matTest.store.checkRev());
@@ -247,7 +276,7 @@ async function forgetThenPaste(page, beforePaste = () => {}) {
     const l = document.querySelector("#vDays .rdy");
     let was = null;
     new MutationObserver(async () => {
-      const k = !l.hidden ? l.dataset.kind : null;
+      const k = l.dataset.kind || null;
       if (k === was) return;
       was = k;
       if (k !== "ready") return;
@@ -267,33 +296,23 @@ async function forgetThenPaste(page, beforePaste = () => {}) {
 
 module.exports = [
   {
-    name: "every picture kept: the green line at the board's foot, no strip; the sheet opens, reads right, closes, focus back",
+    name: "all well before the trip: nothing at the top of Days (no line, no trip check line, no strip, no foot under Book next), nothing flashes on a reload; the sheet still reads right",
     async run({ page }) {
       const backend = await backendAt(WEEKS);
       await twelve(backend);
       await recordKinds(page);
       await openDays(page, { backend, nowMs: WEEKS });
       await waitKind(page, "ready");
-      // A reload, every picture kept: nothing until IndexedDB has answered, then green (no amber flash, no jump).
-      await page.evaluate(() => (window.__kinds.length = 0));
+      // A reload, every picture kept: nothing said until IndexedDB has answered, then ready; the strip never shows.
       await page.reload();
       await waitKind(page, "ready");
       assert.deepEqual(await kinds(page), ["ready"], "nothing said before IndexedDB answered");
-      assert.equal(await text(page, "#vDays .rdy .rdy-jp"), "圏外OK");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "Ready for no signal");
-      assert.equal(await text(page, "#vDays .rdy .rdy-r"), "trip · all 12 tickets");
-      assert.equal(await colorOf(page, "#vDays .rdy"), GREEN);
-      assert.equal(await height(page, "#vDays .rdy"), 30);
-      assert.equal(await visible(page, "#vDays .brd"), true, "the board shows Book next above it");
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd").classList.contains("has-foot")), true);
-      assert.equal(await visible(page, "#rdyKey"), false, "no key when ready");
-      assert.equal(await visible(page, "#net"), false, "no strip");
-      assert.equal(await page.getAttribute("#rdyWords", "aria-label"), "Ready for no signal. The trip and all 12 tickets are on this phone, in Safari. Details");
-      await shot(page, "line-ready");
+      assert.equal(await page.evaluate(() => window.__strip), 0, "the strip never showed");
+      assert.equal(await visible(page, "#vDays .brd"), true, "the board shows Book next");
+      assert.deepEqual(await calmTop(page), CALM);
+      await shot(page, "calm-before");
 
-      await page.focus("#rdyWords");
-      await page.keyboard.press("Enter");
-      await sheetAtRest(page);
+      await openSheet(page);
       assert.equal(await page.evaluate(() => document.activeElement.id), "rdyDone");
       assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("rdy-open")), true);
       assert.equal(await text(page, "#rdy .sheet-top span"), "端末This phone");
@@ -304,26 +323,36 @@ module.exports = [
         "Here in Safari. Safari can clear a site it has not seen for a week, so open MAT now and then. The Home Screen app keeps its own copy: open it once with signal too.",
       ]);
       assert.equal(await visible(page, "#rdyGo"), false, "no key when ready");
-      await shot(page, "sheet-ready");
       await page.keyboard.press("Escape");
       await sheetAtRest(page, false);
-      assert.equal(await page.evaluate(() => document.activeElement.id), "rdyWords", "focus back on the words");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "youBtn", "focus back on what opened it");
       // The scrim closes it too.
-      await page.click("#rdyWords");
-      await sheetAtRest(page);
+      await openSheet(page);
       await page.mouse.click(200, 40);
       await sheetAtRest(page, false);
       assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("rdy-open")), false);
     },
   },
   {
-    name: "three pictures missing: the sheet lists them, says the setting and has the key",
+    name: "all well on a trip day: nothing at the top of Days under the next stop's board, and no strip on Money",
+    async run({ page }) {
+      const backend = await backendAt(DAY12, { planner: false });
+      await twelve(backend);
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "ready");
+      assert.equal(await visible(page, "#vDays .brd"), true, "the board shows the next stop");
+      assert.deepEqual(await calmTop(page), CALM);
+      await shot(page, "calm-trip");
+      await page.click('#nav button[data-tab="money"]');
+      assert.equal(await visible(page, "#net"), false, "no strip on Money");
+    },
+  },
+  {
+    name: "three pictures missing weeks before: nothing at the top (the trip is weeks away); the sheet lists them, says the setting and has the key",
     async run({ page }) {
       await nineThenThree(page, WEEKS);
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "3 pictures not on this phone yet");
-      await shot(page, "line-missing");
-      await page.click("#rdyWords");
-      await sheetAtRest(page);
+      assert.deepEqual(await calmTop(page), CALM);
+      await openSheet(page);
       assert.equal(await text(page, "#rdyVerdict"), "Not ready for no signal yet.");
       assert.deepEqual(await sheetRows(page), [
         "The trip on this phone",
@@ -343,38 +372,89 @@ module.exports = [
     },
   },
   {
-    name: "“Only when I open one”: amber with the count, nothing fetches by itself; Fetch now brings them all; the You row still says the setting",
+    name: "pictures missing on a trip day (a picture refused): the amber strip at the very top of Days and on Money, with its key; its words open the sheet; the 20-second check changes nothing; Try again fetches, then the strip goes",
     async run({ page }) {
-      const backend = await backendAt(WEEKS);
-      await twelve(backend);
-      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.tixFetch": "open" } });
-      await waitKind(page, "missing");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "12 pictures not on this phone yet");
-      assert.equal(await colorOf(page, "#vDays .rdy"), AMBER);
-      assert.equal(await height(page, "#vDays .rdy"), 44);
-      assert.equal(await text(page, "#rdyKey"), "取込Fetch now");
-      assert.equal(await page.getAttribute("#rdyKey", "aria-label"), "Fetch 12 ticket pictures now");
-      await advance(page, backend, 2 * MIN);
-      assert.equal(backend.requests.filter((b) => b.action === "ticket").length, 0, "nothing fetched by itself");
-
-      // Three of them reach this phone by being opened (the stub fetches its own): here, by Fetch now with the rest held.
+      const backend = await backendAt(DAY12, { planner: false });
+      const ids = await twelve(backend);
+      const back = refuse(backend, [ids[0]]);
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "failed");
+      await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
+      await until(() => amberStrip(page), "the amber strip shows at scroll 0");
+      assert.equal(await text(page, "#netWords"), "1 picture could not be fetched");
+      assert.equal(await text(page, "#netKey"), "取込Try again");
+      assert.equal(await page.getAttribute("#netKey", "aria-label"), "Try again: fetch 1 ticket picture");
+      assert.equal(await colorOf(page, "#net"), AMBER);
+      assert.deepEqual(await calmTop(page), { ...CALM, strip: true }, "the strip alone: no line on Days");
+      assert.ok(await touch44(page, "#netKey"), "the key is 44 px to touch");
+      await shot(page, "trip-strip-amber");
+      // Its words open the sheet; Done gives focus back to them.
+      await page.click("#netWords");
+      await sheetAtRest(page);
+      assert.equal(await text(page, "#rdyVerdict"), "Not ready for no signal yet.");
+      await page.click("#rdyDone");
+      await sheetAtRest(page, false);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "netWords");
+      // On Money it says the same.
+      await page.click('#nav button[data-tab="money"]');
+      assert.equal(await amberStrip(page), true, "on Money the strip says it");
+      assert.equal(await text(page, "#netWords"), "1 picture could not be fetched");
+      await page.click('#nav button[data-tab="days"]');
+      // The 20-second store check: the refused one is backing off, nothing is asked, and the strip and its focus stay as they are.
+      await page.focus("#netKey");
+      await page.evaluate(() => {
+        const l = document.querySelector("#vDays .rdy");
+        window.__kinds = [l.dataset.kind];
+        window.__say = 0;
+        window.__hid = 0;
+        new MutationObserver(() => {
+          const k = l.dataset.kind;
+          if (window.__kinds[window.__kinds.length - 1] !== k) window.__kinds.push(k);
+        }).observe(l, { attributes: true, attributeFilter: ["data-kind"] });
+        new MutationObserver(() => window.__say++).observe(document.getElementById("rdySay"), { childList: true, characterData: true, subtree: true });
+        new MutationObserver(() => document.getElementById("net").hidden && window.__hid++).observe(document.getElementById("net"), { attributes: true, attributeFilter: ["hidden"] });
+      });
+      const asked = backend.requests.filter((b) => b.action === "ticket").length;
+      for (let i = 0; i < 3; i++) await advance(page, backend, 20000);
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await advance(page, backend, 100);
+      assert.equal(backend.requests.filter((b) => b.action === "ticket").length, asked, "nothing asked while it backs off");
+      assert.deepEqual(await kinds(page), ["failed"], "no fetching and back");
+      assert.equal(await page.evaluate(() => window.__say), 0, "nothing said again");
+      assert.equal(await page.evaluate(() => window.__hid), 0, "the strip never went");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "netKey", "focus stays on Try again");
+      // Try again, the read held: the strip says it is fetching; released: it goes.
+      back();
       const h = hold(backend);
-      await page.click("#rdyKey");
-      await waitKind(page, "fetching");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "Fetching 1 of 12");
-      assert.equal(await text(page, "#vDays .rdy .rdy-r"), "Keep MAT open");
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "rdyWords", "the key goes while it fetches: focus moves to the words, not to the page");
-      await shot(page, "line-fetching");
+      await page.click("#netKey");
+      await until(async () => (await text(page, "#netWords")) === "Fetching 1 of 1 · Keep MAT open", "the strip says it is fetching");
+      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Fetching 1 ticket picture");
       h.release();
       h.restore();
       await waitKind(page, "ready");
-      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tixFetch")), "open", "the setting is not changed");
+      await until(async () => !(await visible(page, "#net")), "fetched: the strip goes");
+      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Ready for no signal");
+      assert.deepEqual(await calmTop(page), CALM);
+    },
+  },
+  {
+    name: "“Only when I open one” on a trip day: no strip and nothing at the top (the person chose it); nothing fetches by itself; the You row says the setting",
+    async run({ page }) {
+      const backend = await backendAt(DAY12, { planner: false });
+      await twelve(backend);
+      await openDays(page, { backend, nowMs: DAY12, storage: { "mat.tixFetch": "open" } });
+      await waitKind(page, "missing");
+      await advance(page, backend, 2 * MIN);
+      assert.equal(backend.requests.filter((b) => b.action === "ticket").length, 0, "nothing fetched by itself");
+      assert.deepEqual(await calmTop(page), CALM);
+      await page.click('#nav button[data-tab="money"]');
+      assert.equal(await visible(page, "#net"), false, "no strip on Money either");
       await page.click("#youBtn");
       await expectText(page, "#setTixV", /Only when I open one/);
     },
   },
   {
-    name: "two days before, not ready: the board's face with the red line and no ×, a board closed today is back, the paper key fetches; then Book next and the green foot",
+    name: "two days before, not ready (“Only when I open one”): the board's face with the red line and no ×, no strip, a board closed today is back, the paper key fetches; then Book next with no foot",
     async run({ page }) {
       const backend = await backendAt(TWO);
       await nine(backend);
@@ -390,7 +470,7 @@ module.exports = [
       assert.equal(await text(page, "#vDays .rdy .rdy-note"), "Each needs signal once. Fetch them now, on Wi‑Fi, and this phone works with no signal.");
       assert.equal(await text(page, "#rdyBigKey"), "取込Fetch all 12 now");
       assert.equal(await height(page, "#rdyBigKey"), 48);
-      assert.equal(await visible(page, "#rdyWords"), false, "the tall foot in place of the small line");
+      assert.deepEqual(await calmTop(page), { line: true, check: false, strip: false, foot: true }, "the face and its foot; no strip for “Only when I open one”");
       await shot(page, "two-days");
       // The sentence under the glass opens the sheet (fix round I4); Done gives focus back to it.
       assert.equal(await page.getAttribute("#rdyNote", "aria-label"), "Each needs signal once. Fetch them now, on Wi‑Fi, and this phone works with no signal. Details");
@@ -409,6 +489,7 @@ module.exports = [
       assert.equal(await text(page, "#rdyBigKey"), "取込Fetching 1 of 12");
       assert.equal(await page.getAttribute("#rdyBigKey", "aria-disabled"), "true");
       assert.equal(await page.evaluate(() => document.activeElement.id), "rdyBigKey", "focus stays on the key");
+      assert.equal(await visible(page, "#net"), false, "still no strip while it fetches");
       await shot(page, "two-days-fetching");
       // A second tap while it runs does nothing (dispatched: Playwright will not click an aria-disabled button).
       const askedBefore = h.asked.length;
@@ -419,21 +500,44 @@ module.exports = [
       h.restore();
       await waitKind(page, "ready");
       assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Ready for no signal");
-      // The board was closed today: it goes again, and the line stands alone.
+      // The board was closed today: it goes again, and nothing is left standing in its place.
       await until(async () => !(await visible(page, "#vDays .brd")), "the board closed for today again");
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .rdy").classList.contains("is-alone")), true);
-      // Not closed: Book next is back, with the green line at its foot.
+      assert.deepEqual(await calmTop(page), CALM);
+      // Not closed: Book next is back, with no foot under it.
       await page.evaluate(() => localStorage.removeItem("mat.board"));
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
       await advance(page, backend, MIN);
       await until(async () => (await boardLines(page)).l1 === "Book next: Made-up pocket wifi", "Book next is back");
       assert.equal(await visible(page, "#vDays .brd-x"), true, "the × is back with it");
       assert.equal(await colorOf(page, "#vDays .brd .led-2"), GREEN);
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd").classList.contains("has-foot")), true);
+      assert.deepEqual(await calmTop(page), CALM);
     },
   },
   {
-    name: "three days before, not ready: the small amber line only, Book next keeps the board",
+    name: "two days before, every picture refused (On Wi‑Fi and mobile): the board's face and its paper key, and the amber strip too; Try again brings them and both go",
+    async run({ page }) {
+      const backend = await backendAt(TWO);
+      const ids = await twelve(backend);
+      const back = refuse(backend, ids);
+      await openDays(page, { backend, nowMs: TWO });
+      await waitKind(page, "failed");
+      await until(async () => (await boardLines(page)).l1 === "12 pictures could not be fetched", "the board's face");
+      assert.equal((await boardLines(page)).l2, "Try again on Wi‑Fi");
+      assert.equal(await text(page, "#rdyBigKey"), "取込Try again");
+      await until(() => amberStrip(page), "the amber strip");
+      assert.equal(await text(page, "#netWords"), "12 pictures could not be fetched");
+      assert.equal(await text(page, "#netKey"), "取込Try again");
+      assert.deepEqual(await calmTop(page), { line: true, check: false, strip: true, foot: true });
+      await shot(page, "two-days-strip");
+      back();
+      await page.click("#rdyBigKey");
+      await waitKind(page, "ready");
+      await until(async () => !(await visible(page, "#net")), "the strip goes");
+      assert.equal(await visible(page, "#vDays .rdy"), false, "the face goes");
+    },
+  },
+  {
+    name: "three days before, not ready: Book next keeps the board, no face, no strip, nothing at the top",
     async run({ page }) {
       const backend = await backendAt(THREE);
       await twelve(backend);
@@ -442,105 +546,41 @@ module.exports = [
       assert.equal((await boardLines(page)).l1, "Book next: Made-up pocket wifi");
       assert.equal(await visible(page, "#rdyBigKey"), false);
       assert.equal(await visible(page, "#vDays .brd-x"), true);
-      assert.equal(await visible(page, "#net"), false, "no strip earlier than two days before");
+      assert.deepEqual(await calmTop(page), CALM, "no strip earlier than two days before");
     },
   },
   {
-    name: "one picture missing, the fetch held back: amber, 1 picture is not on this phone yet, the key; tap: Fetching 1 of 1, then green",
+    name: "two days before, the paper key meets a refused picture: could not be fetched; refused again it stays so; Try again works once it answers",
     async run({ page }) {
-      const backend = await backendAt(WEEKS);
-      await nine(backend);
-      await openDays(page, { backend, nowMs: WEEKS });
-      await waitKind(page, "ready");
-      // Another phone adds one; this phone only fetches when one is opened, so it waits for the key.
-      await page.evaluate(() => localStorage.setItem("mat.tixFetch", "open"));
-      await addPic(backend, { stay: LODGE }, "", 1, 29);
-      await page.evaluate(() => globalThis.__matTest.store.checkRev());
-      await waitKind(page, "missing");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "1 picture is not on this phone yet");
-      assert.equal(await text(page, "#rdyKey"), "取込Fetch now");
-      assert.equal(await page.getAttribute("#rdyWords", "aria-label"), "1 ticket picture is not on this phone yet. Details");
-      const h = hold(backend);
-      await page.click("#rdyKey");
-      await waitKind(page, "fetching");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "Fetching 1 of 1");
-      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Fetching 1 ticket picture");
-      h.release();
-      h.restore();
-      await waitKind(page, "ready");
-      assert.equal(await text(page, "#vDays .rdy .rdy-r"), "trip · all 10 tickets");
-      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Ready for no signal");
-    },
-  },
-  {
-    name: "the background pass meets a refused picture: could not be fetched, with Try again",
-    async run({ page }) {
-      const backend = await backendAt(WEEKS);
+      const backend = await backendAt(TWO);
       const ids = await twelve(backend);
-      const back = refuse(backend, [ids[11]]);
-      await openDays(page, { backend, nowMs: WEEKS });
-      await waitKind(page, "failed");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "1 picture could not be fetched");
-      assert.equal(await text(page, "#rdyKey"), "取込Try again");
-      assert.equal(await page.getAttribute("#rdyKey", "aria-label"), "Try again: fetch 1 ticket picture");
-      await shot(page, "line-failed");
-      // The 20-second store check: the refused one is backing off, nothing is asked, and the line, its focus and the strip stay as they are.
-      await page.focus("#rdyKey");
-      await page.evaluate(() => {
-        window.__kinds = [document.querySelector("#vDays .rdy").dataset.kind];
-        window.__say = 0;
-        new MutationObserver(() => {
-          const k = document.querySelector("#vDays .rdy").dataset.kind;
-          if (window.__kinds[window.__kinds.length - 1] !== k) window.__kinds.push(k);
-        }).observe(document.querySelector("#vDays .rdy"), { attributes: true, attributeFilter: ["data-kind"] });
-        new MutationObserver(() => window.__say++).observe(document.getElementById("rdySay"), { childList: true, characterData: true, subtree: true });
-      });
-      const asked = backend.requests.filter((b) => b.action === "ticket").length;
-      for (let i = 0; i < 3; i++) await advance(page, backend, 20000);
-      await page.evaluate(() => globalThis.__matTest.store.checkRev());
-      await advance(page, backend, 100);
-      assert.equal(backend.requests.filter((b) => b.action === "ticket").length, asked, "nothing asked while it backs off");
-      assert.deepEqual(await kinds(page), ["failed"], "no fetching and back");
-      assert.equal(await page.evaluate(() => window.__say), 0, "nothing said again");
-      assert.equal(await page.evaluate(() => document.activeElement.id), "rdyKey", "focus stays on Try again");
-      back();
-      await page.click("#rdyKey");
-      await waitKind(page, "ready");
-    },
-  },
-  {
-    name: "Fetch now meets a refused picture: could not be fetched; refused again it stays so; Try again works once it answers",
-    async run({ page }) {
-      const backend = await backendAt(WEEKS);
-      const ids = await twelve(backend);
-      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.tixFetch": "open" } });
+      await openDays(page, { backend, nowMs: TWO, storage: { "mat.tixFetch": "open" } });
       await waitKind(page, "missing");
       // Eleven reach the phone; the twelfth is refused.
       const back = refuse(backend, [ids[0]]);
-      await page.click("#rdyKey");
+      await page.click("#rdyBigKey");
       await waitKind(page, "failed");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "1 picture could not be fetched");
+      await until(async () => (await boardLines(page)).l1 === "1 picture could not be fetched", "the board says so");
+      assert.equal(await text(page, "#rdyBigKey"), "取込Try again");
       assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "1 picture could not be fetched");
-      // Refused again: still failed, no toast, no alert.
-      await page.click("#rdyKey");
+      // Refused again: still failed, no toast, no alert, no sheet opened by itself.
+      await page.click("#rdyBigKey");
       await waitKind(page, "failed");
-      // No sheet opened by itself (no toast, no alert either).
       await atRest(page, "#rdy", { open: false });
       back();
-      await page.click("#rdyKey");
+      await page.click("#rdyBigKey");
       await waitKind(page, "ready");
     },
   },
   {
-    name: "no signal, ready: the green strip on Days and on Money, no red ring; no signal with pictures missing: the red-ring sentence",
+    name: "no signal, ready: the green strip on Days and on Money, no red ring; no signal with pictures missing: the red-ring sentence, in either setting",
     async run({ page }) {
       const backend = await backendAt(DAY12, { planner: false });
-      const ids = await twelve(backend);
+      await twelve(backend);
       await openDays(page, { backend, nowMs: DAY12 });
       await waitKind(page, "ready");
       await noSignal(page, backend);
       await waitKind(page, "ready-off");
-      assert.equal(await text(page, "#vDays .rdy .rdy-w"), "圏外No signal · everything is on this phone");
       await expectText(page, "#net", "圏外No signal · everything is on this phone");
       assert.equal(await page.evaluate(() => document.getElementById("net").classList.contains("is-led")), true);
       const ring = await page.evaluate(() => {
@@ -548,6 +588,7 @@ module.exports = [
         return { border: b.borderTopWidth, bg: b.backgroundColor };
       });
       assert.deepEqual(ring, { border: "0px", bg: GREEN }, "a green lamp, not the red ring");
+      assert.deepEqual(await calmTop(page), { ...CALM, strip: true }, "the strip alone: no line on Days");
       await shot(page, "nosignal-ready-strip");
       await page.click('#nav button[data-tab="money"]');
       await expectText(page, "#net", "圏外No signal · everything is on this phone");
@@ -567,122 +608,16 @@ module.exports = [
       await waitKind(page, "wait");
       await expectText(page, "#net", "No signal. 3 ticket pictures are not on this phone.");
       assert.equal(await page.evaluate(() => document.getElementById("net").classList.contains("is-led")), false, "the red ring as today");
-      assert.equal(await text(page, "#vDays .rdy .rdy-t"), "3 pictures need signal once");
-      assert.equal(await visible(page, "#rdyKey"), false, "no key with no signal");
+      assert.equal(await visible(page, "#netKey"), false, "no key with no signal");
       await page.evaluate(() => localStorage.setItem("mat.tixFetch", "all"));
-      await advance(page, backend, MIN); // the line reads everything again each minute
-      await until(async () => (await text(page, "#vDays .rdy .rdy-t")) === "3 pictures come when signal is back", "mode all says they come by themselves");
+      await advance(page, backend, MIN);
+      await expectText(page, "#net", "No signal. 3 ticket pictures are not on this phone.");
       await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
       await shot(page, "nosignal-missing-strip");
-      void ids;
     },
   },
   {
-    name: "on the trip, signal, one missing: the day scrolled to its next stop shows the amber strip with its key; back at the top it goes",
-    async run({ page }) {
-      const backend = await backendAt(DAY12, { planner: false });
-      const ids = await twelve(backend);
-      const back = refuse(backend, [ids[0]]);
-      await openDays(page, { backend, nowMs: DAY12 });
-      await waitKind(page, "failed");
-      await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
-      // The observer reports at the next frame and its answer is held 300 ms on the page's paused clock: move it on until it settles.
-      await until(async () => {
-        await advance(page, backend, 400);
-        return !(await visible(page, "#net"));
-      }, "the line is in sight: no strip", 4000);
-      await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 700));
-      await until(() => page.evaluate(() => document.querySelector("#vDays .rdy").getBoundingClientRect().bottom < 0), "the line is scrolled away");
-      // The observer reports at the next frame, and its answer is held 300 ms (a timer, on the page's paused clock).
-      await until(async () => {
-        await advance(page, backend, 400);
-        return page.evaluate(() => document.getElementById("net").classList.contains("is-amber") && !document.getElementById("net").hidden);
-      }, "the amber strip comes", 4000);
-      assert.equal(await text(page, "#netWords"), "1 picture could not be fetched");
-      assert.equal(await text(page, "#netKey"), "取込Try again");
-      assert.equal(await colorOf(page, "#net"), AMBER);
-      await shot(page, "trip-strip-amber");
-      // Its words open the sheet; Done gives focus back to them.
-      await page.click("#netWords");
-      await sheetAtRest(page);
-      assert.equal(await text(page, "#rdyVerdict"), "Not ready for no signal yet.");
-      await page.click("#rdyDone");
-      await sheetAtRest(page, false);
-      assert.equal(await page.evaluate(() => document.activeElement.id), "netWords");
-      // On another screen the strip stays.
-      await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
-      await until(() => page.evaluate(() => document.querySelector("#vDays .rdy").getBoundingClientRect().top > 44), "the line is back in sight");
-      await until(async () => {
-        await advance(page, backend, 400);
-        return !(await visible(page, "#net"));
-      }, "back at the top: the strip goes", 4000);
-      await page.click('#nav button[data-tab="money"]');
-      await until(async () => {
-        await advance(page, backend, 400);
-        return visible(page, "#netWords");
-      }, "on Money the strip says it", 4000);
-      back();
-      await page.click("#netKey");
-      await until(async () => !(await visible(page, "#net")), "fetched: the strip goes");
-      await page.click('#nav button[data-tab="days"]');
-      await waitKind(page, "ready");
-    },
-  },
-  {
-    name: "the line at the edge of sight, with no scroll anchoring (as iPhone Safari): the amber strip holds still, and goes only once the line is well in sight (review round 4, R4-1)",
-    async run({ page }) {
-      const backend = await backendAt(DAY12, { planner: false });
-      const ids = await twelve(backend);
-      refuse(backend, [ids[0]]);
-      await openDays(page, { backend, nowMs: DAY12 });
-      await waitKind(page, "failed");
-      await page.evaluate(() => (document.getElementById("vDays").style.overflowAnchor = "none"));
-      await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
-      await until(async () => {
-        await advance(page, backend, 400);
-        return !(await visible(page, "#net"));
-      }, "at the top: no strip", 4000);
-      const strip = () => page.evaluate(() => (document.getElementById("net").hidden ? "-" : "S"));
-      const bottom = () => page.evaluate(() => Math.round(document.querySelector("#vDays .rdy").getBoundingClientRect().bottom - document.getElementById("phone").getBoundingClientRect().top));
-      // The line's bottom 20 px from the top: under the strip's edge.
-      await page.evaluate(() => {
-        const v = document.getElementById("vDays");
-        v.scrollTop += document.querySelector("#vDays .rdy").getBoundingClientRect().bottom - document.getElementById("phone").getBoundingClientRect().top - 20;
-      });
-      await until(async () => {
-        await page.evaluate(() => globalThis.__matTest.ready.update(true));
-        await advance(page, backend, 400);
-        return (await strip()) === "S";
-      }, "the strip comes", 4000);
-      assert.ok((await bottom()) > 44, "the strip pushed Days down: the line's bottom is now past the old cut (" + (await bottom()) + ")");
-      const seq = [];
-      for (let i = 0; i < 8; i++) {
-        await page.evaluate(() => globalThis.__matTest.ready.update(true));
-        await advance(page, backend, 400);
-        seq.push(await strip());
-      }
-      assert.deepEqual(seq, Array(8).fill("S"), "the strip holds still");
-      // Well in sight (more than the strip's height below its edge): it goes, and stays gone.
-      await page.evaluate(() => {
-        const v = document.getElementById("vDays");
-        v.scrollTop -= 160;
-      });
-      await until(async () => {
-        await page.evaluate(() => globalThis.__matTest.ready.update(true));
-        await advance(page, backend, 400);
-        return (await strip()) === "-";
-      }, "the strip goes", 4000);
-      const after = [];
-      for (let i = 0; i < 8; i++) {
-        await page.evaluate(() => globalThis.__matTest.ready.update(true));
-        await advance(page, backend, 400);
-        after.push(await strip());
-      }
-      assert.deepEqual(after, Array(8).fill("-"), "and stays gone");
-    },
-  },
-  {
-    name: "the × closes the board's lines and leaves the line, alone in the glass",
+    name: "the × closes the board; nothing is left standing in its place",
     async run({ page }) {
       const backend = await backendAt(WEEKS);
       await twelve(backend);
@@ -690,25 +625,23 @@ module.exports = [
       await waitKind(page, "ready");
       await page.click("#vDays .brd-x");
       await until(async () => !(await visible(page, "#vDays .brd")), "the board folds away");
-      assert.equal(await visible(page, "#vDays .rdy"), true);
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .rdy").classList.contains("is-alone")), true);
-      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vDays .rdy")).borderTopLeftRadius), "6px");
+      assert.deepEqual(await calmTop(page), CALM);
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.board")), "2026-11-22");
-      await shot(page, "line-alone");
+      assert.deepEqual(await page.evaluate(() => [...document.getElementById("vDays").children].filter((n) => !n.hidden).map((n) => n.className.split(" ")[0])), ["bar", "rail"]);
     },
   },
   {
-    name: "no worker yet: Setting up for no signal, A moment",
+    name: "no worker yet: setting up, and nothing said on Days or in the strip",
     async run({ page }) {
       const backend = await backendAt(WEEKS);
       await twelve(backend);
       await openDays(page, { backend, nowMs: WEEKS, shell: false });
       await waitKind(page, "setup");
-      assert.equal(await text(page, "#vDays .rdy .rdy-w"), "Setting up for no signal A moment".replace(" A", "A"));
+      assert.deepEqual(await calmTop(page), CALM);
     },
   },
   {
-    name: "a first visit with the real worker: the line turns green once the worker takes the page",
+    name: "a first visit with the real worker: ready once the worker takes the page",
     serviceWorkers: "allow",
     async run({ page }) {
       const backend = await backendAt(WEEKS);
@@ -719,18 +652,18 @@ module.exports = [
     },
   },
   {
-    name: "Forget this phone, then a pasted link: green only once the worker is back and its offline copy kept again (fix round C1)",
+    name: "Forget this phone, then a pasted link: ready only once the worker is back and its offline copy kept again (fix round C1)",
     serviceWorkers: "allow",
     async run({ page }) {
       const backend = await forgetThenPaste(page);
       await waitKind(page, "ready", 20000);
       await until(() => page.evaluate(() => window.__greens.length > 0), "the look at green has answered");
-      assert.deepEqual(await page.evaluate(() => window.__greens), [{ active: true, shell: true }], "green only once the worker is back and its offline copy is kept again");
+      assert.deepEqual(await page.evaluate(() => window.__greens), [{ active: true, shell: true }], "ready only once the worker is back and its offline copy is kept again");
       void backend;
     },
   },
   {
-    name: "Forget this phone, then a pasted link on weak signal: a shell file does not come, so not green; retries back off (1, 2, 4 minutes); once the file comes the copy is kept, then green (fix round C1)",
+    name: "Forget this phone, then a pasted link on weak signal: a shell file does not come, so not ready; retries back off (1, 2, 4 minutes); once the file comes the copy is kept, then ready (fix round C1)",
     serviceWorkers: "allow",
     async run({ page, context }) {
       // One shell file cannot be fetched while the worker refills its copy.
@@ -748,7 +681,7 @@ module.exports = [
       await until(() => page.evaluate(async () => !(await caches.keys()).some((n) => n.startsWith("mat-shell-"))), "no empty mat-shell- cache is left", 10000);
       const failures = () => page.evaluate(() => globalThis.__matTest.ready.refillState().failures);
       await until(async () => (await failures()) === 1, "the failed refill is counted");
-      assert.equal(await lineKind(page), "setup", "not green while the copy is not kept");
+      assert.equal(await lineKind(page), "setup", "not ready while the copy is not kept");
       assert.deepEqual(await page.evaluate(() => window.__greens), []);
       // Roaming: the tries back off. The first comes a minute later, the next two minutes after that.
       await advance(page, backend, 60000);
@@ -759,12 +692,12 @@ module.exports = [
       await advance(page, backend, 60000);
       await until(async () => aborted >= 3 && (await failures()) === 3, "the next try, two minutes after the last", 10000);
       assert.equal(await lineKind(page), "setup");
-      // The file answers again: after the four-minute wait the copy is kept, and the line turns green.
+      // The file answers again: after the four-minute wait the copy is kept, and the phone is ready.
       blocked = false;
       for (let m = 0; m < 3; m++) await advance(page, backend, 60000);
       assert.equal(await lineKind(page), "setup", "still waiting out the back-off");
       await advance(page, backend, 60000);
-      await until(async () => (await lineKind(page)) === "ready", "green after the back-off's try", 15000);
+      await until(async () => (await lineKind(page)) === "ready", "ready after the back-off's try", 15000);
       assert.deepEqual(await page.evaluate(() => globalThis.__matTest.ready.refillState()), { failures: 0, wait: 0, stopped: false }, "reset by the success");
       await until(() => page.evaluate(() => window.__greens.length > 0), "the look at green has answered");
       assert.deepEqual(await page.evaluate(() => window.__greens), [{ active: true, shell: true }]);
@@ -801,17 +734,18 @@ module.exports = [
     },
   },
   {
-    name: "320 px: the words wrap to two rows without the Japanese mark, the key is 44 px to touch, nothing off the side",
+    name: "320 px, a trip day with a picture refused: the amber strip fits, its key 44 px to touch, nothing off the side",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
-      const backend = await backendAt(WEEKS);
-      await twelve(backend);
-      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.tixFetch": "open" } });
-      await waitKind(page, "missing");
-      assert.equal(await visible(page, "#vDays .rdy .rdy-jp"), false);
+      const backend = await backendAt(DAY12, { planner: false });
+      const ids = await twelve(backend);
+      refuse(backend, [ids[0]]);
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "failed");
+      await until(() => amberStrip(page), "the amber strip");
       assert.ok(await noSideways(page), "nothing off the side");
-      assert.ok(await touch44(page, "#rdyKey"), "the key is 44 px to touch");
-      await shot(page, "line-320");
+      assert.ok(await touch44(page, "#netKey"), "the key is 44 px to touch");
+      await shot(page, "strip-320");
     },
   },
   {
@@ -824,37 +758,36 @@ module.exports = [
       await until(async () => (await boardLines(page)).l1 === "12 pictures not on this phone", "the board's face");
       assert.ok(await noSideways(page), "nothing off the side");
       await shot(page, "two-days-320");
-      // Green at 320: one row, the mark left out, the green row 44 px to touch above and below.
       await page.click("#rdyBigKey");
       await waitKind(page, "ready");
       assert.ok(await noSideways(page));
-      assert.ok(await touch44(page, "#rdyWords"), "the green words are 44 px to touch");
+      assert.deepEqual(await calmTop(page), CALM);
     },
   },
   {
-    name: "sideways: the amber line stays one row, 30 px, the key 30 px high and 44 px to touch",
+    name: "sideways, a trip day with a picture refused: the amber strip, its key 44 px to touch, nothing off the side",
     viewport: { width: 844, height: 390 },
     async run({ page }) {
-      const backend = await backendAt(WEEKS);
-      await twelve(backend);
-      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.tixFetch": "open" } });
-      await waitKind(page, "missing");
-      assert.equal(await height(page, "#vDays .rdy"), 30);
-      assert.equal(await height(page, "#rdyKey"), 30);
-      assert.ok(await touch44(page, "#rdyKey"));
+      const backend = await backendAt(DAY12, { planner: false });
+      const ids = await twelve(backend);
+      refuse(backend, [ids[0]]);
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "failed");
+      await until(() => amberStrip(page), "the amber strip");
+      assert.ok(await touch44(page, "#netKey"));
       assert.ok(await noSideways(page));
       await shot(page, "sideways");
     },
   },
   {
-    name: "two panes on a computer: the line is in the Days pane under the board; its sheet opens in that pane",
+    name: "two panes on a computer: the board's face is in the Days pane under the board; its sheet opens in that pane",
     viewport: { width: 1440, height: 900 },
     mobile: false,
     async run({ page }) {
-      const backend = await backendAt(WEEKS);
+      const backend = await backendAt(TWO);
       await twelve(backend);
-      await openDays(page, { backend, nowMs: WEEKS });
-      await waitKind(page, "ready");
+      await openDays(page, { backend, nowMs: TWO, storage: { "mat.tixFetch": "open" } });
+      await until(async () => (await boardLines(page)).l1 === "12 pictures not on this phone", "the board's face");
       const box = await page.evaluate(() => {
         const r = (s) => document.querySelector(s).getBoundingClientRect();
         return { line: r("#vDays .rdy"), brd: r("#vDays .brd"), days: r("#vDays") };
@@ -863,7 +796,7 @@ module.exports = [
       assert.ok(Math.abs(box.line.top - box.brd.bottom) < 1.5, "right under the board");
       assert.ok(await noSideways(page));
       await shot(page, "wide");
-      await page.click("#rdyWords");
+      await page.click("#rdyNote");
       await sheetAtRest(page);
       const sh = await page.evaluate(() => document.getElementById("rdy").getBoundingClientRect().right);
       assert.ok(sh <= box.days.right + 1, "the sheet stands over the Days pane");

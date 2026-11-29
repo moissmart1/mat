@@ -9,7 +9,7 @@
 // sits below every sheet and the bottom bar.
 //
 // mountNet(root, store, { ready }) adds #net to root (the phone).
-// ready (issue 84, js/views/ready.js): { model(), subscribe(fn), onSight(fn), seen(),
+// ready (issue 84, js/views/ready.js): { model(), subscribe(fn),
 // decided(), onFetch(), onOpen(button) }. Until decided() the strip shows nothing. Without it the strip is exactly as before.
 // With it:
 // - no signal and this phone ready (kind ready-off): the board's green line
@@ -17,9 +17,12 @@
 // - no signal with pictures missing (wait): the red ring, "No signal. 3
 //   ticket pictures are not on this phone.";
 // - signal, pictures missing (missing, failed, fetching), from two days
-//   before to the end of the trip, while the line on Days is out of sight or
-//   another screen shows: the amber line (is-led is-amber), its words a
-//   button that opens the sheet, its key beside it.
+//   before to the end of the trip, unless the person chose "Only when I open
+//   one"; or this phone cannot keep anything (nokeep) from two days before:
+//   the amber line (is-led is-amber), its words a button that opens the
+//   sheet, its key beside it (nokeep has none). On every screen, Days too:
+//   Days has no line of its own (version 49, 2A), so this follows the
+//   model's strip alone.
 // The unsent count and the queue warning are added as before.
 
 const SHOWING_LAST = "No signal. Showing what this phone last saw.";
@@ -108,7 +111,7 @@ export function mountNet(root, store, { ready = null } = {}) {
       jp = m.strip.jp;
     } else if (m && m.strip && offline && m.kind === "wait") {
       message = m.strip.text;
-    } else if (m && m.strip && !offline && m.strip.tone === "amber" && !ready.seen()) {
+    } else if (m && m.strip && !offline && m.strip.tone === "amber") {
       look = "amber";
     }
     if (s.queueStorageFailed) message = s.online ? KEEP_OPEN : (look === "green" ? message : NOTHING_YET) + " " + KEEP_OPEN;
@@ -124,6 +127,10 @@ export function mountNet(root, store, { ready = null } = {}) {
       go.setAttribute("aria-label", m.aria);
       put(keyT, m.strip.key);
       if (m.strip.key) key.setAttribute("aria-label", m.keyAria);
+    } else {
+      // Gone: its words go with it, so the strip's text is only what it says now.
+      put(goT, "");
+      put(keyT, "");
     }
     strip.classList.toggle("is-led", look !== "");
     strip.classList.toggle("is-amber", amber);
@@ -139,8 +146,5 @@ export function mountNet(root, store, { ready = null } = {}) {
 
   render(store.state);
   store.subscribe(render);
-  if (ready) {
-    ready.subscribe(() => render(store.state));
-    if (ready.onSight) ready.onSight(() => render(store.state));
-  }
+  if (ready) ready.subscribe(() => render(store.state));
 }

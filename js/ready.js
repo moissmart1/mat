@@ -24,7 +24,12 @@
 // Screen app, to go to Safari).
 // kind, first match wins: nokeep, fetching, wait, failed, missing, setup,
 // ready-off, ready. big: the board's face from two days before (null
-// otherwise). strip: what the strip at the top says (null: nothing of this).
+// otherwise). strip: what the strip at the top says (null: nothing of this),
+// on every tab (Days has no small line of its own, only the board's face):
+// ready-off green; wait red; missing, failed or fetching with signal from two
+// days before to the last day amber, with its key, but none at all for "Only
+// when I open one" (the person chose it); nokeep from two days before amber,
+// its own words, no key (but not for unsent changes: the strip says that already).
 // track(prev, n, fetching) -> the progress { at, of, left } or null.
 
 import { tripNow, daysToGo } from "./plan.js";
@@ -169,7 +174,10 @@ export function phoneReady(s, nowMs, env) {
   let strip = null;
   if (kind === "ready-off") strip = { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" };
   else if (kind === "wait") strip = { tone: "red", text: "No signal. " + tickets(n) + (n === 1 ? " is" : " are") + " not on this phone." };
-  else if (MISSING.includes(kind) && online && toGo <= 2) strip = { tone: "amber", text: w.l1, right: w.right || "", key: w.key || "" };
+  // "Only when I open one" is the person's choice: no strip for it (the board's face one and two days before still says it).
+  else if (MISSING.includes(kind) && online && toGo <= 2 && mode === "all") strip = { tone: "amber", text: w.l1, right: w.right || "", key: w.key || "" };
+  // Unsent changes not saved (why "queue"): the strip already says so in full (js/views/net.js KEEP_OPEN), not twice.
+  else if (kind === "nokeep" && why !== "queue" && toGo <= 2) strip = { tone: "amber", text: w.l1, right: "", key: "" };
   return {
     kind,
     why,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missing, ownerOf, lineWords, peopleWords, checkWords, rollRow, shortDay, stampDay } from "../js/check.js";
+import { missing, ownerOf, rollRow, shortDay, stampDay } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
@@ -177,13 +177,6 @@ test("one stop can give two lines; ids are stable", () => {
   assert.deepEqual(ids(st({ stays: [full("sA", "2026-12-09", "2026-12-12"), full("sB", "2026-12-14", "2026-12-19")] })), ["night:2026-12-13"]);
 });
 
-test("lineWords: 0, 1, many", () => {
-  assert.equal(lineWords(0), "");
-  assert.equal(lineWords(1), "1 thing missing");
-  assert.equal(lineWords(8), "8 things missing");
-  assert.equal(lineWords(-1), "");
-});
-
 test("a state with nothing loaded gives nothing and does not throw", () => {
   assert.deepEqual(missing(null, NOW), []);
   assert.deepEqual(missing({}, NOW), []);
@@ -193,26 +186,6 @@ test("a state with nothing loaded gives nothing and does not throw", () => {
 // ---------- the roll call (issue 96) ----------
 
 const R = (name, more = {}) => ({ name, opened: "2026-11-25", ready: null, said: "", linkDay: "2026-11-22", ...more });
-
-test("people words: one not opened, two, one not ready, two; opened with nothing said is no nudge; the owner never counted", () => {
-  assert.equal(peopleWords([R("Mo"), R("Ajen", { opened: "" }), R("Trenton")], "Mo"), "Ajen has not opened");
-  assert.equal(peopleWords([R("Mo"), R("Ajen", { opened: "" }), R("Trenton", { opened: "", linkDay: "" })], "Mo"), "2 have not opened");
-  assert.equal(peopleWords([R("Mo"), R("Ajen", { ready: false, said: "2026-11-26" }), R("Trenton", { ready: true })], "Mo"), "Ajen’s phone is not ready");
-  assert.equal(peopleWords([R("Mo"), R("Ajen", { ready: false }), R("Trenton", { ready: false })], "Mo"), "2 phones not ready");
-  assert.equal(peopleWords([R("Mo"), R("Ajen", { opened: "" }), R("Trenton", { ready: false })], "Mo"), "Ajen has not opened", "not opened comes first");
-  assert.equal(peopleWords([R("Mo"), R("Ajen"), R("Trenton")], "Mo"), "", "opened, nothing said: no nudge");
-  assert.equal(peopleWords([R("Mo", { opened: "", ready: false }), R("Ajen"), R("Trenton", { ready: true })], "Mo"), "", "the owner never counted");
-  assert.equal(peopleWords(null, "Mo"), "");
-  assert.equal(peopleWords([R("Mo"), null, { name: "" }, R("Ajen", { opened: "" })], "mo"), "Ajen has not opened", "junk is skipped; names match in any case");
-});
-
-test("the line's words: missing and people, either alone, or nothing", () => {
-  assert.equal(checkWords(8, "Ajen has not opened"), "8 missing · Ajen has not opened");
-  assert.equal(checkWords(8, ""), "8 things missing");
-  assert.equal(checkWords(1, ""), "1 thing missing");
-  assert.equal(checkWords(0, "2 phones not ready"), "2 phones not ready");
-  assert.equal(checkWords(0, ""), "");
-});
 
 test("the six row states", () => {
   const words = (r) => r.lines.map((l) => (l.not ? "!" : "") + l.text);

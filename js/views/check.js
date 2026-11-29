@@ -1,16 +1,12 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// The owner's trip check (issue 86): one line on the Days board that says how
-// much the trip is still missing, and the sheet it opens. What is missing
+// The owner's trip check (issue 86): the sheet that says how much the trip is
+// still missing, opened from You (#setCheck, with its count). What is missing
 // comes from js/check.js; this draws it. Owner's phone only: on any other
-// phone, and on the shared link, none of it exists in the page.
+// phone, and on the shared link, none of it exists in the page. There is no
+// line on Days (version 49, 2A).
 //
 // mountCheck(phone, store, { clock, beforeOpen, onOpenLine })
-//   -> { el, attach(root, before), update(), subscribe(fn), count(), owner(), open(from), close(restoreFocus), isOpen() }
-// - el: the line, a button "点検 8 things missing ›", hidden unless this is
-//   the owner's phone, the trip has loaded and the count is above 0. Days
-//   places it with attach(root, before), between the board and the line "This
-//   phone", and gives it is-top / is-last (the block of lines is one piece of
-//   glass; js/views/days.js). Off the owner's phone it is not in the page.
+//   -> { update(), count(), owner(), open(from), close(restoreFocus), isOpen() }
 // - The sheet "Trip check": paper, as the Before pad. Scrim, focus moved in,
 //   Escape, Done and the scrim close it, focus goes back to what opened it;
 //   #phone has check-open while it is up (a new release waits). It redraws
@@ -21,17 +17,15 @@
 //   onOpenLine({ type, id, date }) says what to open: "stop", "stay-edit",
 //   "stay" (the hotel card) or "day" (js/app.js does it).
 // - beforeOpen(): app.js closes the other sheets.
-// - subscribe(fn): told when the line shows or hides (Days places its foot).
 // - The roll call (issue 96), above the missing list, when the load gave one
 //   (state.roll, the owner's own link only): each person's opened day as a
 //   date stamp and whether their phone said it is ready for no signal. The
 //   owner's own ready box is this phone's answer now (ready.answer()). The
-//   line also names who needs a nudge (js/check.js peopleWords). The rows
-//   are not buttons.
+//   rows are not buttons.
 // - ready: { answer(), subscribe(fn) }: this phone's own ready answer (app.js).
 // Every word is set with textContent.
 
-import { missing, ownerOf, peopleWords, checkWords, rollRow, ROLL_NOTE } from "../check.js";
+import { missing, ownerOf, rollRow, ROLL_NOTE } from "../check.js";
 import { weekdayOf, dayHead } from "../format.js";
 import { safeHref } from "../plan.js";
 import { fillSeal } from "../picture.js";
@@ -54,18 +48,6 @@ function el(tag, cls, text) {
 const MINUTE = 60 * 1000;
 
 export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenLine = () => {}, ready = null } = {}) {
-  // ---- the line ----
-  const line = el("button", "ck-line");
-  line.type = "button";
-  line.id = "ckLine";
-  line.hidden = true;
-  const jp = el("i", "ck-jp", "点検");
-  jp.setAttribute("aria-hidden", "true");
-  const words = el("span", "ck-t");
-  const more = el("span", "ck-more", "›");
-  more.setAttribute("aria-hidden", "true");
-  line.append(jp, words, more);
-
   // ---- the sheet ----
   const scrim = el("div", "scrim");
   scrim.id = "ckScrim";
@@ -116,25 +98,20 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
   sheet.insertBefore(roll, rollNote);
   let rollSig = "";
 
-  const subs = [];
   let lines = [];
   let sig = "";
-  let shownWas = false;
   let opened = false;
   let opener = null;
   const nodes = new Map(); // id -> { node, sig }
-  let home = null; // where Days puts the line: { root, before }
 
-  // Nothing of this is in the page except on the owner's phone: the line and
-  // the sheet are put in when it is, and taken out when it stops being.
+  // Nothing of this is in the page except on the owner's phone: the sheet is
+  // put in when it is, and taken out when it stops being.
   function sync(on) {
     if (on) {
       if (!sheet.isConnected) phone.append(scrim, sheet);
-      if (home && !line.isConnected) home.root.insertBefore(line, home.before);
       return;
     }
     if (opened) close(false);
-    line.remove();
     sheet.remove();
     scrim.remove();
   }
@@ -150,7 +127,6 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
       return null;
     }
   };
-  let people = ""; // who needs a nudge, as the line says it
   const compute = () => {
     const s = store.state;
     return ownerOf(s) && s.status === "ready" && s.trip ? missing(s, now()) : [];
@@ -266,47 +242,26 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     if (hadFocus && !rows.contains(document.activeElement) && opened) done.focus({ preventScroll: true });
   }
 
-  function drawLine() {
-    const said = checkWords(lines.length, people);
-    const on = said !== "";
-    if (on) {
-      words.textContent = said;
-      line.setAttribute("aria-label", "Trip check: " + said + ". Open the list");
-    }
-    line.hidden = !on;
-    if (on !== shownWas) {
-      shownWas = on;
-      for (const f of subs) f(on);
-    }
-  }
-
   function update() {
     const s = store.state;
     if (s.status === "nokey" || !owner()) {
       lines = [];
-      people = "";
       sig = "";
       sync(false);
-      drawLine();
       return;
     }
     sync(true);
-    // Not loaded: no line (an open sheet keeps what it shows until the trip is back).
+    // Not loaded: an open sheet keeps what it shows until the trip is back.
     if (s.status !== "ready" || !s.trip) {
       lines = [];
-      people = "";
       sig = "";
-      drawLine();
       return;
     }
     const next = missing(s, now());
-    const nudge = peopleWords(s.roll, s.me);
-    const key = JSON.stringify([next, nudge, s.roll, ownReady(), (Array.isArray(s.people) ? s.people : []).map((p) => (p ? [p.name, p.photo, p.initials] : null))]) + "|" + safeHref(s.sheetUrl);
+    const key = JSON.stringify([next, s.roll, ownReady(), (Array.isArray(s.people) ? s.people : []).map((p) => (p ? [p.name, p.photo, p.initials] : null))]) + "|" + safeHref(s.sheetUrl);
     if (key === sig) return;
     sig = key;
     lines = next;
-    people = nudge;
-    drawLine();
     if (opened) drawSheet();
   }
 
@@ -337,7 +292,6 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     if (restoreFocus === true && back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
   }
 
-  line.addEventListener("click", () => open(line));
   done.addEventListener("click", () => close());
   scrim.addEventListener("click", () => close());
   document.addEventListener("keydown", (ev) => {
@@ -353,14 +307,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
   update();
 
   return {
-    el: line,
-    // Days says where the line goes (before `before`, in `root`); it is there only while this is the owner's phone.
-    attach: (root, before) => {
-      home = { root, before };
-      sync(owner() && store.state.status !== "nokey");
-    },
     update,
-    subscribe: (fn) => subs.push(fn),
     count,
     owner,
     open,
