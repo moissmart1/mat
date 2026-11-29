@@ -302,3 +302,19 @@ test("listTickets: with no list in the cache, a look within 30 seconds of the la
   assert.equal((await as("Mo", "listTickets")).ok, true);
   assert.equal(fake.desk.calls.length, 2);
 });
+
+test("addTicket: the 8 a stop holds is per viewer: everyone's pictures count against all, a person's against theirs", async () => {
+  const { as } = trip();
+  const add = (over) => as("Mo", "addTicket", { ticket: pic({ page: 1, ...over }) });
+  for (let i = 0; i < 5; i++) assert.equal((await add({ who: "Mo", page: Math.min(i + 1, 8) })).ok, true, "Mo " + i);
+  for (let i = 0; i < 3; i++) assert.equal((await add({ who: "Ajen", page: i + 1 })).ok, true, "Ajen " + i);
+  // The stop holds 8 pictures, yet a person with none of their own can still add; Mo (5) can add 3 more, not a fourth.
+  assert.equal((await add({ who: "Trenton" })).ok, true);
+  for (let i = 5; i < 8; i++) assert.equal((await add({ who: "Mo", page: i + 1 })).ok, true, "Mo " + i);
+  const full = await add({ who: "Mo", page: 8 });
+  assert.equal(full.ok, false);
+  assert.match(full.message, /at most 8|8/);
+  // A picture for everyone counts against Mo (8): refused; Ajen (3) would still fit as their own.
+  assert.equal((await add({ who: "" })).ok, false);
+  assert.equal((await add({ who: "Ajen", page: 4 })).ok, true);
+});

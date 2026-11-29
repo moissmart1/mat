@@ -474,7 +474,7 @@ function natural(file, found, s) {
   const named = nameWho(file.name, s.people);
   if (!named) return nat;
   const mine = (c) => (c && !c.who ? { ...c, who: named } : c);
-  if (nat.places) return { ...nat, places: nat.places.map(mine), ...(nat.legCard ? { legCard: { ...nat.legCard, choices: nat.legCard.choices.map(mine) } } : {}) };
+  if (nat.places) return { ...nat, places: nat.places.map(mine), ...(nat.legCards ? { legCards: nat.legCards.map((c) => ({ ...c, who: c.who || named, choices: c.choices.map(mine) })) } : {}) };
   if (nat.card) return { card: { ...nat.card, who: nat.card.who ? nat.card.who : named, choices: nat.card.choices.map(mine) } };
   return nat;
 }
@@ -504,7 +504,12 @@ function naturalPlaces(file, found, s) {
   const rowIds = rows.map((r) => r.ticket_id);
   const whos = rows.map((r) => whoOf(r, people));
   const stranger = whos.find((w) => typeof w !== "string");
-  const results = rows.map((r) => stopForRow(r, s));
+  // A flight line whose every flight number is found on a stop is sure on those legs (issue 125),
+  // before the time and route words are looked at: a short connection or an untimed leg raises no card.
+  const results = rows.map((r) => {
+    const f = found.how === "ref" ? null : legStops(r, s);
+    return f && f.legs.length >= 2 && !f.unsure.length && f.legs.length === flightNumbers(r.title).length ? { sure: f.legs[0].stop } : stopForRow(r, s);
+  });
   const odd = results.find((x) => x.card);
   // Found by a reference in its name (fix round 1, C1): said on the card.
   const byRef = found.how === "ref" ? "Its name has the reference of " + rowIds.join(" ") + " · check it." : "";
@@ -564,13 +569,19 @@ function naturalPlaces(file, found, s) {
     for (const u of found.unsure) unsure.push({ ...u, i });
   });
   const places = [...spots.values()].map((w) => ({ ...w.place, who: whoAt(w.idx), rowIds: w.idx.map((i) => rowIds[i]), legs: w.legs }));
-  // A connection's leg that two stops claim: asked, the other legs go in as they are.
-  const legCard = unsure.length ? (() => {
-    const u = unsure[0];
-    const offer = u.stops;
-    return { kind: "close", ask: (offer.length === 2 ? "Two stops" : offer.length + " stops") + " have " + u.no + ".", hint: "It is a leg of " + rowIds[u.i] + ".", short: offer.length + " stops for " + u.no, onLeg: true, choices: offer.map((x) => ({ stop: x.id, who: whos[u.i], rowIds: [rowIds[u.i]] })), who: whos[u.i], rowIds: [rowIds[u.i]] };
-  })() : null;
-  if (legCard) return { places, legCard };
+  // A connection's leg that two stops claim: one card per number, about the lines that have it; the other legs go in as they are.
+  const legCards = [];
+  for (const no of [...new Set(unsure.map((u) => u.no))]) {
+    const us = unsure.filter((u) => u.no === no);
+    const idx = us.map((u) => u.i);
+    const offer = us[0].stops;
+    const legs = {};
+    for (const u of us) legs[rowIds[u.i]] = u.idx;
+    const who = whoAt(idx);
+    const ids = idx.map((i) => rowIds[i]);
+    legCards.push({ kind: "close", ask: (offer.length === 2 ? "Two stops" : offer.length + " stops") + " have " + no + ".", hint: "It is a leg of " + ids.join(", ") + ".", short: offer.length + " stops for " + no, choices: offer.map((x) => ({ stop: x.id, who, rowIds: ids, legs })), who, rowIds: ids });
+  }
+  if (legCards.length) return { places, legCards };
   if (byRef) {
     // Never sure: the line's stop is the first choice.
     return { card: { kind: "ref", ask: byRef, hint: "“" + found.ref + "” is in the file’s name.", short: "found by its reference", choices: places, who: places.length === 1 ? places[0].who : "", rowIds } };
@@ -587,9 +598,6 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
   const staysById = new Map((s.stays || []).filter((x) => x && !x.deleted && x.id).map((x) => [x.id, x]));
   const ans = answers instanceof Map ? answers : new Map(Object.entries(answers || {}));
   const live = (s.tickets || []).filter((t) => t && !t.gone);
-  const onStop = (id) => live.filter((t) => t.stop === id).length;
-  // The pictures on a place now: a stop's, a stay's, none on a stay or stop still to add.
-  const onPlace = (p) => (p.stay ? live.filter((t) => t.stay === p.stay).length : p.newStay || p.newStop ? 0 : onStop(p.stop));
   // A place that is there: a live stop, a live stay, a stay to add with a name and a first night, or a stop to add on a day of the trip (or an eve) with a name.
   const isPlace = (p) => (p.stay ? staysById.has(p.stay) : p.newStay ? !!(p.newStay && str(p.newStay.name) && DATE.test(String(p.newStay.firstNight))) : p.newStop ? !!(str(p.newStop.title) && onTrip(p.newStop.date, s)) : stopsById.has(p.stop));
   const list = listError ? [] : rows;
@@ -614,7 +622,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
     const base = { file, label, pages: Math.max(1, Number(file.pages) || 1) };
     const take = (key, a, from, short) => {
       if (a.out) out.out.push({ kind: "leftOut", file, label, key, why: "left out" + (a.why ? ": " + a.why : short ? ": " + short : "") });
-      else if (isPlace(a)) placed.push({ ...base, key, ...placeOf(a), who: a.who || "", rowIds: a.rowIds || [], want: a.pages || null, cut: a.cut || "", from });
+      else if (isPlace(a)) placed.push({ ...base, key, ...placeOf(a), who: a.who || "", rowIds: a.rowIds || [], want: a.pages || null, cut: a.cut || "", legs: a.legs, from });
       else return false;
       return true;
     };
@@ -631,11 +639,11 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
       if (!(a && take(key, a, "sure"))) placed.push({ ...base, key, ...placeOf(p), who: p.who, rowIds: p.rowIds, legs: p.legs, want: null, cut: "", from: "sure" });
     });
     // A connection's leg that two stops claim: its own card, beside the places that are sure.
-    if (nat.legCard) {
-      const key = file.key + "#leg";
+    (nat.legCards || []).forEach((c, n) => {
+      const key = file.key + "#leg" + n;
       const a = ans.get(key);
-      if (!(a && take(key, a, "card", nat.legCard.short))) pending.push({ ...nat.legCard, key, file, label, onList: true, choices: nat.legCard.choices.filter(isPlace) });
-    }
+      if (!(a && take(key, a, "card", c.short))) pending.push({ ...c, key, file, label, onList: true, choices: c.choices.filter(isPlace) });
+    });
   }
 
   // In the trip's order: day, time, then the file's name; a stay's at its first night, 15:00.
@@ -646,7 +654,17 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
   };
   placed.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
 
-  const extra = new Map(); // place -> pictures going in
+  const extra = new Map(); // place -> [{ who, n }] pictures going in
+  // The 8 a place holds is per viewer: what a person sees there is the pictures for everyone plus their own
+  // (issue 125). The load a new picture for `p.who` meets: everyone's plus that person's; for everyone, the worst person's.
+  const here = (p) => live.filter((t) => (p.stay ? t.stay === p.stay : p.newStay || p.newStop ? false : !t.stay && t.stop === p.stop)).map((t) => ({ who: t.who || "", n: 1 }));
+  const loadOn = (p, pk) => {
+    const all = here(p).concat(extra.get(pk) || []);
+    const sum = (f) => all.filter(f).reduce((n, x) => n + x.n, 0);
+    const everyone = sum((x) => !x.who);
+    if (p.who) return everyone + sum((x) => x.who === p.who);
+    return [...new Set(all.map((x) => x.who).filter(Boolean))].reduce((m, w) => Math.max(m, everyone + sum((x) => x.who === w)), everyone);
+  };
   let trip = live.length;
   const limitCards = [];
   for (const p of placed) {
@@ -658,7 +676,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
       out.out.push({ kind: "there", file: p.file, label: p.label, key: p.key, ...placeOf(p), why: "already there" });
       continue;
     }
-    const has = onPlace(p) + (extra.get(pk) || 0);
+    const has = loadOn(p, pk);
     const room = Math.max(0, Math.min(LIMITS.perStop - has, LIMITS.perTrip - trip));
     const want = p.want && p.want <= p.pages ? p.want : p.pages;
     if (want > room) {
@@ -675,7 +693,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
       });
       continue;
     }
-    extra.set(pk, (extra.get(pk) || 0) + want);
+    extra.set(pk, (extra.get(pk) || []).concat([{ who: p.who, n: want }]));
     trip += want;
     out.items.push({ key: p.key, file: p.file, label: p.label, ...placeOf(p), who: p.who, rowIds: p.rowIds, legs: p.legs, pages: want, cut: want < p.pages ? p.cut || (onStay ? "stay" : "stop") : "", from: p.from });
   }

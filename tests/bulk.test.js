@@ -790,6 +790,76 @@ test("M2: two stops have a leg's number: the one whose title starts with it; sti
   assert.equal(out.cards[0].kind, "close");
   assert.equal(out.cards[0].ask, "Two stops have QX202.");
   assert.deepEqual(out.cards[0].choices.map((c) => [c.stop, c.who]), [["s-f2", "A"], ["s-dup", "A"]]);
-  const answered = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn()], state: legState({ stops: [...LEGS_STOPS, dup] }), answers: new Map([["f#leg", { stop: "s-dup", who: "A", rowIds: ["T010"] }]]) });
+  const answered = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn()], state: legState({ stops: [...LEGS_STOPS, dup] }), answers: new Map([["f#leg0", { stop: "s-dup", who: "A", rowIds: ["T010"] }]]) });
   assert.deepEqual(answered.items.map((i) => i.stop).sort(), ["s-dup", "s-f1"]);
+});
+
+// ---------- C1-bis: the legs are found before the time and route words ----------
+
+test("C1-bis: an untimed second leg that shares route words, and a 50-minute connection: no close card, the file on every leg", () => {
+  const stops = [
+    { id: "o1", date: "2026-12-10", time: "10:00", title: "QX101 Alpha → Bravo" },
+    { id: "o2", date: "2026-12-10", time: "10:50", title: "QX202 Bravo → Charlie" },
+    { id: "h1", date: "2026-12-12", time: "16:50", title: "QX303 Charlie → Bravo" },
+    { id: "h2", date: "2026-12-12", time: "", title: "QX404 Bravo → Alpha, Charlie line" },
+    { id: "land", date: "2026-12-12", time: "", title: "Land at Bravo, bus to Alpha" },
+  ];
+  const rows = [
+    conn({ ticket_id: "T001", traveler: "A", title: "QX101 + QX202 Alpha → Bravo → Charlie", start_date: "2026-12-10", start_time: "10:00", end_date: "2026-12-11" }),
+    conn({ ticket_id: "T002", traveler: "A", title: "QX303 + QX404 Charlie → Bravo → Alpha", start_date: "2026-12-12", start_time: "16:50", end_date: "2026-12-12" }),
+  ];
+  const out = sortFiles({ files: [pdf("f", "T001 T002 Airline A eTicket.pdf", 1)], rows, state: legState({ stops }) });
+  assert.equal(out.cards.length, 0, JSON.stringify(out.cards.map((c) => c.ask)));
+  assert.deepEqual(out.items.map((i) => [i.stop, i.who]), [["o1", "A"], ["o2", "A"], ["h1", "A"], ["h2", "A"]]);
+});
+
+test("C1-bis: a connection with an unresolved number falls back to the old path (the stop by time and name)", () => {
+  const stops = [{ id: "o1", date: "2026-12-10", time: "10:00", title: "QX101 Alpha → Bravo" }, { id: "o2", date: "2026-12-10", time: "10:30", title: "Other thing" }];
+  const out = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn({ title: "QX101 + QX202 two" })], state: legState({ stops }) });
+  assert.deepEqual(out.items.map((i) => i.stop), ["o1"]);
+});
+
+// ---------- the 8 a stop holds is per viewer (I2) ----------
+
+test("I2: everyone's pictures count against every person; one person's only against theirs", () => {
+  const mk = (n, who, stop = "s-aq") => Array.from({ length: n }, (_, i) => ({ id: "t" + who + stop + i, stop, who }));
+  const rows = [R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "A" })];
+  // 5 for A and 3 for B: a stop with 8 in all, still room for C's own, and for B's none beyond 8 of B's view (3 + 0 for all = 3).
+  const tickets = [...mk(5, "A"), ...mk(3, "B")];
+  const a = sortFiles({ files: [pdf("f", "T001 x.pdf", 3)], rows, state: state({ tickets }) });
+  assert.deepEqual(a.items.map((i) => [i.who, i.pages]), [["A", 3]], "A has 5, so 3 fit");
+  const aFull = sortFiles({ files: [pdf("f", "T001 x.pdf", 4)], rows, state: state({ tickets }) });
+  assert.equal(aFull.cards[0].kind, "limit");
+  assert.equal(aFull.cards[0].room, 3);
+  const rowsC = [{ ...rows[0], traveler: "C" }];
+  const c = sortFiles({ files: [pdf("f", "T001 x.pdf", 8)], rows: rowsC, state: state({ tickets }) });
+  assert.deepEqual(c.items.map((i) => [i.who, i.pages]), [["C", 8]], "C has none of their own: 8 fit although the stop holds 8");
+  // A picture for everyone counts against all: with 5 of A's, only 3 for everyone fit; 6 for everyone are refused beyond room.
+  const rowsAll = [{ ...rows[0], traveler: "ALL" }];
+  const all = sortFiles({ files: [pdf("f", "T001 x.pdf", 4)], rows: rowsAll, state: state({ tickets }) });
+  assert.equal(all.cards[0].room, 3);
+  // Two files in one run count together for the same person.
+  const two = sortFiles({ files: [pdf("f1", "T001 a.pdf", 5), pdf("f2", "T001 b.pdf", 5)], rows: rowsC, state: state() });
+  assert.deepEqual(two.items.map((i) => i.pages), [5]);
+  assert.equal(two.cards[0].room, 3);
+});
+
+// ---------- minors: the legs' cards ----------
+
+test("minors: every unsure leg gets its own card about its lines; a leg placed by an answer takes its own seat part", () => {
+  const stops = [
+    { id: "o1", date: "2026-12-10", time: "10:00", title: "QX101 Alpha → Bravo" },
+    { id: "o2a", date: "2026-12-10", time: "12:20", title: "QX202 Bravo" },
+    { id: "o2b", date: "2026-12-10", time: "12:25", title: "QX202 Bravo again" },
+    { id: "o3a", date: "2026-12-10", time: "15:00", title: "QX303 Charlie" },
+    { id: "o3b", date: "2026-12-10", time: "15:05", title: "QX303 Charlie again" },
+  ];
+  const rows = [conn({ ticket_id: "T010", traveler: "A", title: "QX101 + QX202 + QX303 x", seat: "1A / 2B / 3C" }), conn({ ticket_id: "T011", traveler: "B", title: "QX101 + QX202 + QX303 x", seat: "1A / 2B / 3C" })];
+  const out = sortFiles({ files: [png("f", "T010 T011 x.png")], rows, state: legState({ stops }) });
+  assert.deepEqual(out.cards.map((c) => c.ask), ["Two stops have QX202.", "Two stops have QX303."]);
+  assert.deepEqual(out.cards.map((c) => c.who), ["", ""], "two people's lines: for all");
+  const one = [rows[0]];
+  const answered = sortFiles({ files: [png("f", "T010 x.png")], rows: one, state: legState({ stops }), answers: new Map([["f#leg0", sortFiles({ files: [png("f", "T010 x.png")], rows: one, state: legState({ stops }) }).cards[0].choices[1]]]) });
+  const leg = answered.items.find((i) => i.stop === "o2b");
+  assert.equal(seatFor(leg, one), "2B");
 });

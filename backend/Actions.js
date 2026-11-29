@@ -2361,13 +2361,25 @@ function liveTickets_() {
 }
 
 // Whether one more live picture fits where t is (its stop, or its stay): the
-// refusal, or null. live: the pictures that count.
+// refusal, or null. live: the pictures that count. The 8 is per viewer (issue
+// 125): on a place, the pictures for everyone plus a person's own are at most
+// 8 for every person, so a picture for everyone counts against all of them
+// and a picture for one person against that person only.
 function ticketRoomRefusal_(live, t) {
-  if (t.stay) {
-    if (live.filter(function (r) { return cellText_(r.stay) === t.stay; }).length >= TICKET_LIMITS.perStop) return err_("bad_input", MSG_.ticketsPerStay);
-    return null;
-  }
-  if (live.filter(function (r) { return cellText_(r.stay) === "" && cellText_(r.stop) === t.stop; }).length >= TICKET_LIMITS.perStop) return err_("bad_input", MSG_.ticketsPerStop);
+  var here = live.filter(function (r) {
+    return t.stay ? cellText_(r.stay) === t.stay : cellText_(r.stay) === "" && cellText_(r.stop) === t.stop;
+  });
+  var all = 0;
+  var own = {};
+  here.forEach(function (r) {
+    var w = cellText_(r.who);
+    if (w === "") all += 1;
+    else own[w] = (own[w] || 0) + 1;
+  });
+  var load = all;
+  if (t.who) load += own[t.who] || 0;
+  else Object.keys(own).forEach(function (w) { load = Math.max(load, all + own[w]); });
+  if (load >= TICKET_LIMITS.perStop) return err_("bad_input", t.stay ? MSG_.ticketsPerStay : MSG_.ticketsPerStop);
   return null;
 }
 
@@ -2641,7 +2653,7 @@ function undoTicket_(entry, rows, ctx) {
   if (!gone && cur.gone) {
     var others = liveTickets_();
     if (others.length >= TICKET_LIMITS.perTrip) return err_("bad_input", MSG_.ticketsPerTrip);
-    var full = ticketRoomRefusal_(others, { stop: cur.stop, stay: cur.stay || "" });
+    var full = ticketRoomRefusal_(others, { stop: cur.stop, stay: cur.stay || "", who: cur.who || "" });
     if (full) return full;
   }
   var saved = ticketFromRow(updateById_("Tickets", entry.ref, { gone: gone ? "yes" : "" }));

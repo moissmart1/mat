@@ -445,7 +445,7 @@ cases.push({
     const LEG2 = "planstop1302";
     const BACK1 = "planstop1401";
     const BACK2 = "planstop1402";
-    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2026-12-13", time: "11:00", title: "QX202 Bravo to Charlie" }, { id: BACK1, date: "2026-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: BACK2, date: "2026-12-14", time: "23:00", title: "QX404 Bravo to Alpha" }] };
+    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2026-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }, { id: BACK1, date: "2026-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: BACK2, date: "2026-12-14", time: "", title: "QX404 Bravo to Alpha" }] };
     const lines = [
       line({ ticket_id: "T050", start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mo", seat: "4A / 9C", status: "active" }),
       line({ ticket_id: "T051", start_date: "2026-12-14", start_time: "05:00", type: "flight", title: "QX303 + QX404 Charlie to Bravo to Alpha", traveler: "Mo", seat: "5A / 6C", status: "active" }),
