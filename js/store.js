@@ -182,7 +182,7 @@ const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the li
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue) => clearTrip(storage, { queue }), ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
+export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
@@ -198,6 +198,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // Set once the trip was taken off this phone: nothing more is written to
   // storage or sent with the refused key until boot() starts again.
   let wiped = false;
+  // The key this copy is working under (set by boot, null once the trip is taken off): another
+  // tab storing a different one is told apart from this copy's own (storageEvent, #110).
+  let heldKey = null;
   // How many times the trip was taken off (fix round 1, I1): a reply that
   // left before a wipe and lands after it is dropped, never drawn.
   let wipes = 0;
@@ -471,26 +474,92 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     return null;
   }
 
+  // The saved form of one live add (see ownQueue).
+  function liveEntry(op) {
+    return op.kind === "payment"
+      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost }
+      : op.kind === "stamp"
+      ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
+      : op.kind === "ticket"
+      ? { ticket: ticketMeta(op.args.ticket), by: op.after.by, at: op.after.at, size: op.after.size, sent: op.inFlight || op.lost, kept: op.kept === true }
+      : {
+          expense: op.args.expense,
+          addedAt: op.after.addedAt,
+          rate: op.after.rate,
+          addedBy: op.after.addedBy,
+          failed: op.status === "failed",
+          sent: op.inFlight || op.lost,
+        };
+  }
+
   // This copy's own entries, in the order they were made.
   function ownQueue() {
-    const live = ops.filter(isLiveAdd).map((op) =>
-      op.kind === "payment"
-        ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost }
-        : op.kind === "stamp"
-        ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
-        : op.kind === "ticket"
-        ? { ticket: ticketMeta(op.args.ticket), by: op.after.by, at: op.after.at, size: op.after.size, sent: op.inFlight || op.lost, kept: op.kept === true }
-        : {
-            expense: op.args.expense,
-            addedAt: op.after.addedAt,
-            rate: op.after.rate,
-            addedBy: op.after.addedBy,
-            failed: op.status === "failed",
-            sent: op.inFlight || op.lost,
-          },
-    );
+    const live = ops.filter(isLiveAdd).map(liveEntry);
     const undos = resolving.map((op) => ({ undo: true, kind: op.kind, args: op.kind === "ticket" ? { ticket: ticketMeta(op.args.ticket) } : op.args, logId: op.logId, actor: op.actor || null }));
     return live.concat(undos);
+  }
+
+  // Lines taken back (#111). Another tab may hold a line this copy takes back
+  // (it restored it from the saved queue when it opened), and would send it.
+  // So a take-back also notes the line's key in mat.taken, { key: moment }, which
+  // every tab reads before it sends a queued line, when it hears of a change to
+  // the queue or to mat.taken, and when it restores the queue. The note is kept
+  // TAKEN_KEEP_MS (long past any tab that is still holding the line: a tab that
+  // never heard the event sees the note at its next send) and at most TAKEN_MAX
+  // of them, newest first; a wipe takes it with the rest (clearTrip).
+  const TAKEN_KEEP_MS = 14 * 24 * 3600 * 1000;
+  const TAKEN_MAX = 50;
+
+  // The notes still in force: one is dropped only when it is old AND no saved
+  // queue holds its line (an old note whose line is still in the saved queue,
+  // in a copy some tab might restore, stays). Past TAKEN_MAX notes the oldest
+  // go first, by age only: only then can a tab still holding a taken-back line
+  // send it (after 50 take-backs since, which one phone does not make in a trip).
+  function takenMap() {
+    const stored = getJson("mat.taken");
+    const out = new Map();
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
+    const t = now();
+    let queued = null;
+    const inQueue = (k) => {
+      if (queued === null) {
+        queued = new Set();
+        const q = getJson("mat.queue");
+        for (const e of Array.isArray(q) ? q : []) {
+          const ek = entryKey(e);
+          if (ek !== null) queued.add(ek);
+        }
+      }
+      return queued.has(k);
+    };
+    for (const [k, at] of Object.entries(stored)) if (typeof at === "number" && (t - at <= TAKEN_KEEP_MS || inQueue(k))) out.set(k, at);
+    return out;
+  }
+
+  function markTaken(op) {
+    if (wiped) return;
+    const k = entryKey(liveEntry(op));
+    if (k === null) return;
+    const map = takenMap();
+    map.set(k, now());
+    const newest = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, TAKEN_MAX); // oldest go first past the cap
+    setItem("mat.taken", JSON.stringify(Object.fromEntries(newest)));
+  }
+
+  // This copy's unsent lines that another tab took back are taken back here
+  // too, as Undo does (so one that is already on its way is also undone on the
+  // backend), without noting it again: the note is the other tab's.
+  function dropTakenBack() {
+    if (wiped) return;
+    const taken = takenMap();
+    if (!taken.size) return;
+    for (const op of ops.slice()) {
+      if (!isLiveAdd(op) || op.resolving) continue;
+      const k = entryKey(liveEntry(op));
+      if (k === null || !taken.has(k)) continue;
+      op.undone = true;
+      track(takeBack(op, { mark: false }));
+    }
   }
 
   // The saved queue with this copy's entries laid over it (see queueKeys).
@@ -504,6 +573,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const stored = getJson("mat.queue");
     const out = [];
     const placed = new Set();
+    // A line another tab took back is not written back by a copy that has not heard of it yet (#111).
+    const taken = takenMap();
+    for (const k of taken.keys()) if (mine.has(k) && !k.startsWith("undo:")) mine.delete(k);
     for (const q of Array.isArray(stored) ? stored : []) {
       const k = entryKey(q);
       if (k === null || placed.has(k)) continue;
@@ -539,6 +611,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // The trip was taken off this storage in the other tab (Forget, or its key
     // refused): nothing is put back.
     if (getItem("mat.key") === null || getItem("mat.cache") === null) return;
+    dropTakenBack();
     const own = ownQueue();
     if (!own.length) return;
     const stored = getJson("mat.queue");
@@ -560,7 +633,36 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // A wipe that keeps lines writes them last, after the key is gone, and
   // queueChanged's own guard leaves that alone.
   function storageEvent(ev) {
-    if (ev && ev.key === "mat.queue" && ev.newValue !== null && ev.newValue !== undefined) queueChanged();
+    if (!ev) return;
+    if (ev.key === null || ev.key === "mat.key") {
+      keyMoved();
+      return;
+    }
+    if (ev.key === "mat.queue" && ev.newValue !== null && ev.newValue !== undefined) queueChanged();
+    else if (ev.key === "mat.taken" && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status !== "boot") dropTakenBack();
+  }
+
+  // What storage now says of the key (an event about mat.key, or the whole
+  // storage cleared; or a page shown again from the back/forward cache), set
+  // against the key this copy works under (#110):
+  // - gone: another tab took the trip off this storage (Forget this phone, a
+  //   refused key). This tab takes it off its memory only, and shows the
+  //   no-key screen: storage was emptied by the tab that did it, and whatever
+  //   it left (a refused key keeps its person's lines) is left as it is.
+  // - another key: another tab holds another link now. This tab drops its
+  //   trip and its waiting lines from memory without sending them, and
+  //   reloads, so it starts from what storage says.
+  // The same key again (a link pasted twice) is nothing.
+  function keyMoved() {
+    if (wiped || heldKey === null) return;
+    const v = getItem("mat.key");
+    if (v === heldKey) return;
+    takeTripOff({ keep: false, memoryOnly: true });
+    state.keyRefused = false;
+    state.cleared = null;
+    state.status = "nokey";
+    emit();
+    if (v !== null) reloadPage();
   }
 
   // ---- talking to the backend ----
@@ -651,8 +753,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // network failure or busy). The trip comes off the phone: memory and
   // storage, except this person's own unsent entries, which stay in mat.queue
   // for when they open their new link. The no-key screen then shows.
-  function takeTripOff({ keep = true } = {}) {
+  function takeTripOff({ keep = true, memoryOnly = false } = {}) {
     if (wiped && keep) return;
+    heldKey = null;
     const queue = keep ? memoryQueue || getJson("mat.queue") : null;
     queueKeys = new Set();
     // With nobody known (an earlier refusal already took mat.me off), the
@@ -667,11 +770,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     wipes++;
     const kept = mine.length ? JSON.stringify(mine) : null;
     try {
-      clear(kept);
+      clear(kept, { memoryOnly });
     } catch {
       // storage that cannot be cleared: memory is cleared all the same
     }
-    removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
+    if (!memoryOnly) removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
     memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? mine : null;
     base = null;
     ops = [];
@@ -950,12 +1053,15 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function restoreQueue() {
     const queue = memoryQueue || getJson("mat.queue");
     if (!Array.isArray(queue)) return;
+    const taken = takenMap();
     for (const q of queue) {
       if (!q || typeof q !== "object") continue;
       // Read here, so this copy's (see queueKeys): a later write keeps it while
       // it is waiting here and takes it out once it is sent or taken back.
       const k = entryKey(q);
       if (k !== null) queueKeys.add(k);
+      // A line another tab took back is not restored (#111); the write that follows takes it out.
+      if (k !== null && q.undo !== true && taken.has(k)) continue;
       if (q.undo === true) {
         const kind = q.kind;
         // A press carries { def, at, seed }; the press is found by its definition and who made it.
@@ -1045,6 +1151,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
     setItem("mat.key", candidate);
+    heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
     // A new link: what the backend last took from this phone was said under the old one.
     removeItem("mat.readySaid");
     readySaidHere = null;
@@ -1072,6 +1179,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     wiped = false;
     state.cleared = null;
     const key = getItem("mat.key");
+    heldKey = key || null;
     myName = getItem("mat.me");
     const seen = Number(getItem("mat.seen"));
     state.seenAt = getItem("mat.seen") !== null && isFinite(seen) ? seen : null;
@@ -1166,6 +1274,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // (fix round 1, I5): the backend answers the first add, or that it never had it.
     op.keepWait = false;
     const filled = op.kind === "ticket" && isAdd(op) ? await fillTicket(op) : true;
+    // Taken back (here, or in another tab: dropTakenBack) while the picture was being read: never sent (#111 review I2).
+    if (isAdd(op) && (op.undone || !ops.includes(op))) {
+      settleTicket(op, { saved: false, reason: "undone" });
+      return;
+    }
     // The keep could not be read, and the picture had reached a lasting keep:
     // it is in there, so it is not lost. It stays waiting (the next contact
     // tries again), and is never sent without its data on a guess. One that
@@ -1661,8 +1774,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   // Takes an add back: forgotten when it provably never left the phone,
   // otherwise resolved as add-then-undo on the next contact.
-  function takeBack(op) {
+  function takeBack(op, { mark = true } = {}) {
     removeOp(op);
+    if (mark) markTaken(op);
     if (!mayHaveLanded(op)) {
       saveQueue();
       changed();
@@ -1855,6 +1969,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     flushing = (async () => {
       for (const op of ops.slice()) {
         if (!isAdd(op) || op.status !== "queued") continue;
+        dropTakenBack(); // taken back in another tab since (#111)
         if (op.undone || !ops.includes(op)) continue; // undone since the pass began
         await send(op);
         if (op.keepWait) continue; // its picture could not be read from the keep: the rest still go

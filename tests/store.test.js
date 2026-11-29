@@ -4979,3 +4979,340 @@ test("a ready answer the backend could not keep (readyKept false) is said again 
   await old.store.boot();
   assert.equal(old.storage.getItem("mat.readySaid"), "0");
 });
+
+// ---------- a line taken back in one tab is never sent by another (#111) ----------
+
+async function twoTabsWithOneLine() {
+  const c = twoCopies();
+  const one = phone({ storage: c.a });
+  await one.store.boot();
+  c.deliver("b", null);
+  const two = phone({ fake: one.fake, storage: c.b });
+  await two.store.boot();
+  c.deliver("a", one.store);
+  one.net.offline = true;
+  two.net.offline = true;
+  await one.store.checkRev();
+  await two.store.checkRev();
+  const tokenA = one.store.addExpense(draft({ title: "A" }));
+  const a = idOf(one.store);
+  await one.store.idle();
+  c.deliver("b", null);
+  // the second tab opens late: it restores A from the saved queue
+  const late = phone({ fake: one.fake, storage: c.b });
+  late.net.offline = true;
+  await late.store.boot();
+  assert.equal(byId(late.store.state.expenses, a).pending, true);
+  return { c, one, two: late, a, tokenA };
+}
+
+test("a line taken back in tab 1 is dropped by tab 2 when its queue event arrives, and never sent (#111)", async () => {
+  const { c, one, two, a, tokenA } = await twoTabsWithOneLine();
+  await one.store.undo(tokenA);
+  await one.store.idle();
+  c.deliver("b", two.store);
+  await two.store.idle();
+  assert.equal(byId(two.store.state.expenses, a), undefined, "tab 2 no longer shows it");
+  two.net.offline = false;
+  await two.store.flush();
+  await two.store.idle();
+  one.net.offline = false;
+  await one.store.flush();
+  await one.store.idle();
+  assert.equal(sentFor(one.fake, a), 0);
+  assert.deepEqual((await backend(one.fake)).expenses.filter((e) => e.id === a), []);
+});
+
+test("a line taken back in tab 1 is never sent by tab 2 even with no queue event (a tab asleep): it checks the saved queue before sending (#111)", async () => {
+  const { c, one, two, a, tokenA } = await twoTabsWithOneLine();
+  await one.store.undo(tokenA);
+  c.deliver("b", null); // the write reaches the storage, the event never reaches the store
+  two.net.offline = false;
+  await two.store.flush();
+  await two.store.idle();
+  assert.equal(sentFor(one.fake, a), 0);
+});
+
+test("a line taken back in tab 1 stays gone when tab 2 reloads, and when tab 2 writes its queue again (#111)", async () => {
+  const { c, one, two, a, tokenA } = await twoTabsWithOneLine();
+  await one.store.undo(tokenA);
+  c.deliver("b", null);
+  // tab 2 saves its queue before it has heard of the take-back
+  two.store.addExpense(draft({ title: "B" }));
+  const b = idOf(two.store);
+  await two.store.idle();
+  c.deliver("a", null);
+  const again = phone({ fake: one.fake, storage: c.b });
+  again.net.offline = true;
+  await again.store.boot();
+  assert.equal(byId(again.store.state.expenses, a), undefined);
+  assert.equal(byId(again.store.state.expenses, b).pending, true);
+  again.net.offline = false;
+  await again.store.flush();
+  await again.store.idle();
+  assert.equal(sentFor(one.fake, a), 0);
+  assert.equal(sentFor(one.fake, b), 1);
+});
+
+test("a line kept in tab 1 and sent by tab 2 arrives exactly once, and its tab 2 copy of a line not taken back is never dropped (#111)", async () => {
+  const { c, one, two, a } = await twoTabsWithOneLine();
+  one.net.offline = false;
+  two.net.offline = false;
+  await Promise.all([one.store.flush(), two.store.flush()]);
+  await one.store.idle();
+  await two.store.idle();
+  // both tabs may send it (the same id: the backend takes it once)
+  assert.deepEqual(await addsOf(one.fake, [a]), [[1, 1]]);
+});
+
+test("a line taken back in tab 1 that tab 2 already has on its way is undone on the backend by tab 2 (#111)", async () => {
+  const { c, one, two, a, tokenA } = await twoTabsWithOneLine();
+  two.net.offline = false;
+  const release = two.net.hold("addExpense");
+  const flushing = two.store.flush();
+  await until(() => two.net.sent.some((r) => r.action === "addExpense"));
+  await one.store.undo(tokenA);
+  c.deliver("b", two.store);
+  release();
+  await flushing;
+  await two.store.idle();
+  const line = (await backend(one.fake)).expenses.find((e) => e.id === a);
+  assert.ok(!line || line.deleted === true, "the line is gone from the backend: " + JSON.stringify(line));
+  assert.deepEqual(queueOf(c.b), []);
+});
+
+test("a note of a taken-back line outlives 14 days while a saved queue holds its line; otherwise it goes when old; never more than 50 (#111 fix round 1, M1)", async () => {
+  let t = NOW;
+  const storage = memStorage({ "mat.key": KEY, "mat.me": "Mo" });
+  const p = phone({ storage, clock: () => t });
+  await p.store.boot();
+  p.net.offline = true;
+  await p.store.checkRev();
+  for (let i = 0; i < 70; i++) {
+    const tok = p.store.addExpense(draft({ title: "L" + i }));
+    await p.store.undo(tok);
+  }
+  await p.store.idle();
+  const taken = () => JSON.parse(storage.getItem("mat.taken") || "{}");
+  assert.equal(Object.keys(taken()).length, 50);
+  assert.deepEqual(queueOf(storage), []);
+  // old, and held by no saved queue: dropped at the next take-back
+  t += 15 * 24 * 3600 * 1000;
+  const tok = p.store.addExpense(draft({ title: "later" }));
+  await p.store.undo(tok);
+  await p.store.idle();
+  assert.equal(Object.keys(taken()).length, 1, "only the new one is left");
+  // old, but a saved queue (another copy's) still holds the line: kept
+  const keep = "expense:heldlongago01";
+  storage.setItem("mat.taken", JSON.stringify({ ...taken(), [keep]: t - 20 * 24 * 3600 * 1000 }));
+  storage.setItem("mat.queue", JSON.stringify([{ expense: { id: "heldlongago01", title: "x" }, sent: false }]));
+  const tok2 = p.store.addExpense(draft({ title: "again" }));
+  await p.store.undo(tok2);
+  await p.store.idle();
+  assert.ok(keep in taken(), "kept while a saved queue holds it");
+});
+
+test("a copy that has not heard of a take-back does not write the line back into the saved queue (#111 fix round 1, M1)", async () => {
+  const { c, one, two, a, tokenA } = await twoTabsWithOneLine();
+  await one.store.undo(tokenA);
+  c.deliver("b", null); // tab 2's storage has the note, its store has not heard
+  two.store.addExpense(draft({ title: "B" }));
+  await two.store.idle();
+  assert.ok(!queueOf(c.b).some((q) => q.expense && q.expense.id === a), "not written back");
+});
+
+test("a ticket picture being read when the take-back arrives is not sent (#111 fix round 1, I2)", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]).toString("base64");
+  const c = twoCopies();
+  const one = phone({ seed: { stays: [INN] }, storage: c.a });
+  await one.store.boot();
+  c.deliver("b", null);
+  one.net.offline = true;
+  await one.store.checkRev();
+  const token = one.store.addTicket({ stay: INN.id, who: "", seat: "", page: 1, mime: "image/png", w: 10, h: 10, data: png });
+  const id = one.store.state.tickets[0].id;
+  await one.store.idle();
+  c.deliver("b", null);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const two = phone({ fake: one.fake, storage: c.b, ticketData: async () => { await gate; return png; } });
+  two.net.offline = true;
+  await two.store.boot();
+  assert.ok(two.store.state.tickets.some((t) => t.id === id));
+  two.net.offline = false;
+  const flushing = two.store.flush();
+  await new Promise((r) => setTimeout(r, 20)); // tab 2 is reading the picture
+  await one.store.undo(token);
+  c.deliver("b", two.store);
+  release();
+  await flushing;
+  await two.store.idle();
+  assert.equal(two.net.sent.filter((b) => b.action === "addTicket").length, 0);
+  assert.equal(one.fake.tables.Tickets.filter((r) => r.id === id).length, 0);
+});
+
+test("a wipe takes the notes with it (#111)", async () => {
+  const { c, one, tokenA } = await twoTabsWithOneLine();
+  await one.store.undo(tokenA);
+  assert.ok(c.a.getItem("mat.taken"));
+  one.store.forgot();
+  assert.equal(c.a.getItem("mat.taken"), null);
+});
+
+// ---------- a wipe in another tab takes the trip off this one (#110) ----------
+
+async function twoTabsOnATrip() {
+  const c = twoCopies();
+  const one = phone({ storage: c.a });
+  await one.store.boot();
+  c.deliver("b", null);
+  const two = phone({ fake: one.fake, storage: c.b });
+  await two.store.boot();
+  c.deliver("a", one.store);
+  assert.equal(two.store.state.status, "ready");
+  return { c, one, two };
+}
+const matKeys = (s) => [...s.map.keys()].filter((k) => k.startsWith("mat."));
+
+test("Forget in tab 1: tab 2 hears mat.key go and takes the trip off itself, to the no-key screen, with nothing written back (#110)", async () => {
+  const { c, one, two } = await twoTabsOnATrip();
+  assert.ok(two.store.state.people.length > 0);
+  one.store.forgot();
+  c.deliver("b", two.store);
+  await two.store.idle();
+  assert.equal(two.store.state.status, "nokey");
+  assert.deepEqual(two.store.state.people, []);
+  assert.equal(two.store.state.trip, null);
+  assert.equal(two.store.state.me, null);
+  assert.equal(two.store.state.cleared, null);
+  assert.deepEqual(matKeys(c.b), []);
+  // later activity in tab 2 writes nothing into the emptied storage
+  two.store.queueChanged();
+  two.store.storageEvent({ key: "mat.queue", newValue: "[]" });
+  two.store.markSeen();
+  await two.store.checkRev().catch(() => {});
+  await two.store.idle();
+  assert.deepEqual(matKeys(c.b), []);
+  assert.deepEqual(matKeys(c.a), []);
+});
+
+test("localStorage.clear() in another tab (key null) takes the trip off this tab too (#110)", async () => {
+  const { c, two } = await twoTabsOnATrip();
+  c.b.map.clear();
+  two.store.storageEvent({ key: null, newValue: null });
+  await two.store.idle();
+  assert.equal(two.store.state.status, "nokey");
+  assert.deepEqual(two.store.state.people, []);
+  assert.deepEqual(matKeys(c.b), []);
+});
+
+test("a mat.key removal event while a key is stored again changes nothing (#110)", async () => {
+  const { c, two } = await twoTabsOnATrip();
+  two.store.storageEvent({ key: "mat.key", newValue: null });
+  assert.equal(two.store.state.status, "ready");
+  assert.ok(two.store.state.people.length > 0);
+  assert.equal(c.b.getItem("mat.key"), KEY);
+});
+
+test("a key changed to another person's in another tab: this tab drops its trip and unsent line from memory, sends nothing, writes nothing, and reloads (#110, coordinator ruling)", async () => {
+  const { c, two } = await twoTabsOnATrip();
+  two.net.offline = true;
+  await two.store.checkRev();
+  two.store.addExpense(draft({ title: "Old person's line" }));
+  await two.store.idle();
+  // tab 1 forgets and pastes another person's link
+  c.b.map.set("mat.key", "another");
+  c.b.map.set("mat.me", "Ajen");
+  two.net.offline = false;
+  two.store.storageEvent({ key: "mat.key", newValue: "another" });
+  assert.equal(two.store.state.status, "nokey");
+  assert.equal(two.store.state.people.length, 0);
+  assert.equal(two.store.outbox().waiting, 0);
+  await two.store.flush();
+  await two.store.idle();
+  assert.equal(two.net.sent.filter((b) => b.action === "addExpense").length, 0, "the old line is never sent");
+  assert.equal(c.b.getItem("mat.key"), "another");
+  assert.equal(JSON.stringify([...c.b.map.entries()]).includes("another"), true);
+});
+
+test("the key changed in another tab reloads this one (#110)", async () => {
+  const c = twoCopies();
+  let reloads = 0;
+  const one = phone({ storage: c.a, seed: SEED });
+  await one.store.boot();
+  const storage = c.b;
+  const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => "Mo", fetchImpl: async (u, init) => ({ ok: true, status: 200, text: async () => JSON.stringify(await one.fake(JSON.parse(init.body))) }) });
+  const store = createStore({ api, storage, now: () => NOW, wait: async () => {}, reloadPage: () => { reloads++; } });
+  await store.boot();
+  storage.setItem("mat.key", "another");
+  store.storageEvent({ key: "mat.key", newValue: "another" });
+  assert.equal(reloads, 1);
+  // the same key again is nothing
+  const s2 = createStore({ api, storage: memStorage({ "mat.key": KEY, "mat.me": "Mo" }), now: () => NOW, wait: async () => {}, reloadPage: () => { reloads++; } });
+  await s2.boot();
+  s2.storageEvent({ key: "mat.key", newValue: KEY });
+  assert.equal(reloads, 1);
+});
+
+test("a refused key in tab 1 that kept lines: tab 2 ends on the plain signed-out screen and leaves the kept lines in storage as they are (#110 fix round 1, I1)", async () => {
+  const { c, one, two, a, b } = await twoTabsEachWithALine();
+  one.net.offline = false;
+  one.net.override = () => ({ ok: false, error: "bad_key", message: "That link no longer works." });
+  await one.store.checkRev();
+  await one.store.idle();
+  c.deliver("b", two.store);
+  await two.store.idle();
+  assert.equal(two.store.state.status, "nokey");
+  assert.equal(two.store.state.cleared, null);
+  assert.equal(two.store.state.keyRefused, false);
+  c.deliver("a", one.store);
+  for (const copy of [c.a, c.b]) assert.deepEqual(queueOf(copy).map((q) => q.expense.id), [a, b]);
+  assert.equal(c.b.getItem("mat.key"), null);
+});
+
+test("Forget in tab 1 with mat.key removed BEFORE mat.queue: tab 2 hears only the key go and writes nothing, ends signed out (#110 fix round 1, I1)", async () => {
+  const init = { "mat.key": KEY, "mat.me": "Mo", "mat.queue": "[]" };
+  const copies = { a: memStorage(init), b: memStorage(init) };
+  const toB = [];
+  const toA = [];
+  const hook = (c, out) => {
+    const set = c.setItem;
+    const remove = c.removeItem;
+    c.setItem = (k, v) => { set(k, v); out.push({ key: k, newValue: String(v) }); };
+    c.removeItem = (k) => { remove(k); out.push({ key: k, newValue: null }); };
+  };
+  hook(copies.a, toB);
+  hook(copies.b, toA);
+  const apply = (to, ev) => (ev.newValue === null ? copies[to].map.delete(ev.key) : copies[to].map.set(ev.key, ev.newValue));
+  const one = phone({ storage: copies.a });
+  await one.store.boot();
+  toB.splice(0).forEach((e) => apply("b", e));
+  const two = phone({ fake: one.fake, storage: copies.b });
+  await two.store.boot();
+  toA.splice(0);
+  two.net.offline = true;
+  await two.store.checkRev();
+  two.store.addExpense(draft({ title: "Ramen" }));
+  await two.store.idle();
+  toA.splice(0).forEach((e) => apply("a", e));
+  toB.splice(0);
+  assert.equal(queueOf(copies.b).length, 1);
+  // Forget in tab 1: the key goes first, then the rest
+  one.store.forgot();
+  const events = toB.splice(0);
+  const keyAt = events.findIndex((e) => e.key === "mat.key" && e.newValue === null);
+  const queueAt = events.findIndex((e) => e.key === "mat.queue" && e.newValue === null);
+  assert.ok(keyAt >= 0 && queueAt > keyAt, "the key is removed before the queue: " + JSON.stringify(events.map((e) => e.key)));
+  // tab 2 applies and hears only the first removal
+  for (const e of events.slice(0, keyAt + 1)) apply("b", e);
+  two.store.storageEvent(events[keyAt]);
+  await two.store.idle();
+  assert.deepEqual(toA, [], "tab 2 wrote nothing into the storage");
+  assert.equal(two.store.state.status, "nokey");
+  assert.equal(two.store.state.cleared, null);
+  for (const e of events.slice(keyAt + 1)) { apply("b", e); two.store.storageEvent(e); }
+  await two.store.idle();
+  assert.deepEqual(toA, []);
+  assert.deepEqual(matKeys(copies.b), []);
+  assert.deepEqual(matKeys(copies.a), []);
+});
