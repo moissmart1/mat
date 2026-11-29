@@ -1347,6 +1347,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const onStay = typeof t.stay === "string" && t.stay !== "";
     const meta = { id: t.id, stop: onStay ? "" : t.stop, who: t.who || "", seat: t.seat || "", page: t.page, mime: t.mime, w: t.w, h: t.h };
     if (onStay) meta.stay = t.stay;
+    // A booking page (version 49): marked so, through mat.queue and a reload; a stay's never.
+    if (t.role === "booking" && !onStay) meta.role = "booking";
     // From the planner's list (auto-add): the line it came from, so the backend never takes it twice.
     if (typeof t.from === "string" && t.from) meta.from = t.from;
     const chars = typeof t.data === "string" ? t.data.length : Number(size) || 0;
@@ -2130,6 +2132,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile,
     // opts as for change(): bulk add's list mode waits on each (quiet, onUnsure).
     removeTicket: (id, opts) => takeBackLive("ticket", id) || change("ticket", id, "remove", "removeTicket", { gone: true }, opts || {}),
+    // A picture on a stop marked a booking page ("booking") or a ticket (""):
+    // shown at once, sent as setTicketRole, an edit with its Undo on the bar.
+    setTicketRole: (id, role) => change("ticket", id, "edit", "setTicketRole", { role: role === "booking" ? "booking" : "" }, { args: { id, role: role === "booking" ? "booking" : "" } }),
     addExpense,
     updateExpense: (id, patch) => change("expense", id, "edit", "updateExpense", patch),
     deleteExpense: (id) => takeBackLive("expense", id) || change("expense", id, "delete", "deleteExpense", { deleted: true }),

@@ -5,7 +5,7 @@
 // are printed under it like a ticket's fields; Put it back, Escape or a tap
 // on the dark around it closes it.
 //
-// mountStub(root, store, keep) -> { open(stopId, opener), close(restoreFocus), isOpen() }
+// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
 // root is the phone (#tix is added to it; css/tickets.css puts it over Days,
 // and in the computer layout inside the Days pane). keep is js/tickets.js's
 // keep. While it is up, #phone has stub-open, so a new release waits to
@@ -19,8 +19,9 @@
 //   their seal with their picture, the name, and あなたの券 Your code, or
 //   "Mo’s code, not yours" in vermilion. The seals under the code are all in
 //   colour, the one in view ringed in vermilion;
-// - one code for everyone; a PDF's pages one under another (tap to enlarge);
-// - no picture: the booking ref, large, with a sentence for staff.
+// - one code for everyone; a PDF's pages one under another (tap to enlarge).
+// Ticket pictures only (version 49, 1A): a stop's booking pages, and a stop
+// with no ticket picture, are the booking sheet's (js/views/bookingsheet.js).
 // A picture not on this phone yet is fetched now when there is signal
 // ("Saving to this phone"), else it says it needs signal once. Every name,
 // ref and seat goes in with textContent; a picture only as an <img> from a
@@ -35,11 +36,16 @@
 // pages (two columns, tap to enlarge). No tear: it is simply there. The night comes from clock() (the
 // trip's zone: { date, minutes }). It closes itself when the stay, or its
 // booking, is gone.
+//
+// openPage(ticketId, opener): one picture enlarged on its own (the zoom
+// layer, nothing behind it), for the booking sheet's pages. Back, Escape or a
+// tap close it and give focus back to the opener. pictureSlot, fetchPictures,
+// missNode and staffLines are shared with the booking sheet.
 
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, hasFacts, hasStayFacts, stayPictures, sniff, fromBase64, sameName } from "../tickets.js";
+import { ticketKinds, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking } from "../tickets.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
 
@@ -54,8 +60,8 @@ function el(tag, cls, text) {
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 
-// The sentence for staff on a reference-only stub, in Japanese and English.
-function staffLines(stop) {
+// The sentence for staff on a booking, in Japanese and English (the booking sheet's).
+export function staffLines(stop) {
   const name = str(stop.tkName);
   const time = /^\d{2}:\d{2}$/.test(stop.time || "") ? stop.time : "";
   const people = str(stop.tkPeople);
@@ -83,6 +89,70 @@ function deskLines(stay, today) {
   };
 }
 
+// A picture's place while it is not on this phone: saving now (with signal),
+// or it needs signal once.
+export function missNode(saving) {
+  const m = el("div", "miss");
+  if (saving) {
+    m.append("Saving to this phone", el("div", "bar-p"), el("span", "", "Once, then it works with no signal."));
+  } else {
+    m.append("The picture is not on this phone yet.", el("span", "", "It saves the first time this phone opens MAT with signal. Until then, show the booking ref below; staff can find it."));
+  }
+  return m;
+}
+
+// A box for one picture: drawn from the keep when its bytes are what its
+// type says (an <img> from a blob: address, handed to onUrl to be let go
+// later), else what lack(pic) gives (it may start fetching). zoom: a button
+// that enlarges it; page: one of several pages.
+export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () => {}, lack = () => missNode(false) } = {}) {
+  const box = el("div", "stub-code" + (page ? " is-page" : ""));
+  box.dataset.id = pic.id;
+  const fill = async () => {
+    const blob = await keep.get(pic.id);
+    if (!box.isConnected) return; // drawn again meanwhile: this box is gone
+    if (blob && (await sniff(blob)) === pic.mime && (pic.mime === "image/jpeg" || pic.mime === "image/png")) {
+      const url = URL.createObjectURL(blob);
+      onUrl(url);
+      const img = el("img", "code");
+      img.alt = pic.who ? pic.who + "’s code" : page ? "Page " + pic.page : "The ticket";
+      img.decoding = "async";
+      img.src = url;
+      if (zoom) {
+        box.classList.add("can-zoom");
+        box.tabIndex = 0;
+        box.setAttribute("role", "button");
+        box.setAttribute("aria-label", "Enlarge " + img.alt.toLowerCase());
+      }
+      box.replaceChildren(img);
+      return;
+    }
+    box.replaceChildren(lack(pic));
+  };
+  box.append(el("div", "miss-wait"));
+  fill();
+  return box;
+}
+
+// Fetches the pictures the phone lacks, one at a time, into the keep. failed:
+// a Set of ids refused this time (added to, and skipped); still(): false to stop.
+export async function fetchPictures(store, keep, pics, failed, still = () => true) {
+  const at = keep.gen;
+  for (const t of pics) {
+    if (!still() || keep.have(t.id) || failed.has(t.id)) continue;
+    let got;
+    try {
+      got = await store.fetchTicket(t.id);
+    } catch (err) {
+      if (err && err.code === "network") break;
+      failed.add(t.id);
+      continue;
+    }
+    const blob = got && got.id === t.id && got.mime === t.mime ? fromBase64(got.data, got.mime) : null;
+    if (!blob || !(await keep.put(t.id, blob, { gen: at }))) failed.add(t.id);
+  }
+}
+
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
 export function mountStub(root, store, keep, { clock = null } = {}) {
   const host = el("div", "tix");
@@ -90,7 +160,7 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
   host.hidden = true;
   root.append(host);
 
-  let mode = "stop"; // "stop", or "stay" for a stay's booking
+  let mode = "stop"; // "stop", "stay" for a stay's booking, or "page" for one picture enlarged alone
   let stopId = null;
   let opener = null;
   let urls = [];
@@ -105,7 +175,8 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
   const online = () => store.state.online !== false;
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   const stayOf = () => (store.state.stays || []).find((s) => s && s.id === stopId && !s.deleted) || null;
-  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone));
+  // A stop's ticket pictures (never its booking pages); a stay's booking.
+  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)));
   const nowHere = () => {
     const c = clock ? clock() : null;
     return c && typeof c.date === "string" ? c : { date: "", minutes: 0 };
@@ -179,71 +250,29 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     return k;
   }
 
-  function missing(saving) {
-    const m = el("div", "miss");
-    if (saving) {
-      m.append("Saving to this phone", el("div", "bar-p"), el("span", "", "Once, then it works with no signal."));
-    } else {
-      m.append("The picture is not on this phone yet.", el("span", "", "It saves the first time this phone opens MAT with signal. Until then, show the booking ref below; staff can find it."));
-    }
-    return m;
-  }
-
   // A slot for one picture: filled from the keep, or fetched now.
-  function slot(pic, { zoom = false, page = false } = {}) {
-    const box = el("div", "stub-code" + (page ? " is-page" : ""));
-    box.dataset.id = pic.id;
-    const fill = async () => {
-      const blob = await keep.get(pic.id);
-      if (!box.isConnected && !host.contains(box)) return;
-      if (blob && (await sniff(blob)) === pic.mime && (pic.mime === "image/jpeg" || pic.mime === "image/png")) {
-        const url = URL.createObjectURL(blob);
-        urls.push(url);
-        const img = el("img", "code");
-        img.alt = pic.who ? pic.who + "’s code" : page ? "Page " + pic.page : "The ticket";
-        img.decoding = "async";
-        img.src = url;
-        if (zoom) {
-          box.classList.add("can-zoom");
-          box.tabIndex = 0;
-          box.setAttribute("role", "button");
-          box.setAttribute("aria-label", "Enlarge " + img.alt.toLowerCase());
-        }
-        box.replaceChildren(img);
-        return;
-      }
-      const saving = online() && !failedNow.has(pic.id);
-      box.replaceChildren(missing(saving));
-      if (saving) fetchNow();
-    };
-    box.append(el("div", "miss-wait"));
-    fill();
-    return box;
+  function slot(pic, opts = {}) {
+    return pictureSlot(pic, keep, {
+      ...opts,
+      onUrl: (u) => urls.push(u),
+      lack: () => {
+        const saving = online() && !failedNow.has(pic.id);
+        if (saving) fetchNow();
+        return missNode(saving);
+      },
+    });
   }
 
   // Fetches the pictures of this stop the phone lacks, one at a time, then redraws.
   async function fetchNow() {
     if (fetching) return;
     fetching = true;
-    const at = keep.gen;
     try {
-      for (const t of picsOf()) {
-        if (!isOpen() || keep.have(t.id) || failedNow.has(t.id)) continue;
-        let got;
-        try {
-          got = await store.fetchTicket(t.id);
-        } catch (err) {
-          if (err && err.code === "network") break;
-          failedNow.add(t.id);
-          continue;
-        }
-        const blob = got && got.id === t.id && got.mime === t.mime ? fromBase64(got.data, got.mime) : null;
-        if (!blob || !(await keep.put(t.id, blob, { gen: at }))) failedNow.add(t.id);
-      }
+      await fetchPictures(store, keep, picsOf(), failedNow, isOpen);
     } finally {
       fetching = false;
     }
-    if (isOpen()) paint(true);
+    if (isOpen() && mode !== "page") paint(true);
   }
 
   function zoomOut() {
@@ -272,15 +301,6 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
 
   function body(stop, k, people, me) {
     const p = el("div", "stub-p");
-    if (!k.kind) {
-      const ref = el("div", "ref-big");
-      ref.append(el("small", "", "予約番号 Reference"));
-      if (str(stop.tkRef)) ref.append(el("b", "", str(stop.tkRef)));
-      const said = staffLines(stop);
-      if (said) ref.append(el("p", "", said.jp), el("span", "", said.en));
-      p.append(ref);
-      return { node: p, seat: str(stop.tkSeat) };
-    }
     const byPage = (a, b) => a.page - b.page;
     if (k.kind === "pp") {
       const groups = new Map();
@@ -490,8 +510,9 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
       close(false);
       return;
     }
+    // Ticket pictures only: a stop with none (a booking) is the booking sheet's.
     const pics = picsOf();
-    if (!pics.length && !hasFacts(stop)) {
+    if (!pics.length) {
       close(false);
       return;
     }
@@ -533,7 +554,7 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     const sh = el("div", "stub-h");
     const kind = el("div", "stub-k");
     const kk = el("span", "", "切符");
-    kk.append(el("i", "", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : k.kind ? "Ticket" : "Reservation"));
+    kk.append(el("i", "", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket"));
     kind.append(kk, el("span", "", /^\d{2}:\d{2}$/.test(stop.time || "") ? stop.time : ""));
     sh.append(kind, el("div", "stub-t", str(stop.title)));
     if (str(stop.detail)) sh.append(el("div", "stub-w", str(stop.detail)));
@@ -598,6 +619,29 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     return true;
   }
 
+  // One picture enlarged on its own (the booking sheet's pages): the zoom layer, nothing behind it.
+  async function openPage(id, from = null) {
+    const pic = (store.state.tickets || []).find((t) => t && t.id === id && !t.gone);
+    if (!pic) return false;
+    const blob = await keep.get(id);
+    if (!blob || (await sniff(blob)) !== pic.mime || (pic.mime !== "image/jpeg" && pic.mime !== "image/png")) return false;
+    close(false);
+    mode = "page";
+    stopId = id;
+    opener = from;
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    const box = el("div");
+    const img = el("img", "code");
+    img.alt = "Page " + pic.page;
+    img.src = url;
+    box.append(img);
+    host.hidden = false;
+    root.classList.add("stub-open");
+    zoomIn(box);
+    return true;
+  }
+
   function close(restoreFocus = true) {
     if (!isOpen()) return;
     host.hidden = true;
@@ -616,7 +660,9 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
 
   host.addEventListener("click", (ev) => {
     if (ev.target.closest(".zoom")) {
-      zoomOut();
+      // A page enlarged on its own: closing the zoom closes it all.
+      if (mode === "page") close();
+      else zoomOut();
       return;
     }
     if (ev.target.closest("[data-close]")) {
@@ -639,13 +685,15 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
   });
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || !isOpen() || ev.isComposing) return;
-    if (!zoomOut()) close();
+    // Taken here: a sheet under it (the booking sheet) is not closed by the same key.
+    ev.preventDefault();
+    if (mode === "page" || !zoomOut()) close();
   });
   const again = () => {
-    if (isOpen() && signature() !== sig) paint(true);
+    if (isOpen() && mode !== "page" && signature() !== sig) paint(true);
   };
   store.subscribe(again);
   keep.subscribe(again);
 
-  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), close, isOpen };
+  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPage, close, isOpen };
 }

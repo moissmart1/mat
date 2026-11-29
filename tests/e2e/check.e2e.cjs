@@ -126,7 +126,7 @@ cases.push({
       await until(() => other.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
       await thisPhone(other);
       assert.equal(await other.evaluate(() => ["ckLine", "check", "ckScrim", "ckRows"].map((id) => document.getElementById(id))).then((n) => n.every((x) => x === null)), true, "nothing of it in the page (" + (who || "shared link") + ")");
-      assert.equal(await other.evaluate(() => document.querySelectorAll(".ck-line, .ck").length), 0);
+      assert.equal(await other.evaluate(() => document.querySelectorAll(".ck-line, .ck:not(#bks)").length), 0);
       assert.equal(await other.evaluate(() => /Trip check|点検/.test(document.body.innerText)), false, "no word of it");
     }
   },
@@ -578,8 +578,17 @@ cases.push({
     await shot(ajen, "2-friend-line");
     await ajen.click("#rdyDone");
     await atRest(ajen, "#rdy", { open: false });
-    // The owner's own sheet says it the other way; the shared link says nothing.
-    const mo = await ctx.newPhone();
+  },
+});
+
+// The owner's and the shared link's notes, each a case of its own: three phones
+// opened one after another in one case could run past its 30 seconds when two
+// browsers share the machine (it timed out once, 2026-11-28, run 4 of the booking build).
+cases.push({
+  name: "the owner's This phone sheet says it the other way; the shared link's says nothing and has no roll call",
+  async run(ctx) {
+    const backend = await everyoneOpened();
+    const mo = ctx.page;
     await open(mo, { backend, own: "Mo", tab: "days" });
     await thisPhone(mo);
     await mo.evaluate(() => globalThis.__matTest.ready.open());

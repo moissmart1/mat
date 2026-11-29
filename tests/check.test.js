@@ -100,6 +100,9 @@ test("a fixed-time stop with no picture and no facts is missing a ticket; a refe
   assert.deepEqual(line.open, { type: "stop", id: "x1" });
   assert.deepEqual(ids(fixed({ tkRef: "R-77" })), []);
   assert.deepEqual(ids(fixed({}, { tickets: [T("p1", { stop: "x1" })] })), []);
+  // A booking alone (its pages, version 49) is not "no ticket" either.
+  assert.deepEqual(ids(fixed({}, { tickets: [T("b1", { stop: "x1", role: "booking" })] })), []);
+  assert.deepEqual(ids(fixed({}, { tickets: [T("b1", { stop: "x1", role: "booking", gone: true })] })), ["ticket:x1"], "a removed one is nothing");
   assert.deepEqual(ids(fixed({ fixed: false })), []);
   assert.equal(missing(fixed({ time: "" }), NOW)[0].title, "Stop x1");
 });

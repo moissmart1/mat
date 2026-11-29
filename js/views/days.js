@@ -16,7 +16,8 @@
 //   onStop(stopId): an open stop's Edit was tapped.
 // - tickets: { mark(stop, state), stayMark(stay, state), subscribe(fn) } (the
 //   券 box and Show ticket, and a stay's booking on its 宿泊 line,
-//   js/tickets.js), or null; onTicket(stopId, button): Show ticket was tapped.
+//   js/tickets.js), or null; onTicket(stopId, button): Show ticket was tapped;
+//   onBooking(stopId, button): an open stop's booking slip (.r-bk) was tapped.
 //   onDriver(stopId, button): an open stop's 行先 block (its Japanese for a
 //   taxi driver) was tapped.
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
@@ -84,12 +85,15 @@ const drawn = new WeakMap();
 // line, and without its distances (they move as the phone does).
 const LEAD = /(<b class="r-lv)(?: is-late)?(">)[^<]*(<\/b>)/;
 const DIST = /(<span class="dist">)[^<]*(<\/span>)/g;
-// And without its 券 line and the words on Show ticket's right (whose it is,
-// a picture reaching this phone, a person's picture changed: issue #83), so a
-// row keeps its node, and Show ticket the focus the stub hands back to it.
+// And without its 券 (or 予) line and the words on Show ticket's right (whose
+// it is, a picture reaching this phone, a person's picture changed: issue
+// #83) and on the booking slip's right (its pages reaching this phone), so a
+// row keeps its node, and Show ticket or the slip the focus handed back to it.
+// A slip or a key that comes or goes changes the rest: the row is redrawn.
 const MARK = /<div class="r-fx tk-mark[^"]*">[\s\S]*?<\/div>/;
 const TKI = /(<button class="r-tk"[^>]*>[\s\S]*?<i>)[^<]*(<\/i>)/;
-const withoutLead = (html) => html.replace(LEAD, "$1$2$3").replace(DIST, "$1$2").replace(MARK, "").replace(TKI, "$1$2");
+const BKI = /(<button class="r-bk"[^>]*>[\s\S]*?<i>)[^<]*(<\/i>)/;
+const withoutLead = (html) => html.replace(LEAD, "$1$2$3").replace(DIST, "$1$2").replace(MARK, "").replace(TKI, "$1$2").replace(BKI, "$1$2");
 
 // Puts the fresh rows into `rows` in order, keeping each old row that is
 // drawn the same. A row that differs only in its leave-by line's words (the
@@ -119,6 +123,9 @@ function patchRows(rows, fresh) {
       const ti = keep.querySelector(".r-tk i");
       const nti = r.querySelector(".r-tk i");
       if (ti && nti && ti.textContent !== nti.textContent) ti.textContent = nti.textContent;
+      const bi = keep.querySelector(".r-bk > i");
+      const nbi = r.querySelector(".r-bk > i");
+      if (bi && nbi && bi.textContent !== nbi.textContent) bi.textContent = nbi.textContent;
       const from = r.querySelectorAll(".dist");
       keep.querySelectorAll(".dist").forEach((d, i) => {
         if (from[i] && d.textContent !== from[i].textContent) d.textContent = from[i].textContent;
@@ -194,7 +201,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, ready = null, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onDriver = () => {} } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, ready = null, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {} } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -633,6 +640,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (show) {
       const r = show.closest(".r[data-id]");
       if (r) onTicket(r.dataset.id, show);
+      return;
+    }
+    const slip = ev.target.closest(".r-bk");
+    if (slip) {
+      const r = slip.closest(".r[data-id]");
+      if (r) onBooking(r.dataset.id, slip);
       return;
     }
     const edit = ev.target.closest(".r-edit");

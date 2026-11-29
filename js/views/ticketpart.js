@@ -6,6 +6,12 @@
 // three / M / A / T: one file is for all three, as many files as people are
 // theirs in trip order, one tap changes it) and, for a person, their seat;
 // then the four facts shown with the ticket.
+// A ticket or a booking (version 49, 1A): on a stop, each picked file and
+// each picture already on it has a second pill row, 切符 Ticket (the default)
+// or 予約 Booking. A picked file marked Booking has no For row and no seat
+// (a booking is for everyone) and is sent with role "booking"; a picture on
+// the stop is marked at once (store.setTicketRole, Undo on the bar), not on
+// Save. The heading reads 券 Ticket or booking. A stay shows none of this.
 //
 // mountTicketPart(box, store, keep, { on }) -> { fill(stop), read(), fieldsOf(stop),
 //   changed(), pending(), setBusy(on), upload(stopId), clear(), inputs() }
@@ -27,7 +33,7 @@
 // textContent; a thumbnail is an <img> from a blob: URL of bytes the phone
 // made itself (or checked, from the keep).
 
-import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate } from "../tickets.js";
+import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking } from "../tickets.js";
 import { newId } from "../time.js";
 import { fillSeal } from "../picture.js";
 
@@ -77,7 +83,8 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   box.classList.add("tkp");
   const head = el("div", "st-sec tkp-h");
   const count = el("i", "", "Optional");
-  head.append(el("b", "", "切符"), "Ticket", count);
+  if (onStay) head.append(el("b", "", "切符"), "Ticket", count);
+  else head.append(el("b", "", "券"), "Ticket or booking", count);
   const have = el("div", "tkp-have");
   const none = el("p", "st-none", W.none);
   const pick = el("label", "tkp-add");
@@ -112,7 +119,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
 
   let stop = null;
   let was = {};
-  let picks = []; // { key, name, size, mime, w, h, data, blob, url, who, seat, page, row, state }
+  let picks = []; // { key, name, size, mime, w, h, data, blob, url, who, seat, page, role, row, state }
   let urls = [];
   const haveUrls = new Map(); // a picture on the stop -> its thumbnail's address, made once
   let busy = false;
@@ -173,6 +180,8 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       x.disabled = busy || !!t.pending || store.state.online === false;
       x.setAttribute("aria-label", "Remove " + whoLabel(t));
       r.append(th, n, x);
+      // A ticket or a booking: marked at once (not on Save), never while saving or still being sent.
+      if (!onStay) r.append(roleRow("set", t.id, isBooking(t) ? "booking" : "", busy || !!t.pending));
       return r;
     });
     have.replaceChildren(...nodes);
@@ -202,6 +211,22 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     return fr;
   }
 
+  // 切符 Ticket or 予約 Booking: the For row's pills a second time. how: "pick"
+  // (a picked file, by its key) or "set" (a picture on the stop, by its id).
+  function roleRow(how, key, role, off) {
+    const fr = el("div", "file-for file-role");
+    fr.append("This is ");
+    for (const [v, jp, en] of [["", "切符", "Ticket"], ["booking", "予約", "Booking"]]) {
+      const b = el("button", role === v ? "is-on" : "", jp + " " + en);
+      b.type = "button";
+      b.dataset[how === "pick" ? "role" : "setrole"] = key + "|" + v;
+      b.setAttribute("aria-pressed", String(role === v));
+      b.disabled = off;
+      fr.append(b);
+    }
+    return fr;
+  }
+
   function drawPicked() {
     picked.replaceChildren(...picks.map((p) => {
       const r = el("div", "file");
@@ -216,8 +241,12 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       x.disabled = busy;
       x.setAttribute("aria-label", "Take off " + p.name);
       if (!p.url) p.url = url(p.blob);
-      r.append(thumb(null, p.url), n, x, forRow(p));
-      if (p.who) {
+      r.append(thumb(null, p.url), n, x);
+      // A booking is for everyone: no For row and no seat.
+      const booking = !onStay && p.role === "booking";
+      if (!booking) r.append(forRow(p));
+      if (!onStay) r.append(roleRow("pick", p.key, p.role || "", busy));
+      if (p.who && !booking) {
         const l = el("label", "st-f file-seat");
         const f = el("input");
         f.value = p.seat;
@@ -267,7 +296,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
                 if (failedPage) return;
                 try {
                   const pic = await shrinkCanvas(canvas);
-                  picks.push({ key: newId(), name: name + " · page " + (k + 1), who, seat: "", page: k + 1, ...pic });
+                  picks.push({ key: newId(), name: name + " · page " + (k + 1), who, seat: "", page: k + 1, role: "", ...pic });
                 } catch {
                   failedPage = true;
                 }
@@ -295,7 +324,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
         }
         try {
           const pic = await shrink(file);
-          picks.push({ key: newId(), name, who, seat: "", page: 1, ...pic });
+          picks.push({ key: newId(), name, who, seat: "", page: 1, role: "", ...pic });
         } catch (e) {
           cut = (e && e.message) || NOT_A_TICKET;
         }
@@ -318,6 +347,26 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     });
   });
   box.addEventListener("click", (ev) => {
+    const pr = ev.target.closest("[data-role]");
+    if (pr && !busy) {
+      const [key, role] = pr.dataset.role.split("|");
+      const p = picks.find((x) => x.key === key);
+      if (p) {
+        p.role = role;
+        drawPicked();
+      }
+      return;
+    }
+    const sr = ev.target.closest("[data-setrole]");
+    if (sr && !busy && !sr.disabled) {
+      const [id, role] = sr.dataset.setrole.split("|");
+      const t = liveOn(stop ? stop.id : "").find((x) => x.id === id);
+      if (t && (isBooking(t) ? "booking" : "") !== role) {
+        store.setTicketRole(id, role);
+        drawHave();
+      }
+      return;
+    }
     const f = ev.target.closest("[data-for]");
     if (f && !busy) {
       const [key, who] = f.dataset.for.split("|");
@@ -408,9 +457,14 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       // never answers must not hold up Save; the data travels with the add.
       // One that waits for signal is waited for after the loop (keptOrLate).
       const kept = keep.put(id, p.blob, { gen: at });
-      const sameWho = liveOn(stopId).filter((t) => (t.who || "") === p.who).length;
+      // A booking page (a stop's only): for everyone, no seat, numbered among the stop's booking pages.
+      const booking = !onStay && p.role === "booking";
+      const who = booking ? "" : p.who;
+      const sameWho = liveOn(stopId).filter((t) => (booking ? isBooking(t) : !isBooking(t) && (t.who || "") === who)).length;
       const where = onStay ? { stay: stopId } : { stop: stopId };
-      const token = store.addTicket({ id, ...where, who: p.who, seat: p.seat.trim(), page: Math.min(LIMITS.perStop, Math.max(p.page, sameWho + 1)), mime: p.mime, w: p.w, h: p.h, data: p.data }, { kept: kept.then((ok) => ok === true && keep.lasting) });
+      const pic = { id, ...where, who, seat: booking ? "" : p.seat.trim(), page: Math.min(LIMITS.perStop, Math.max(p.page, sameWho + 1)), mime: p.mime, w: p.w, h: p.h, data: p.data };
+      if (booking) pic.role = "booking";
+      const token = store.addTicket(pic, { kept: kept.then((ok) => ok === true && keep.lasting) });
       const res = await store.ticketOutcome(token);
       if (res && res.saved) {
         p.state = "saved";

@@ -37,6 +37,7 @@ import { readyAnswer } from "./ready.js";
 import { mountStub } from "./views/stub.js";
 import { mountStaySheet } from "./views/staysheet.js";
 import { mountCheck } from "./views/check.js";
+import { mountBookingSheet } from "./views/bookingsheet.js";
 import { tripNow, zoneOf, daySpan } from "./plan.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
@@ -455,9 +456,17 @@ function start() {
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
   const stub = mountStub(phone, store, keep, { clock: () => tripNow(store.state, clock.now()) });
+  // A booking (version 49, 1A): its slip on an open stop opens a sheet of the
+  // reservation pad; a page tapped there is enlarged alone by the stub.
+  // Mounted after the stub, so an enlarged page takes Escape first.
+  const bookingSheet = mountBookingSheet(phone, store, keep, {
+    beforeOpen: () => closeForDays(),
+    onPage: (id, box) => stub.openPage(id, box),
+  });
   const closeDaySheets = () => {
     driver.close(false);
     stub.close(false);
+    bookingSheet.close(false);
     stayCard.close(false);
     allDays.close(false);
     stopSheet.close(false);
@@ -866,16 +875,19 @@ function start() {
       stopSheet.edit(id);
     },
     // A stop being added or changed is being looked at: the rail stays put.
-    held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen(),
+    held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen() || bookingSheet.isOpen(),
     tickets: {
       mark: (stop, s) => tixMark(stop, s),
       stayMark: (stay, s) => (s.ticketsReady ? stayMark(stay, s.tickets, keep.have) : null),
       subscribe: (fn) => keep.subscribe(fn),
     },
+    // Show ticket: the stub, for a stop's ticket pictures only (it closes itself on a stop with none).
     onTicket: (id, button) => {
       closeForDays();
       stub.open(id, button);
     },
+    // The booking slip: the booking sheet (it closes the others itself).
+    onBooking: (id, button) => bookingSheet.open(id, button),
     onDriver: (id, button) => openStopDriver(id, button),
   });
   mountMoney(document.getElementById("vMoney"), store, {

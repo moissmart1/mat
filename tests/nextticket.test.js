@@ -31,7 +31,6 @@ test("the labels: whose in words, the Japanese apart", () => {
   assert.deepEqual(LABELS, {
     mine: { jp: "あなたの切符", en: "Your next ticket" },
     all: { jp: "全員", en: "Next ticket · all of us" },
-    ref: { jp: "番号のみ", en: "Next ticket · reference only" },
     none: { jp: "つぎの切符", en: "Next ticket" },
   });
 });
@@ -90,12 +89,13 @@ test("all of us: one code for everyone, with the stop's seat", () => {
   assert.equal(today.aria, "Show the ticket for all of us: Shibuya Sky, Leave by 13:30 · in 10 min, Car 7 · 10A–C");
 });
 
-test("reference only: the facts, no picture", () => {
-  const m = slotModel(sky({ tkRef: "TEST-0412", tkSeat: "Table 4" }, []), BEFORE, { have });
-  assert.equal(m.whose.kind, "ref");
-  assert.deepEqual(m.label, LABELS.ref);
-  assert.equal(m.line, "Sat Dec 12 · 14:00 · Table 4");
-  assert.equal(m.aria, "Show the booking reference: Shibuya Sky, Sat Dec 12 14:00, Table 4");
+test("a booking is never your next ticket: a number alone, or booking pages alone, leave the slot empty; beside a ticket it changes nothing", () => {
+  assert.equal(slotModel(sky({ tkRef: "TEST-0412", tkSeat: "Table 4" }, []), BEFORE, { have }), null, "a number alone");
+  assert.equal(slotModel(sky({}, [pic("b1", "sky", { role: "booking" }), pic("b2", "sky", { role: "booking", page: 2 })]), BEFORE, { have }), null, "booking pages alone");
+  const both = slotModel(sky({ tkRef: "TEST-3001" }, [...sky().tickets, pic("b1", "sky", { role: "booking", page: 2 })]), BEFORE, { have });
+  const plain = slotModel(sky({ tkRef: "TEST-3001" }), BEFORE, { have });
+  assert.deepEqual(both, plain);
+  assert.equal(both.whose.kind, "mine");
 });
 
 test("none for you yet: others have codes, you have none; shown on purpose", () => {
@@ -142,9 +142,9 @@ test("yours first: a stop where only others have codes is passed over for your n
   // The tea ceremony with no ticket at all: your own code on the next day, the same warning.
   const own = slotModel({ ...s, stops: s.stops.map((x) => (x.id === "tea" ? { ...x, tkSeat: "" } : x)), tickets: s.tickets.filter((t) => t.id !== "o") }, BEFORE, { have });
   assert.deepEqual([own.id, own.whose.kind, own.warn.text, own.line], ["nara", "mine", "No code for you at Shibuya Sky · Sat 12", "Yours · Sun Dec 13 · 10:08 · Car 5 · 3B"]);
-  // A reference after the skipped stop.
+  // A number alone after the skipped stop is a booking, not a ticket: your own code on the next day.
   const ref = slotModel({ ...s, tickets: s.tickets.filter((t) => t.id !== "o") }, BEFORE, { have });
-  assert.deepEqual([ref.id, ref.whose.kind, ref.line], ["tea", "ref", "Reference · Sat Dec 12 · 17:00 · Mat 2"]);
+  assert.deepEqual([ref.id, ref.whose.kind], ["nara", "mine"]);
   // None of yours at all: the next ticket, none for you yet, as before.
   const only = slotModel({ ...s, stops: s.stops.map((x) => ({ ...x, tkSeat: "" })), tickets: s.tickets.filter((t) => t.stop === "sky") }, BEFORE, { have });
   assert.deepEqual([only.id, only.whose.kind, only.warn], ["sky", "none", null]);
@@ -163,7 +163,7 @@ test("no title: Ticket", () => {
 test("the slot moves on: past the stop, the next ticket; all used, none; nothing at all, none", () => {
   const s = state({
     stops: [stop("sky", "2026-12-12", "14:00", { tkRef: "TEST-1" }), stop("tea", "2026-12-12", "17:00", { title: "Tea ceremony" }), stop("nara", "2026-12-13", "10:08", { title: "Limited express to Nara" })],
-    tickets: [pic("o", "tea"), pic("n", "nara", { who: "Ajen" })],
+    tickets: [pic("k", "sky"), pic("o", "tea"), pic("n", "nara", { who: "Ajen" })],
   });
   assert.equal(slotModel(s, NOON, { have }).id, "sky");
   assert.equal(slotModel(s, at("2026-12-12T14:31:00+09:00"), { have }).id, "tea");

@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, sameName, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -410,23 +410,24 @@ test("fetchMissing onFirst: called once, just before the first request; never by
 
 // ---------- what a stop's tickets look like ----------
 
-test("ticketKinds and ticketMark: per-person codes, one code, pages, reference only, or nothing", () => {
+test("ticketKinds and ticketMark: per-person codes, one code, pages, a booking, or nothing", () => {
   const people = ["Mo", "Ajen", "Trenton"];
   const has = () => true;
   const none = () => false;
   assert.equal(ticketMark({ id: "s" }, [], has), null, "no facts and no pictures: nothing");
-  assert.deepEqual(ticketMark({ id: "s", tkRef: "R1" }, [], has), { kind: "ref", label: "Reference", saved: true });
+  // A number alone is a booking (version 49: the old "ref" kind is gone from stops).
+  assert.deepEqual(ticketMark({ id: "s", tkRef: "R1" }, [], has), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "R1", name: "" } });
   const three = people.map((who, i) => T("p" + i, "s", { who }));
-  assert.deepEqual(ticketMark({ id: "s" }, three, has), { kind: "pp", label: "3 codes", saved: true });
-  assert.deepEqual(ticketMark({ id: "s" }, three, (id) => id !== "p1"), { kind: "pp", label: "3 codes", saved: false });
-  assert.deepEqual(ticketMark({ id: "s" }, [T("o", "s")], none), { kind: "one", label: "1 code", saved: false });
-  assert.deepEqual(ticketMark({ id: "s" }, [T("a", "s", { page: 1 }), T("b", "s", { page: 2 })], has), { kind: "pages", label: "2 pages", saved: true });
+  assert.deepEqual(ticketMark({ id: "s" }, three, has), { kind: "pp", label: "3 codes", saved: true, bk: null });
+  assert.deepEqual(ticketMark({ id: "s" }, three, (id) => id !== "p1"), { kind: "pp", label: "3 codes", saved: false, bk: null });
+  assert.deepEqual(ticketMark({ id: "s" }, [T("o", "s")], none), { kind: "one", label: "1 code", saved: false, bk: null });
+  assert.deepEqual(ticketMark({ id: "s" }, [T("a", "s", { page: 1 }), T("b", "s", { page: 2 })], has), { kind: "pages", label: "2 pages", saved: true, bk: null });
   assert.equal(ticketKinds([T("a", "s", { gone: true })]).kind, null);
   // Only this stop's, and never a removed one.
   assert.equal(ticketMark({ id: "s" }, [T("x", "other")], has), null);
 });
 
-test("whoseOf: mine (my first picture's seat by page, else the stop's, else none), all, none, ref; holders in trip order", () => {
+test("whoseOf: mine (my first picture's seat by page, else the stop's, else none), all, none; holders in trip order", () => {
   const people = ["Mo", "Ajen", "Trenton"];
   const stop = { id: "s", tkSeat: "Car 7 · 10A–C" };
   // Per-person, one mine: my first page's seat.
@@ -446,8 +447,8 @@ test("whoseOf: mine (my first picture's seat by page, else the stop's, else none
   // One code, or pages: all of us.
   assert.deepEqual(whoseOf(stop, [T("o", "s")], "Ajen", people), { kind: "all", seat: "Car 7 · 10A–C", holders: [], count: 0 });
   assert.equal(whoseOf(stop, [T("p1", "s", { page: 1 }), T("p2", "s", { page: 2 })], "Ajen", people).kind, "all");
-  // Facts only: ref; nothing at all: null.
-  assert.deepEqual(whoseOf({ id: "s", tkRef: "TEST-1", tkSeat: "Table 4" }, [], "Ajen", people), { kind: "ref", seat: "Table 4", holders: [], count: 0 });
+  // Facts only (a booking): nothing is whose; nothing at all: null.
+  assert.equal(whoseOf({ id: "s", tkRef: "TEST-1", tkSeat: "Table 4" }, [], "Ajen", people), null);
   assert.equal(whoseOf({ id: "s" }, [], "Ajen", people), null);
   assert.equal(whoseOf(null, pp, "Ajen", people), null);
   // Only this stop's live pictures count.
@@ -464,6 +465,58 @@ test("whoseOf: mine (my first picture's seat by page, else the stop's, else none
   assert.deepEqual(whoseOf(stop, [T("a", "s", { who: "Ajen" }), T("b", "s", { who: "AJEN", page: 2 })], "Mo", people).holders, ["Ajen"]);
   // A holder not among the people stands after them, by name.
   assert.deepEqual(whoseOf(stop, [T("z", "s", { who: "Zed" }), T("b", "s", { who: "Bea" }), T("t", "s", { who: "Trenton" })], "Mo", people).holders, ["Trenton", "Bea", "Zed"]);
+});
+
+// ---------- a ticket or a booking (version 49, 1A) ----------
+
+test("isBooking: only a stop's picture marked booking; a stay's never", () => {
+  assert.equal(isBooking(T("a", "s", { role: "booking" })), true);
+  assert.equal(isBooking(T("a", "s")), false);
+  assert.equal(isBooking(T("a", "s", { role: "" })), false);
+  assert.equal(isBooking({ id: "a", stay: "y", role: "booking" }), false);
+  assert.equal(isBooking(null), false);
+});
+
+test("ticketKinds counts only tickets: booking pages are not codes", () => {
+  const list = [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 }), T("t", "s", { who: "Mo" })];
+  assert.deepEqual([ticketKinds(list).kind, ticketKinds(list).label, ticketKinds(list).list.map((t) => t.id)], ["pp", "1 code", ["t"]]);
+  assert.equal(ticketKinds([T("b1", "s", { role: "booking" })]).kind, null);
+});
+
+test("bookingOf: pictures only, facts only, ticket and booking, ticket and facts (none), nothing (none)", () => {
+  const has = () => true;
+  const pages = [T("b2", "s", { role: "booking", page: 2 }), T("b1", "s", { role: "booking", page: 1 })];
+  assert.deepEqual(bookingOf({ id: "s" }, pages, has), { n: 2, saved: true, ref: "", name: "" });
+  assert.deepEqual(bookingOf({ id: "s" }, pages, (id) => id !== "b2"), { n: 2, saved: false, ref: "", name: "" });
+  assert.deepEqual(bookingOf({ id: "s", tkRef: " TEST-1230 ", tkName: "SAM " }, [], has), { n: 0, saved: true, ref: "TEST-1230", name: "SAM" });
+  assert.deepEqual(bookingOf({ id: "s", tkRef: "TEST-3001" }, [T("t", "s"), T("b", "s", { role: "booking", page: 2 })], has), { n: 1, saved: true, ref: "TEST-3001", name: "" });
+  assert.equal(bookingOf({ id: "s", tkRef: "TEST-3001" }, [T("t", "s")], has), null, "a ticket with facts: the facts are on the stub");
+  assert.equal(bookingOf({ id: "s" }, [], has), null);
+  assert.equal(bookingOf({ id: "s" }, [T("t", "s")], has), null);
+  // Only this stop's live pages.
+  assert.equal(bookingOf({ id: "s" }, [T("b", "other", { role: "booking" }), T("g", "s", { role: "booking", gone: true })], has), null);
+  assert.equal(bookingOf(null, pages, has), null);
+});
+
+test("ticketMark: a booking alone is kind bk (with and without pages, saved or not); with a ticket it rides along", () => {
+  const has = () => true;
+  const none = () => false;
+  assert.deepEqual(ticketMark({ id: "s" }, [T("b1", "s", { role: "booking" })], has), { kind: "bk", label: "1 page", saved: true, bk: { n: 1, saved: true, ref: "", name: "" } });
+  assert.deepEqual(ticketMark({ id: "s", tkRef: "R" }, [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 })], none), { kind: "bk", label: "2 pages", saved: false, bk: { n: 2, saved: false, ref: "R", name: "" } });
+  assert.deepEqual(ticketMark({ id: "s", tkRef: "TEST6K" }, [], none), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "TEST6K", name: "" } });
+  const both = ticketMark({ id: "s", tkRef: "TEST-3001" }, [T("t", "s", { who: "Mo" }), T("b", "s", { role: "booking", page: 2 })], (id) => id === "t");
+  assert.deepEqual(both, { kind: "pp", label: "1 code", saved: true, bk: { n: 1, saved: false, ref: "TEST-3001", name: "" } }, "the ticket's saved is its own pictures'");
+});
+
+test("whoseOf: a booking beside per-person codes changes nothing; a booking alone or facts alone is nobody's", () => {
+  const people = ["Mo", "Ajen", "Trenton"];
+  const pp = [T("m", "s", { who: "Mo" }), T("a", "s", { who: "Ajen" })];
+  const plain = whoseOf({ id: "s" }, pp, "Ajen", people);
+  assert.deepEqual(whoseOf({ id: "s" }, [...pp, T("b", "s", { role: "booking", page: 2 })], "Ajen", people), plain);
+  // A booking page for everyone is not "a code for all of us".
+  assert.equal(whoseOf({ id: "s" }, [T("m", "s", { who: "Mo" }), T("b", "s", { role: "booking" })], "Ajen", people).kind, "none");
+  assert.equal(whoseOf({ id: "s" }, [T("b", "s", { role: "booking" })], "Ajen", people), null);
+  assert.equal(whoseOf({ id: "s", tkRef: "R" }, [], "Ajen", people), null);
 });
 
 // ---------- the store ----------
@@ -750,6 +803,63 @@ test("store: removeTicket goes at once with Undo on the bar; Undo brings it back
   await p.store.idle();
   assert.equal(p.fake.tables.Tickets[0].gone, "");
   assert.notEqual(p.store.state.tickets.find((x) => x.id === id).gone, true);
+});
+
+test("store: a picture added as a booking page is sent so, and survives the queue and a reload; a stay's is never marked", async () => {
+  const kept = new Map();
+  const p = phone({ ticketData: async (id) => kept.get(id) || null });
+  await p.store.boot();
+  p.net.offline = true;
+  await p.store.checkRev();
+  const token = p.store.addTicket(picture({ role: "booking" }));
+  const id = p.store.state.tickets[0].id;
+  kept.set(id, pngData);
+  assert.equal(p.store.state.tickets[0].role, "booking", "shown at once as a booking");
+  assert.equal((await p.store.ticketOutcome(token)).reason, "queued");
+  assert.equal(JSON.parse(p.storage.getItem("mat.queue"))[0].ticket.role, "booking", "the queue keeps the kind");
+  const again = phone({ fake: p.fake, storage: p.storage, ticketData: async (i) => kept.get(i) || null });
+  await again.store.boot();
+  assert.equal(again.store.state.tickets.find((t) => t.id === id).role, "booking", "after a reload, before it is sent");
+  await again.store.idle();
+  assert.equal(again.fake.tables.Tickets[0].role, "booking");
+  assert.equal(again.store.state.tickets.find((t) => t.id === id).role, "booking");
+  // On a stay: no role sent.
+  const sent = again.net.sent.length;
+  await again.store.ticketOutcome(again.store.addTicket(picture({ stop: "", stay: "planstay0001", role: "booking" })));
+  const add = again.net.sent.slice(sent).find((b) => b.action === "addTicket");
+  assert.equal("role" in add.args.ticket, false);
+});
+
+test("store: setTicketRole is shown at once, sent as an edit with its line on the bar, and Undo puts it back", async () => {
+  const p = phone();
+  await p.store.boot();
+  const t = await p.store.ticketOutcome(p.store.addTicket(picture()));
+  await p.store.idle();
+  const id = t.item.id;
+  const token = p.store.setTicketRole(id, "booking");
+  assert.equal(p.store.state.tickets.find((x) => x.id === id).role, "booking", "optimistic");
+  assert.equal(p.store.state.lastChange.kind, "ticket");
+  assert.equal(p.store.state.lastChange.action, "edit");
+  assert.equal(changeText(p.store.state.lastChange), "Made a booking.");
+  await p.store.idle();
+  assert.deepEqual(p.net.sent.filter((b) => b.action === "setTicketRole").map((b) => b.args), [{ id, role: "booking" }]);
+  assert.equal(p.fake.tables.Tickets[0].role, "booking");
+  assert.equal(p.store.state.tickets.find((x) => x.id === id).role, "booking");
+  await p.store.undo(token);
+  await p.store.idle();
+  assert.equal(p.fake.tables.Tickets[0].role, "");
+  assert.notEqual(p.store.state.tickets.find((x) => x.id === id).role, "booking");
+  assert.equal(p.fake.tables.Tickets[0].gone, "", "undo leaves it on the stop");
+  // Back to a ticket, and with no signal it is rolled back like any edit.
+  await p.store.idle();
+  p.store.setTicketRole(id, "");
+  await p.store.idle();
+  assert.equal(changeText({ kind: "ticket", action: "edit", item: { role: "" } }), "Made a ticket.");
+  p.net.offline = true;
+  p.store.setTicketRole(id, "booking");
+  await p.store.idle();
+  assert.notEqual(p.store.state.tickets.find((x) => x.id === id).role, "booking", "not saved: shown as it was");
+  assert.equal(p.fake.tables.Tickets[0].role, "");
 });
 
 test("store: fetchTicket asks the backend for one picture's data", async () => {

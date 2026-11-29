@@ -15,7 +15,7 @@ const D12 = "2026-12-12";
 const SKY = "planstop1203"; // 14:00, the next stop: three per-person codes
 const MEIJI = "planstop1201"; // 09:00: one code for all three
 const LUNCH = "planstop1202"; // 12:30: a PDF's two pages
-const DINNER = "planstop1204"; // 19:00: reference only
+const DINNER = "planstop1204"; // 19:00: a number alone: a booking (version 49), its slip, never a stub
 const NOON12 = Date.parse("2026-12-12T13:20:00+09:00");
 const KEY = "test-key";
 const JPEG = require("../fixtures/picture.json").jpeg;
@@ -242,19 +242,23 @@ for (const size of SIZES) {
   });
 
   cases.push({
-    name: size.tag + ": reference only, no picture",
+    name: size.tag + ": a number alone, no picture: a booking; its slip opens the booking sheet, not the stub",
     ...base,
     async run({ page }) {
       const backend = await ticketed();
       await ready(page, { backend });
-      await expectText(page, row(DINNER) + " .tk-mark", "券 Reference only, no file");
-      await showTicket(page, DINNER);
-      await expectText(page, "#tix .ref-big", "予約番号 Reference0412MO の名前で、19:00に予約しています。We have a booking for 3 at 19:00 under MO.");
-      await expectText(page, "#tix .kept", "文字Text only, always on this phone.");
-      assert.equal(await page.evaluate(() => document.querySelectorAll("#tix .stub-code").length), 0);
+      await expectText(page, row(DINNER) + " .tk-mark", "予 Booking · 0412");
+      await openRow(page, DINNER);
+      assert.equal(await page.evaluate((s) => document.querySelectorAll(s + " .r-tk").length, row(DINNER)), 0, "no Show ticket");
+      await page.dispatchEvent(row(DINNER) + " .r-bk", "click");
+      await atRest(page, "#bks", { message: "the booking sheet opens" });
+      assert.equal(await page.evaluate(() => document.getElementById("tix").hidden), true, "no stub");
+      await expectText(page, "#bks .bks-say", "MO の名前で、19:00に予約しています。We have a booking for 3 at 19:00 under MO.");
+      await expectText(page, "#bks .bks-kept", "文字Text only, always on this phone.");
       await noSideways(page);
-      await shot(page, "stub-ref-" + size.tag);
-      await closeStub(page);
+      await shot(page, "booking-ref-" + size.tag);
+      await page.click("#bksDone");
+      await atRest(page, "#bks", { open: false });
     },
   });
 

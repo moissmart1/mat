@@ -24,6 +24,16 @@ const FLIGHT2 = "dec9stop0903";
 const D1 = '#rail .pg[data-date="2026-12-09"]';
 const D2 = '#rail .pg[data-date="2026-12-10"]';
 const row = (id) => '.r[data-id="' + id + '"]';
+// The eve's train and the two flights with a ticket picture each: a seat alone is a booking, not a ticket (version 49).
+async function ticketedTwelve(nowMs) {
+  const { png } = require("./pictures.cjs");
+  const backend = makeBackend(TWELVE, { now: nowMs });
+  for (const [i, stop] of [TRAIN, FLIGHT1, FLIGHT2].entries()) {
+    const r = await backend.fake({ key: "test-key", actor: "Mo", action: "addTicket", args: { ticket: { id: "d9tkt" + String(i).padStart(5, "0"), stop, who: "", seat: "", page: 1, mime: "image/png", w: 120, h: 120, data: png(120, 120, 90 + i) } } });
+    assert.equal(r.ok, true, r.message);
+  }
+  return backend;
+}
 
 // Location already turned off (mat.where), so the one-time ask is not on the ticket, as in the mock-up.
 async function ready(page, nowMs, opts = {}) {
@@ -134,7 +144,7 @@ const cases = [
     name: "Dec 9 11:45 Eastern: still Day 1, the 12:20 flight next in 35 min, the clocks 11:45 and 01:45 木; the first pass Used, the second in the window",
     timezoneId: ET,
     async run({ page }) {
-      await ready(page, et("2026-12-09T11:45"));
+      await ready(page, et("2026-12-09T11:45"), { backend: await ticketedTwelve(et("2026-12-09T11:45")) });
       await expectText(page, "#dayCount", /^Day 1 of 12 ?today$/);
       await until(async () => (await inView(page)) === "2026-12-09", "Day 1 is in view");
       await until(async () => (await board(page)) !== null, "the board is up");
@@ -189,7 +199,7 @@ const cases = [
     name: "Dec 8 17:00 Eastern (the eve): Day 1's ticket, 1 day to go; the Tickets key with the train in the window",
     timezoneId: ET,
     async run({ page }) {
-      await ready(page, et("2026-12-08T17:00"));
+      await ready(page, et("2026-12-08T17:00"), { backend: await ticketedTwelve(et("2026-12-08T17:00")) });
       await expectText(page, "#dayCount", /^Day 1 of 12 ?tomorrow$/);
       await until(async () => (await inView(page)) === "2026-12-09", "Day 1 is in view");
       assert.equal(await text(page, D1 + " .tk-date > span:last-child"), "あと1日Valid tomorrow");
@@ -201,8 +211,10 @@ const cases = [
       assert.equal(await has(page, row(TRAIN), "is-open"), true, "the eve's next stop is open");
       assert.equal(await has(page, row(INN), "is-done"), false);
       assert.equal(await has(page, row(SHUTTLE), "is-next"), false, "Day 1's rows wait for Day 1");
-      // No departure board that evening (nothing to book in this trip).
-      assert.equal(await board(page), null);
+      // No departure board that evening (nothing to book in this trip), once the
+      // three ticket pictures are on this phone (the day before, the board's face says it while they come).
+      await until(() => page.evaluate(() => document.querySelector("#vDays .rdy").dataset.kind === "ready"), "the pictures are on this phone");
+      await until(async () => (await board(page)) === null, "no board");
       const k = await keys(page);
       assert.ok(k.includes("tickets") && !k.includes("before"), "the Tickets key takes Before's place: " + k.join(","));
       await shot(page, "eve-1700.png", { top: true });

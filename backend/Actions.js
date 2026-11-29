@@ -261,6 +261,7 @@ function dispatch_(body, holder, pre) {
     case "pressStamp": write = pressStamp_; break;
     case "addTicket": write = addTicket_; break;
     case "removeTicket": write = removeTicket_; break;
+    case "setTicketRole": write = setTicketRole_; break;
     case "syncPayments": write = null; break;
     case "syncTodos": write = null; break;
     default: return err_("bad_input", MSG_.badAction);
@@ -2433,6 +2434,11 @@ function addTicket_(args, ctx) {
   };
   if (t.from !== "") row.planner_id = t.from;
   if (t.stay !== "") row.stay = t.stay;
+  // A booking page: the Sheet needs the role column first; a ticket (the default) is added as before.
+  if (t.role !== "") {
+    if (!hasColumn_("Tickets", "role")) return err_("needs_migrate", MSG_.needsMigrate);
+    row.role = t.role;
+  }
   var saved = ticketFromRow(appendObj_("Tickets", row, true));
   var after = ticketSnap_(saved, placeTitle);
   var log = appendLog_(ctx, "add", "ticket", t.id, summarize("add", "ticket", null, after), null, after);
@@ -2566,8 +2572,42 @@ function removeTicket_(args, ctx) {
   return ok_({ ticket: saved, logId: log.id }, bumpRev_());
 }
 
+// setTicketRole { id, role } -> { ticket, logId }: a picture on a stop marked
+// a booking page ("booking") or a ticket (""). Never through Claude, never on
+// a stay's picture (that is its booking already). The same role again changes
+// nothing (logId null, no rev bump). Logged as an edit, undoable.
+function setTicketRole_(args, ctx) {
+  if (ctx.via === "claude") return err_("bad_input", MSG_.claudeTicket);
+  if (!ticketsReady_() || !hasColumn_("Tickets", "role")) return err_("needs_migrate", MSG_.needsMigrate);
+  var id = idArg_(args);
+  if (!id) return err_("bad_input", MSG_.badId);
+  var role = ticketRole_(args.role);
+  if (role === null) return err_("bad_input", TICKET_ROLE_BAD_);
+  var row = findRow_("Tickets", id);
+  if (!row) return err_("not_found", MSG_.noTicket);
+  var cur = ticketFromRow(row);
+  if (cur.gone) return err_("not_found", MSG_.noTicket);
+  if (cur.stay) return err_("bad_input", "A stay’s pictures are its booking already.");
+  if ((cur.role || "") === role) return ok_({ ticket: cur, logId: null }, rev_());
+  var saved = ticketFromRow(updateById_("Tickets", id, { role: role }));
+  var title = ticketPlaceTitle_(cur);
+  var before = ticketSnap_(cur, title);
+  var after = ticketSnap_(saved, title);
+  var log = appendLog_(ctx, "edit", "ticket", id, summarize("edit", "ticket", before, after), before, after);
+  return ok_({ ticket: saved, logId: log.id }, bumpRev_());
+}
+
+// Whether a logged change to a picture was a change of its kind (setTicketRole,
+// or an undo of one): it is put back by kind, and whether it is removed is left alone.
+function roleChange_(entry) {
+  if (entry.action === "edit") return true;
+  var b = entry.before, a = entry.after;
+  return entry.action === "undo" && !!b && !!a && (b.gone === true) === (a.gone === true) && (b.role || "") !== (a.role || "");
+}
+
 // Undoing an add or a remove (or an undo) puts the picture where the entry
 // found it: removed, or back. Coming back, it still has to fit on its stop (or stay).
+// Undoing a change of kind (or an undo of one) puts the kind back.
 function undoTicket_(entry, rows, ctx) {
   if (ctx.via === "claude") return err_("bad_input", MSG_.claudeTicket);
   if (entry.undoneBy !== null) return err_("stale", MSG_.undone);
@@ -2577,6 +2617,17 @@ function undoTicket_(entry, rows, ctx) {
   var row = findRow_("Tickets", entry.ref);
   if (!row) return err_("not_found", MSG_.noTicket);
   var cur = ticketFromRow(row);
+  if (roleChange_(entry)) {
+    if (!hasColumn_("Tickets", "role")) return err_("needs_migrate", MSG_.needsMigrate);
+    if (cur.gone) return err_("not_found", MSG_.noTicket);
+    var back = ticketFromRow(updateById_("Tickets", entry.ref, { role: (entry.before && entry.before.role) || "" }));
+    var rtitle = ticketPlaceTitle_(cur) || cellText_(entry.after.stopTitle);
+    var rlog = appendLog_(ctx, "undo", "ticket", entry.ref, "undid: " + entry.summary, ticketSnap_(cur, rtitle), ticketSnap_(back, rtitle), entry.id);
+    updateById_("Log", entry.id, { undone_by: rlog.id });
+    var rshown = logShape_(rlog);
+    rshown.canUndo = true;
+    return ok_({ entry: rshown, logId: rlog.id, ticket: back }, bumpRev_());
+  }
   var gone = entry.before ? entry.before.gone === true : true;
   if (!gone && cur.gone) {
     var others = liveTickets_();

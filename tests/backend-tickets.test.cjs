@@ -309,7 +309,7 @@ test("an un-migrated Sheet: load has no tickets, the stop has empty facts, and t
   const m = await call("migrate");
   assert.deepEqual(m.data.added.filter((a) => /^Stops\.tk_|^Tickets\.|^TicketData\./.test(a)), [
     "Stops.tk_ref", "Stops.tk_name", "Stops.tk_people", "Stops.tk_seat",
-    "Tickets.id", "Tickets.stop", "Tickets.who", "Tickets.seat", "Tickets.page", "Tickets.mime", "Tickets.w", "Tickets.h", "Tickets.size", "Tickets.chunks", "Tickets.by", "Tickets.at", "Tickets.gone", "Tickets.planner_id", "Tickets.stay",
+    "Tickets.id", "Tickets.stop", "Tickets.who", "Tickets.seat", "Tickets.page", "Tickets.mime", "Tickets.w", "Tickets.h", "Tickets.size", "Tickets.chunks", "Tickets.by", "Tickets.at", "Tickets.gone", "Tickets.planner_id", "Tickets.stay", "Tickets.role",
     "TicketData.ticket", "TicketData.n", "TicketData.data",
   ]);
   assert.deepEqual((await call("migrate")).data.added, []);
@@ -642,4 +642,145 @@ test("from the list (auto-add) on a stay: the tie is kept and a second of the sa
   assert.equal(first.data.ticket.stay, STAY);
   const twice = await owner({ from: "T014:abc" });
   assert.equal(twice.message, "That ticket from the list is already on this stop.");
+});
+
+// ---------- a picture is a ticket or a booking (version 49, 1A) ----------
+
+test("validateTicket: role is a ticket (\"\", undefined, null) or a booking; anything else is refused; a stay's picture is never marked", () => {
+  const ok = (over) => P.validateTicket({ ...pic(), ...over }, ["Mo"]);
+  assert.equal(ok({}).value.role, "");
+  assert.equal(ok({ role: undefined }).value.role, "");
+  assert.equal(ok({ role: null }).value.role, "");
+  assert.equal(ok({ role: "" }).value.role, "");
+  assert.equal(ok({ role: "booking" }).value.role, "booking");
+  for (const bad of ["ticket", "Booking", " booking", 1, true, {}, []]) {
+    const r = ok({ role: bad });
+    assert.equal(r.ok, false, JSON.stringify(bad));
+    assert.equal(r.message, "That picture’s kind didn’t come through properly.");
+  }
+  assert.equal(ok({ stop: undefined, stay: STAY, role: "booking" }).value.role, "", "a stay's picture is its booking already");
+});
+
+test("addTicket stores a booking and load carries it; a plain picture reads as before", async () => {
+  const call = trip();
+  const b = await add(call, { role: "booking" });
+  assert.equal(b.ok, true, b.message);
+  assert.equal(b.data.ticket.role, "booking");
+  const row = call.fake.tables.Tickets.find((r) => r.id === b.data.ticket.id);
+  assert.equal(row.role, "booking");
+  const t = await add(call, { page: 2 });
+  assert.equal("role" in t.data.ticket, false, "a ticket has no role field");
+  assert.equal(call.fake.tables.Tickets.find((r) => r.id === t.data.ticket.id).role, "");
+  const load = (await call("load")).data;
+  assert.deepEqual(load.tickets.map((x) => x.role || ""), ["booking", ""]);
+  // On a stay the role is dropped.
+  const st = await addStay(call, { role: "booking" });
+  assert.equal(st.ok, true, st.message);
+  assert.equal("role" in st.data.ticket, false);
+  // A bad role is refused and nothing is written.
+  const rows = call.fake.tables.Tickets.length;
+  assert.equal((await add(call, { role: "receipt" })).error, "bad_input");
+  assert.equal(call.fake.tables.Tickets.length, rows);
+});
+
+test("before migrate adds the role column: a booking add says needs_migrate, a plain add still works, setTicketRole says migrate", async () => {
+  const call = trip({ missingColumns: ["Tickets.role"] });
+  const b = await add(call, { role: "booking" });
+  assert.equal(b.error, "needs_migrate");
+  assert.equal(call.fake.tables.Tickets.length, 0, "nothing written");
+  const t = await add(call);
+  assert.equal(t.ok, true, t.message);
+  assert.equal((await call("setTicketRole", { id: t.data.ticket.id, role: "booking" })).error, "needs_migrate");
+  const m = await call("migrate");
+  assert.deepEqual(m.data.added, ["Tickets.role"]);
+  assert.equal((await add(call, { role: "booking" })).ok, true);
+});
+
+test("setTicketRole: marks a booking and back, logs an edit with its sentence, bumps rev; the same role again changes nothing", async () => {
+  const call = trip();
+  const t = (await add(call, { stop: LUNCH, page: 1 })).data.ticket;
+  const rev = (await call("rev")).rev;
+  const r = await call("setTicketRole", { id: t.id, role: "booking" }, "Ajen");
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.data.ticket.role, "booking");
+  assert.equal(typeof r.data.logId, "number");
+  assert.notEqual(r.rev, rev, "rev bumped");
+  assert.equal(call.fake.tables.Tickets[0].role, "booking");
+  let h = (await call("history")).data.entries;
+  assert.equal(h[0].who + " " + h[0].summary, "Ajen made a booking: page 1, Lunch in Harajuku");
+  assert.equal(h[0].action, "edit");
+  const line = ticketLines(call).at(-1);
+  assert.equal(JSON.parse(line.before).role, undefined);
+  assert.equal(JSON.parse(line.after).role, "booking");
+  // Again: nothing written, no line, rev unchanged.
+  const lines = ticketLines(call).length;
+  const same = await call("setTicketRole", { id: t.id, role: "booking" });
+  assert.equal(same.ok, true);
+  assert.equal(same.data.logId, null);
+  assert.equal(same.rev, r.rev);
+  assert.equal(ticketLines(call).length, lines);
+  // Back to a ticket.
+  const back = await call("setTicketRole", { id: t.id, role: "" });
+  assert.equal(back.ok, true);
+  assert.equal("role" in back.data.ticket, false);
+  h = (await call("history")).data.entries;
+  assert.equal(h[0].summary, "made a ticket: page 1, Lunch in Harajuku");
+  assert.equal((await call("load")).data.tickets[0].role, undefined);
+});
+
+test("setTicketRole refuses: a bad role, a removed or unknown picture, a stay's picture, the connector", async () => {
+  const call = trip();
+  const t = (await add(call)).data.ticket;
+  assert.equal((await call("setTicketRole", { id: t.id, role: "ticket" })).error, "bad_input");
+  assert.equal((await call("setTicketRole", { id: "nosuchticket", role: "booking" })).error, "not_found");
+  const st = (await addStay(call)).data.ticket;
+  const onStay = await call("setTicketRole", { id: st.id, role: "booking" });
+  assert.equal(onStay.error, "bad_input");
+  assert.equal(call.fake.tables.Tickets.find((r) => r.id === st.id).role, "");
+  assert.equal((await call.fake.claude("setTicketRole", { id: t.id, role: "booking" })).ok, false);
+  assert.equal(call.fake.tables.Tickets.find((r) => r.id === t.id).role, "");
+  await call("removeTicket", { id: t.id });
+  const gone = await call("setTicketRole", { id: t.id, role: "booking" });
+  assert.equal(gone.error, "not_found");
+  assert.equal(gone.message, "That ticket picture isn’t there any more.");
+});
+
+test("undo of a role change puts the kind back and leaves the picture where it was; undoing that undo marks it again", async () => {
+  const call = trip();
+  const t = (await add(call, { stop: LUNCH })).data.ticket;
+  await call("setTicketRole", { id: t.id, role: "booking" });
+  let h = (await call("history")).data.entries;
+  const u = await call("undo", { logId: h[0].id });
+  assert.equal(u.ok, true, u.message);
+  assert.equal("role" in u.data.ticket, false);
+  assert.equal(u.data.ticket.gone, undefined, "not removed");
+  assert.equal(call.fake.tables.Tickets[0].role, "");
+  assert.equal(call.fake.tables.Tickets[0].gone, "");
+  h = (await call("history")).data.entries;
+  assert.equal(h[0].summary, "undid: made a booking: page 1, Lunch in Harajuku");
+  const redo = await call("undo", { logId: h[0].id });
+  assert.equal(redo.ok, true, redo.message);
+  assert.equal(redo.data.ticket.role, "booking");
+  assert.equal(call.fake.tables.Tickets[0].gone, "");
+  // Undo of an add and of a remove: as before, the kind untouched.
+  const t2 = (await add(call, { stop: LUNCH, page: 2, role: "booking" })).data.ticket;
+  await call("removeTicket", { id: t2.id });
+  h = (await call("history")).data.entries;
+  const back = await call("undo", { logId: h[0].id });
+  assert.equal(back.ok, true, back.message);
+  assert.equal(back.data.ticket.role, "booking");
+  assert.equal(back.data.ticket.gone, undefined);
+  const t3 = (await add(call, { stop: LUNCH, page: 3, role: "booking" })).data.ticket;
+  h = (await call("history")).data.entries;
+  const unadd = await call("undo", { logId: h[0].id });
+  assert.equal(unadd.ok, true);
+  assert.equal(unadd.data.ticket.gone, true);
+  assert.equal(unadd.data.ticket.role, "booking");
+  void t3;
+});
+
+test("a booking page counts toward a stop's eight pictures as a ticket does", async () => {
+  const call = trip();
+  for (let i = 1; i <= 8; i++) assert.equal((await add(call, { page: i, role: i % 2 ? "booking" : "" })).ok, true);
+  assert.equal((await add(call, { page: 8, role: "booking" })).error, "bad_input");
 });

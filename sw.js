@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "dd2456e7b9";
+const SW_VERSION = "0486b8f581";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -103,6 +103,7 @@ const SHELL = [
   "js/views/staysheet.js",
   "js/views/stopsheet.js",
   "js/views/stub.js",
+  "js/views/bookingsheet.js",
   "js/views/tap.js",
   "js/views/ticketpart.js",
   "js/views/ticket.js",

@@ -145,6 +145,8 @@ export function changeText(c) {
   if (c.kind === "ticket") {
     if (c.action === "add") return "Added a ticket picture.";
     if (c.action === "remove") return "Removed a ticket picture.";
+    // Marked a booking page or a ticket (setTicketRole).
+    if (c.action === "edit") return item.role === "booking" ? "Made a booking." : "Made a ticket.";
     return "Undone.";
   }
   if (c.kind === "todo") {

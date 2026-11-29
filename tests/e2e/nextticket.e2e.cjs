@@ -16,7 +16,7 @@ const KEY = "test-key";
 const MEIJI = "planstop1201"; // 09:00: Ajen's own code only, which this phone cannot fetch (needs signal once)
 const LUNCH = "planstop1202"; // 12:30: a PDF's two pages (all of us)
 const SKY = "planstop1203"; // 14:00, 30 min to get there: three per-person codes
-const DINNER = "planstop1204"; // 19:00: reference only
+const DINNER = "planstop1204"; // 19:00: a number alone: a booking, never a ticket (version 49)
 const GLOVES = "planstop1205"; // no time: one code for all, which this phone cannot fetch
 const TEA = "planstop1206"; // 17:00: one code for all of us
 const EXPRESS = "planstop1301"; // Sun Dec 13, 10:08: three per-person codes
@@ -345,17 +345,15 @@ cases.push({
     await until(async () => (await slot(page)).title === "Tea ceremony", "the slot moves on");
     const t = await slot(page);
     assert.deepEqual([t.whose, t.label, t.tag, t.sealText], ["all", "全員 Next ticket · all of us", "こんど", "全"]);
-    // 17:31: the dinner booking, reference only.
+    // 17:31: the dinner booking (a number alone) is not a ticket: the slot passes over it.
     await advance(page, backend, 180 * 60 * 1000);
-    await until(async () => (await slot(page)).title === "Dinner", "the dinner booking");
-    const d = await slot(page);
-    assert.deepEqual([d.whose, d.label, d.sealText], ["ref", "番号のみ Next ticket · reference only", "全"]);
-    assert.match(d.aria, /^Show the booking reference: Dinner, In .*min$/);
+    await until(async () => (await slot(page)).title !== "Tea ceremony", "the slot moves on");
+    assert.notEqual((await slot(page)).title, "Dinner", "a booking is never your next ticket");
   },
 });
 
 cases.push({
-  name: "whose: one code for all of us (全); a reference; none for you yet (dashed seal), which opens on Mo’s code, not yours; past the last ticket the slot goes",
+  name: "whose: one code for all of us (全); the dinner booking is passed over; the slot opens your ticket",
   async run({ page }) {
     // 15:00 on Dec 12: the tea ceremony, one code for all of us.
     const backend = await ready(page, { nowMs: at("2026-12-12T15:00:00") });
@@ -365,14 +363,15 @@ cases.push({
     assert.deepEqual([all.whose, all.label, all.title, all.sealText], ["all", "全員 Next ticket · all of us", "Tea ceremony", "全"]);
     assert.match(all.aria, /^Show the ticket for all of us: Tea ceremony, In 2 h/);
     await shot(page, "slot-all.jpg");
-    // 17:31: Dinner, the booking reference only.
+    // 17:31: Dinner is a booking (a number alone): never in the slot.
     await advance(page, backend, 151 * 60 * 1000);
-    await until(async () => (await slot(page)).title === "Dinner", "the dinner booking is next");
-    const ref = await slot(page);
-    assert.deepEqual([ref.whose, ref.label, ref.sealText], ["ref", "番号のみ Next ticket · reference only", "全"]);
+    await until(async () => (await slot(page)).title !== "Tea ceremony", "the slot moves on");
+    const next = await slot(page);
+    assert.notEqual(next.title, "Dinner");
     await page.click("#ntBtn");
     await stubUp(page);
-    await expectText(page, "#tix .ref-big b", "TEST-0412");
+    await expectText(page, "#tix .stub-t", next.title);
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#tix .ref-big").length), 0);
     await torn(page);
     await closeStub(page);
   },
@@ -574,7 +573,8 @@ async function nothingBehind(page, name, picture = "") {
   await ready(page, { nowMs: at("2026-12-12T18:40:00") });
   await kept(page, ALL_KEPT);
   await waitSlot(page);
-  assert.equal((await slot(page)).title, "Dinner");
+  // Dinner is a booking (a number alone): the slot holds the gloves, the day's last ticket.
+  assert.equal((await slot(page)).title, "Buy gloves");
   await settle(page);
   // The day scrolled itself to its next stop (Dinner, open by itself).
   await until(() => page.evaluate((i) => document.querySelector('#rail .r[data-id="' + i + '"]').classList.contains("is-open"), DINNER), "Dinner is open by itself");
@@ -609,12 +609,12 @@ cases.push({ name: "nothing behind the slot, upright at 390", async run({ page }
 // At 320 × 568: what the slot holds is read the same way in each of the three cases below.
 const look320 = (p) => p.evaluate(() => ({ seal: document.querySelector("#nextTicket .wh-s").getBoundingClientRect().width, jp: getComputedStyle(document.querySelector("#nextTicket .ntk-lj")).display, h: document.getElementById("ntBtn").getBoundingClientRect().height }));
 cases.push({
-  name: "nothing behind the slot at 320 × 568; seal 34 px; a reference has no Japanese label",
+  name: "nothing behind the slot at 320 × 568; seal 34 px",
   viewport: { width: 320, height: 568 },
   async run({ page }) {
     await nothingBehind(page, "320");
     const g = await look320(page);
-    assert.deepEqual({ seal: g.seal, jp: g.jp }, { seal: 34, jp: "none" }, "Dinner is a reference: no Japanese in the label");
+    assert.equal(g.seal, 34);
     assert.ok(g.h >= 44);
   },
 });
@@ -750,8 +750,7 @@ cases.push({
     assert.equal(await attr(page, "#pcWin .pc-tk", "aria-label"), "Show ticket: Shibuya Sky, 14:00, 3 codes, on this phone, yours, Car 7 · 10B");
     // Every slot's whose column.
     await expectText(page, pk(TEA) + " .wh-col", "全All of us");
-    assert.equal(await page.evaluate((s) => !!document.querySelector(s + " .wh-col"), pk(DINNER)), false, "a reference keeps its number");
-    await expectText(page, pk(DINNER) + " .pc-refno", "TEST-0412予約番号");
+    assert.equal(await page.evaluate((s) => !!document.querySelector(s), pk(DINNER)), false, "a booking has no slot");
     await expectText(page, pk(EXPRESS) + " .wh-col", "Yours");
     await expectText(page, pk(EXPRESS) + " .pc-t", "10:08Sun 13");
     assert.deepEqual(await srcs(page, pk(EXPRESS) + " .wh-col .wh-s"), [backend.photos.Ajen]);
@@ -848,7 +847,7 @@ cases.push({
     assert.equal(await mark(LUNCH), "券 全2 pages for all of us");
     assert.equal(await mark(SKY), "券 Yours · Car 7 · 10B");
     assert.equal(await mark(TEA), "券 全One code for all of us");
-    assert.equal(await mark(DINNER), "券 Reference only, no file");
+    assert.equal(await mark(DINNER), "予 Booking · TEST-0412", "a number alone is a booking");
     assert.equal(await mark(EXPRESS), "券 Yours · Car 5 · 3B");
     assert.equal(await mark(SNOW), "券 None for you yet");
     const seal = (id) => page.evaluate((i) => {
@@ -865,14 +864,15 @@ cases.push({
     }, SKY), true, "it draws, and no picture data is in the day");
     assert.ok(sky.cls.includes("is-me"));
     assert.equal((await seal(SNOW)).style, "dashed");
-    assert.equal(await seal(DINNER), null, "a reference has no seal");
+    assert.equal(await seal(DINNER), null, "a booking has no seal");
     assert.equal(await page.evaluate((i) => document.querySelector('#rail .r[data-id="' + i + '"] .tk-mark b').classList.contains("is-dash"), MEIJI), true, "the box dashed while it needs signal");
     // Show ticket's right side.
     const key = (id) => text(page, '#rail .r[data-id="' + id + '"] .r-tk i');
     assert.equal(await key(SKY), "Yours · 1 of 3");
     assert.equal(await key(TEA), "1 code");
     assert.equal(await key(LUNCH), "2 pages");
-    assert.equal(await key(DINNER), "Reference");
+    assert.equal(await page.evaluate((i) => document.querySelectorAll('#rail .r[data-id="' + i + '"] .r-tk').length, DINNER), 0, "a booking has no Show ticket");
+    assert.equal(await page.evaluate((i) => !!document.querySelector('#rail .r[data-id="' + i + '"] .r-bk'), DINNER), true, "its slip instead");
     assert.equal(await key(SNOW), "Not yours · 2 codes");
     assert.equal(await key(EXPRESS), "Yours · 1 of 3");
     await openRow(page, SKY);
