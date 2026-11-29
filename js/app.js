@@ -539,6 +539,13 @@ function start() {
     },
     // Trip check (the owner's phone only): the sheet over Days, You closing first.
     checkCount: () => tripCheck.count(),
+    // This phone: the row in You says whether it works with no signal; a tap opens the sheet "This phone".
+    phone: { model: () => (ready ? ready.model() : null), subscribe: (fn) => (ready ? ready.subscribe(fn) : () => {}) },
+    onPhone: () => {
+      you.close(false);
+      // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
+      ready.open(document.getElementById("youBtn"));
+    },
     onCheck: () => {
       you.close(false);
       // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
