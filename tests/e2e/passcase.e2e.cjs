@@ -272,10 +272,13 @@ cases.push({
     });
     assert.deepEqual(r, { ago: "31 min ago", label: "Earlier today: Shibuya Sky, 14:00, 31 minutes ago, 3 codes, on this phone, yours, Car 7 · 10A", op: "1", line: "none", used: false, order: ["planstop1203", "planstop1202", "planstop1201"] });
     await shot(page, "earlier-today.png");
-    // The minute's tick moves "ago".
+    // The minute's tick moves "ago" and leaves focus on a focused Earlier-today slot.
+    await page.focus('[data-pocket="earlier"] .pc-pk[data-id="planstop1202"]');
+    await page.evaluate(() => { window.__earlyBtn = document.activeElement; });
     await advance(page, backend, 60 * 1000);
     await until(() => page.evaluate(() => document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"] .pc-ago').textContent === "32 min ago"), "ago moves with the clock");
     assert.equal(await page.evaluate(() => document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"]').getAttribute("aria-label").includes("32 minutes ago, 3 codes")), true, "and its name");
+    assert.deepEqual(await page.evaluate(() => ({ same: document.activeElement === window.__earlyBtn && window.__earlyBtn.isConnected, id: document.activeElement.dataset.id })), { same: true, id: "planstop1202" }, "focus stays on the slot across the tick");
     // No signal: a tap still opens the code.
     backend.failWith = "network";
     await page.context().setOffline(true);

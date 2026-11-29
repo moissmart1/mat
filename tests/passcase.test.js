@@ -324,7 +324,8 @@ test("Dec 9 at 11:45 Eastern: the first flight is Used, the second in the window
   const after = passCase(dec9(), et("2026-12-09T12:50"));
   assert.equal(after.date, "2026-12-10");
   assert.equal(after.next, null);
-  assert.deepEqual(ids(after.used), ["dec9stop0903", "dec9stop0902", "dec9stop0801"]);
+  assert.deepEqual(ids(after.earlier), ["dec9stop0903", "dec9stop0902"], "the 12:20 flight still shows in Earlier today");
+  assert.deepEqual(ids(after.used), ["dec9stop0801"]);
 });
 
 test("the eve's tickets stand by date, with no day number; on the eve the train is in the window", () => {
@@ -347,6 +348,22 @@ test("tripStarted from the eve when there is one, by the Days clock; else from t
   assert.equal(tripStarted(seedState(), at("2026-12-10T00:00:00+09:00")), true);
 });
 
+test("#130: yesterday's tickets stay Earlier until 04:00 local, then go to Used; ago counts across midnight", () => {
+  const st = state({ stops: [stop("late", "2026-12-12", "23:00"), stop("old", "2026-12-11", "10:00")], tickets: [pic("pl", "late"), pic("po", "old")] });
+  const at2330 = passCase(st, at("2026-12-12T23:31:00+09:00"), { have });
+  assert.deepEqual(ids(at2330.earlier), ["late"]);
+  const mid = passCase(st, at("2026-12-13T00:05:00+09:00"), { have });
+  assert.deepEqual(ids(mid.earlier), ["late"], "not struck through at 00:05");
+  assert.equal(mid.earlier[0].ago, 65);
+  assert.deepEqual(ids(mid.used), ["old"], "the day before that is used");
+  assert.deepEqual(ids(passCase(st, at("2026-12-13T03:59:00+09:00"), { have }).earlier), ["late"]);
+  const four = passCase(st, at("2026-12-13T04:00:00+09:00"), { have });
+  assert.deepEqual(ids(four.earlier), []);
+  assert.deepEqual(ids(four.used), ["late", "old"]);
+  assert.equal(four.earlier.length + four.used.length, 2);
+  assert.deepEqual([mid.toCome, mid.todayLeft], [0, 0]);
+});
+
 test("#130: the empty window points at the pocket that holds tickets", () => {
   const only = state({ stops: [stop("m", "2026-12-12", "09:00")], tickets: [pic("pm", "m")] });
   const today = passCase(only, at("2026-12-12T14:00:00+09:00"), { have });
@@ -355,11 +372,9 @@ test("#130: the empty window points at the pocket that holds tickets", () => {
   assert.equal(emptyWindowWords(today), "Today's earlier ones are in the pocket below.");
   const days = passCase(only, at("2026-12-13T14:00:00+09:00"), { have });
   assert.deepEqual([days.earlier.length, days.used.length], [0, 1]);
-  assert.equal(emptyWindowWords(days), "The used ones are in the back pocket below.");
-  const both = passCase(full(), at("2026-12-13T11:00:00+09:00"), { have });
-  assert.equal(both.next.id, "g", "g is still ahead: use the later case");
-  const none = passCase(state({ stops: [stop("m", "2026-12-12", "09:00"), stop("y", "2026-12-11", "09:00")], tickets: [pic("pm", "m"), pic("py", "y")] }), at("2026-12-12T14:00:00+09:00"), { have });
-  assert.equal(none.next, null);
-  assert.deepEqual([none.earlier.length, none.used.length], [1, 1]);
-  assert.equal(emptyWindowWords(none), "The earlier ones are in the pockets below.");
+  assert.equal(emptyWindowWords(days), "Earlier days are in the back pocket below.");
+  const both = passCase(state({ stops: [stop("m", "2026-12-12", "09:00"), stop("y", "2026-12-11", "09:00")], tickets: [pic("pm", "m"), pic("py", "y")] }), at("2026-12-12T14:00:00+09:00"), { have });
+  assert.equal(both.next, null);
+  assert.deepEqual([both.earlier.length, both.used.length], [1, 1]);
+  assert.equal(emptyWindowWords(both), "The earlier ones are in the pockets below.");
 });
