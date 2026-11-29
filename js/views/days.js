@@ -421,7 +421,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     // only now: reading the view's layout before the squares change makes
     // the current one fade in when the app opens.
     if (was >= 0 && steer === null && Math.abs(root.scrollTop - want) > 1) noteReader(was);
-    aim = smooth && !calm() ? cur : null;
+    aim = moves && smooth && !calm() ? cur : null;
     settle(named, smooth);
     // The rail does not move (the day's own square, an arrow at either end):
     // no rest will come to end the re-measure, so none is started.
@@ -572,7 +572,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   rail.addEventListener("scroll", () => {
     if (!dates.length || resizing()) return;
     const i = clamp(Math.round(rail.scrollLeft / step()));
-    if (i !== cur) {
+    if (aim === null && i !== cur) {
       setCur(i);
       showDay();
     }
@@ -614,9 +614,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       restLate = true;
       return;
     }
-    aim = null;
-    if (!dates.length) return;
+    if (!dates.length) {
+      aim = null;
+      return;
+    }
     if (toDay()) return;
+    aim = null;
     if (cur !== settledOn) settle(false, true);
     else if (recheck) keepPlace(true);
     // Rows slide only while the day in view changes: later ones (a minute
@@ -634,6 +637,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (touching) restLate = true;
     else atRest();
   }
+  // A deliberate swipe or horizontal wheel gesture takes control of the rail.
+  rail.addEventListener("touchmove", () => { aim = null; }, { passive: true });
+  rail.addEventListener("wheel", ev => {
+    if (ev.deltaX || ev.shiftKey) aim = null;
+  }, { passive: true });
   rail.addEventListener("touchstart", () => (touching = touched = true), { passive: true });
   const lift = (ev) => {
     if (ev && ev.touches && ev.touches.length) return; // another finger is still on it

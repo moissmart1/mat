@@ -212,6 +212,28 @@ module.exports = [
     },
   },
   {
+    name: "an interrupted square jump still settles on the requested day",
+    async run({ page }) {
+      await ready(page);
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await page.evaluate(() => {
+        const rail = document.getElementById("rail");
+        const scroll = rail.scrollTo.bind(rail);
+        // Model the browser ending the first glide while still on the previous day.
+        rail.scrollTo = () => {
+          rail.scrollTo = scroll;
+          queueMicrotask(() => {
+            rail.dispatchEvent(new Event("scroll"));
+            rail.dispatchEvent(new Event("scrollend"));
+          });
+        };
+        document.querySelector("#pager .sq:nth-child(6)").click();
+      });
+      await until(async () => (await inView(page)) === "2026-12-15", "the chosen day comes into view");
+      await expectText(page, "#dayCount", /^Day 6 of 11/);
+    },
+  },
+  {
     name: "the squares jump",
     async run({ page }) {
       await ready(page);
