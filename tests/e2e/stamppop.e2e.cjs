@@ -89,8 +89,9 @@ const pressAs = (be, who, def, at, extra = {}) => be.fake({ key: ownKey(be, who)
 const ajenStamps = (be) => be.fake.tables.Stamps.filter((r) => r.who === "Ajen");
 const focusId = (page) => page.evaluate(() => document.activeElement && document.activeElement.id);
 // A backend with a picture ticket on Shibuya Sky (Dec 12, 14:00), so the Tickets tab and the next-ticket slot exist.
-async function withTicket(nowMs) {
-  const be = backendWith({ nowMs });
+async function withTicket(nowMs, { untimed = false } = {}) {
+  const seed = untimed ? { ...WITH_PLAN, stops: WITH_PLAN.stops.map((x) => (x.id === "planstop1203" ? { ...x, time: "" } : x)) } : WITH_PLAN;
+  const be = backendWith({ nowMs, seed });
   const ticket = { id: "tkt51000001", stop: "planstop1203", who: "", seat: "", page: 1, mime: "image/png", w: 120, h: 120, data: png(120, 120, 77) };
   const r = await be.fake({ key: "test-key", actor: "Mo", action: "addTicket", args: { ticket } });
   assert.equal(r.ok, true, r.message);
@@ -508,6 +509,24 @@ module.exports = [
       const be2 = await withTicket(DEC12);
       await phone(early, be2, { who: "Mo", nowMs: DEC12 });
       await up(early);
+    },
+  },
+  {
+    name: "never over the next ticket: a day pass with no time keeps the stamp down all that day; a timed ticket past its time that is still the next one does too",
+    async run({ page, newPhone }) {
+      const pass = await withTicket(DEC12, { untimed: true });
+      await phone(page, pass, { who: "Mo", nowMs: DEC12 });
+      await quiet(page);
+      assert.equal(await page.evaluate(() => document.querySelectorAll(".ntk").length > 0 && getComputedStyle(document.querySelector(".ntk")).display !== "none"), true, "the slot shows the day pass");
+      await awayFor(page, pass, 31 * MIN);
+      await quiet(page);
+      // 14:20: Shibuya Sky (14:00) is 20 minutes past its time and still the next ticket (a started stop stays next for 30 minutes).
+      const late = Date.parse("2026-12-12T14:20:00+09:00");
+      const be = await withTicket(late);
+      const p2 = await newPhone();
+      await phone(p2, be, { who: "Mo", nowMs: late });
+      await quiet(p2);
+      assert.equal(await p2.evaluate(() => document.querySelectorAll(".ntk").length > 0 && getComputedStyle(document.querySelector(".ntk")).display !== "none"), true, "the slot still shows the ticket past its time");
     },
   },
   {

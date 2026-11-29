@@ -467,8 +467,10 @@ function start() {
     try {
       const m = slotModel(s, Date.now(), { have: (x) => !!keep && keep.have(x) });
       const stop = m ? (Array.isArray(s.stops) ? s.stops : []).find((x) => x && x.id === m.id) : null;
-      const mins = stop ? minutesOf(stop.time) : null;
-      if (!stop || mins === null || mins === undefined) return false;
+      if (!stop) return false;
+      const mins = minutesOf(stop.time);
+      // No time (a day pass): it is the day's, so the stamp stays down all that day, and for a ticket still unused from an earlier day.
+      if (mins === null || mins === undefined) return typeof stop.date === "string" && stop.date <= tripNow(s, Date.now()).date;
       return instantOf(zoneOf(s.trip, rowOn(stop.date)), stop.date, mins) - Date.now() <= POP_TICKET_MS;
     } catch {
       return false;

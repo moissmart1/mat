@@ -154,7 +154,8 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
 
   function ghost(d, st) {
     const g = el("span", "bk-ghost");
-    const big = d.date ? dayNumber(d.date) : [...String(d.name_ja || "")].slice(0, 2).join("") || "MAT";
+    // The book's stamp is the departure stamp whatever the Sheet row calls it (the pop-up says the same).
+    const big = d.date ? dayNumber(d.date) : "出発";
     const small = st === "open" ? "PRESS" : d.date ? weekdayOf(d.date) : "";
     g.append(el("b", "", big));
     if (small) g.append(el("small", "", small));
