@@ -59,6 +59,8 @@
 import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
+import { meetText } from "../meet.js";
+import { copyText } from "../clip.js";
 import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
 import { mountBoard } from "./board.js";
@@ -426,6 +428,55 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (!moves) recheck = false;
   }
 
+  // 伝言: copy a stop's meeting details and pin a note showing exactly what went.
+  const msgTimers = new WeakMap();
+  async function copyMeeting(r, key) {
+    const s = store.state;
+    const stop = list(s.stops).find((x) => x && x.id === r.dataset.id);
+    if (!stop) return;
+    const day = list(s.days).find((d) => d && d.date === stop.date) || null;
+    const text = meetText(stop, day, s.trip);
+    const ok = await copyText(text);
+    if (!r.isConnected || !key.isConnected) return;
+    const btns = key.closest(".r-btns");
+    let note = r.querySelector(".r-memo");
+    if (!note) {
+      note = el("div", "r-memo");
+      note.setAttribute("role", "status");
+      const head = el("div", "r-memo-h");
+      const lead = el("span");
+      const jp = el("i", "", "伝言");
+      jp.setAttribute("aria-hidden", "true");
+      lead.append(jp, el("span", "r-memo-t"));
+      const tick = el("b", "", "✓");
+      tick.setAttribute("aria-hidden", "true");
+      head.append(lead, tick);
+      note.append(head, el("pre"), el("small", "", "Only the name, time and place. No link, ticket or booking number."));
+      btns.after(note);
+    }
+    note.querySelector("pre").textContent = text;
+    note.querySelector(".r-memo-t").textContent = ok ? "Copied. Paste it in your chat" : "Couldn’t copy. Press and hold the text to copy it";
+    note.classList.toggle("is-failed", !ok);
+    note.querySelector(".r-memo-h b").hidden = !ok;
+    clearTimeout(msgTimers.get(key));
+    if (ok) {
+      key.classList.add("is-done");
+      key.textContent = "Copied ✓";
+      msgTimers.set(key, setTimeout(() => {
+        if (!key.isConnected) return;
+        key.classList.remove("is-done");
+        const j = el("b", "", "伝言");
+        j.setAttribute("aria-hidden", "true");
+        key.replaceChildren(j, "Copy meeting details");
+      }, 4000));
+    }
+    // Bring the note into view if the slot or the bar covers it.
+    const view = document.getElementById("vDays");
+    const bar = note.getBoundingClientRect();
+    const frame = view ? view.getBoundingClientRect() : null;
+    if (frame && (bar.bottom > frame.bottom - 120 || bar.top < frame.top)) note.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
   function applyOpen() {
     const id = chosen ? openId : autoId;
     if (id && !whyId) whyId = id;
@@ -438,6 +489,10 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       if (more) more.inert = !on;
       const why = r.querySelector(".r-why");
       if (why && why.hidden !== (r.dataset.id !== whyId)) why.hidden = r.dataset.id !== whyId;
+      if (!on) {
+        const memo = r.querySelector(".r-memo");
+        if (memo) memo.remove();
+      }
     }
   }
 
@@ -694,6 +749,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (tk0) {
       const r = tk0.closest(".r[data-id]");
       if (r) onStop(r.dataset.id, { at: "ticket" });
+      return;
+    }
+    const msg = ev.target.closest(".r-msg");
+    if (msg) {
+      const r = msg.closest(".r[data-id]");
+      if (r) copyMeeting(r, msg);
       return;
     }
     const edit = ev.target.closest(".r-edit");
