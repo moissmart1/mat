@@ -85,7 +85,10 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 //   real phone (green when every picture is kept) instead of "Setting up",
 //   since the runner blocks the service worker. false: the real answer (no
 //   worker: Setting up), for the cases that test those states.
-async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true } = {}) {
+// - pop: false (the default) keeps the stamp that comes up on open (stamp zero, each day's stamp)
+//   from coming up (MAT_TEST_NOPOP, read by js/app.js only beside the fake backend);
+//   true turns it on, for the cases that are about it.
+async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true, pop = false } = {}) {
   const be = backend || makeBackend(seed, { now: nowMs });
   if (own) {
     key = ownKey(be, own);
@@ -93,6 +96,9 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1",
   }
 
   if (shell) await page.addInitScript(() => (globalThis.MAT_TEST_SHELL = true));
+  // The stamp that comes up on open (js/app.js popBusy, only beside the fake backend) is off by default,
+  // so no other case meets it; stamppop.e2e.cjs passes pop: true.
+  if (!pop) await page.addInitScript(() => (globalThis.MAT_TEST_NOPOP = true));
   await page.exposeFunction("__matBridge", async (body) => {
     try {
       return { env: await be.handle(body) };

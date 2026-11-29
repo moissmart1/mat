@@ -17,6 +17,7 @@
 // (backend/Pure.js): 00:00 on its date until 03:00 the next day, 27 hours.
 
 import { rng, wear } from "./stamp.js";
+import { dateIn } from "./time.js";
 
 export const INKS = { shu: "#D63C1E", matsu: "#2B6A4C", ai: "#28408F" };
 
@@ -175,6 +176,24 @@ export function lockedLine(def, state) {
   return state === "missed" ? monthDay(date) + " has closed." : monthDay(date) + " opens on the day.";
 }
 
+// The day a moment is dated where the group is (the backend's seenDay rule):
+// the Toronto day until the trip's first day has begun in the trip's zone, the
+// trip-zone day from then on; Toronto always for a trip with no start.
+// `at` is epoch ms or an ISO time; "" when it is neither.
+export function groupDay(s, at) {
+  const ms = typeof at === "number" ? at : Date.parse(at);
+  if (!isFinite(ms)) return "";
+  const trip = s && s.trip && typeof s.trip === "object" ? s.trip : {};
+  const home = dateIn("America/Toronto", ms);
+  let there = "";
+  try {
+    there = dateIn(typeof trip.tz === "string" && trip.tz ? trip.tz : "Asia/Tokyo", ms);
+  } catch {
+    there = "";
+  }
+  return typeof trip.start === "string" && DAY_RE.test(trip.start) && DAY_RE.test(there) && there >= trip.start ? there : home;
+}
+
 // ---- drawing a stamp ----
 
 // A short id for the parts of one stamp's drawing, from its definition id.
@@ -187,17 +206,52 @@ function tag(id) {
 // How much a line of n letters has to shrink to fit `room` units of arc.
 const fit = (n, each, room) => Math.min(1, room / Math.max(1, n * each));
 
+// Stamp zero, the departure stamp: the book's issue stamp, drawn with the
+// person's name and the day they pressed it. `by` is { name, day } (day
+// "YYYY-MM-DD", as groupDay gives it). 出発 over a mountain, JAPAN and the year
+// of the first day stamp on the top arc, the name and day on the bottom one,
+// the trip's span under the mountain; in the definition's ink, worn by the
+// seed like every stamp. Every text is escaped.
+function departureSVG(sid, d, defs, by) {
+  const id = "b" + sid + tag(d.id);
+  const r = rng(sid);
+  const ink = has(INKS, d.ink) ? INKS[d.ink] : INKS.shu;
+  const days = usableDefs(defs).filter((x) => dateOf(x) !== "").map(dateOf);
+  const year = days.length ? days[0].slice(0, 4) : "";
+  const span = days.length ? days[0].slice(5).replace("-", ".") + (days.length > 1 ? " → " + days[days.length - 1].slice(5).replace("-", ".") : "") : "";
+  const name = String(by && by.name !== undefined && by.name !== null ? by.name : "").trim().toUpperCase();
+  const day = by && typeof by.day === "string" && validDay(by.day) ? by.day.slice(5).replace("-", ".") : "";
+  const top = "JAPAN" + (year ? " " + year : "") + " ★ MAT";
+  const bottom = [name, day, "ALL ABOARD"].filter(Boolean).join(" ・ ");
+  const topK = fit([...top].length, 14, 200);
+  const botK = fit([...bottom].length, 12, 228);
+  const mask = wear(id, r, 200);
+  return '<svg class="bk-st" viewBox="0 0 200 200" width="100%" height="100%" color="' + ink + '" aria-hidden="true" focusable="false" overflow="visible"><defs>' + mask +
+    '<path id="ta' + id + '" d="M 26 100 A 74 74 0 0 1 174 100" fill="none"/><path id="tb' + id + '" d="M 22 100 A 78 78 0 0 0 178 100" fill="none"/></defs>' +
+    '<g mask="url(#pm' + id + ')"><g fill="none" stroke="currentColor"><circle cx="100" cy="100" r="96" stroke-width="4"/><circle cx="100" cy="100" r="88" stroke-width="1.4"/><circle cx="100" cy="100" r="62" stroke-width="1.6"/>' +
+    '<path d="M50 112 L80 78 L93 92 L110 68 L150 112" stroke-width="3" stroke-linejoin="round"/><path d="M44 120 H156" stroke-width="2.4"/></g>' +
+    '<g fill="currentColor" font-family="Zen Kaku Gothic New,Hiragino Sans,sans-serif" font-weight="900">' +
+    '<text font-size="' + round2(15 * topK) + '" letter-spacing="' + round2(3 * topK) + '"><textPath href="#ta' + id + '" startOffset="50%" text-anchor="middle">' + esc(top) + "</textPath></text>" +
+    '<text font-size="' + round2(13 * botK) + '" letter-spacing="' + round2(2 * botK) + '"><textPath href="#tb' + id + '" startOffset="50%" text-anchor="middle">' + esc(bottom) + "</textPath></text>" +
+    '<text x="100" y="62" text-anchor="middle" font-family="Zen Antique,Hiragino Mincho ProN,serif" font-weight="400" font-size="22">出発</text>' +
+    (span ? '<text x="100" y="142" text-anchor="middle" font-family="DotGothic16,Zen Kaku Gothic New,monospace" font-weight="400" font-size="12.5">' + esc(span) + "</text>" : "") +
+    "</g></g></svg>";
+}
+
 // One stamp as an <svg> string: a ring (shape "round") or a rounded square
 // ("square"), the name in Japanese on the top arc, the name in English and
 // the date (M.D) on the bottom arc, one drawing in the middle, in the
 // definition's ink (an unknown ink is vermilion), worn by the seed so it
 // looks the same on every phone. The issue stamp (no date) shows the year of
 // the first day stamp in `defs` in place of a date. An unknown drawing draws
-// none. Every text is escaped, so the string may be set with innerHTML.
-export function bookStampSVG(seed, def, defs) {
+// none. With `by` ({ name, day }) the issue stamp is the departure stamp
+// (departureSVG). Every text is escaped, so the string may be set with innerHTML.
+export function bookStampSVG(seed, def, defs, by) {
   const d = def && typeof def === "object" ? def : {};
   const n = Number.parseInt(seed, 10);
   const sid = n >= 1 && n <= 0xffffffff ? n : 1;
+  // The issue stamp of a person who pressed it (by: { name, day }) is the departure stamp.
+  if (dateOf(d) === "" && by && typeof by === "object") return departureSVG(sid, d, defs, by);
   const id = "b" + sid + tag(d.id);
   const r = rng(sid);
   const ink = has(INKS, d.ink) ? INKS[d.ink] : INKS.shu;

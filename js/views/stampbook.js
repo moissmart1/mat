@@ -26,13 +26,13 @@
 //   state or stamp did, so a press landing keeps its landing and a person
 //   holding a stamp up is left alone.
 
-import { bookStampSVG, countText, dayNumber, japanClock, japanDay, lockedLine, monthDay, spanText, stateOf, tiltOf, usableDefs, weekdayOf } from "../stampbook.js";
+import { bookStampSVG, countText, dayNumber, groupDay, japanClock, japanDay, lockedLine, monthDay, spanText, stateOf, tiltOf, usableDefs, weekdayOf } from "../stampbook.js";
 import { calm, wetInk } from "../fx.js";
 import { thud, primeSound } from "../sound.js";
 import { fillSeal } from "../picture.js";
 import { inPlace, tripNow } from "../plan.js";
 
-const RULE = "One stamp a day, pressed on the day, in the place.";
+export const RULE = "One stamp a day, pressed on the day, in the place.";
 const STAMPED = "Stamped.";
 const LOOK_BACK = "Tap to put it back";
 // How often an open book asks again which stamps are open (the clock moves on).
@@ -68,11 +68,42 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const isoMs = (iso) => Date.parse(iso);
 
 // 現地: the second, small square chop pressed over a stamp's corner.
-function chop() {
+export function chop() {
   const c = el("span", "chop");
   c.setAttribute("aria-hidden", "true");
   c.append(el("span", "", "現地"));
   return c;
+}
+
+// Who has pressed a stamp, as the book's Today row draws it: one item per person
+// (seal, "You" or the name, the Japan clock time of their press or "not yet").
+export function whoNodes(s, d) {
+  return list(s.people).map((p) => {
+    const x = list(s.stamps).find((st) => st && st.def === d.id && st.who === p.name && !st.gone);
+    const item = el("div", "bk-p" + (x ? " is-in" : ""));
+    const seal = el("i", "bk-seal");
+    fillSeal(seal, p, p.name);
+    const text = el("span");
+    text.append(el("b", "", p.name === s.me ? "You" : p.name), el("i", "", x && isFinite(isoMs(x.at)) ? japanClock(isoMs(x.at)) : "not yet"));
+    item.append(seal, text);
+    return item;
+  });
+}
+
+// The drawing of a person's stamp: the issue stamp is the departure stamp with their
+// name and the day they pressed it (js/stampbook.js bookStampSVG).
+export function stampSVG(s, d, defs, stamp) {
+  const by = d && !d.date && stamp ? { name: stamp.who, day: groupDay(s, stamp.at) } : undefined;
+  return bookStampSVG(stamp.seed, d, defs, by);
+}
+
+// The one press, for the book and for the pop-up: shown at once, kept on the phone
+// until the backend has it (store.pressStamp). In the place? Only a yes goes with
+// the press, never where. -> the press's token, or null (nothing to press).
+export function pressDef(store, where, d) {
+  const day = d.date ? (store.state.days || []).find((x) => x && x.date === d.date) : null;
+  const here = !!(where && day && inPlace(day, where.current()));
+  return store.pressStamp(d.id, { here });
 }
 
 export function mountStampBook(root, store, { now = () => Date.now(), where = null } = {}) {
@@ -123,7 +154,8 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
 
   function ghost(d, st) {
     const g = el("span", "bk-ghost");
-    const big = d.date ? dayNumber(d.date) : [...String(d.name_ja || "")].slice(0, 2).join("") || "MAT";
+    // The book's stamp is the departure stamp whatever the Sheet row calls it (the pop-up says the same).
+    const big = d.date ? dayNumber(d.date) : "出発";
     const small = st === "open" ? "PRESS" : d.date ? weekdayOf(d.date) : "";
     g.append(el("b", "", big));
     if (small) g.append(el("small", "", small));
@@ -139,7 +171,7 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
     if (st === "have" && stamp) {
       const seed = stamp.seed;
       well.style.setProperty("--rot", tiltOf(seed) + "deg");
-      well.innerHTML = bookStampSVG(seed, d, defs); // escaped by bookStampSVG
+      well.innerHTML = stampSVG(store.state, d, defs, stamp); // escaped by bookStampSVG
       const svg = well.firstElementChild;
       if (stamp.here === true) well.append(chop());
       if (hit && !calm()) {
@@ -196,19 +228,7 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
     if (!d) return;
     const head = $("bookTH");
     head.replaceChildren(el("i", "", day ? "今日" : "発行"), " " + (day ? "Today" : "The book"));
-    const people = list(m.s.people);
-    const who = $("bookWho");
-    const nodes = people.map((p) => {
-      const x = list(m.s.stamps).find((st) => st && st.def === d.id && st.who === p.name && !st.gone);
-      const item = el("div", "bk-p" + (x ? " is-in" : ""));
-      const seal = el("i", "bk-seal");
-      fillSeal(seal, p, p.name);
-      const text = el("span");
-      text.append(el("b", "", p.name === m.s.me ? "You" : p.name), el("i", "", x && isFinite(isoMs(x.at)) ? japanClock(isoMs(x.at)) : "not yet"));
-      item.append(seal, text);
-      return item;
-    });
-    who.replaceChildren(...nodes);
+    $("bookWho").replaceChildren(...whoNodes(m.s, d));
   }
 
   function render(s) {
@@ -235,10 +255,7 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
   function press(d) {
     primeSound();
     hitId = d.id;
-    // In the place? Only a yes goes with the press, never where.
-    const day = d.date ? (store.state.days || []).find((x) => x && x.date === d.date) : null;
-    const here = !!(where && day && inPlace(day, where.current()));
-    const token = store.pressStamp(d.id, { here });
+    const token = pressDef(store, where, d);
     if (!token) {
       hitId = null;
       return;
@@ -266,7 +283,7 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
     b.setAttribute("aria-label", "Put the stamp back");
     const card = el("span", "bk-card");
     const well = el("span", "bk-well");
-    well.innerHTML = bookStampSVG(stamp.seed, d, usableDefs(store.state.stampDefs)); // escaped by bookStampSVG
+    well.innerHTML = stampSVG(store.state, d, usableDefs(store.state.stampDefs), stamp); // escaped by bookStampSVG
     if (stamp.here === true) well.append(chop());
     card.append(well);
     const t = el("span", "bk-lt");
