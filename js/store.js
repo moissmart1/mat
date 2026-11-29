@@ -725,8 +725,18 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const hiddenAt = hiddenCount;
     const contactsAt = contacts;
     for (let attempt = 0; ; attempt++) {
+      // This copy speaks only under the key it holds, never one read from
+      // storage at send time (wave C2 fix round 2): the person its lines were
+      // checked against (heldBack) is that key's. Another tab that stored
+      // another key since stops it here: the key-changed path (memory
+      // dropped, the page reloads), nothing sent.
+      if (heldKey !== null && getItem("mat.key") !== heldKey) {
+        keyMoved();
+        throw lateError();
+      }
+      const sendOpts = heldKey !== null ? { ...(opts || {}), key: heldKey } : opts;
       try {
-        const r = opts ? await api(action, args, opts) : await api(action, args);
+        const r = sendOpts ? await api(action, args, sendOpts) : await api(action, args);
         if (wipes !== wipesAt) throw lateError();
         const wasOnline = state.online;
         state.online = true;
@@ -796,6 +806,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // Never a ticket picture: every one comes off the phone, unsent ones too.
     const notPicture = (q) => q && typeof q === "object" && !q.ticket && !(q.undo === true && q.kind === "ticket");
     const mine = !Array.isArray(queue) ? [] : myName ? queue.filter((q) => notPicture(q) && queuedBy(q) === myName) : queue.filter(notPicture);
+    // Another person's lines held on this phone (heldBack, on a person's own
+    // key) are kept too (fix round 2): the bar said they are kept, and the
+    // author rule never sends them under anyone else's link.
+    const others = !Array.isArray(queue) || !myName || keyPerson() === null ? [] : queue.filter((q) => notPicture(q) && queuedBy(q) !== myName);
+    const keptLines = mine.concat(others);
     // This person's unsent ticket pictures, which go with the rest: the screen says how many (wave C2, V-5).
     const pictures = !Array.isArray(queue) ? 0 : queue.filter((q) => q && typeof q === "object" && q.ticket && typeof q.ticket === "object" && q.undo !== true && (!myName || queuedBy(q) === myName)).length;
     // Only say the trip was taken off when there was one here (a wrong key
@@ -803,14 +818,14 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const had = base !== null || getItem("mat.cache") !== null || (Array.isArray(queue) && queue.length > 0);
     wiped = true;
     wipes++;
-    const kept = mine.length ? JSON.stringify(mine) : null;
+    const kept = keptLines.length ? JSON.stringify(keptLines) : null;
     try {
       clear(kept, { memoryOnly });
     } catch {
       // storage that cannot be cleared: memory is cleared all the same
     }
     if (!memoryOnly) removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
-    memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? mine : null;
+    memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? keptLines : null;
     base = null;
     ops = [];
     resolving = [];
@@ -1226,6 +1241,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
+    // Who this is, before the key is stored (re-review m2): never a moment
+    // with the new key and the old person (whose lines would then go out).
+    takeIdentity(r.data);
     setItem("mat.key", candidate);
     heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
     // A new link: what the backend last took from this phone was said under the old one.
@@ -1242,8 +1260,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       state.status = "ready";
       state.linkChecking = false;
       saveCache();
-      changed();
     }
+    changed();
   }
 
   async function boot({ candidate = null } = {}) {
