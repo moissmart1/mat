@@ -18,8 +18,7 @@
 // onPick with that day's index. Text from the Sheet goes in with textContent.
 
 import { dayState, tripNow, header } from "../plan.js";
-import { dayHead } from "../format.js";
-import { weekdayOf } from "../format.js";
+import { dayHead, weekdayOf } from "../format.js";
 import { findStops, MAX_HITS } from "../find.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -27,7 +26,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 const MARKUP = `
 <div class="sheet-top"><span>All days</span><button type="button" id="allDaysDone">Done</button></div>
 <label class="ad-find"><b aria-hidden="true">検索</b><input type="search" id="allDaysFind" placeholder="Find a stop by name or place" aria-label="Find a stop by name or place" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="allDaysClear" hidden>Clear</button></label>
-<p class="ad-n" id="allDaysCount" role="status" hidden></p>
+<p class="ad-n" id="allDaysCount" role="status"></p>
 <div class="ad" id="allDaysHits" hidden></div>
 <div class="ad" id="allDaysList"></div>`;
 
@@ -81,7 +80,7 @@ function hitRow(h) {
   if (h.line) b.style.setProperty("--line", h.line);
   const [y, m, d] = h.date.split("-").map(Number);
   const long = weekdayOf(h.date).long + " " + MONTHS[m - 1] + " " + d;
-  b.setAttribute("aria-label", [h.title, long, h.time || "no time set", h.sub.replace(/^Day /, "day ").replace(/ \u00b7 /g, ", ")].join(", ") + ". Open");
+  b.setAttribute("aria-label", [h.title, long, h.time || "no time set", h.sub.replace(/ \u00b7 no time set$/, "").replace(/^Day /, "day ").replace(/ \u00b7 /g, ", ")].join(", ") + ". Open");
   const when = el("span", "ad-when");
   when.append(el("small", "", dayHead(h.date).en), el("b", "", h.time || "\u2014"));
   const what = el("span", "ad-what");
@@ -118,9 +117,10 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
   function drawFind() {
     clear.hidden = !field.value;
     rows.hidden = searching();
-    count.hidden = hits.hidden = !searching();
+    hits.hidden = !searching();
     if (!searching()) {
       hitsShown = "";
+      count.textContent = "";
       return;
     }
     const found = findStops(store.state, query, clock.now());
@@ -192,7 +192,21 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
   done.addEventListener("click", () => close());
   scrim.addEventListener("click", () => close());
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") close();
+    if (ev.key === "Escape" && !ev.isComposing && ev.keyCode !== 229) close();
+  });
+  // As the receipt's find: Escape clears the field first, Enter puts the
+  // keyboard away, and both belong to the IME while a word is being composed.
+  field.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.key === "Escape") {
+      if (!field.value) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      forget();
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      field.blur();
+    }
   });
   field.addEventListener("input", () => {
     query = field.value;
@@ -206,7 +220,7 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
     const b = ev.target.closest(".ad-hit");
     if (!b) return;
     const id = b.dataset.id;
-    close();
+    close(false); // goStop puts focus on the stop
     onFind(id);
   });
   rows.addEventListener("click", (ev) => {

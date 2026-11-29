@@ -1139,7 +1139,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // the stop is not on the plan.
   function goStop(id) {
     const stop = list(store.state.stops).find((x) => x && x.id === id && !x.deleted);
-    const index = stop ? dates.indexOf(stop.date) : -1;
+    let index = stop ? dates.indexOf(stop.date) : -1;
+    // A stop on the evening before is on the ticket of the day after it.
+    if (stop && index < 0) index = dates.findIndex((d) => { const e = eveBefore(store.state.eves, d); return !!e && e.date === stop.date; });
     if (index < 0) return false;
     jump(index, false);
     const pg = rail.children[cur];
@@ -1161,6 +1163,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (by) root.scrollTop += by;
     noteReader();
     placedAt = root.scrollTop;
+    const b = r.querySelector(".r-b");
+    if (b) b.focus({ preventScroll: true });
     return true;
   }
 
