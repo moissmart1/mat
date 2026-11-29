@@ -1014,12 +1014,18 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // The next ticket's slot comes up over the foot of the day (its tickets
   // arrive after the day is drawn): today's next stop is brought clear of it.
   const phoneEl = root.closest(".phone");
+  // The strip at the top coming (net-on: since version 49 it also says, on Days, that pictures
+  // are missing) pushes the day down by its height: the next stop is brought clear the same way.
   if (phoneEl) {
     let slotWas = phoneEl.classList.contains("has-slot");
+    let netWas = phoneEl.classList.contains("net-on");
     new MutationObserver(() => {
       const on = phoneEl.classList.contains("has-slot");
-      if (on === slotWas) return;
+      const net = phoneEl.classList.contains("net-on");
+      const came = (on && !slotWas) || (net && !netWas);
       slotWas = on;
+      netWas = net;
+      if (!came) return;
       // Never under something standing over the day (any sheet, the stub, the register, the book).
       const covered = !!phoneEl.querySelector(".sheet.is-open") || /(^|\s)[a-z]+-open(\s|$)/.test(phoneEl.className);
       if (on && root.classList.contains("is-active") && dates.length && settledOn === cur && !held() && !covered) revealNext();
