@@ -114,11 +114,15 @@ test("the scan finds what must not be public and leaves examples alone", () => {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const filesIn = (dir, re) => readdirSync(join(ROOT, dir), { recursive: true }).filter((f) => re.test(f)).map((f) => join(dir, f));
 
-// Lines that put a key in a query string: "?k=" / "&k=", or a k parameter set on a URL.
+// Lines that put a key in a query string: "?k=" / "&k=" (also built from
+// pieces, as "?" + "k="), a string that starts with "k=" (only "#k=", the
+// fragment, is fine), or a k parameter set on a URL.
 function keyInQuery(text) {
   const out = [];
   text.split("\n").forEach((line, i) => {
-    if (/[?&]k=/.test(line) || /searchParams\.(set|append)\(\s*["']k["']/.test(line) || /URLSearchParams\(\s*\{[^}]*\bk\s*:/.test(line)) out.push(i + 1);
+    // Adjacent string pieces joined: "?" + "k=" reads as "?k=".
+    const joined = line.replace(/(["'`])\s*\+\s*(["'`])/g, "");
+    if (/[?&]k=/.test(joined) || /["'`]k=/.test(joined) || /searchParams\.(set|append)\(\s*["'`]k["'`]/.test(line) || /URLSearchParams\(\s*\{[^}]*\bk\s*:/.test(line)) out.push(i + 1);
   });
   return out;
 }
@@ -127,6 +131,11 @@ test("no script or click-through test builds an address with a key in its query 
   assert.deepEqual(keyInQuery('page.goto(SITE + "?k=" + key)'), [1], "the check catches one");
   assert.deepEqual(keyInQuery('u.searchParams.set("k", key)'), [1]);
   assert.deepEqual(keyInQuery('page.goto(SITE + "#k=" + key)'), [], "a fragment is fine");
+  assert.deepEqual(keyInQuery('page.goto(SITE + "?" + "k=" + key)'), [1], "built from pieces");
+  assert.deepEqual(keyInQuery("const q = '&' + 'k=' + link;"), [1]);
+  assert.deepEqual(keyInQuery('const q = SITE + sep + "k=" + link;'), [1], "a piece that starts with k=");
+  assert.deepEqual(keyInQuery('page.goto(SITE + "#" + "k=" + key)'), [], "a fragment from pieces is fine");
+  assert.deepEqual(keyInQuery("u.searchParams.set(`k`, key)"), [1]);
   const bad = [];
   for (const f of [...filesIn("scripts", /\.(mjs|cjs|js)$/), ...filesIn("tests/e2e", /\.(cjs|js)$/)]) {
     for (const line of keyInQuery(readFileSync(join(ROOT, f), "utf8"))) bad.push(f + ":" + line);
@@ -134,9 +143,13 @@ test("no script or click-through test builds an address with a key in its query 
   assert.deepEqual(bad, []);
 });
 
-// Backend log calls (Logger.log, console.*) whose arguments name a key or a
-// token, outside the owner's link functions (backend/Setup.js, item 8).
-const OWNER_FUNCTIONS = ["issueLinks", "newLinkFor_", "cancelLinkFor_", "linksStatus", "retireSharedLink", "showInvite", "logLink_"];
+// Backend log calls (Logger.log, console.*) whose arguments name a key, a
+// token, or a link or address (which can carry a key), outside the two
+// functions that print one on purpose: showInvite (the old shared key, while
+// it exists) and logLink_ (a new personal link, once). The other owner
+// functions never log a key (wave C1: issueLinks and newLinkFor_ hand theirs
+// to logLink_).
+const OWNER_FUNCTIONS = ["showInvite", "logLink_"];
 function keyLogs(src) {
   const out = [];
   const heads = [...src.matchAll(/^function (\w+)\s*\(/gm)].map((m) => ({ name: m[1], at: m.index }));
@@ -151,7 +164,7 @@ function keyLogs(src) {
     const args = src.slice(start, i - 1).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
     const fn = heads.filter((h) => h.at < m.index).pop();
     const name = fn ? fn.name : "(top)";
-    if (/key|token|secret|TRIP_KEY|CLAUDE_TOKEN|PLANNER_ID|plannerId_/i.test(args) && !OWNER_FUNCTIONS.includes(name)) out.push(name + ": " + m[1] + "(" + args.trim() + ")");
+    if (/key|token|secret|link|url|href|TRIP_KEY|CLAUDE_TOKEN|PLANNER_ID|plannerId_/i.test(args) && !OWNER_FUNCTIONS.includes(name)) out.push(name + ": " + m[1] + "(" + args.trim() + ")");
   }
   return out;
 }
@@ -159,8 +172,13 @@ function keyLogs(src) {
 test("no backend file passes a key or token to Logger.log or console.*, outside the owner's link functions", () => {
   assert.equal(keyLogs('function f() {\n  Logger.log("Trip key: " + tripKey_());\n}').length, 1, "the check catches one");
   assert.equal(keyLogs('function g() {\n  console.error("x " + token);\n}').length, 1);
-  assert.equal(keyLogs('function issueLinks() {\n  Logger.log(name + key);\n}').length, 0, "allowed in an owner function");
+  assert.equal(keyLogs('function logLink_() {\n  Logger.log(name + key);\n}').length, 0, "allowed where a link is printed on purpose");
   assert.equal(keyLogs('function h() {\n  Logger.log("the key words in a sentence");\n}').length, 0, "words in a sentence are not a key");
+  assert.equal(keyLogs('function f() {\n  Logger.log("Your link: " + link);\n}').length, 1, "a key in a variable called link");
+  assert.equal(keyLogs('function f() {\n  Logger.log(siteUrl_() + "#k=" + k);\n}').length, 1, "an address being built");
+  for (const fn of ["issueLinks", "newLinkFor_", "cancelLinkFor_", "linksStatus", "retireSharedLink"]) {
+    assert.equal(keyLogs("function " + fn + "() {\n  Logger.log(key);\n}").length, 1, fn + " is not exempt");
+  }
   const bad = [];
   for (const f of readdirSync(join(ROOT, "backend")).filter((f) => f.endsWith(".js"))) {
     for (const hit of keyLogs(readFileSync(join(ROOT, "backend", f), "utf8"))) bad.push(f + " " + hit);

@@ -509,7 +509,7 @@ module.exports = [
       await page.click('#first [data-me="Ajen"]');
       await until(() => page.evaluate(() => localStorage.getItem("mat.me") === "Ajen"), "mat.me stored");
       assert.equal(await page.evaluate(() => location.hash), "");
-      assert.ok(!(await page.evaluate(() => location.href)).includes("k="), "key gone from the address");
+      assert.ok(!/k=/.test(await page.evaluate(() => location.href)), "key gone from the address");
       await until(() => visible(page, "#how"), "#how shows");
       assert.equal(await visible(page, "#first"), false);
       const lines = await page.$$eval("#how .how-l", (els) => els.map((e) => e.textContent.trim()));
