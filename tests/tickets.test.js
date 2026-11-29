@@ -873,6 +873,53 @@ test("store: setTicketRole is shown at once, sent as an edit with its line on th
   assert.equal(p.fake.tables.Tickets[0].role, "");
 });
 
+test("store: Undo of Made a booking shows a ticket at once, before the backend answers (review I2)", async () => {
+  const p = phone();
+  await p.store.boot();
+  const t = await p.store.ticketOutcome(p.store.addTicket(picture()));
+  await p.store.idle();
+  const id = t.item.id;
+  const token = p.store.setTicketRole(id, "booking");
+  await p.store.idle();
+  assert.equal(p.store.state.tickets.find((x) => x.id === id).role, "booking");
+  const undoing = p.store.undo(token); // not awaited: the reply has not come yet
+  assert.notEqual(p.store.state.tickets.find((x) => x.id === id).role, "booking", "a ticket again while Undo is in flight");
+  await undoing;
+  await p.store.idle();
+  assert.equal(p.fake.tables.Tickets[0].role, "");
+});
+
+test("store: a lost reply on a role change, either way, then Undo: it landed, so Undo undoes it (review I6)", async () => {
+  for (const [from, to] of [["", "booking"], ["booking", ""]]) {
+    const p = phone();
+    await p.store.boot();
+    const t = await p.store.ticketOutcome(p.store.addTicket(picture(from ? { role: from } : {})));
+    await p.store.idle();
+    const id = t.item.id;
+    p.net.lose.add("setTicketRole");
+    const token = p.store.setTicketRole(id, to);
+    await p.store.idle();
+    p.net.lose.delete("setTicketRole");
+    assert.equal(p.fake.tables.Tickets[0].role, to, "the write landed");
+    await p.store.undo(token);
+    await p.store.idle();
+    assert.doesNotMatch(p.store.state.notice || "", /undo/i, "Undo is not said to have failed");
+    assert.equal(p.fake.tables.Tickets[0].role, from, "undone on the backend (" + JSON.stringify(from) + " → " + JSON.stringify(to) + ")");
+  }
+});
+
+test("store: setTicketRole on a picture whose add is still waiting sends nothing (review M1)", async () => {
+  const p = phone();
+  await p.store.boot();
+  p.net.offline = true;
+  await p.store.checkRev();
+  p.store.addTicket(picture());
+  const id = p.store.state.tickets[0].id;
+  assert.equal(p.store.setTicketRole(id, "booking"), null);
+  assert.notEqual(p.store.state.tickets[0].role, "booking");
+  assert.equal(p.net.sent.some((b) => b.action === "setTicketRole"), false);
+});
+
 test("store: fetchTicket asks the backend for one picture's data", async () => {
   const p = phone();
   await p.store.boot();
