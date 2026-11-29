@@ -4274,6 +4274,15 @@ test("forgot() clears everything, keeps no queue, and shows the plain no-key scr
   assert.deepEqual([...p.storage.map.keys()], []);
 });
 
+test("forgot() takes the small settings at once too (only a refusal keeps them)", async () => {
+  const p = phone();
+  await p.store.boot();
+  p.storage.setItem("mat.how", "1");
+  p.storage.setItem("mat.sound", "off");
+  p.store.forgot();
+  assert.deepEqual([...p.storage.map.keys()], []);
+});
+
 test("a wrong key on an empty phone says nothing was taken off", async () => {
   const p = phone({ storage: memStorage({ "mat.key": "wrong-key-123" }) });
   await p.store.boot();

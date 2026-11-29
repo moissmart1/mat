@@ -323,7 +323,8 @@ function start() {
       if (opts && opts.memoryOnly) keep.wipe({ memoryOnly: true });
       else {
         // The small settings that say nothing of the trip stay (wave C2, R1-10).
-        clearTrip(raw, { queue, keepSettings: true });
+        // Forget passes keepSettings false: then they go at once, as everything else.
+        clearTrip(raw, { queue, keepSettings: !(opts && opts.keepSettings === false) });
         keep.wipe();
       }
     },

@@ -195,7 +195,7 @@ export function heldNotice(n, who) {
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: true }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
+export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
@@ -824,7 +824,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     wipes++;
     const kept = keptLines.length ? JSON.stringify(keptLines) : null;
     try {
-      clear(kept, { memoryOnly });
+      // Forget (keep false) takes the small settings too; a refusal keeps them (wave C2, R1-10).
+      clear(kept, { memoryOnly, keepSettings: keep });
     } catch {
       // storage that cannot be cleared: memory is cleared all the same
     }
