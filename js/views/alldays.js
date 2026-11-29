@@ -5,6 +5,11 @@
 //
 // mountAllDays(root, store, { clock, onPick(index) })
 //   -> { open(), close(restoreFocus), isOpen() }
+// A field at the top finds a stop by part of its name or place (js/find.js,
+// from the trip held on the phone, so with no signal too): typing turns the
+// list into the matching stops, each with its date, time and day, the match
+// underlined. Choosing one closes the sheet and calls onFind with the stop's
+// id. Clearing the field, or closing the sheet, brings the days back.
 // root is the phone. clock: the trip's clock (js/clock.js); today and used are
 // judged by it in the trip's time zone, each time the sheet opens and on every
 // store change while it is open. The rows are rebuilt only when what they
@@ -14,9 +19,16 @@
 
 import { dayState, tripNow, header } from "../plan.js";
 import { dayHead } from "../format.js";
+import { weekdayOf } from "../format.js";
+import { findStops, MAX_HITS } from "../find.js";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const MARKUP = `
 <div class="sheet-top"><span>All days</span><button type="button" id="allDaysDone">Done</button></div>
+<label class="ad-find"><b aria-hidden="true">検索</b><input type="search" id="allDaysFind" placeholder="Find a stop by name or place" aria-label="Find a stop by name or place" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="allDaysClear" hidden>Clear</button></label>
+<p class="ad-n" id="allDaysCount" role="status" hidden></p>
+<div class="ad" id="allDaysHits" hidden></div>
 <div class="ad" id="allDaysList"></div>`;
 
 function el(tag, cls, text) {
@@ -52,7 +64,34 @@ function dayRow(day, i, state) {
   return b;
 }
 
-export function mountAllDays(root, store, { clock, onPick = () => {} } = {}) {
+// A text with its match underlined: text nodes and one <mark>, never markup.
+function marked(tag, text, range) {
+  const n = el(tag);
+  if (range && range[1] > range[0]) {
+    const m = el("mark", "", text.slice(range[0], range[1]));
+    n.append(text.slice(0, range[0]), m, text.slice(range[1]));
+  } else n.textContent = text;
+  return n;
+}
+
+function hitRow(h) {
+  const b = el("button", "ad-hit" + (h.used ? " is-used" : ""));
+  b.type = "button";
+  b.dataset.id = h.id;
+  if (h.line) b.style.setProperty("--line", h.line);
+  const [y, m, d] = h.date.split("-").map(Number);
+  const long = weekdayOf(h.date).long + " " + MONTHS[m - 1] + " " + d;
+  b.setAttribute("aria-label", [h.title, long, h.time || "no time set", h.sub.replace(/^Day /, "day ").replace(/ \u00b7 /g, ", ")].join(", ") + ". Open");
+  const when = el("span", "ad-when");
+  when.append(el("small", "", dayHead(h.date).en), el("b", "", h.time || "\u2014"));
+  const what = el("span", "ad-what");
+  what.append(marked("b", h.title, h.marks.title), marked("small", h.sub, h.marks.sub));
+  b.append(when, what, el("i", "", "\u203a"));
+  b.lastChild.setAttribute("aria-hidden", "true");
+  return b;
+}
+
+export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "allDaysScrim";
   scrim.hidden = true;
@@ -67,6 +106,37 @@ export function mountAllDays(root, store, { clock, onPick = () => {} } = {}) {
 
   const rows = sheet.querySelector("#allDaysList");
   const done = sheet.querySelector("#allDaysDone");
+  const field = sheet.querySelector("#allDaysFind");
+  const clear = sheet.querySelector("#allDaysClear");
+  const count = sheet.querySelector("#allDaysCount");
+  const hits = sheet.querySelector("#allDaysHits");
+  let query = "";
+  let hitsShown = ""; // what the results were last drawn from
+  const searching = () => [...query.trim()].length >= 2;
+
+  // The days, or (two characters or more typed) the stops that match.
+  function drawFind() {
+    clear.hidden = !field.value;
+    rows.hidden = searching();
+    count.hidden = hits.hidden = !searching();
+    if (!searching()) {
+      hitsShown = "";
+      return;
+    }
+    const found = findStops(store.state, query, clock.now());
+    const q = query.trim();
+    const sig = q + "|" + JSON.stringify(found);
+    if (sig === hitsShown) return;
+    hitsShown = sig;
+    const quoted = "\u201c" + q + "\u201d";
+    count.textContent = !found.length ? "Nothing matches " + quoted + ". Try part of the name or the place." : (found.length >= MAX_HITS ? MAX_HITS + " or more match" : found.length === 1 ? "1 stop matches" : found.length + " stops match") + " " + quoted;
+    hits.replaceChildren(...found.map(hitRow));
+  }
+  function forget() {
+    query = "";
+    field.value = "";
+    drawFind();
+  }
   const isOpen = () => sheet.classList.contains("is-open");
   let shown = ""; // what the rows were last drawn from
 
@@ -80,7 +150,10 @@ export function mountAllDays(root, store, { clock, onPick = () => {} } = {}) {
       const h = header(d);
       return [d.date, h.city, h.title, h.colour, dayState(d.date, today)];
     }));
-    if (sig === shown) return;
+    if (sig === shown) {
+      drawFind();
+      return;
+    }
     shown = sig;
     const hadFocus = rows.contains(document.activeElement) ? document.activeElement.dataset.i : null;
     rows.replaceChildren(...days.map((d, i) => dayRow(d, i, dayState(d.date, today))));
@@ -88,6 +161,7 @@ export function mountAllDays(root, store, { clock, onPick = () => {} } = {}) {
       const again = rows.querySelector('.ad-row[data-i="' + hadFocus + '"]');
       if (again) again.focus({ preventScroll: true });
     }
+    drawFind();
   }
 
   function open() {
@@ -105,6 +179,7 @@ export function mountAllDays(root, store, { clock, onPick = () => {} } = {}) {
     if (!isOpen()) return;
     sheet.classList.remove("is-open");
     sheet.inert = true;
+    forget();
     scrim.hidden = true;
     root.classList.remove("days-open");
     if (sheet.contains(document.activeElement)) document.activeElement.blur();
@@ -118,6 +193,21 @@ export function mountAllDays(root, store, { clock, onPick = () => {} } = {}) {
   scrim.addEventListener("click", () => close());
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") close();
+  });
+  field.addEventListener("input", () => {
+    query = field.value;
+    drawFind();
+  });
+  clear.addEventListener("click", () => {
+    forget();
+    field.focus({ preventScroll: true });
+  });
+  hits.addEventListener("click", (ev) => {
+    const b = ev.target.closest(".ad-hit");
+    if (!b) return;
+    const id = b.dataset.id;
+    close();
+    onFind(id);
   });
   rows.addEventListener("click", (ev) => {
     const b = ev.target.closest(".ad-row");

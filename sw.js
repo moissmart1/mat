@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "5ec148223d";
+const SW_VERSION = "26b4bc48b2";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -60,6 +60,7 @@ const SHELL = [
   "js/clock.js",
   "js/config.js",
   "js/diag.js",
+  "js/find.js",
   "js/format.js",
   "js/forget.js",
   "js/fx.js",

@@ -1072,8 +1072,40 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   }
   wake();
 
+  // A stop found by name (js/find.js): its day, as a jump that names the day,
+  // with that stop open (any other closed) and all of it on screen under the
+  // board. The view's place afterwards is the reader's place (v48). False when
+  // the stop is not on the plan.
+  function goStop(id) {
+    const stop = list(store.state.stops).find((x) => x && x.id === id && !x.deleted);
+    const index = stop ? dates.indexOf(stop.date) : -1;
+    if (index < 0) return false;
+    jump(index, false);
+    const pg = rail.children[cur];
+    const r = pg ? pg.querySelector('.r[data-id="' + CSS.escape(id) + '"]') : null;
+    if (!r) return false;
+    if ((chosen ? openId : autoId) !== id) toggle(r);
+    else {
+      chosen = true;
+      openId = id;
+      applyOpen();
+    }
+    const inner = r.querySelector(".r-more > div");
+    const y = offsetIn(r);
+    const h = r.offsetHeight + (inner ? Math.max(0, inner.scrollHeight - inner.clientHeight) : 0);
+    const w = readable();
+    let by = 0;
+    if (y + h > w.bottom) by = y + h - w.bottom;
+    if (y - by < w.top) by = y - w.top;
+    if (by) root.scrollTop += by;
+    noteReader();
+    placedAt = root.scrollTop;
+    return true;
+  }
+
   return {
     goDay: (index, smooth) => jump(index, smooth),
+    goStop,
     day: () => (cur >= 0 ? dates[cur] : null),
   };
 }
