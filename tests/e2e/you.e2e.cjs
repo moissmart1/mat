@@ -339,11 +339,8 @@ module.exports = [
     },
   },
   {
-    name: "Add to Home Screen is hidden when the app already runs from the Home Screen",
-    async run({ page, newPhone }) {
-      // This Chrome cannot emulate display-mode, so the page is told it runs
-      // standalone the two ways a phone says so: the media query, and iOS's
-      // navigator.standalone.
+    name: "Add to Home Screen is hidden in standalone display mode",
+    async run({ page }) {
       await page.addInitScript(() => {
         const real = window.matchMedia.bind(window);
         window.matchMedia = (q) => (/display-mode:\s*standalone/.test(q) ? { ...real(q), matches: true, media: q } : real(q));
@@ -353,12 +350,16 @@ module.exports = [
       await openYou(page);
       assert.equal(await visible(page, "#setInstall"), false);
       assert.ok(await visible(page, "#setInvite"));
-
-      const ios = await newPhone();
-      await ios.addInitScript(() => Object.defineProperty(Navigator.prototype, "standalone", { get: () => true, configurable: true }));
-      await ready(ios);
-      await openYou(ios);
-      assert.equal(await visible(ios, "#setInstall"), false, "hidden on an iPhone Home Screen app too");
+    },
+  },
+  {
+    name: "Add to Home Screen is hidden with iOS standalone",
+    async run({ page }) {
+      await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "standalone", { get: () => true, configurable: true }));
+      await ready(page);
+      await openYou(page);
+      assert.equal(await visible(page, "#setInstall"), false, "hidden on an iPhone Home Screen app too");
+      assert.ok(await visible(page, "#setInvite"));
     },
   },
   {
