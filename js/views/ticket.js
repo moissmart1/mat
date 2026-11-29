@@ -223,7 +223,6 @@ function more(stop, tix) {
   // 伝言: copies the stop's name, time and place (the Days view sees to the tap).
   const msg = el("button", "r-msg");
   msg.type = "button";
-  msg.setAttribute("aria-label", "Copy meeting details");
   const mj = el("b", "", "伝言");
   mj.setAttribute("aria-hidden", "true");
   msg.append(mj, "Copy meeting details");

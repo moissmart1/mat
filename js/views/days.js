@@ -434,11 +434,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     const s = store.state;
     const stop = list(s.stops).find((x) => x && x.id === r.dataset.id);
     if (!stop) return;
-    const day = list(s.days).find((d) => d && d.date === stop.date) || null;
+    const day = list(s.eves).concat(list(s.days)).find((d) => d && d.date === stop.date) || null;
     const text = meetText(stop, day, s.trip);
     const ok = await copyText(text);
     if (!r.isConnected || !key.isConnected) return;
     const btns = key.closest(".r-btns");
+    // The note stands after the keys, and after the caption that belongs to Directions.
+    const anchor = btns.nextElementSibling && btns.nextElementSibling.classList.contains("r-why") ? btns.nextElementSibling : btns;
     let note = r.querySelector(".r-memo");
     if (!note) {
       note = el("div", "r-memo");
@@ -452,29 +454,42 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       tick.setAttribute("aria-hidden", "true");
       head.append(lead, tick);
       note.append(head, el("pre"), el("small", "", "Only the name, time and place. No link, ticket or booking number."));
-      btns.after(note);
+      anchor.after(note);
     }
     note.querySelector("pre").textContent = text;
-    note.querySelector(".r-memo-t").textContent = ok ? "Copied. Paste it in your chat" : "Couldn’t copy. Press and hold the text to copy it";
+    // A screen reader announces a live region that changes, so it is emptied
+    // and filled again on the next frame, on every tap.
+    const say = note.querySelector(".r-memo-t");
+    say.textContent = "";
+    const words = ok ? "Copied. Paste it in your chat" : "Couldn’t copy. Press and hold the text to copy it";
+    requestAnimationFrame(() => { say.textContent = words; });
     note.classList.toggle("is-failed", !ok);
     note.querySelector(".r-memo-h b").hidden = !ok;
     clearTimeout(msgTimers.get(key));
+    const rest = () => {
+      if (!key.isConnected) return;
+      key.classList.remove("is-done");
+      const j = el("b", "", "伝言");
+      j.setAttribute("aria-hidden", "true");
+      key.replaceChildren(j, "Copy meeting details");
+    };
     if (ok) {
       key.classList.add("is-done");
       key.textContent = "Copied ✓";
-      msgTimers.set(key, setTimeout(() => {
-        if (!key.isConnected) return;
-        key.classList.remove("is-done");
-        const j = el("b", "", "伝言");
-        j.setAttribute("aria-hidden", "true");
-        key.replaceChildren(j, "Copy meeting details");
-      }, 4000));
+      msgTimers.set(key, setTimeout(rest, 4000));
+    } else {
+      rest();
     }
-    // Bring the note into view if the slot or the bar covers it.
-    const view = document.getElementById("vDays");
-    const bar = note.getBoundingClientRect();
-    const frame = view ? view.getBoundingClientRect() : null;
-    if (frame && (bar.bottom > frame.bottom - 120 || bar.top < frame.top)) note.scrollIntoView({ block: "center", behavior: "smooth" });
+    // The fallback copy takes focus with it: back on the key.
+    if (document.activeElement === document.body || !document.activeElement) key.focus({ preventScroll: true });
+    // Bring the note into view above the slot and the bar, as goStop does.
+    const w = readable();
+    const y = offsetIn(note);
+    const h = note.offsetHeight;
+    let by = 0;
+    if (y + h > w.bottom) by = y + h - w.bottom;
+    if (y - by < w.top) by = y - w.top;
+    if (by) root.scrollTo({ top: root.scrollTop + by, behavior: calm() ? "auto" : "smooth" });
   }
 
   function applyOpen() {
@@ -764,6 +779,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       return;
     }
     if (ev.target.closest("a, button")) return;
+    // A tap or drag on the note (to select its text) leaves the stop open.
+    if (ev.target.closest(".r-memo")) return;
     toggle(ev.target.closest(".r[data-id]"));
   });
 

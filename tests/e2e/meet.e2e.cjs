@@ -3,28 +3,36 @@
 // tests/fixtures/plan.json over the seed; the clock is 13:20 on Dec 12 in Japan.
 
 const assert = require("node:assert/strict");
-const { WITH_PLAN, open, until, text } = require("./helpers.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
+const { SEED, WITH_PLAN, open, until, text } = require("./helpers.cjs");
+const TWELVE = { ...SEED, ...JSON.parse(fs.readFileSync(path.join(__dirname, "..", "fixtures", "dec9.json"), "utf8")) };
 
 const SKY = "planstop1203";
 const SKY_TEXT = "Shibuya Sky\nSat Dec 12, 14:00\nMeet: Shibuya Sky\n渋谷";
 const row = '.r[data-id="' + SKY + '"]';
 
-async function ready(page) {
-  const backend = await open(page, { seed: WITH_PLAN, tab: "days" });
-  await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
-  const opened = await page.evaluate((sel) => document.querySelector(sel).classList.contains("is-open"), row);
-  if (!opened) await page.click(row + " .r-b");
+async function ready(page, { seed = WITH_PLAN, id = SKY, tickets = 11, nowMs } = {}) {
+  const rw = '.r[data-id="' + id + '"]';
+  const backend = await open(page, { seed, tab: "days", ...(nowMs ? { nowMs } : {}) });
+  await until(() => page.evaluate((n) => document.querySelectorAll("#rail .pg .tk").length === n, tickets), "the tickets draw");
+  const opened = await page.evaluate((sel) => document.querySelector(sel).classList.contains("is-open"), rw);
+  if (!opened) await page.click(rw + " .r-b");
   await until(
     () => page.evaluate((sel) => {
       const r = document.querySelector(sel);
       const d = r.querySelector(".r-more > div");
       return r.classList.contains("is-open") && d.clientHeight === d.scrollHeight;
-    }, row),
+    }, rw),
     "the stop opens",
   );
   return backend;
 }
-const tap = (page) => page.click(row + " .r-msg");
+// The page's clock is faked: a frame (the note's announcement waits one) comes when it runs.
+const tap = async (page) => {
+  await page.click(row + " .r-msg");
+  await page.clock.runFor(60);
+};
 
 module.exports = [
   {
@@ -43,7 +51,20 @@ module.exports = [
       // A second tap keeps one note.
       await tap(page);
       assert.equal(await page.evaluate((s) => document.querySelectorAll(s + " .r-memo").length, row), 1);
-      assert.equal(await page.evaluate(() => [...document.querySelectorAll(".r-msg")].every((b) => b.getBoundingClientRect().height >= 43.5)), true);
+      // 44 px to tap, the look of Edit: just above and below the key still hit it.
+      const hit = await page.evaluate((s) => {
+        const b = document.querySelector(s + " .r-msg");
+        const r = b.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const at = (y) => document.elementFromPoint(x, y);
+        const edit = document.querySelector(s + " .r-edit").getBoundingClientRect();
+        const bl = at(r.bottom + 5);
+        return { above: b.contains(at(r.top - 5)), below: b.contains(bl) || (bl && bl.outerHTML.slice(0, 80)), plain: r.height < 40, sameAsEdit: Math.abs(r.height - edit.height) < 1 };
+      }, row);
+      assert.deepEqual(hit, { above: true, below: true, plain: true, sameAsEdit: true });
+      // The note stands after the caption that belongs to Directions.
+      assert.equal(await page.evaluate((s) => document.querySelector(s + " .r-why").nextElementSibling.classList.contains("r-memo"), row), true);
+      assert.equal(await page.evaluate((s) => document.querySelector(s + " .r-msg").hasAttribute("aria-label"), row), false);
       if (process.env.MAT_TAB_SHOTS) {
         await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center" }), row + " .r-memo");
         await page.screenshot({ path: process.env.MAT_TAB_SHOTS + "/built-132-copied.png" });
@@ -99,6 +120,52 @@ module.exports = [
         return { in: m.left >= t.left - 1 && m.right <= t.right + 1, wide: document.documentElement.scrollWidth <= 320 };
       }, row);
       assert.deepEqual(fit, { in: true, wide: true });
+    },
+  },
+  {
+    name: "an eve stop (Dec 8, New York) copies with its zone",
+    async run({ page }) {
+      await ready(page, { seed: TWELVE, id: "dec9stop0801", tickets: 12, nowMs: Date.parse("2026-12-08T12:00:00-05:00") });
+      await page.click('.r[data-id="dec9stop0801"] .r-msg');
+      await until(() => page.evaluate(() => !!document.querySelector(".r-memo")), "the note");
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.equal(copied.split("\n")[1], "Tue Dec 8, 17:10 (New York time)");
+    },
+  },
+  {
+    name: "a click and a selection inside the note leave the stop open",
+    async run({ page }) {
+      await ready(page);
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, get: () => ({ writeText: () => Promise.reject(new Error("no")) }) });
+        document.execCommand = () => false;
+      });
+      await tap(page);
+      await until(() => page.evaluate((s) => !!document.querySelector(s + " .r-memo"), row), "the note");
+      await page.click(row + " .r-memo pre");
+      const box = await page.locator(row + " .r-memo pre").boundingBox();
+      await page.mouse.move(box.x + 2, box.y + 4);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4);
+      await page.mouse.up();
+      assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-open") && !!document.querySelector(s + " .r-memo"), row), true);
+      assert.notEqual(await page.evaluate(() => String(getSelection())), "");
+    },
+  },
+  {
+    name: "a copy refused right after one that worked puts the key back",
+    async run({ page }) {
+      await ready(page);
+      await tap(page);
+      await until(() => page.evaluate((s) => document.querySelector(s + " .r-msg").classList.contains("is-done"), row), "Copied");
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, get: () => ({ writeText: () => Promise.reject(new Error("no")) }) });
+        document.execCommand = () => false;
+      });
+      await tap(page);
+      await until(() => page.evaluate((s) => !document.querySelector(s + " .r-msg").classList.contains("is-done"), row), "the key is back");
+      assert.equal(await text(page, row + " .r-msg"), "伝言Copy meeting details");
+      await until(() => page.evaluate((s) => /Couldn’t copy/.test(document.querySelector(s + " .r-memo-t").textContent), row), "the note says so");
     },
   },
 ];

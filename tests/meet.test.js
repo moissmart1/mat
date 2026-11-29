@@ -13,17 +13,27 @@ test("three lines: name, date and time, meeting place", () => {
 test("no time reads time not set; empty title reads A stop", () => {
   assert.equal(meetText({ ...sky, time: "", title: "  " }, day, trip), "A stop\nSat Dec 12, time not set\nMeet: " + sky.place);
 });
-test("no place uses the detail; neither reads place not set", () => {
-  assert.match(meetText({ ...sky, place: "", detail: "East gate" }, day, trip), /Meet: East gate$/);
-  assert.match(meetText({ ...sky, place: "", detail: "" }, day, trip), /Meet: place not set$/);
+test("the detail is never the meeting place", () => {
+  assert.match(meetText({ ...sky, place: "", detail: "Booking ref ABC123, 2 adults" }, day, trip), /Meet: place not set$/);
+  assert.match(meetText({ ...sky, place: "https://maps.app.goo.gl/x", detail: "Klook order 4KX9QZ · show QR" }, day, trip), /Meet: place not set$/);
 });
-test("a place that is a link or coordinates is not words", () => {
-  assert.match(meetText({ ...sky, place: "https://maps.example/x", detail: "East gate" }, day, trip), /Meet: East gate$/);
+test("a link-like place falls back to the sign, then to place not set", () => {
+  assert.equal(meetText({ ...sky, place: "https://maps.example/x", signJp: "渋谷" }, day, trip).split("\n").slice(2).join("|"), "Meet: 渋谷");
   assert.match(meetText({ ...sky, place: "35.6580, 139.7016" }, day, trip), /Meet: place not set$/);
-  assert.match(meetText({ ...sky, place: "maps.google.com/?q=1 https://x.test" }, day, trip), /place not set$/);
+  assert.match(meetText({ ...sky, place: "https://x.test", signJp: "https://x.test/#k=S" }, day, trip), /Meet: place not set$/);
 });
-test("signJp is a fourth line", () => {
-  assert.equal(meetText({ ...sky, signJp: "渋谷" }, day, trip).split("\n")[3], "渋谷");
+test("hostile fields: links, keys, line breaks", () => {
+  const hostile = ["maps.app.goo.gl/AbCdEf123", "google.com/maps/place/Shibuya+Sky/@35.658,139.702,17z", "moissmart1.github.io/mat/#k=SECRETKEY", "Lobby (link moissmart1.github.io/mat/#k=SECRETKEY)", "#k=SECRETKEY", "k=SECRETKEY", "Lobby, see https://x.test/#k=S", "goo.gl", "Pin 35.6580, 139.7016", "(35.6580, 139.7016)", "geo:35.658,139.7016", "www.example.test"];
+  for (const h of hostile) {
+    const t = meetText({ ...sky, place: h, title: h, signJp: h }, day, trip);
+    assert.equal(t, "A stop\nSat Dec 12, 14:00\nMeet: place not set", h);
+  }
+  const lines = meetText({ ...sky, title: "Sky\nConf# 99887766", place: "Lobby\nRoom 1203, booking 5566", signJp: "渋谷\nREF1" }, day, trip);
+  assert.equal(lines, "Sky\nSat Dec 12, 14:00\nMeet: Lobby\n渋谷");
+  assert.equal(meetText({ ...sky, title: "https://example.test/ticket/123" }, day, trip).split("\n")[0], "A stop");
+});
+test("plain words that merely look odd stay", () => {
+  assert.match(meetText({ ...sky, place: "Mt. Fuji 5th Station, bus stop 3" }, day, trip), /Meet: Mt\. Fuji 5th Station, bus stop 3$/);
 });
 test("a day in another zone names it; a Japan day does not", () => {
   const t = meetText({ ...sky, date: "2026-12-09", time: "13:25" }, { date: "2026-12-09", tz: "America/Toronto" }, trip);
@@ -40,7 +50,7 @@ test("nothing private is in the text", () => {
 test("it reads only the allowed fields", () => {
   const src = readFileSync(new URL("../js/meet.js", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
   const fields = new Set([...src.matchAll(/\bs\.(\w+)/g)].map((m) => m[1]));
-  assert.deepEqual([...fields].sort(), ["date", "detail", "place", "signJp", "time", "title"]);
+  assert.deepEqual([...fields].sort(), ["date", "place", "signJp", "time", "title"]);
 });
 test("markup in a title stays text", () => {
   assert.equal(meetText({ ...sky, title: "<b>Hi</b>" }, day, trip).split("\n")[0], "<b>Hi</b>");

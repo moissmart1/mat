@@ -8,13 +8,19 @@
 import { dayHead } from "./format.js";
 import { zoneOf } from "./plan.js";
 
-const words = (v) => (typeof v === "string" ? v.trim() : "");
-// A link or bare coordinates ("35.65, 139.70") are not a place anyone can read out.
-const isWords = (v) => v !== "" && !/^(https?:|www\.)/i.test(v) && !/^[\s\d.,;+\-°NSEW]+$/i.test(v) && !/\bhttps?:\/\//i.test(v);
+// Only the first line of a field, trimmed (a Sheet cell may hold line breaks).
+const words = (v) => (typeof v === "string" ? v.trim().split(/\r?\n/)[0].trim() : "");
+// Anything that could carry a link, a key or a position is not words: a scheme,
+// www., a domain-like token (x.y/path, goo.gl, maps.app, github.io), a key
+// fragment (#k= or k=), or a pair of coordinates.
+const LINK = /[a-z][a-z0-9+.-]*:\/\/|(^|[\s(])(https?:|www\.|geo:)|[a-z0-9-]+\.[a-z]{2,}\/|\b(goo\.gl|maps\.app|github\.io)\b|(^|[#?&\s(])k=|-?\d{1,3}\.\d{3,}\s*[,;]\s*-?\d{1,3}\.\d{3,}/i;
+const BARE = /^[\s\d.,;+\-°NSEW]+$/i;
+const isWords = (v) => v !== "" && !LINK.test(v) && !BARE.test(v);
 
 export function meetText(stop, day, trip) {
   const s = stop || {};
-  const title = words(s.title) || "A stop";
+  const t = words(s.title);
+  const title = isWords(t) ? t : "A stop";
   const date = words(s.date) || words(day && day.date);
   const time = /^\d{1,2}:\d{2}$/.test(words(s.time)) ? words(s.time) : "";
   let when = date ? dayHead(date).en : "date not set";
@@ -22,10 +28,12 @@ export function meetText(stop, day, trip) {
   const zone = zoneOf(trip, day);
   if (zone !== "Asia/Tokyo") when += " (" + zone.split("/").pop().replace(/_/g, " ") + " time)";
   const place = words(s.place);
-  const detail = words(s.detail);
-  const where = isWords(place) ? place : isWords(detail) ? detail : "place not set";
-  const out = [title, when, "Meet: " + where];
-  const sign = words(s.signJp);
-  if (sign) out.push(sign);
+  const sign = isWords(words(s.signJp)) ? words(s.signJp) : "";
+  // The saved place when it is words, else what the sign says, else nothing.
+  const out = [title, when];
+  if (isWords(place)) out.push("Meet: " + place);
+  else if (sign) out.push("Meet: " + sign);
+  else out.push("Meet: place not set");
+  if (sign && isWords(place)) out.push(sign);
   return out.join("\n");
 }

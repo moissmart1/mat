@@ -111,7 +111,7 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-map{display:inline-block;max-width:100%;margin:9px 0 2px;background:var(--print);color:var(--stock);font-size:13px;padding:8px 13px;border-radius:3px;text-decoration:none;text-wrap:balance}
 .r-map:active{transform:scale(.97)}
 .r-map.alt{background:none;color:var(--print);border:1.5px solid var(--print);font-weight:700;padding:6.5px 13px}
-.r-btns{display:flex;flex-wrap:wrap;gap:0 8px}
+.r-btns{display:flex;flex-wrap:wrap;gap:0 8px;padding-bottom:5px} /* room for Copy details's hit area below its key, so the open row does not scroll */
 /* Under the keys of the first stop opened in a visit: where directions start. */
 .r-why{margin:5px 0 2px;font-size:12.5px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
 .r-ph{display:block;width:100%;height:158px;object-fit:cover;border-radius:3px;margin-top:10px;background:var(--stock-mark)}
@@ -124,7 +124,9 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-edit{margin:9px 0 2px;border:1.5px solid var(--print);border-radius:3px;background:none;color:var(--print);font-size:13px;font-weight:700;padding:6.5px 13px}
 .r-edit:active{transform:scale(.97)}
 /* 132-A: 伝言, the station message board's note */
-.r-msg{margin:9px 0 2px;border:1.5px solid var(--print);border-radius:3px;background:none;color:var(--print);font-size:13px;font-weight:700;padding:6.5px 13px;min-height:44px}
+.r-msg{margin:9px 0 2px;border:1.5px solid var(--print);border-radius:3px;background:none;color:var(--print);font-size:13px;font-weight:700;padding:6.5px 13px;position:relative;z-index:1}
+/* 44 px to tap, the look of Edit: the hit area reaches past the key. */
+.r-msg::after{content:"";position:absolute;left:-5.5px;right:-5.5px;top:-7.5px;bottom:-7.5px} /* the border is 1.5px: 6px and 4px past the key */
 .r-msg:active{transform:scale(.97)}
 .r-msg:focus-visible{outline:2px solid var(--print);outline-offset:2px}
 .r-msg b{font-weight:900;margin-right:6px}
