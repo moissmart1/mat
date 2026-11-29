@@ -2423,7 +2423,8 @@ function addTicket_(args, ctx) {
   // From the list (auto-add): a second live picture of the same line, page,
   // person and place (a connection's other leg is another stop) is refused
   // under the lock, so two phones, or a run repeated after a lost reply,
-  // never add it twice.
+  // never add it twice. (A repeat whose answer moved it to another stop is no
+  // longer a twin: it is a picture on that stop.)
   if (t.from !== "") {
     if (!hasColumn_("Tickets", "planner_id")) return err_("needs_migrate", MSG_.needsMigrate);
     var twice = live.some(function (r) { return cellText_(r.planner_id) === t.from && cellNum_(r.page) === t.page && cellText_(r.who) === t.who && cellText_(r.stop) === t.stop && cellText_(r.stay) === t.stay; });

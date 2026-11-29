@@ -3,7 +3,7 @@
 // Everything is made up: people A, B and C, invented places, references and codes.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCsv, parseList, listRefused, idsAtStart, rowsForFile, sortFiles, factsFor, seatFor, stopLabel, refUsable, nameHasRef, LIST_CUT, listTwice, newStopFrom, placeOf } from "../js/bulk.js";
+import { flightNumbers, parseCsv, parseList, listRefused, idsAtStart, rowsForFile, sortFiles, factsFor, seatFor, stopLabel, refUsable, nameHasRef, LIST_CUT, listTwice, newStopFrom, placeOf } from "../js/bulk.js";
 
 const HEAD = "ticket_id,booking_key,start_date,start_time,end_date,end_time,type,title,provider,confirmation,traveler,ticket_ref,seat,holder,how_to_use,file_url,manage_url,deadline,deadline_what,notes,status,book_now_no,updated,added_by";
 const COLS = HEAD.split(",");
@@ -285,12 +285,16 @@ test("several ids on different stops: attached to each, counting toward each sto
   assert.equal(full.cards[0].short, "stop full, 8 of 8");
 });
 
-test("several ids on different stops, per-person: a card (one stop only), not duplicate codes", () => {
+test("several ids on different stops, all one person's: that person's file on each stop (C1); different people: a card (one stop only)", () => {
   const rows = [R({ ticket_id: "T003", traveler: "A", start_date: "2026-12-10", start_time: "08:00" }), R({ ticket_id: "T024", traveler: "A", start_date: "2026-12-14", start_time: "11:00" })];
   const out = sortFiles({ files: [png("f", "T003 T024 x.png")], rows, state: state() });
-  assert.equal(out.items.length, 0);
-  assert.equal(out.cards[0].kind, "split");
-  assert.deepEqual(out.cards[0].choices.map((c) => [c.stop, c.who, c.rowIds]), [["s-fl", "A", ["T003"]], ["s-rw1", "A", ["T024"]]]);
+  assert.equal(out.cards.length, 0);
+  assert.deepEqual(out.items.map((i) => [i.stop, i.who, i.rowIds]), [["s-fl", "A", ["T003"]], ["s-rw1", "A", ["T024"]]]);
+  const mixed = [rows[0], { ...rows[1], traveler: "B" }];
+  const card = sortFiles({ files: [png("f", "T003 T024 x.png")], rows: mixed, state: state() });
+  assert.equal(card.items.length, 0);
+  assert.equal(card.cards[0].kind, "split");
+  assert.deepEqual(card.cards[0].choices.map((c) => [c.stop, c.who, c.rowIds]), [["s-fl", "A", ["T003"]], ["s-rw1", "B", ["T024"]]]);
 });
 
 // ---------- already there, limits ----------
@@ -685,9 +689,7 @@ test("legs: found by the flight number in the stop's title, on the line's days o
   assert.deepEqual(short.items.map((i) => i.stop), ["s-f1"], "Dec 11 is after the line's end date");
 });
 
-test("legs: a flight number found on two stops, or on none, is not guessed", () => {
-  const twice = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn()], state: legState({ stops: [...LEGS_STOPS.filter((x) => !x.deleted), { id: "s-dup", date: "2026-12-10", time: "12:25", title: "QX202 again" }] }) });
-  assert.deepEqual(twice.items.map((i) => i.stop), ["s-f1"]);
+test("legs: a flight number found on no stop is not guessed", () => {
   const none = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn({ title: "QX101 + QX999 two" })], state: legState() });
   assert.deepEqual(none.items.map((i) => i.stop), ["s-f1"]);
 });
@@ -715,20 +717,79 @@ test("legs: the same picture already on one leg is 'already there' there and goe
 
 // ---------- a file named for one traveller (issue 125) ----------
 
-test("a file whose name has one traveller's first name is that person's, even on a line for everyone", () => {
-  const rows = [R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "ALL" })];
-  const named = sortFiles({ files: [png("f", "T001 B pass.png")], rows, state: state() });
+test("a file whose name has one traveller's first name is that person's when its line names nobody; an ALL line stays for all", () => {
+  const blank = [R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "" })];
+  const named = sortFiles({ files: [png("f", "T001 B pass.png")], rows: blank, state: state() });
   assert.deepEqual(named.items.map((i) => [i.stop, i.who]), [["s-aq", "B"]]);
-  const plain = sortFiles({ files: [png("f", "T001 pass.png")], rows, state: state() });
-  assert.deepEqual(plain.items.map((i) => i.who), [""]);
-  const two = sortFiles({ files: [png("f", "T001 A and B.png")], rows, state: state() });
-  assert.deepEqual(two.items.map((i) => i.who), [""], "two names: for all");
+  assert.deepEqual(sortFiles({ files: [png("f", "T001 pass.png")], rows: blank, state: state() }).items.map((i) => i.who), [""]);
+  assert.deepEqual(sortFiles({ files: [png("f", "T001 A and B.png")], rows: blank, state: state() }).items.map((i) => i.who), [""], "two names: for all");
+  const all = [R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "ALL" })];
+  assert.deepEqual(sortFiles({ files: [png("f", "T001 B pass.png")], rows: all, state: state() }).items.map((i) => i.who), [""], "ALL wins over the name");
 });
 
-test("a file named for one traveller on lines of several people (a shared cover) is that person's; the line's own person is never overridden", () => {
-  const rows = [R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "A" }), R({ ticket_id: "T002", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "B" })];
-  const both = sortFiles({ files: [png("f", "T001 T002 C.png")], rows, state: state() });
-  assert.deepEqual(both.items.map((i) => i.who), ["C"]);
-  const own = sortFiles({ files: [png("f", "T001 C.png")], rows, state: state() });
-  assert.deepEqual(own.items.map((i) => i.who), ["A"]);
+test("the line's own person always wins over a name in the file; the stranger card says only what its choices do", () => {
+  const rows = [R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium", traveler: "A" })];
+  assert.deepEqual(sortFiles({ files: [png("f", "T001 C.png")], rows, state: state() }).items.map((i) => i.who), ["A"]);
+  const stranger = sortFiles({ files: [png("f", "T001 C.png")], rows: [{ ...rows[0], traveler: "Zed" }], state: state() });
+  assert.equal(stranger.cards[0].kind, "stranger");
+  assert.deepEqual(stranger.cards[0].choices.map((c) => c.who), [""]);
+});
+
+// ---------- C1: one person's file naming their outbound and return lines, each a connection ----------
+
+const REAL = [
+  { id: "o1", date: "2026-12-10", time: "10:00", title: "QX101 Alpha → Bravo" },
+  { id: "o2", date: "2026-12-10", time: "12:20", title: "QX202 Bravo → Charlie" },
+  { id: "h1", date: "2026-12-12", time: "16:50", title: "QX303 Charlie → Bravo" },
+  { id: "h2", date: "2026-12-12", time: "20:00", title: "QX404 Bravo → Alpha" },
+];
+const realRows = (who) => [
+  conn({ ticket_id: "T001", traveler: who, title: "QX101 + QX202 Alpha → Bravo → Charlie", start_date: "2026-12-10", start_time: "10:00", end_date: "2026-12-11", seat: "4A / 9C" }),
+  conn({ ticket_id: "T002", traveler: who, title: "QX303 + QX404 Charlie → Bravo → Alpha", start_date: "2026-12-12", start_time: "16:50", end_date: "2026-12-12", seat: "5A / 6C" }),
+];
+test("C1: each person's file names an outbound and a return line, each a connection: no card, their file on all four legs, each leg its own seat", () => {
+  for (const who of ["A", "B"]) {
+    const rows = realRows(who).concat(realRows(who === "A" ? "B" : "A").map((r, i) => ({ ...r, ticket_id: "T00" + (i + 3) })));
+    const out = sortFiles({ files: [pdf("f", "T001 T002 Airline " + who + " eTicket.pdf", 1)], rows, state: legState({ stops: REAL }) });
+    assert.equal(out.cards.length, 0, JSON.stringify(out.cards));
+    assert.deepEqual(out.items.map((i) => [i.stop, i.who]), [["o1", who], ["o2", who], ["h1", who], ["h2", who]]);
+    assert.deepEqual(out.items.map((i) => seatFor(i, rows)), ["4A", "9C", "5A", "6C"]);
+  }
+});
+
+test("C1: a stop's lines of the same person, no connection, no split card; a seat with another count of parts stays whole", () => {
+  const rows = [R({ ticket_id: "T003", traveler: "A", start_date: "2026-12-10", start_time: "08:00", seat: "1A / 1B" })];
+  const out = sortFiles({ files: [png("f", "T003 x.png")], rows, state: state() });
+  assert.equal(seatFor(out.items[0], rows), "1A / 1B");
+});
+
+test("I1: a file over two people's lines on a connection is for all on every leg, with both lines", () => {
+  const rows = [conn({ ticket_id: "T010", traveler: "A" }), conn({ ticket_id: "T011", traveler: "B" })];
+  const out = sortFiles({ files: [png("f", "T010 T011 all.pdf")], rows, state: legState() });
+  assert.deepEqual(out.items.map((i) => [i.stop, i.who, i.rowIds]), [["s-f1", "", ["T010", "T011"]], ["s-f2", "", ["T010", "T011"]]]);
+});
+
+test("M1: flight numbers only from the start of the title, joined by +; a time or a date after is not a leg", () => {
+  assert.deepEqual(flightNumbers("QX101 + QX202 Alpha → Bravo"), ["QX101", "QX202"]);
+  assert.deepEqual(flightNumbers("QX101 Alpha → Bravo, at 10"), []);
+  assert.deepEqual(flightNumbers("QX101 Alpha departs at 10:00 + Bus on 12 Dec"), []);
+  assert.deepEqual(flightNumbers("Bus on 12 Dec + QX101"), []);
+  const out = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn({ title: "QX101 Alpha → Bravo, at 10" })], state: legState({ stops: [...LEGS_STOPS, { id: "chk", date: "2026-12-10", time: "09:50", title: "Check in at 10 sharp" }] }) });
+  assert.deepEqual(out.items.map((i) => i.stop), ["s-f1"]);
+});
+
+test("M2: two stops have a leg's number: the one whose title starts with it; still two: a card (Two stops have QX202), the rest go in", () => {
+  const extra = { id: "s-land", date: "2026-12-11", time: "08:00", title: "Land QX202, bus to hotel" };
+  const first = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn()], state: legState({ stops: [...LEGS_STOPS, extra] }) });
+  assert.deepEqual(first.items.map((i) => i.stop), ["s-f1", "s-f2"]);
+  assert.equal(first.cards.length, 0);
+  const dup = { id: "s-dup", date: "2026-12-10", time: "12:25", title: "QX202 again" };
+  const out = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn()], state: legState({ stops: [...LEGS_STOPS, dup] }) });
+  assert.deepEqual(out.items.map((i) => i.stop), ["s-f1"]);
+  assert.equal(out.cards.length, 1);
+  assert.equal(out.cards[0].kind, "close");
+  assert.equal(out.cards[0].ask, "Two stops have QX202.");
+  assert.deepEqual(out.cards[0].choices.map((c) => [c.stop, c.who]), [["s-f2", "A"], ["s-dup", "A"]]);
+  const answered = sortFiles({ files: [png("f", "T010 x.png")], rows: [conn()], state: legState({ stops: [...LEGS_STOPS, dup] }), answers: new Map([["f#leg", { stop: "s-dup", who: "A", rowIds: ["T010"] }]]) });
+  assert.deepEqual(answered.items.map((i) => i.stop).sort(), ["s-dup", "s-f1"]);
 });

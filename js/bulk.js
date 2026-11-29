@@ -174,6 +174,8 @@ export function idsAtStart(name, rows) {
 }
 
 const firstName = (p) => low(String(p && p.name).split(/\s+/)[0]);
+// The whole words of a file name, lower case.
+const nameTokens = (name) => new Set(String(name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u));
 
 // ---------- rule 2: a reference in the name (fix round 1, C1) ----------
 // Only a reference that cannot be a placeholder, a word or a stamp is looked
@@ -234,7 +236,7 @@ export function rowsForFile(name, rows, people = []) {
   if (hit.length === 1) return { rows: hit, how: "ref", ref: str(refOf(hit[0])) };
   if (hit.length > 1) {
     // The traveler's name as a word of the file name (a one-letter name is not found inside other words).
-    const tokens = new Set(String(name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u));
+    const tokens = nameTokens(name);
     const named = hit.filter((r) => {
       const t = low(r.traveler);
       return t && t !== "all" && tokens.has(t);
@@ -406,39 +408,52 @@ function stopForRow(row, s) {
 }
 
 // ---------- a line that covers a connection (issue 125) ----------
-// One line for a booking with two or more flights ("AB123 + CD45 X → Y → Z",
-// type flight) is for every leg, not only the one nearest its start time.
-// A leg is the stop, on the line's days (start_date to end_date), whose title
-// has that flight number as a whole word, when exactly one stop does; a number
-// found on no stop or on two is left alone, never guessed.
-const FLIGHT_NO = /(?<![A-Z0-9])([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{1,4})(?![A-Z0-9])/g;
+// One line for a booking with two or more flights (type flight, a title that
+// starts with the numbers joined by " + ": "AB123 + CD45 X → Y → Z") is for
+// every leg, not only the one nearest its start time. The numbers are read
+// only from that start of the title (never from the route or a time after
+// it); one number is one leg as before. A leg is the stop, on the line's days
+// (start_date to end_date), whose title has that number as a whole word. When
+// two stops have it, the one whose title starts with it is the leg; still two:
+// no guess, the file is asked about ("Two stops ...", kind close). A number on
+// no stop is left alone.
+const CODE = "(?:[A-Z][A-Z0-9]|[0-9][A-Z])\\s?\\d{1,4}";
+const LINE_NOS = new RegExp("^\\s*(" + CODE + "(?:\\s*\\+\\s*" + CODE + ")+)(?![A-Z0-9])", "i");
+const ANY_NO = /(?<![A-Z0-9])([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{1,4})(?![A-Z0-9])/g;
 export function flightNumbers(title) {
+  const m = LINE_NOS.exec(String(title || "").toUpperCase());
+  if (!m) return [];
   const out = [];
-  for (const m of String(title || "").toUpperCase().matchAll(FLIGHT_NO)) {
-    const no = m[1] + m[2];
-    if (!out.includes(no)) out.push(no);
-  }
+  for (const x of m[1].matchAll(ANY_NO)) if (!out.includes(x[1] + x[2])) out.push(x[1] + x[2]);
   return out;
 }
+const numbersIn = (title) => [...String(title || "").toUpperCase().matchAll(ANY_NO)].map((x) => x[1] + x[2]);
+// { legs: [{ stop, no, idx }], unsure: [{ no, idx, stops }] } (idx: the number's place in the title).
 export function legStops(row, s) {
-  if (low(row && row.type) !== "flight") return [];
+  const none = { legs: [], unsure: [] };
+  if (low(row && row.type) !== "flight") return none;
   const nos = flightNumbers(row.title);
-  if (nos.length < 2) return [];
+  if (nos.length < 2) return none;
   const first = str(row.start_date);
   const last = DATE.test(str(row.end_date)) && str(row.end_date) > first ? str(row.end_date) : first;
   const stops = (s.stops || []).filter((x) => x && !x.deleted && x.date >= first && x.date <= last && onTrip(x.date, s));
-  const out = [];
-  for (const no of nos) {
-    const hit = stops.filter((x) => flightNumbers(x.title).includes(no));
-    if (hit.length === 1 && !out.includes(hit[0])) out.push(hit[0]);
-  }
+  const out = { legs: [], unsure: [] };
+  nos.forEach((no, idx) => {
+    const hit = stops.filter((x) => numbersIn(x.title).includes(no));
+    const lead = new RegExp("^\\s*" + no.slice(0, 2) + "\\s?" + no.slice(2) + "(?![A-Z0-9])", "i");
+    const starts = hit.filter((x) => lead.test(String(x.title || "")));
+    const one = hit.length === 1 ? hit[0] : starts.length === 1 ? starts[0] : null;
+    if (one) {
+      if (!out.legs.some((l) => l.stop === one)) out.legs.push({ stop: one, no, idx });
+    } else if (hit.length > 1) out.unsure.push({ no, idx, stops: starts.length > 1 ? starts : hit });
+  });
   return out;
 }
 
-// The one traveller a file's name has (first name as a whole word, as a
-// reference is matched), as the person's name; "" when none or several.
+// The one traveller a file's name has (first name as a whole word, the same
+// words a reference is matched in), as the person's name; "" when none or several.
 export function nameWho(name, people) {
-  const tokens = new Set(String(name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  const tokens = nameTokens(name);
   const hit = (people || []).filter((p) => firstName(p) && tokens.has(firstName(p)));
   return hit.length === 1 ? hit[0].name : "";
 }
@@ -453,11 +468,13 @@ const rowLabel = (rows) => {
 // { inactive } | { places: [{ stop, who, rowIds }] } | { card }.
 function natural(file, found, s) {
   const nat = naturalPlaces(file, found, s);
+  // The line's own traveller wins whenever it is set (ALL included: an ALL line stays for all);
+  // the file's name decides only when the lines name nobody, or there is no line.
+  if (found.rows.some((r) => str(r && r.traveler))) return nat;
   const named = nameWho(file.name, s.people);
   if (!named) return nat;
-  // A file named for one traveller is that person's, wherever a line left it for everyone.
   const mine = (c) => (c && !c.who ? { ...c, who: named } : c);
-  if (nat.places) return { places: nat.places.map(mine) };
+  if (nat.places) return { ...nat, places: nat.places.map(mine), ...(nat.legCard ? { legCard: { ...nat.legCard, choices: nat.legCard.choices.map(mine) } } : {}) };
   if (nat.card) return { card: { ...nat.card, who: nat.card.who ? nat.card.who : named, choices: nat.card.choices.map(mine) } };
   return nat;
 }
@@ -504,7 +521,7 @@ function naturalPlaces(file, found, s) {
   if (odd) {
     const extra = results.map(target).filter(Boolean);
     const places = uniq([...odd.card.choices, ...extra]);
-    const who = whos.length === 1 ? whos[0] : "";
+    const who = whos.every((w) => w === whos[0]) ? whos[0] : "";
     return { card: { ...odd.card, hint: (byRef ? byRef + " " : "") + odd.card.hint, choices: places.map((p) => ({ ...p, who, rowIds })), who, rowIds } };
   }
   // Every line has its place. Grouped by place: one picture per stop or stay.
@@ -521,20 +538,39 @@ function naturalPlaces(file, found, s) {
     const set = new Set(idx.map((i) => whos[i]));
     return set.size === 1 ? [...set][0] : "";
   };
-  if (byStop.size > 1 && whos.some((w) => w)) {
+  // Lines all for one and the same person are not a split: it is that person's file, on every stop and leg.
+  const onePerson = whos.every((w) => w !== "" && w === whos[0]);
+  if (byStop.size > 1 && whos.some((w) => w) && !onePerson) {
     // The same picture as someone's own code on several stops: a person decides.
     return { card: { kind: "split", ask: "One file, lines on " + byStop.size + " stops.", hint: "It is someone’s own ticket, so it goes on one stop only.", short: "lines on " + byStop.size + " stops", choices: [...byStop.entries()].map(([id, idx]) => ({ ...placeAt.get(id), who: whoAt(idx), rowIds: idx.map((i) => rowIds[i]) })), who: "", rowIds } };
   }
-  const places = [...byStop.entries()].map(([id, idx]) => ({ ...placeAt.get(id), who: whoAt(idx), rowIds: idx.map((i) => rowIds[i]) }));
-  // A line that covers a connection is for every leg (issue 125), never found by a reference alone.
-  if (!byRef) {
-    rows.forEach((r, i) => {
-      for (const st of legStops(r, s)) {
-        const leg = { stop: st.id };
-        if (!placeAt.has(placeKey(leg)) && !places.some((p) => placeKey(p) === placeKey(leg))) places.push({ ...leg, who: whos[i], rowIds: [rowIds[i]] });
-      }
-    });
-  }
+  // The places, each with every line that names it (a stop and the legs of a connection alike), so every leg
+  // takes the same person and lines as the first (issue 125). legs: line id -> the number's place in its title, for the seat.
+  const spots = new Map();
+  const at = (place, i, idx) => {
+    const k = placeKey(place);
+    if (!spots.has(k)) spots.set(k, { place, idx: [], legs: {} });
+    const w = spots.get(k);
+    if (!w.idx.includes(i)) w.idx.push(i);
+    if (idx !== undefined) w.legs[rowIds[i]] = idx;
+  };
+  const unsure = [];
+  rows.forEach((r, i) => {
+    const t = target(results[i]);
+    const found = byRef ? { legs: [], unsure: [] } : legStops(r, s);
+    const prim = t && t.stop ? found.legs.find((l) => l.stop.id === t.stop) : null;
+    at(t, i, prim ? prim.idx : undefined);
+    for (const l of found.legs) at({ stop: l.stop.id }, i, l.idx);
+    for (const u of found.unsure) unsure.push({ ...u, i });
+  });
+  const places = [...spots.values()].map((w) => ({ ...w.place, who: whoAt(w.idx), rowIds: w.idx.map((i) => rowIds[i]), legs: w.legs }));
+  // A connection's leg that two stops claim: asked, the other legs go in as they are.
+  const legCard = unsure.length ? (() => {
+    const u = unsure[0];
+    const offer = u.stops;
+    return { kind: "close", ask: (offer.length === 2 ? "Two stops" : offer.length + " stops") + " have " + u.no + ".", hint: "It is a leg of " + rowIds[u.i] + ".", short: offer.length + " stops for " + u.no, onLeg: true, choices: offer.map((x) => ({ stop: x.id, who: whos[u.i], rowIds: [rowIds[u.i]] })), who: whos[u.i], rowIds: [rowIds[u.i]] };
+  })() : null;
+  if (legCard) return { places, legCard };
   if (byRef) {
     // Never sure: the line's stop is the first choice.
     return { card: { kind: "ref", ask: byRef, hint: "“" + found.ref + "” is in the file’s name.", short: "found by its reference", choices: places, who: places.length === 1 ? places[0].who : "", rowIds } };
@@ -592,8 +628,14 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
     nat.places.forEach((p, i) => {
       const key = file.key + "#" + i;
       const a = ans.get(key);
-      if (!(a && take(key, a, "sure"))) placed.push({ ...base, key, ...placeOf(p), who: p.who, rowIds: p.rowIds, want: null, cut: "", from: "sure" });
+      if (!(a && take(key, a, "sure"))) placed.push({ ...base, key, ...placeOf(p), who: p.who, rowIds: p.rowIds, legs: p.legs, want: null, cut: "", from: "sure" });
     });
+    // A connection's leg that two stops claim: its own card, beside the places that are sure.
+    if (nat.legCard) {
+      const key = file.key + "#leg";
+      const a = ans.get(key);
+      if (!(a && take(key, a, "card", nat.legCard.short))) pending.push({ ...nat.legCard, key, file, label, onList: true, choices: nat.legCard.choices.filter(isPlace) });
+    }
   }
 
   // In the trip's order: day, time, then the file's name; a stay's at its first night, 15:00.
@@ -635,7 +677,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
     }
     extra.set(pk, (extra.get(pk) || 0) + want);
     trip += want;
-    out.items.push({ key: p.key, file: p.file, label: p.label, ...placeOf(p), who: p.who, rowIds: p.rowIds, pages: want, cut: want < p.pages ? p.cut || (onStay ? "stay" : "stop") : "", from: p.from });
+    out.items.push({ key: p.key, file: p.file, label: p.label, ...placeOf(p), who: p.who, rowIds: p.rowIds, legs: p.legs, pages: want, cut: want < p.pages ? p.cut || (onStay ? "stay" : "stop") : "", from: p.from });
   }
   out.cards = pending.concat(limitCards);
   out.after = trip;
@@ -705,9 +747,14 @@ export function stayFactsFor(items, rows, stays) {
   return out;
 }
 
-// A person's seat from the list, for their own picture.
+// A person's seat from the list, for their own picture. A seat with a part
+// for each flight of a connection ("4A / 9C") gives each leg its own part.
 export function seatFor(item, rows) {
   if (!item.who) return "";
   const r = (rows || []).find((x) => (item.rowIds || []).includes(x.ticket_id) && str(x.seat));
-  return r ? str(r.seat).slice(0, LIMITS.fact) : "";
+  if (!r) return "";
+  const parts = str(r.seat).split("/").map((x) => x.trim());
+  const idx = item.legs ? item.legs[r.ticket_id] : undefined;
+  if (idx !== undefined && parts.length > 1 && parts.length === flightNumbers(r.title).length && parts[idx]) return parts[idx].slice(0, LIMITS.fact);
+  return str(r.seat).slice(0, LIMITS.fact);
 }
