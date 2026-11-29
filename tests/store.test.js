@@ -4980,13 +4980,25 @@ test("a ready answer the backend could not keep (readyKept false) is said again 
   await p.store.idle();
   assert.equal(loads(), 2);
   assert.equal(p.storage.getItem("mat.readySaid"), null, "not kept: not said");
-  fake.world.withLock_ = realLock;
+
   said.t += 10000;
   assert.equal(p.store.readyTick(), 20000, "tried again 30 s after the last try");
   said.t += 20000;
   p.store.readyTick();
   await p.store.idle();
   assert.equal(loads(), 3);
+  for (const wait of [60000, 120000, 240000, 480000, 960000, 960000]) {
+    assert.equal(p.store.readyTick(), wait, "the retry delay doubles up to sixteen minutes");
+    said.t += wait;
+    p.store.readyTick();
+    await p.store.idle();
+  }
+  assert.equal(loads(), 9);
+  said.t += 960000;
+  fake.world.withLock_ = realLock;
+  p.store.readyTick();
+  await p.store.idle();
+  assert.equal(loads(), 10);
   assert.equal(p.storage.getItem("mat.readySaid"), "1");
   // An old backend (no readyKept in its answer): taken as kept.
   const oldAnswer = (await fake({ key, action: "load", args: {} })).data;

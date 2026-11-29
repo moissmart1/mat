@@ -839,6 +839,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     unsureUndos = [];
     myName = null;
     readySaidHere = null;
+    readyHeld = { answer: null, since: 0, attempts: 0 };
     for (const k of DATA_KEYS) state[k] = Array.isArray(state[k]) ? [] : null;
     Object.assign(state, {
       eves: [],
@@ -934,7 +935,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // How long a changed answer must hold before a load of its own tells the backend.
   const READY_HOLD_MS = 30000;
   let loadsRunning = 0;
-  let readyHeld = { answer: null, since: 0 };
+  let readyHeld = { answer: null, since: 0, attempts: 0 };
   let readyLoad = null;
   // What the backend last took in this visit (review M2): a phone whose storage
   // refuses mat.readySaid still never says the same answer twice.
@@ -967,14 +968,16 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function readyTick() {
     const a = readyNow();
     const t = now();
-    if (a !== readyHeld.answer) readyHeld = { answer: a, since: t };
+    if (a !== readyHeld.answer) readyHeld = { answer: a, since: t, attempts: 0 };
     if (a === null || wiped || state.status !== "ready" || !state.personal) return null;
     if (readyLoad || saidAlready(a)) return null;
-    const left = readyHeld.since + READY_HOLD_MS - t;
+    // After the first retry, back off to at most one dedicated load per 16 minutes.
+    const delay = READY_HOLD_MS * 2 ** Math.max(0, readyHeld.attempts - 1);
+    const left = readyHeld.since + delay - t;
     if (left > 0) return left;
     if (loadsRunning > 0 || !state.online || busy() || isHidden()) return null;
     // A load that does not take is tried again no sooner than READY_HOLD_MS on.
-    readyHeld = { answer: a, since: t };
+    readyHeld = { answer: a, since: t, attempts: Math.min(6, readyHeld.attempts + 1) };
     readyLoad = track(refresh().finally(() => {
       readyLoad = null;
     }));
@@ -1020,6 +1023,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // is said again once it has held another 30 s. An older backend says
     // nothing either way: taken as kept, so it is never asked again and again.
     if ((args.ready === true || args.ready === false) && !(r && r.data && r.data.readyKept === false)) {
+      if (readyHeld.answer === args.ready) readyHeld.attempts = 0;
       readySaidHere = args.ready;
       setItem("mat.readySaid", args.ready ? "1" : "0");
     }
@@ -1254,6 +1258,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // A new link: what the backend last took from this phone was said under the old one.
     removeItem("mat.readySaid");
     readySaidHere = null;
+    readyHeld = { answer: null, since: 0, attempts: 0 };
     // Fix round 2: the reply it already has is the phone's trip at once, so
     // the saved trip says who this is even if the next load fails (else the
     // old shared link could replace the key again from a stale saved trip).
