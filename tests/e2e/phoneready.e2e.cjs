@@ -617,7 +617,7 @@ module.exports = [
     },
   },
   {
-    name: "issue #126: the newer plan can't be saved (mat.cache full): the phone shows 15:30 but is not ready, the amber strip says the offline copy is out of date; writes allowed again, ready by itself; reopened with no signal, 15:30 survives",
+    name: "issue #126: the newer plan can't be saved (mat.cache full): the phone shows 15:30 but is not ready, the amber strip says this phone holds an older plan; writes allowed again, ready by itself; reopened with no signal, 15:30 survives",
     async run({ page }) {
       const backend = await backendAt(DAY12, { planner: false });
       await twelve(backend);
@@ -643,11 +643,11 @@ module.exports = [
       assert.equal(await cachedTime(), "14:00", "the older offline copy is kept");
       await waitKind(page, "nokeep");
       await until(() => amberStrip(page), "the amber strip");
-      await expectText(page, "#netWords", "The offline copy is out of date");
+      await expectText(page, "#netWords", "This phone holds an older plan");
       assert.equal(await visible(page, "#netKey"), false, "no key");
       await openSheet(page);
       const rows = await sheetRows(page);
-      assert.ok(rows.some((r) => r.includes("an older copy on this phone")), rows.join(" | "));
+      assert.ok(rows.some((r) => r.includes("an older plan on this phone")), rows.join(" | "));
       await expectText(page, "#rdyVerdict", "Not ready for no signal yet.");
       assert.ok((await text(page, "#rdy")).includes("The newest plan couldn’t be saved on this phone"), "the sheet says why");
       await page.click("#rdyDone");
@@ -670,6 +670,57 @@ module.exports = [
       await expectText(page, sky, "15:30");
       await waitKind(page, "ready-off");
       await expectText(page, "#net", "圏外No signal · everything is on this phone");
+    },
+  },
+  {
+    name: "issue #126 review I1: the newer plan can't be saved, MAT is closed, then opened with no signal: the older 14:00, and the strip says this phone holds an older plan (never the green line); signal and storage back: 15:30, ready",
+    async run({ page }) {
+      const backend = await backendAt(DAY12, { planner: false });
+      await twelve(backend);
+      await page.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (this === window.localStorage && k === "mat.cache" && window.sessionStorage.getItem("e2e.cacheFull") === "1") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+          return real.call(this, k, v);
+        };
+      });
+      const sky = '#rail .r[data-id="' + SKY + '"] .r-t';
+      const tixDrawn = () => until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "ready");
+      // The stop moves to 15:30; this phone cannot save it; a refresh shows it, not ready.
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mo")).ok, true);
+      await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
+      await page.reload();
+      await tixDrawn();
+      await expectText(page, sky, "15:30");
+      await waitKind(page, "nokeep");
+      assert.notEqual(await page.evaluate(() => localStorage.getItem("mat.cacheStale")), null, "the failed revision is marked");
+      // Closed, and opened again with no signal (storage still full).
+      backend.failWith = "network";
+      await page.reload();
+      await tixDrawn();
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal", 10000);
+      await expectText(page, sky, "14:00");
+      await waitKind(page, "nokeep");
+      await expectText(page, "#net", "No signal. This phone holds an older plan.");
+      assert.equal(await page.evaluate(() => document.getElementById("net").classList.contains("is-led")), false, "never the green line");
+      // The 20-second check changes nothing while there is no signal.
+      await advance(page, backend, 21000);
+      assert.equal(await lineKind(page), "nokeep");
+      await openSheet(page);
+      await expectText(page, "#rdyVerdict", "Not ready for no signal yet.");
+      assert.ok((await sheetRows(page)).some((r) => r.includes("an older plan on this phone")));
+      await page.click("#rdyDone");
+      await sheetAtRest(page, false);
+      // Signal and storage back: the newer plan, saved; ready, and the mark gone.
+      await page.evaluate(() => sessionStorage.removeItem("e2e.cacheFull"));
+      backend.failWith = null;
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await expectText(page, sky, "15:30");
+      await waitKind(page, "ready");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.cacheStale")), null);
     },
   },
   {

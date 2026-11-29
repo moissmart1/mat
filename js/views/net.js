@@ -16,6 +16,9 @@
 //   (is-led), "圏外 No signal · everything is on this phone", on every screen;
 // - no signal with pictures missing (wait): the red ring, "No signal. 3
 //   ticket pictures are not on this phone.";
+// - no signal while this phone holds an older plan than one it saw (nokeep,
+//   why "cache", issue #126): the plain strip, "No signal. This phone holds
+//   an older plan.";
 // - signal, pictures missing (missing, failed, fetching), from two days
 //   before to the end of the trip, unless the person chose "Only when I open
 //   one"; or this phone cannot keep anything (nokeep) from two days before:
@@ -113,6 +116,9 @@ export function mountNet(root, store, { ready = null } = {}) {
       message = m.strip.text;
     } else if (m && m.strip && !offline && m.strip.tone === "amber") {
       look = "amber";
+    } else if (m && offline && m.kind === "nokeep" && m.why === "cache") {
+      // The plan here is older than one this phone saw (issue #126): said in the plain strip, never the green line.
+      message = NOTHING_YET + " " + m.l1 + ".";
     }
     if (s.queueStorageFailed) message = s.online ? KEEP_OPEN : (look === "green" ? message : NOTHING_YET) + " " + KEEP_OPEN;
     const amber = look === "amber";

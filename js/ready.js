@@ -84,7 +84,7 @@ function lineWords(kind, n, mode, total, progress) {
     case "nokeep-fails":
       return { jp: "", l1: "Pictures can’t be saved right now", right: "" };
     case "nokeep-cache":
-      return { jp: "", l1: "The offline copy is out of date", right: "" };
+      return { jp: "", l1: "This phone holds an older plan", right: "" };
     default:
       return { jp: "", l1: "Nothing is kept in this window", right: "" };
   }
@@ -130,7 +130,7 @@ export function youRow(m) {
     case "setup":
       return { small: m.l1, value: "A moment", not: true };
     case "nokeep":
-      return { small: m.l1, value: m.why === "cache" ? "Out of date" : "Not kept", not: true };
+      return { small: m.l1, value: m.why === "cache" ? "Older plan" : "Not kept", not: true };
     default:
       return null;
   }
@@ -256,7 +256,7 @@ export function seenNote({ owner = "", mine = "" } = {}) {
 // -> { verdict, rows: [{ label, value, lines? }], notes: [..], key }
 export function sheetFor(m, who = {}) {
   const ready = m.kind === "ready" || m.kind === "ready-off";
-  const rows = [{ id: "trip", label: "The trip", value: m.why === "cache" ? "an older copy on this phone" : "on this phone" }];
+  const rows = [{ id: "trip", label: "The trip", value: m.why === "cache" ? "an older plan on this phone" : "on this phone" }];
   const here = m.total - m.n;
   if (m.n === 0) rows.push({ id: "tix", label: "Tickets", value: m.total === 0 ? "no tickets yet" : m.total === 1 ? "1 picture on this phone" : "all " + m.total + " pictures on this phone" });
   else {
@@ -279,7 +279,7 @@ export function sheetFor(m, who = {}) {
         : m.why === "private"
         ? "This window keeps nothing after it is closed (a private window, or storage is off). Open your link in an ordinary Safari window."
         : m.why === "cache"
-        ? "The newest plan couldn’t be saved on this phone (it may be full), so with no signal it would show an older one. MAT tries again while it is open."
+        ? "The newest plan couldn’t be saved on this phone (it may be full). With no signal it would show the older one. MAT tries again while it is open."
         : "Pictures can’t be saved on this phone right now. Close MAT and open it again.",
     );
   if (m.kind === "setup") notes.push("The app is still saving itself to this phone. It takes a moment with signal.");

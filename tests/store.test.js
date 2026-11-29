@@ -2716,6 +2716,101 @@ test("issue #126: a newer plan that cannot be saved keeps the older offline copy
   assert.equal(again.store.state.cacheStorageFailed, false);
 });
 
+// Issue #126 review: the store's own helpers for these cases.
+const cacheFull = (storage) => {
+  const save = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key === "mat.cache") throw new Error("QuotaExceededError");
+    save(key, value);
+  };
+  return () => (storage.setItem = save);
+};
+const cachedStop = (storage, id) => {
+  const c = JSON.parse(storage.getItem("mat.cache"));
+  return { rev: c.rev, time: c.data.stops.find((x) => x.id === id).time };
+};
+
+test("issue #126 review I1: closed while the newer plan cannot be saved, reopened with no signal: the older copy, still said to be out of date; the mark goes only once a plan at least as new is saved", async () => {
+  const p = phone({ seed: { stops: [SKY] } });
+  await p.store.boot();
+  assert.equal(p.storage.getItem("mat.cacheStale"), null);
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  const allow = cacheFull(p.storage);
+  await p.store.checkRev();
+  const failedRev = p.store.state.rev;
+  assert.equal(stopOf(p.store, SKY.id).time, "15:30");
+  assert.equal(p.storage.getItem("mat.cacheStale"), String(failedRev), "the failed revision is marked");
+  const old = cachedStop(p.storage, SKY.id);
+  assert.equal(old.time, "14:00");
+  assert.ok(old.rev < failedRev);
+
+  // Closed; opened again with no signal (storage still full).
+  const off = phone({ fake: p.fake, storage: p.storage });
+  off.net.offline = true;
+  await off.store.boot();
+  assert.equal(off.store.state.status, "ready");
+  assert.equal(stopOf(off.store, SKY.id).time, "14:00", "the older copy is what this phone has");
+  assert.equal(off.store.state.cacheStorageFailed, true, "and it says so");
+  // Its checks never save the older copy as if it were the newer one, even once storage works.
+  allow();
+  await off.store.checkRev();
+  await off.store.checkRev();
+  assert.equal(off.store.state.cacheStorageFailed, true);
+  assert.equal(p.storage.getItem("mat.cacheStale"), String(failedRev));
+  assert.deepEqual(cachedStop(p.storage, SKY.id), old);
+
+  // Signal back: the load brings the newer plan, it is saved, and the mark goes.
+  off.net.offline = false;
+  await off.store.checkRev();
+  await off.store.idle();
+  assert.equal(stopOf(off.store, SKY.id).time, "15:30");
+  assert.equal(off.store.state.cacheStorageFailed, false);
+  assert.equal(p.storage.getItem("mat.cacheStale"), null);
+  assert.equal(cachedStop(p.storage, SKY.id).time, "15:30");
+  const again = phone({ fake: p.fake, storage: p.storage });
+  again.net.offline = true;
+  await again.store.boot();
+  assert.equal(again.store.state.cacheStorageFailed, false);
+  assert.equal(stopOf(again.store, SKY.id).time, "15:30");
+});
+
+test("issue #126 review M1: two tabs: the retry never writes an older plan over a newer one the other tab saved", async () => {
+  const a = phone({ seed: { stops: [SKY] } });
+  await a.store.boot();
+  // Tab A sees 15:30 and cannot save it.
+  assert.equal((await a.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  const allow = cacheFull(a.storage);
+  await a.store.checkRev();
+  assert.equal(a.store.state.cacheStorageFailed, true);
+  // Storage works again; tab B, on the same storage, loads 16:00 and saves it.
+  allow();
+  assert.equal((await a.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "16:00" } } })).ok, true);
+  const b = phone({ fake: a.fake, storage: a.storage });
+  await b.store.boot();
+  await b.store.idle();
+  assert.equal(cachedStop(a.storage, SKY.id).time, "16:00");
+  assert.equal(a.storage.getItem("mat.cacheStale"), null, "B's save is newer than the one that failed");
+  // Tab A's next check, with no signal: it does not put its 15:30 back.
+  a.net.offline = true;
+  await a.store.checkRev();
+  assert.equal(cachedStop(a.storage, SKY.id).time, "16:00", "the newer plan stays");
+  assert.equal(a.store.state.cacheStorageFailed, false, "the offline copy is newer than what failed here");
+});
+
+test("issue #126 review: a refused key takes the out-of-date mark with the trip", async () => {
+  const p = phone({ seed: { stops: [SKY] } });
+  await p.store.boot();
+  assert.equal((await p.fake({ key: KEY, actor: "Ajen", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(p.storage);
+  await p.store.checkRev();
+  assert.notEqual(p.storage.getItem("mat.cacheStale"), null);
+  p.net.override = () => ({ ok: false, error: "bad_key", message: "test" });
+  await p.store.checkRev();
+  assert.equal(p.store.state.keyRefused, true);
+  assert.equal(p.store.state.cacheStorageFailed, false);
+  assert.equal(p.storage.getItem("mat.cacheStale"), null);
+});
+
 test("a stop added with no Japanese holds both as \"\" at once (STOP_BLANK, #95)", async () => {
   const { store } = phone({ seed: {} });
   await store.boot();

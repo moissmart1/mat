@@ -289,16 +289,16 @@ test("issue #126: the newer plan could not be saved: never ready for that copy, 
     const m = phoneReady(s, DAY12, env({ cacheFailed: true }));
     assert.equal(m.kind, "nokeep");
     assert.equal(m.why, "cache");
-    assert.equal(m.l1, "The offline copy is out of date");
+    assert.equal(m.l1, "This phone holds an older plan");
     assert.equal(readyAnswer(m), false, "the organiser hears not ready");
     const sheet = sheetFor(m);
     assert.equal(sheet.verdict, "Not ready for no signal yet.");
-    assert.equal(sheet.rows[0].value, "an older copy on this phone");
-    assert.ok(sheet.notes.includes("The newest plan couldn’t be saved on this phone (it may be full), so with no signal it would show an older one. MAT tries again while it is open."));
-    assert.deepEqual(youRow(m), { small: "The offline copy is out of date", value: "Out of date", not: true });
+    assert.equal(sheet.rows[0].value, "an older plan on this phone");
+    assert.ok(sheet.notes.includes("The newest plan couldn’t be saved on this phone (it may be full). With no signal it would show the older one. MAT tries again while it is open."));
+    assert.deepEqual(youRow(m), { small: "This phone holds an older plan", value: "Older plan", not: true });
   }
   const m = phoneReady(state(), DAY12, env({ cacheFailed: true }));
-  assert.deepEqual(m.strip, { tone: "amber", text: "The offline copy is out of date", right: "", key: "" }, "the amber strip on the trip, no key");
+  assert.deepEqual(m.strip, { tone: "amber", text: "This phone holds an older plan", right: "", key: "" }, "the amber strip on the trip, no key");
   assert.equal(phoneReady(state(), WEEKS, env({ cacheFailed: true })).strip, null, "weeks before: no strip, as for any nokeep");
   // Unsent changes not saved says that first; a private window says that; nothing kept at all is not "out of date".
   assert.equal(phoneReady(state(), DAY12, env({ cacheFailed: true, queueFailed: true })).why, "queue");
