@@ -44,7 +44,7 @@ function memStorage(init = {}) {
 //   net.garble         actions that reach the backend but get a non-envelope reply
 //   net.knownOffline   the phone itself says it has no network: nothing is sent
 //   timeoutMs          how long the api waits for a reply (the app's own 30 s by default)
-function phone({ seed, fake, storage, me = "Mo", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage } = {}) {
+function phone({ seed, fake, storage, me = "Mo", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait } = {}) {
   fake = fake || createFakeBackend(seed);
   storage = storage || memStorage({ "mat.key": KEY, "mat.me": me });
   const net = { offline: false, knownOffline: false, failing: new Set(), lose: new Set(), garble: new Set(), override: null, holds: [], sent: [] };
@@ -71,7 +71,7 @@ function phone({ seed, fake, storage, me = "Mo", durableStorage = true, nowMs = 
   };
   const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => storage.getItem("mat.me"), fetchImpl, isOnline: () => !net.knownOffline, ...(timeoutMs ? { timeoutMs } : {}) });
   const waits = [];
-  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}) });
+  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}) });
   return { fake, storage, net, api, store, waits };
 }
 
@@ -5671,4 +5671,33 @@ test("C2 fix round 2 (re-review m2): an address link is taken with its person be
   await p.store.idle();
   assert.equal(p.store.state.me, "Mo");
   assert.deepEqual(await addedByOf(fake, "Ajen line"), [], "never sent as Mo");
+});
+
+test("C2 re-review 2, m3: a busy retry that wakes after a refusal and a new link: the old line is not sent under the new key; it is kept and held", async () => {
+  const fake = createFakeBackend(SEED);
+  const storage = memStorage({ "mat.key": fake.personKey("Ajen") });
+  const mo = fake.personKey("Mo");
+  let p = null;
+  let fired = false;
+  p = phone({
+    fake, storage,
+    // During the busy delay: Ajen's link is replaced (this phone is refused), then Mo's link is pasted.
+    onWait: async () => {
+      if (fired) return;
+      fired = true;
+      fake.personKey("Ajen");
+      await p.store.checkRev();
+      storage.setItem("mat.key", mo);
+      await p.store.boot();
+    },
+  });
+  await p.store.boot();
+  let busy = 0;
+  p.net.override = (b) => (b.action === "addExpense" && !busy++ ? { ok: false, error: "busy", message: "Busy." } : null);
+  p.store.addExpense(draft({ paidBy: "Ajen", title: "Retry line" }));
+  await p.store.idle();
+  assert.equal(fired, true);
+  assert.deepEqual(await addedByOf(fake, "Retry line"), [], "never written as Mo");
+  assert.deepEqual(queueOf(storage).map((q) => q.expense.title), ["Retry line"], "kept on the phone");
+  assert.deepEqual([p.store.state.me, p.store.state.held], ["Mo", { n: 1, who: "Ajen" }]);
 });

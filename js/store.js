@@ -725,6 +725,10 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const hiddenAt = hiddenCount;
     const contactsAt = contacts;
     for (let attempt = 0; ; attempt++) {
+      // A retry that wakes after a wipe or a new start (a new link) belongs to
+      // the old one: never sent (re-review 2, m3). Nor a line whose writer is
+      // no longer the key's person: its saved copy is held (heldBack).
+      if (wipes !== wipesAt || boots !== bootsAt || (opts && typeof opts.actor === "string" && keyPerson() !== null && opts.actor !== keyPerson())) throw lateError();
       // This copy speaks only under the key it holds, never one read from
       // storage at send time (wave C2 fix round 2): the person its lines were
       // checked against (heldBack) is that key's. Another tab that stored
