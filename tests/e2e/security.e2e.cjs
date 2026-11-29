@@ -8,6 +8,13 @@ const { SEED, WITH_PLAN, NOON12, ORIGIN, open, until, atRest, text, expectText, 
 const matKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mat.")).sort());
 const drawsTrip = (page) => page.evaluate(() => document.body.innerText.includes("Niseko lodge") || document.body.innerText.includes("Rail passes"));
 const store = (page, f) => page.evaluate(f);
+// retireSharedLink waits until everyone has opened MAT on their own link
+// (SEEN, issue 96): note these people as having done so.
+const opened = (fake, names) => {
+  const seen = JSON.parse(fake.props.SEEN || "{}");
+  for (const n of names) if (!seen[n]) seen[n] = { o: "2026-12-01" };
+  fake.props.SEEN = JSON.stringify(seen);
+};
 
 async function ready(page, opts = {}) {
   const backend = await open(page, { seed: SEED, nowMs: NOON12, ...opts });
@@ -48,6 +55,7 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       for (const n of ["Mo", "Ajen", "Trenton"]) backend.fake.personKey(n);
+      opened(backend.fake, ["Mo", "Ajen", "Trenton"]);
       backend.fake.world.retireSharedLink();
       await store(page, () => globalThis.__matTest.store.checkRev());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
@@ -146,6 +154,7 @@ module.exports = [
         await onOwn("opened again " + (i + 1));
       }
       for (const n of ["Mo", "Trenton"]) backend.fake.personKey(n);
+      opened(backend.fake, ["Mo", "Ajen", "Trenton"]);
       backend.fake.world.retireSharedLink();
       for (let i = 0; i < 3; i++) {
         await page.goto("about:blank"); // a cold launch: a new page load, not a hash change

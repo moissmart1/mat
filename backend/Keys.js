@@ -6,7 +6,8 @@
 // - the old shared trip key (TRIP_KEY), only while it still exists: run
 //   retireSharedLink() (Setup.js) once everyone has their own link.
 // Uses getProp_, setProp_, sha256Hex_ (Env.js; in memory in
-// tests/fake-backend.cjs) and keyHolder, personKeysFrom (Pure.js).
+// tests/fake-backend.cjs) and keyHolder, personKeysFrom, personKeysReadable,
+// personKeysDamaged (Pure.js).
 
 var PERSON_KEYS_PROP_ = "PERSON_KEYS";
 
@@ -30,8 +31,17 @@ function setPersonKeys_(keys) {
 // Script Properties on every request, never from the script cache (fix
 // round 1), so deleting TRIP_KEY, by hand or by retireSharedLink, takes
 // effect on the next request. Throws when PERSON_KEYS can't be read.
+// Also throws (wave C1) when the key matches nobody while one entry of
+// PERSON_KEYS is unusable (personKeysDamaged): it may be that person's own
+// key, and bad_key would clear their phone. Mending the entry
+// (newLinkForPersonN or issueLinks) makes a wrong key bad_key again.
 function holderOf_(key) {
   if (typeof key !== "string" || key === "") return null;
   var check = typeof CHECK_KEY_HASH === "string" ? CHECK_KEY_HASH : "";
-  return keyHolder(key, sha256Hex_(key), getProp_("TRIP_KEY"), personKeys_(), check);
+  var shared = getProp_("TRIP_KEY");
+  var raw = getProp_(PERSON_KEYS_PROP_);
+  if (!personKeysReadable(raw)) throw new Error("PERSON_KEYS is not readable");
+  var holder = keyHolder(key, sha256Hex_(key), shared, personKeysFrom(raw), check);
+  if (!holder && personKeysDamaged(raw)) throw new Error("PERSON_KEYS has an unusable entry");
+  return holder;
 }

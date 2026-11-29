@@ -43,3 +43,35 @@ test("feature pushes check every outgoing commit including its message", t => {
   check(clean, false);
   check("a".repeat(40), false);
 });
+
+test("a release push with no gate receipt is refused at once, without asking the live backend for its stamp", async t => {
+  const { createServer } = await import("node:http");
+  const { spawn } = await import("node:child_process");
+  let hits = 0;
+  const server = createServer((req, res) => { hits++; res.setHeader("content-type", "application/json"); res.end('{"ok":true,"data":{"stamp":"other"}}'); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const root = mkdtempSync(join(tmpdir(), "mat-push-"));
+  t.after(() => { server.close(); rmSync(root, { recursive: true, force: true }); });
+  const cwd = join(root, "repo");
+  mkdirSync(join(cwd, "js"), { recursive: true });
+  mkdirSync(join(cwd, "backend"));
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "test@example.test");
+  writeFileSync(join(cwd, "js/config.js"), `export const API_URL = "http://127.0.0.1:${server.address().port}/exec";\n`);
+  writeFileSync(join(cwd, "backend/Stamp.js"), 'var BACKEND_STAMP = "abc1234567";\n');
+  git("add", ".");
+  git("commit", "-qm", "release");
+  const hook = fileURLToPath(new URL("../scripts/prepush.mjs", import.meta.url));
+  const child = spawn(process.execPath, [hook], { cwd, env: { ...process.env, MAT_PRIVATE_DIR: root } });
+  let stderr = "";
+  child.stderr.on("data", d => { stderr += d; });
+  child.stdin.end(`HEAD ${git("rev-parse", "HEAD")} refs/heads/main ${"0".repeat(40)}\n`);
+  const started = Date.now();
+  const status = await new Promise(resolve => child.on("close", resolve));
+  assert.equal(status, 1, stderr);
+  assert.match(stderr, /has not passed the gate/);
+  assert.equal(hits, 0, "the live backend was not asked");
+  assert.ok(Date.now() - started < 10000, "refused at once");
+});

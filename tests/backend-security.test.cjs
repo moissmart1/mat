@@ -336,6 +336,7 @@ test("retireSharedLink refuses while someone has no link; then deletes TRIP_KEY 
   assert.equal((await w.as(SHARED, "rev")).ok, true);
   w.fake.logged.length = 0;
   w.keys.Trenton = w.fake.personKey("Trenton");
+  for (const n of ["Mo", "Ajen", "Trenton"]) assert.equal((await w.as(w.keys[n], "load")).ok, true, n); // each opens their own link
   w.fake.world.retireSharedLink();
   assert.deepEqual(w.fake.logged, ["The shared link is retired: it stops working now. Personal links, the check key and the Claude link still work."]);
   assert.equal("TRIP_KEY" in w.fake.props, false);
@@ -490,8 +491,9 @@ test("linksStatus with an empty People tab says it lists nobody and suggests not
   assert.equal(/issueLinks/.test(said), false, said);
 });
 
-test("minor: once retired, setup never makes a shared key again, even with no personal keys left", () => {
+test("minor: once retired, setup never makes a shared key again, even with no personal keys left", async () => {
   const w = world();
+  for (const n of ["Mo", "Ajen", "Trenton"]) await w.as(w.keys[n], "load");
   w.fake.world.retireSharedLink();
   assert.equal(w.fake.props.SHARED_RETIRED, "yes");
   const src = fs.readFileSync(path.join(__dirname, "..", "backend", "Setup.js"), "utf8");
@@ -540,4 +542,112 @@ test("round 2: linksStatus lists an entry that is there but unusable as unreadab
   w.fake.world.linksStatus();
   assert.ok(w.fake.logged.includes("2. Ajen: unreadable entry for Ajen (run newLinkForPerson2 to give a new link)"), w.fake.logged.join("\n"));
   assert.ok(w.fake.logged.some((l) => /^1\. Mo: has a link/.test(l)));
+});
+
+// ---------- wave C1 (issue 7, backend part) ----------
+
+test("C1 R1-6: retireSharedLink refuses while someone has a link but has not opened MAT on it; goes ahead once they have", async () => {
+  const w = world();
+  await w.as(w.keys.Mo, "load");
+  w.fake.world.retireSharedLink();
+  assert.deepEqual(w.fake.logged, ["Not retired: Ajen and Trenton haven’t opened MAT on their own link yet. Retire it once they have: until then the shared link is how they get in."]);
+  assert.equal(w.fake.props.TRIP_KEY, SHARED);
+  assert.equal(w.fake.props.SHARED_RETIRED, undefined, "nothing changed");
+  await w.as(w.keys.Ajen, "rev"); // the 20-second check is not an open
+  await w.as(w.keys.Ajen, "load");
+  w.fake.logged.length = 0;
+  w.fake.world.retireSharedLink();
+  assert.deepEqual(w.fake.logged, ["Not retired: Trenton hasn’t opened MAT on their own link yet. Retire it once they have: until then the shared link is how they get in."]);
+  await w.as(w.keys.Trenton, "load");
+  w.fake.logged.length = 0;
+  w.fake.world.retireSharedLink();
+  assert.deepEqual(w.fake.logged, ["The shared link is retired: it stops working now. Personal links, the check key and the Claude link still work."]);
+  assert.equal("TRIP_KEY" in w.fake.props, false);
+});
+
+test("C1 R1-6: once the shared link is gone, retireSharedLink still just says so", () => {
+  const w = world();
+  delete w.fake.props.TRIP_KEY;
+  w.fake.world.retireSharedLink();
+  assert.deepEqual(w.fake.logged, ["The shared link was already retired."]);
+  assert.equal(w.fake.props.SHARED_RETIRED, "yes");
+});
+
+test("C1 R1-12: the check key's load carries no person's picture and no Sheet address", async () => {
+  const JPEG = require("./fixtures/picture.json").jpeg;
+  const w = world();
+  assert.equal((await w.as(w.keys.Mo, "setPerson", { name: "Mo", patch: { photo: JPEG } })).ok, true);
+  const check = (await w.as(w.fake.CHECK_KEY, "load")).data;
+  assert.deepEqual(check.people.map((p) => p.photo), ["", "", ""]);
+  assert.equal(check.sheetUrl, "");
+  assert.equal(JSON.stringify(check).includes(JPEG), false);
+  assert.ok(check.days.length > 0 && Array.isArray(check.stops), "what ship's live check waits for is still there");
+  const mine = (await w.as(w.keys.Ajen, "load")).data;
+  assert.equal(mine.people[0].photo, JPEG, "a person's own load is unchanged");
+  assert.notEqual(mine.sheetUrl, "");
+  assert.notEqual((await w.as(SHARED, "load")).data.sheetUrl, "", "the shared key's load is unchanged");
+});
+
+test("C1 F-5: one unusable entry in PERSON_KEYS: a key that matches nothing answers the plain server sentence, not bad_key, until it is mended", async () => {
+  const w = world();
+  const keys = JSON.parse(w.fake.props.PERSON_KEYS);
+  keys.Ajen.hash = keys.Ajen.hash.slice(1); // one character short
+  w.fake.props.PERSON_KEYS = JSON.stringify(keys);
+  for (const k of [w.keys.Ajen, "wrong"]) {
+    const r = await w.as(k, "rev");
+    assert.deepEqual([r.ok, r.error, r.message], [false, "server", "Something went wrong on our side. Try again."], k === "wrong" ? "wrong" : "Ajen");
+  }
+  assert.equal((await w.as(w.keys.Mo, "load")).data.me, "Mo", "the others still get in");
+  assert.equal((await w.as(SHARED, "rev")).ok, true);
+  assert.equal((await w.as(w.fake.CHECK_KEY, "rev")).ok, true);
+  assert.equal(holdsSecret(w, w.fake.consoleLines.join("\n")), false, "the owner's log names no key");
+  w.fake.world.newLinkForPerson2();
+  const fresh = /#k=([0-9a-f]{64})$/.exec(w.fake.logged.at(-2) || w.fake.logged.join("\n"));
+  assert.ok(fresh, w.fake.logged.join("\n"));
+  assert.equal((await w.as(fresh[1], "load")).data.me, "Ajen");
+  assert.equal((await w.as("wrong", "rev")).error, "bad_key", "mended: a wrong key is bad_key again");
+  assert.equal((await w.as(w.keys.Ajen, "rev")).error, "bad_key", "the old link is refused");
+});
+
+test("C1 F-5: personKeysDamaged is true only for a readable PERSON_KEYS holding an entry personKeysFrom leaves out", () => {
+  const h = sha256("k");
+  assert.equal(P.personKeysDamaged(JSON.stringify({ Mo: { hash: h, at: "x" } })), false);
+  assert.equal(P.personKeysDamaged(JSON.stringify({ Mo: { hash: h }, Ajen: { hash: "short" } })), true);
+  assert.equal(P.personKeysDamaged(JSON.stringify({ Mo: { hash: h }, Ajen: "x" })), true);
+  for (const raw of [null, undefined, "", "{}", "{bad", "[]", "null"]) assert.equal(P.personKeysDamaged(raw), false, String(raw));
+});
+
+test("C1 fix round 1: an unusable entry under a name no longer on the trip is listed by linksStatus and removed by issueLinks; then a replaced link is bad_key again", async () => {
+  const w = world();
+  const old = w.keys.Trenton;
+  w.fake.world.newLinkForPerson3(); // Trenton's link replaced: the old one must be refused (bad_key wipes that phone)
+  const keys = JSON.parse(w.fake.props.PERSON_KEYS);
+  keys["Ajen K"] = { hash: "abc" }; // a leftover entry, unusable, for a name not on the trip
+  w.fake.props.PERSON_KEYS = JSON.stringify(keys);
+  assert.equal((await w.as(old, "rev")).error, "server", "while it is there the old key is not told it is refused");
+  w.fake.logged.length = 0;
+  w.fake.world.linksStatus();
+  assert.ok(w.fake.logged.includes("Not on the trip any more, unreadable entry: Ajen K. Run issueLinks to remove it."), w.fake.logged.join("\n"));
+  w.fake.logged.length = 0;
+  w.fake.world.issueLinks();
+  assert.ok(w.fake.logged.includes("Removed the link of someone no longer on the trip: Ajen K."), w.fake.logged.join("\n"));
+  assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(w.fake.props.PERSON_KEYS), "Ajen K"), false);
+  assert.equal((await w.as(old, "rev")).error, "bad_key", "the replaced link is refused again");
+  for (const n of ["Mo", "Ajen"]) assert.equal((await w.as(w.keys[n], "rev")).ok, true, n + " keeps their link");
+  w.fake.logged.length = 0;
+  w.fake.world.linksStatus();
+  assert.equal(w.fake.logged.some((l) => /Ajen K/.test(l)), false, w.fake.logged.join("\n"));
+});
+
+test("C1 fix round 1: with an empty People tab, linksStatus names an unreadable leftover and suggests nothing", () => {
+  const w = world();
+  const keys = JSON.parse(w.fake.props.PERSON_KEYS);
+  keys["Old name"] = "x";
+  w.fake.props.PERSON_KEYS = JSON.stringify(keys);
+  w.fake.tables.People.length = 0;
+  w.fake.logged.length = 0;
+  w.fake.world.linksStatus();
+  const said = w.fake.logged.join("\n");
+  assert.match(said, /Unreadable entry: Old name\. The People tab lists nobody\./);
+  assert.equal(/issueLinks/.test(said), false, said);
 });

@@ -44,10 +44,14 @@ for (const line of input.split("\n").filter(Boolean)) {
     continue;
   }
   const commitStamp = zero ? "" : stampIn(show(localSha, "backend/Stamp.js"));
-  const why = judgePush({
+  const receipt = zero ? null : readReceipt(git(["rev-parse", localSha + "^{tree}"], here), here);
+  // Everything but the live backend first (no receipt, a failing receipt): a
+  // push refused anyway is refused at once, without asking the live backend
+  // for its stamp (which can take 30 seconds).
+  const why = judgePush({ remoteRef, localSha, receipt, commitStamp: "", live: "" }) || judgePush({
     remoteRef,
     localSha,
-    receipt: zero ? null : readReceipt(git(["rev-parse", localSha + "^{tree}"], here), here),
+    receipt,
     commitStamp,
     live: commitStamp ? await liveStampUntil(config(show(localSha, "js/config.js")).apiUrl, commitStamp) : "",
   });

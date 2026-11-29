@@ -435,7 +435,11 @@ function load_(holder, pre, args) {
   var data = {
     trip: tripInfo_(),
     people: (pre && pre.people ? pre.people : peopleRows_()).map(personFromRow).map(function (p) {
-      if (holder && holder.kind === "check") p.etransfer = "";
+      // The release check's key reads no address and no picture of a person.
+      if (holder && holder.kind === "check") {
+        p.etransfer = "";
+        p.photo = "";
+      }
       return p;
     }),
     me: holder && holder.kind === "person" ? holder.name : "",
@@ -461,7 +465,8 @@ function load_(holder, pre, args) {
     payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
-    sheetUrl: sheetUrl_(),
+    // Not for the check key: the Sheet's address holds its id.
+    sheetUrl: holder && holder.kind === "check" ? "" : sheetUrl_(),
     plannerLinked: plannerLinked,
     todos: todosShown_(),
     todosPulledAt: props.TODOS_PULLED_AT || "",
