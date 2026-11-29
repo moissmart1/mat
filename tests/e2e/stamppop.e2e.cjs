@@ -1,0 +1,439 @@
+// The stamp that comes up when MAT is opened (version 51, look C): stamp zero,
+// the book's first stamp and the answer to Mo's roll call, until it is pressed;
+// on a trip day, that day's stamp the same way. Eleven day stamps (Dec 10 to 20)
+// and the issue stamp, every name invented. The fake backend runs the real
+// backend code, so a press is a row in its Stamps tab.
+//
+// Nov 28 23:00 in Japan is Nov 28 09:00 in Toronto: before the trip, a stamp
+// pressed then is dated Nov 28. Dec 12 08:20 in Japan is the trip's third day.
+// Pictures are taken only when MAT_SPOP_SHOTS names a folder (390 x 844, as
+// built-*.png).
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { WITH_PLAN, makeBackend, ownKey, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { geoStub, HERE } = require("./geostub.cjs");
+
+const HOUR = 3600000;
+const MIN = 60000;
+const FIRST = Date.parse("2026-12-10T00:00:00+09:00");
+const NOV28 = Date.parse("2026-11-28T23:00:00+09:00");
+const DEC12 = Date.parse("2026-12-12T08:20:00+09:00");
+const MOTIF = ["record", "sake", "tower", "lamp", "books", "snow", "mountain", "lantern", "onsen", "temple", "plane"];
+const INK = ["ai", "shu", "matsu"];
+const NAME = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet", "Kilo"];
+const DEFS = [
+  ...MOTIF.map((motif, i) => ({
+    id: "s" + String(i + 1).padStart(2, "0"),
+    date: new Date(FIRST + i * 24 * HOUR + 9 * HOUR).toISOString().slice(0, 10),
+    name_ja: "試" + (i + 1),
+    name_en: "Testville " + NAME[i],
+    place: "Place " + NAME[i],
+    motif,
+    ink: INK[i % 3],
+    shape: i % 4 === 3 ? "square" : "round",
+  })),
+  { id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" },
+];
+const TODAY = "s03"; // Dec 12
+
+const SHOTS = process.env.MAT_SPOP_SHOTS || "";
+async function shot(page, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.clock.fastForward(900); // the wet ink has dried
+  await page.evaluate(() => document.fonts && document.fonts.ready);
+  await page.screenshot({ path: path.join(SHOTS, "built-" + name + ".png") });
+}
+
+function backendWith({ defs = DEFS, nowMs = NOV28, seed = WITH_PLAN } = {}) {
+  const be = makeBackend(seed, { now: nowMs });
+  for (const d of defs) be.fake.tables.StampDefs.push({ ...d });
+  return be;
+}
+
+// The page is opened as `who` on their own link, with the pop-up on, and the start has settled.
+async function phone(page, be, { who = "Ajen", nowMs = NOV28, how = "1", storage = {}, tab = "days" } = {}) {
+  await open(page, { backend: be, own: who, nowMs, tab, how, storage, pop: true });
+  await until(() => page.evaluate(() => globalThis.__matTest.store.state.status === "ready"), "the trip loads");
+  await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+  await idle(page);
+}
+const idle = (page) => page.evaluate(() => globalThis.__matTest.store.idle());
+// Nothing came up: the start has settled, so a pop-up that was going to come has come (it is up in one tick of the start's last step).
+const quiet = async (page) => {
+  await idle(page);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp comes up");
+};
+const up = (page) => atRest(page, "#spop", { message: "the stamp comes up" });
+const shut = (page) => atRest(page, "#spop", { open: false, message: "the stamp goes down" });
+const isUp = (page) => page.evaluate(() => document.getElementById("spop").classList.contains("is-open"));
+const setHidden = (page, hidden) => page.evaluate((h) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+// Away for `ms` of the page's clock (and the backend's), then back.
+const awayFor = async (page, be, ms) => {
+  await setHidden(page, true);
+  await advance(page, be, ms);
+  await setHidden(page, false);
+};
+const presses = (be) => be.requests.filter((r) => r.action === "pressStamp");
+const stampsDrawn = (page) => page.locator("#spopWell .bk-st").count();
+const pressAs = (be, who, def, at, extra = {}) => be.fake({ key: ownKey(be, who), action: "pressStamp", args: { def, at: new Date(at).toISOString(), seed: 4242, ...extra } });
+const ajenStamps = (be) => be.fake.tables.Stamps.filter((r) => r.who === "Ajen");
+const focusId = (page) => page.evaluate(() => document.activeElement && document.activeElement.id);
+const sayText = (page) => text(page, "#spopSay");
+
+module.exports = [
+  {
+    name: "Ajen, Nov 28: stamp zero is up with focus on the ring; Not now closes it; a reload, or 31 minutes away, brings it back; a tab change and 5 minutes away do not",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      assert.equal(await focusId(page), "spopPress");
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Roll call");
+      assert.equal(await text(page, ".rcc-top"), "点呼Roll callNot now");
+      assert.equal(await text(page, "#spopNo"), "No. 0 · before we go");
+      assert.equal(await text(page, "#spopPress"), "発行PRESSIssued");
+      assert.equal(await text(page, "#spopCap"), "The first stamp in your bookPress it and Mo knows you’re in.");
+      await expectText(page, "#spopSay", "Mo is checking that everyone has MAT working before the trip.This phone is ready for no signal.");
+      assert.equal(await page.locator("#spopSay .lamp").count(), 1, "the lamp");
+      assert.equal(await visible(page, "#spopToday"), false, "no Today row on stamp zero");
+      const sizes = await page.evaluate(() => ["spopPress", "spopLater"].map((i) => { const r = document.getElementById(i).getBoundingClientRect(); return [r.width, r.height]; }));
+      for (const [w, h] of sizes) assert.ok(w >= 44 && h >= 44, "a 44 px target: " + w + " x " + h);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await shot(page, "open");
+      // Not now: down until the next open; nothing is stored, nothing sent.
+      await page.click("#spopLater");
+      await shut(page);
+      assert.equal(presses(be).length, 0);
+      assert.equal(await page.evaluate(() => document.getElementById("spop").inert), true);
+      // A tab change is not an open.
+      await page.click('#nav button[data-tab="money"]');
+      await page.click('#nav button[data-tab="days"]');
+      await quiet(page);
+      // Five minutes away is not an open either.
+      await awayFor(page, be, 5 * MIN);
+      await quiet(page);
+      // 31 minutes is.
+      await awayFor(page, be, 31 * MIN);
+      await up(page);
+      assert.equal(await focusId(page), "spopPress");
+      // Escape closes it, as does the scrim.
+      await page.keyboard.press("Escape");
+      await shut(page);
+      await page.reload();
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the trip loads again");
+      await up(page);
+      await page.click("#spopScrim", { position: { x: 20, y: 20 } });
+      await shut(page);
+      assert.equal(ajenStamps(be).length, 0, "nothing was pressed");
+    },
+  },
+  {
+    name: "the press: the departure stamp is drawn with the name and the day, the words change, the Stamps tab has the row, the book shows it held (1 of 12); Done closes it; a reload brings nothing",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await idle(page);
+      assert.equal(await page.locator("#spopPress").count(), 0, "the ring is gone");
+      const drawn = await page.evaluate(() => document.querySelector("#spopWell svg").textContent);
+      assert.match(drawn, /AJEN/);
+      assert.match(drawn, /11\.28/);
+      assert.match(drawn, /出発/);
+      assert.match(drawn, /JAPAN 2026/);
+      assert.equal(await text(page, "#spopCap"), "Stamped Nov 28The first stamp in your book. Eleven more wait in Japan.");
+      await expectText(page, "#spopSay", "You’re in, Ajen. Mo’s roll call shows your stamp, and this won’t come up again.This phone is ready for no signal.");
+      assert.equal(await text(page, ".rcc-top button"), "Done");
+      assert.equal(await text(page, ".rcc-done"), "Done");
+      assert.equal(await focusId(page), "");
+      assert.equal(await page.evaluate(() => document.activeElement.className), "rcc-done");
+      assert.equal(await isUp(page), true, "it never closes by itself");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("spopWell")).getPropertyValue("--rot") !== ""), true, "the stamp's own tilt");
+      assert.equal(await page.evaluate(() => document.querySelector(".rcc-done").getBoundingClientRect().height >= 44), true);
+      await shot(page, "press");
+      const rows = ajenStamps(be);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].def, "iss");
+      assert.equal(presses(be).length, 1);
+      assert.deepEqual(Object.keys(presses(be)[0].args).sort(), ["at", "def", "seed"], "no position, no here");
+      await page.click(".rcc-done");
+      await shut(page);
+      // The book shows it held.
+      await page.click("#stampBtn");
+      await atRest(page, "#book", { message: "the book opens" });
+      assert.equal(await text(page, "#bookN"), "1 of 12");
+      assert.equal(await page.locator('#bookGrid .bk-cell[data-def="iss"].is-have').count(), 1);
+      assert.match(await page.evaluate(() => document.querySelector('#bookGrid .bk-cell[data-def="iss"] svg').textContent), /AJEN/, "the book draws the same departure stamp");
+      await page.click("#bookDone");
+      await atRest(page, "#book", { open: false });
+      // A reload: pressed once, never again; nor after 31 minutes away.
+      await page.reload();
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the trip loads again");
+      await quiet(page);
+      await awayFor(page, be, 31 * MIN);
+      await quiet(page);
+    },
+  },
+  {
+    name: "a press with no signal lands at once and is queued; the words say Mo sees it later; a reload brings nothing; with signal back the row arrives",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      be.failWith = "network";
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "shown at once");
+      await idle(page);
+      await expectText(page, "#spopSay", "You’re in, Ajen. Mo sees it when this phone next has signal.This phone is ready for no signal.");
+      assert.equal(be.fake.tables.Stamps.length, 0);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("mat.queue")).length), 1);
+      await page.click(".rcc-done");
+      await shut(page);
+      await page.reload();
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the kept trip shows with no signal");
+      await quiet(page);
+      be.failWith = null;
+      await page.evaluate(() => globalThis.__matTest.store.flush());
+      await idle(page);
+      assert.equal(ajenStamps(be).length, 1);
+      await quiet(page);
+    },
+  },
+  {
+    name: "Mo's link on Nov 28: nothing comes up (he calls the roll)",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be, { who: "Mo" });
+      await quiet(page);
+      await awayFor(page, be, 31 * MIN);
+      await quiet(page);
+    },
+  },
+  {
+    name: "Mo's link on Dec 12: today's stamp comes up, stamp zero never",
+    async run({ page }) {
+      const be = backendWith({ nowMs: DEC12 });
+      await pressAs(be, "Trenton", TODAY, DEC12 - 20 * MIN);
+      await phone(page, be, { who: "Mo", nowMs: DEC12 });
+      await up(page);
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Today’s stamp");
+      assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-day")), true);
+      assert.equal(await text(page, ".rcc-top"), "今日Today’s stampNot now");
+      assert.equal(await text(page, "#spopNo"), "No. 3 · Sat Dec 12");
+      assert.equal(await text(page, "#spopPress"), "12PRESSPlace Charlie");
+      assert.equal(await page.getAttribute("#spopPress", "aria-label"), "Press the stamp for Dec 12");
+      assert.equal(await text(page, "#spopCap"), "Dec 12 · Place CharlieToday’s stamp. It closes tonight.");
+      assert.equal(await text(page, "#spopSay"), "One stamp a day, pressed on the day, in the place.");
+      assert.equal(await page.locator("#spopSay .lamp").count(), 0, "no ready line on a day's stamp");
+      assert.equal(await text(page, "#spopTH"), "今日 Today");
+      const who = await page.evaluate(() => [...document.querySelectorAll("#spopWho .bk-p")].map((p) => p.querySelector("b").textContent + "|" + p.querySelector("span i").textContent));
+      assert.deepEqual(who, ["You|not yet", "Ajen|not yet", "Trenton|08:00"]);
+      await shot(page, "day");
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await idle(page);
+      assert.equal(await text(page, "#spopCap"), "Place Charlie · pressed 08:20" + "1 of 12 in your book.");
+      const mo = await page.evaluate(() => document.querySelector("#spopWho .bk-p b").parentElement.querySelector("i").textContent);
+      assert.equal(mo, "08:20");
+      assert.equal(await page.locator("#spopWell .chop").count(), 0, "no position: no chop");
+      assert.deepEqual(Object.keys(presses(be)[0].args).sort(), ["at", "def", "seed"]);
+      await page.click(".rcc-done");
+      await shut(page);
+      await quiet(page);
+    },
+  },
+  {
+    name: "Ajen on Dec 12, neither pressed: stamp zero only; after pressing it and Done nothing follows; 31 minutes away brings today's stamp, with Mo's time in the Today row",
+    async run({ page }) {
+      const be = backendWith({ nowMs: DEC12 });
+      await pressAs(be, "Mo", TODAY, DEC12 - 18 * MIN);
+      await phone(page, be, { nowMs: DEC12 });
+      await up(page);
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Roll call");
+      assert.equal(await text(page, "#spopNo"), "No. 0 · the book");
+      await expectText(page, "#spopSay", "Mo is checking that everyone has MAT working.This phone is ready for no signal.");
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await idle(page);
+      assert.match(await page.evaluate(() => document.querySelector("#spopWell svg").textContent), /AJEN ・ 12\.12 ・ ALL ABOARD/);
+      assert.equal(await text(page, "#spopCap"), "Stamped Dec 12The first stamp in your book. Eleven more wait in Japan.");
+      await page.click(".rcc-done");
+      await shut(page);
+      await quiet(page);
+      await awayFor(page, be, 31 * MIN);
+      await up(page);
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Today’s stamp");
+      const who = await page.evaluate(() => [...document.querySelectorAll("#spopWho .bk-p")].map((p) => p.querySelector("b").textContent + "|" + p.querySelector("span i").textContent));
+      assert.deepEqual(who, ["Mo|08:02", "You|not yet", "Trenton|not yet"]);
+      await page.click("#spopLater");
+      await shut(page);
+      assert.equal(ajenStamps(be).length, 1, "Not now pressed nothing");
+    },
+  },
+  {
+    name: "the day's stamp pressed with the phone in the place draws the chop and sends here: true; elsewhere, neither",
+    async run({ page }) {
+      const seed = JSON.parse(JSON.stringify(WITH_PLAN));
+      Object.assign(seed.days["2026-12-12"], { lat: String(HERE.lat - 9000 / 111195), lng: "135.7700" });
+      const be = backendWith({ nowMs: DEC12, seed });
+      await pressAs(be, "Ajen", "iss", DEC12 - HOUR);
+      await geoStub(page, {});
+      await phone(page, be, { nowMs: DEC12, storage: { "mat.where": "on" }, who: "Ajen" });
+      await up(page);
+      await until(() => page.evaluate(() => window.__geoCalls.length > 0), "the phone was asked");
+      await idle(page);
+      await page.click("#spopPress");
+      await until(() => page.locator("#spopWell .chop").count().then((n) => n === 1), "the chop is on the stamp");
+      await idle(page);
+      const req = presses(be).at(-1);
+      assert.deepEqual(Object.keys(req.args).sort(), ["at", "def", "here", "seed"]);
+      assert.equal(req.args.here, true);
+      assert.equal(be.fake.tables.Stamps.find((r) => r.def === TODAY).here, "yes");
+      assert.equal(await text(page, "#spopCap"), "Place Charlie · pressed 08:20" + "Pressed in Place Charlie. 2 of 12 in your book.");
+      assert.equal(JSON.stringify(be.requests).includes(String(HERE.lat).slice(0, 7)), false, "where never leaves the phone");
+      await shot(page, "day-press");
+    },
+  },
+  {
+    name: "the day's stamp pressed elsewhere: no chop, nothing but the press sent",
+    async run({ page }) {
+      const seed = JSON.parse(JSON.stringify(WITH_PLAN));
+      Object.assign(seed.days["2026-12-12"], { lat: "35.0", lng: "139.0" });
+      const be = backendWith({ nowMs: DEC12, seed });
+      await pressAs(be, "Ajen", "iss", DEC12 - HOUR);
+      await geoStub(page, {});
+      await phone(page, be, { nowMs: DEC12, storage: { "mat.where": "on" } });
+      await up(page);
+      await until(() => page.evaluate(() => window.__geoCalls.length > 0), "the phone was asked");
+      await idle(page);
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await idle(page);
+      assert.equal(await page.locator("#spopWell .chop").count(), 0);
+      assert.deepEqual(Object.keys(presses(be).at(-1).args).sort(), ["at", "def", "seed"]);
+      assert.equal(await text(page, "#spopCap"), "Place Charlie · pressed 08:20" + "2 of 12 in your book.");
+    },
+  },
+  {
+    name: "a day with no stamp in the book brings nothing up (stamp zero pressed): Dec 12's row dropped",
+    async run({ page }) {
+      const be = backendWith({ nowMs: DEC12, defs: DEFS.filter((d) => d.id !== TODAY) });
+      await pressAs(be, "Ajen", "iss", DEC12 - HOUR);
+      await phone(page, be, { nowMs: DEC12 });
+      await quiet(page);
+      await awayFor(page, be, 31 * MIN);
+      await quiet(page);
+    },
+  },
+  {
+    name: "pressed on another phone while this one shows the ring: this one closes itself at its next look",
+    async run({ page, newPhone }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      const other = await newPhone();
+      await open(other, { backend: be, own: "Ajen", nowMs: NOV28, tab: "days", pop: true });
+      await up(other);
+      await other.click("#spopPress");
+      await until(() => be.fake.tables.Stamps.length === 1, "the other phone's press lands");
+      assert.equal(await isUp(page), true, "not yet looked");
+      await advance(page, be, 21000);
+      await shut(page);
+      assert.equal(ajenStamps(be).length, 1, "one press only");
+    },
+  },
+  {
+    name: "never over something else: the how-this-works lines unseen, then You open at a return; it comes at the next open",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be, { how: null });
+      await until(() => visible(page, "#howOk"), "the how-this-works lines show");
+      await quiet(page);
+      await page.click("#howOk");
+      await quiet(page);
+      // You open: a return after 31 minutes brings nothing.
+      await page.click("#youBtn");
+      await atRest(page, "#you", { message: "You opens" });
+      await awayFor(page, be, 31 * MIN);
+      await quiet(page);
+      // The next open, with nothing up.
+      await page.click("#youDone");
+      await atRest(page, "#you", { open: false });
+      await awayFor(page, be, 31 * MIN);
+      await up(page);
+    },
+  },
+  {
+    name: "a press from the pop-up and a press in the book leave the same row in Stamps",
+    async run({ page, newPhone }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      await page.click("#spopPress");
+      await until(() => be.fake.tables.Stamps.length === 1, "the pop-up's press lands");
+      const other = await newPhone();
+      const be2 = backendWith();
+      await open(other, { backend: be2, own: "Ajen", nowMs: NOV28, tab: "days" });
+      await until(() => other.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+      await other.click("#stampBtn");
+      await atRest(other, "#book", { message: "the book opens" });
+      await other.click('#bookGrid .bk-cell[data-def="iss"]');
+      await until(() => be2.fake.tables.Stamps.length === 1, "the book's press lands");
+      const [a, b] = [be.fake.tables.Stamps[0], be2.fake.tables.Stamps[0]];
+      assert.deepEqual(Object.keys(a), Object.keys(b));
+      for (const k of Object.keys(a)) if (!["at", "seed", "id"].includes(k)) assert.equal(a[k], b[k], k);
+      assert.deepEqual(Object.keys(presses(be)[0].args).sort(), Object.keys(presses(be2)[0].args).sort());
+    },
+  },
+  {
+    name: "a name holding markup shows as text on both stamps",
+    async run({ page }) {
+      const odd = DEFS.map((d) => (d.id === "iss" ? { ...d, name_en: "<img src=x onerror=window.__pwn=1>", name_ja: "<b>x</b>" } : d.id === TODAY ? { ...d, place: "<i>p</i>", name_en: "<img src=y onerror=window.__pwn=1>" } : d));
+      const be = backendWith({ defs: odd, nowMs: DEC12 });
+      await phone(page, be, { nowMs: DEC12 });
+      await up(page);
+      assert.equal(await text(page, "#spopPress"), "<bPRESS<img src=x onerror=window.__pwn=1>");
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await page.click(".rcc-done");
+      await shut(page);
+      await awayFor(page, be, 31 * MIN);
+      await up(page);
+      assert.equal(await text(page, "#spopCap"), "Dec 12 · <i>p</i>Today’s stamp. It closes tonight.");
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the day's stamp is drawn");
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#spop img, #spop i > i, #spop b > b").length), 0);
+      assert.equal(await page.evaluate(() => window.__pwn === undefined), true);
+    },
+  },
+  {
+    name: "a small phone (320 x 568): the ring and PRESS are in sight without scrolling, Done after the press is reachable, nothing wider than the screen",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      const m = await page.evaluate(() => {
+        const r = document.getElementById("spopPress").getBoundingClientRect();
+        const p = document.getElementById("spop");
+        return { top: r.top, bottom: r.bottom, w: r.width, sw: p.scrollWidth, cw: p.clientWidth, vw: document.documentElement.scrollWidth <= innerWidth, vh: innerHeight };
+      });
+      assert.ok(m.top >= 0 && m.bottom <= m.vh, "the ring is in sight: " + JSON.stringify(m));
+      assert.ok(m.sw <= m.cw, "nothing wider than the panel");
+      assert.equal(m.vw, true);
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await page.locator(".rcc-done").scrollIntoViewIfNeeded();
+      const done = await page.evaluate(() => { const r = document.querySelector(".rcc-done").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight }; });
+      assert.ok(done.bottom <= done.vh + 0.5 && done.h >= 44, "Done is reachable: " + JSON.stringify(done));
+    },
+  },
+];
