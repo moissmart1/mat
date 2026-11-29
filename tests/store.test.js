@@ -4303,8 +4303,16 @@ test("C1: a phone on its own link opened from the shared link (accepted) stays o
   assert.ok(p.storage.getItem("mat.cache"));
 });
 
+// retireSharedLink waits until everyone has opened MAT on their own link
+// (SEEN): note the seed's three people as having done so, then retire.
+const retireShared = (fake) => {
+  fake.props.SEEN = JSON.stringify({ Mo: { o: "2026-12-01" }, Ajen: { o: "2026-12-01" }, Trenton: { o: "2026-12-01" } });
+  fake.world.retireSharedLink();
+  assert.equal(fake.props.TRIP_KEY, undefined, "the shared link is retired");
+};
+
 test("C1: a phone on its own link opened from a retired or made-up link: no wipe, still its own link, and it says the link didn't work", async () => {
-  for (const make of [(fake) => { for (const n of ["Mo", "Trenton"]) fake.personKey(n); fake.world.retireSharedLink(); return KEY; }, () => "made-up-key-123"]) {
+  for (const make of [(fake) => { for (const n of ["Mo", "Trenton"]) fake.personKey(n); retireShared(fake); return KEY; }, () => "made-up-key-123"]) {
     const fake = createFakeBackend(SEED);
     const mine = fake.personKey("Ajen");
     const storage = memStorage({ "mat.key": mine });
@@ -4359,7 +4367,7 @@ test("C2: the unsent line a refusal kept survives a second refusal (and any numb
   p.store.addExpense(draft({ title: "Kept" }));
   await p.store.idle();
   for (const n of ["Mo", "Ajen", "Trenton"]) fake.personKey(n);
-  fake.world.retireSharedLink();
+  retireShared(fake);
   p.net.offline = false;
   await p.store.checkRev();
   assert.deepEqual(p.store.state.cleared, { kept: 1 });

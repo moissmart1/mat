@@ -104,14 +104,14 @@ function linkableName_(name) {
   return typeof name === "string" && name !== "" && name !== "__proto__";
 }
 
-var LINKS_UNREADABLE_ = "PERSON_KEYS can’t be read (it is not what issueLinks writes). Nobody can open the trip until it is fixed. If only its punctuation is broken (a quote, brace or comma), mend the text in Project Settings → Script Properties: every link keeps working. Deleting or emptying it cancels every personal link: each phone then clears itself, and issueLinks makes new links to send to everyone.";
+var UNREADABLE_ADVICE_ = "PERSON_KEYS can’t be read (it is not what issueLinks writes). Nobody can open the trip until it is fixed. If only its punctuation is broken (a quote, brace or comma), mend the text in Project Settings → Script Properties: every link keeps working. Deleting or emptying it cancels every personal link: each phone then clears itself, and issueLinks makes new links to send to everyone.";
 
 // PERSON_KEYS, or null after saying in the log that it can't be read.
 function personKeysOrSay_() {
   try {
     return personKeys_();
   } catch (e) {
-    Logger.log(LINKS_UNREADABLE_);
+    Logger.log(UNREADABLE_ADVICE_);
     return null;
   }
 }
@@ -273,7 +273,8 @@ function linksStatus() {
   Logger.log(getProp_("TRIP_KEY") ? "The shared link still works." : "The shared link is retired.");
 }
 
-// Deletes the shared key, only once everyone has a personal link. After
+// Deletes the shared key, only once everyone has a personal link and has
+// opened MAT on it (SEEN, the roll call's record of first opens). After
 // this only personal links, the check key and the Claude link work, and
 // setup() never makes a shared key again (SHARED_RETIRED).
 function retireSharedLink() {
@@ -289,12 +290,23 @@ function retireSharedLink() {
     Logger.log("Not retired: " + without.join(", ") + (without.length === 1 ? " has" : " have") + " no personal link yet. Run issueLinks first.");
     return;
   }
-  setProp_("SHARED_RETIRED", "yes");
   if (!getProp_("TRIP_KEY")) {
+    setProp_("SHARED_RETIRED", "yes");
     forgetTripKey_();
     Logger.log("The shared link was already retired.");
     return;
   }
+  // Wave C1: a link that was issued but never opened may have been lost on
+  // the way. SEEN (issue 96) notes the first time each person opened MAT on
+  // their own link; until everyone has, the shared link stays.
+  var seen = seenFrom(getProp_("SEEN"));
+  var unopened = names.filter(function (name) { return !Object.prototype.hasOwnProperty.call(seen, name); });
+  if (unopened.length) {
+    var who = unopened.length === 1 ? unopened[0] + " hasn’t" : unopened.slice(0, -1).join(", ") + " and " + unopened[unopened.length - 1] + " haven’t";
+    Logger.log("Not retired: " + who + " opened MAT on their own link yet. Retire it once they have: until then the shared link is how they get in.");
+    return;
+  }
+  setProp_("SHARED_RETIRED", "yes");
   delProp_("TRIP_KEY");
   forgetTripKey_();
   Logger.log("The shared link is retired: it stops working now. Personal links, the check key and the Claude link still work.");
@@ -389,6 +401,10 @@ function ticketDeskKey() {
   var hash = sha256Hex_(key);
   key = null;
   Logger.log((made ? "Made the ticket desk key. " : "The ticket desk key is already there. ") + "Paste this into the desk’s Script Property MAT_KEY_HASH: " + hash);
-  var url = getProp_("TICKET_DESK_URL");
-  Logger.log(url ? (/^https:\/\/script\.google\.com\//.test(url) ? "TICKET_DESK_URL is set." : "TICKET_DESK_URL is set but is not a script.google.com address: the desk won’t be asked.") : "Set the Script Property TICKET_DESK_URL to the desk’s web app address.");
+  // Only a sentence about the desk's address, never the address itself.
+  var desk = getProp_("TICKET_DESK_URL");
+  var deskSaid = !desk ? "Set the Script Property TICKET_DESK_URL to the desk’s web app address."
+    : /^https:\/\/script\.google\.com\//.test(desk) ? "TICKET_DESK_URL is set."
+    : "TICKET_DESK_URL is set but is not a script.google.com address: the desk won’t be asked.";
+  Logger.log(deskSaid);
 }
