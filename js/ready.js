@@ -106,6 +106,32 @@ function ariaFor(kind, n, total, where, progress, l1) {
   }
 }
 
+// The You row for this phone: null (no row) or { small, value, not }. Words only: the row
+// opens the sheet "This phone" and never fetches by itself.
+export function youRow(m) {
+  if (!m) return null;
+  switch (m.kind) {
+    case "ready":
+      return { small: m.total === 0 ? "Works with no signal: the trip" : m.total === 1 ? "Works with no signal: the trip and 1 ticket" : "Works with no signal: the trip and all " + m.total + " tickets", value: "Ready", not: false };
+    case "ready-off":
+      return { small: "No signal now. Everything is on this phone", value: "Ready", not: false };
+    case "missing":
+      return { small: m.n === 1 ? "1 picture is not on this phone yet" : m.n + " pictures are not on this phone yet", value: m.n + " to fetch", not: true };
+    case "fetching":
+      return { small: "Keep MAT open", value: m.l1, not: true };
+    case "failed":
+      return { small: m.l1, value: "Try again", not: true };
+    case "wait":
+      return { small: m.l1, value: "Needs signal", not: true };
+    case "setup":
+      return { small: m.l1, value: "A moment", not: true };
+    case "nokeep":
+      return { small: m.l1, value: "Not kept", not: true };
+    default:
+      return null;
+  }
+}
+
 // The board's face from two days before (section 5).
 function bigFace(kind, n, mode, toGo, progress) {
   const fetchingText = progress ? "Fetching " + progress.at + " of " + progress.of : "";

@@ -802,4 +802,97 @@ module.exports = [
       assert.ok(sh <= box.days.right + 1, "the sheet stands over the Days pane");
     },
   },
+  {
+    name: "You row This phone, ready: reads Ready with the green lamp (no is-not); a tap closes You and opens the sheet with focus on Done, which gives focus back to the You key; the sheet says what the strip's way in says",
+    async run({ page }) {
+      const backend = await backendAt(WEEKS);
+      await twelve(backend);
+      await openDays(page, { backend, nowMs: WEEKS });
+      await waitKind(page, "ready");
+      await openSheet(page);
+      const fromStrip = [await text(page, "#rdyVerdict"), await sheetRows(page)];
+      await page.click("#rdyDone");
+      await sheetAtRest(page, false);
+
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      assert.equal(await visible(page, "#setPhone"), true);
+      assert.equal(await text(page, "#setPhone"), "端末This phoneWorks with no signal: the trip and all 12 ticketsReady");
+      assert.equal(await page.evaluate(() => document.getElementById("setPhone").classList.contains("is-not")), false);
+      assert.ok(await touch44(page, "#setPhone"), "44 px to touch");
+      await shot(page, "you-row-ready");
+      await page.click("#setPhone");
+      await atRest(page, "#you", { open: false, message: "You closes" });
+      await sheetAtRest(page);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "rdyDone");
+      assert.deepEqual([await text(page, "#rdyVerdict"), await sheetRows(page)], fromStrip, "the sheet opened from You says the same");
+      await page.click("#rdyDone");
+      await sheetAtRest(page, false);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "youBtn");
+    },
+  },
+  {
+    name: "You row This phone, pictures to fetch (“Only when I open one”): reads 3 to fetch in amber with is-not; Fetch now in the sheet, and You opened again reads Ready; the row follows a change while You is open",
+    async run({ page }) {
+      const backend = await nineThenThree(page, WEEKS);
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      assert.equal(await text(page, "#setPhone"), "端末This phone3 pictures are not on this phone yet3 to fetch");
+      assert.equal(await page.evaluate(() => document.getElementById("setPhone").classList.contains("is-not")), true);
+      assert.equal(await colorOf(page, "#setPhoneV"), AMBER);
+      await shot(page, "you-row-missing");
+      const reads = () => backend.requests.filter((b) => b.action === "ticket").length;
+      const before = reads();
+      await page.click("#setPhone");
+      await atRest(page, "#you", { open: false, message: "You closes" });
+      await sheetAtRest(page);
+      assert.equal(reads(), before, "the row fetched nothing");
+      await page.click("#rdyGo");
+      await until(async () => (await text(page, "#rdyVerdict")) === "Ready for no signal.", "the sheet says ready");
+      await page.click("#rdyDone");
+      await sheetAtRest(page, false);
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      await expectText(page, "#setPhoneV", "Ready");
+      assert.equal(await page.evaluate(() => document.getElementById("setPhone").classList.contains("is-not")), false);
+      assert.notEqual(await colorOf(page, "#setPhoneV"), AMBER, "no longer amber");
+
+      // While You stays open: another picture arrives, and the row changes without closing You.
+      await addPic(backend, { stop: MEIJI }, "", 2, 61);
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await expectText(page, "#setPhoneV", /to fetch/);
+      assert.equal(await page.evaluate(() => document.getElementById("you").classList.contains("is-open")), true, "You stayed open");
+    },
+  },
+  {
+    name: "You row This phone: no row before the trip has loaded (no key)",
+    async run({ page }) {
+      await open(page, { nowMs: WEEKS, key: null });
+      await until(() => visible(page, "#gateGlass"), "the glass shows");
+      assert.equal(await page.evaluate(() => document.getElementById("setPhone").hidden), true);
+    },
+  },
+  {
+    name: "320 px, You row This phone with pictures to fetch: label and value do not overlap, nothing off the side, 44 px to touch",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await nineThenThree(page, WEEKS);
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      await page.evaluate(() => document.getElementById("setPhone").scrollIntoView({ block: "center" }));
+      const r = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const row = box("#setPhone");
+        const label = box("#setPhone .set-bulk-l");
+        const small = box("#setPhoneS");
+        const value = box("#setPhoneV");
+        const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5;
+        return { overlap: !apart(label, value) || !apart(small, value), inside: value.right <= row.right + 0.5 && small.right <= row.right + 0.5 && row.right <= innerWidth + 0.5, h: row.height };
+      });
+      assert.equal(r.overlap, false, "label and value apart");
+      assert.equal(r.inside, true, "nothing off the side");
+      assert.ok(r.h >= 44, "44 px to touch");
+      await shot(page, "you-row-320");
+    },
+  },
 ];

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneReady, sheetFor, track, NOTE, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote } from "../js/ready.js";
+import { phoneReady, sheetFor, track, NOTE, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote, youRow } from "../js/ready.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));

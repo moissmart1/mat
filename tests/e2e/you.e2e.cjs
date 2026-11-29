@@ -625,4 +625,15 @@ module.exports = [
       assert.equal(backend.fake.primitives.readTable_("Expenses").filter((e) => /^R\d+$/.test(e.planner_id)).length, 12);
     },
   },
+  {
+    name: "This phone row: with no ticket pictures on the trip it says the trip works with no signal, Ready, between Trip check and Ticket pictures",
+    async run({ page }) {
+      await ready(page);
+      await openYou(page);
+      await expectText(page, "#setPhone", "端末This phoneWorks with no signal: the tripReady");
+      assert.equal(await page.evaluate(() => document.getElementById("setPhone").classList.contains("is-not")), false);
+      const ids = await page.$$eval("#you .set-r", (els) => els.map((e) => e.id));
+      assert.ok(ids.indexOf("setPhone") > ids.indexOf("setCheck") && ids.indexOf("setPhone") < ids.indexOf("setTix"), "its place in the list");
+    },
+  },
 ];
