@@ -405,6 +405,44 @@ function stopForRow(row, s) {
   return { card: { kind: "nostop", ask: "No stop on " + dayName + at + ".", hint: onDay.length ? dayName + " has " + onDay.length + (onDay.length === 1 ? " stop" : " stops") + ", none close." : dayName + " has no stops.", short: "no stop on " + dayShort, choices: ns ? [{ newStop: ns }] : [] } };
 }
 
+// ---------- a line that covers a connection (issue 125) ----------
+// One line for a booking with two or more flights ("AB123 + CD45 X → Y → Z",
+// type flight) is for every leg, not only the one nearest its start time.
+// A leg is the stop, on the line's days (start_date to end_date), whose title
+// has that flight number as a whole word, when exactly one stop does; a number
+// found on no stop or on two is left alone, never guessed.
+const FLIGHT_NO = /(?<![A-Z0-9])([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{1,4})(?![A-Z0-9])/g;
+export function flightNumbers(title) {
+  const out = [];
+  for (const m of String(title || "").toUpperCase().matchAll(FLIGHT_NO)) {
+    const no = m[1] + m[2];
+    if (!out.includes(no)) out.push(no);
+  }
+  return out;
+}
+export function legStops(row, s) {
+  if (low(row && row.type) !== "flight") return [];
+  const nos = flightNumbers(row.title);
+  if (nos.length < 2) return [];
+  const first = str(row.start_date);
+  const last = DATE.test(str(row.end_date)) && str(row.end_date) > first ? str(row.end_date) : first;
+  const stops = (s.stops || []).filter((x) => x && !x.deleted && x.date >= first && x.date <= last && onTrip(x.date, s));
+  const out = [];
+  for (const no of nos) {
+    const hit = stops.filter((x) => flightNumbers(x.title).includes(no));
+    if (hit.length === 1 && !out.includes(hit[0])) out.push(hit[0]);
+  }
+  return out;
+}
+
+// The one traveller a file's name has (first name as a whole word, as a
+// reference is matched), as the person's name; "" when none or several.
+export function nameWho(name, people) {
+  const tokens = new Set(String(name || "").toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  const hit = (people || []).filter((p) => firstName(p) && tokens.has(firstName(p)));
+  return hit.length === 1 ? hit[0].name : "";
+}
+
 const rowLabel = (rows) => {
   const ids = rows.map((r) => r.ticket_id).join(" ");
   const title = str(rows[0] && (rows[0].title || rows[0].provider));
@@ -414,6 +452,17 @@ const rowLabel = (rows) => {
 // The natural answer for one file, before any choice: { notTicket } |
 // { inactive } | { places: [{ stop, who, rowIds }] } | { card }.
 function natural(file, found, s) {
+  const nat = naturalPlaces(file, found, s);
+  const named = nameWho(file.name, s.people);
+  if (!named) return nat;
+  // A file named for one traveller is that person's, wherever a line left it for everyone.
+  const mine = (c) => (c && !c.who ? { ...c, who: named } : c);
+  if (nat.places) return { places: nat.places.map(mine) };
+  if (nat.card) return { card: { ...nat.card, who: nat.card.who ? nat.card.who : named, choices: nat.card.choices.map(mine) } };
+  return nat;
+}
+
+function naturalPlaces(file, found, s) {
   if (!KINDS.includes(file.kind)) return { notTicket: true };
   const people = s.people || [];
   const stops = (s.stops || []).filter((x) => x && !x.deleted && onTrip(x.date, s));
@@ -477,6 +526,15 @@ function natural(file, found, s) {
     return { card: { kind: "split", ask: "One file, lines on " + byStop.size + " stops.", hint: "It is someone’s own ticket, so it goes on one stop only.", short: "lines on " + byStop.size + " stops", choices: [...byStop.entries()].map(([id, idx]) => ({ ...placeAt.get(id), who: whoAt(idx), rowIds: idx.map((i) => rowIds[i]) })), who: "", rowIds } };
   }
   const places = [...byStop.entries()].map(([id, idx]) => ({ ...placeAt.get(id), who: whoAt(idx), rowIds: idx.map((i) => rowIds[i]) }));
+  // A line that covers a connection is for every leg (issue 125), never found by a reference alone.
+  if (!byRef) {
+    rows.forEach((r, i) => {
+      for (const st of legStops(r, s)) {
+        const leg = { stop: st.id };
+        if (!placeAt.has(placeKey(leg)) && !places.some((p) => placeKey(p) === placeKey(leg))) places.push({ ...leg, who: whos[i], rowIds: [rowIds[i]] });
+      }
+    });
+  }
   if (byRef) {
     // Never sure: the line's stop is the first choice.
     return { card: { kind: "ref", ask: byRef, hint: "“" + found.ref + "” is in the file’s name.", short: "found by its reference", choices: places, who: places.length === 1 ? places[0].who : "", rowIds } };

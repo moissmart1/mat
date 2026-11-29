@@ -439,6 +439,36 @@ cases.push({
 });
 
 cases.push({
+  name: "issue 125: one line for a connection (two flights) puts the owner's file on both legs' stops, with its tie, and each person's own file is theirs",
+  async run({ page }) {
+    const LEG1 = "planstop1301";
+    const LEG2 = "planstop1302";
+    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2026-12-13", time: "11:00", title: "QX202 Bravo to Charlie" }] };
+    const lines = [
+      line({ ticket_id: "T050", start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mo", seat: "4A / 9C", status: "active" }),
+    ];
+    const folder = [{ h: H(50), name: "T050 Mo.png", mime: "image/png", print: "aaaaaaaaaa50", data: b64(pngBytes(300, 300, 50)) }];
+    const backend = tripWith({ lines, folder, trip });
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await page.dispatchEvent("#setListNt", "click");
+    await until(() => sheetUp(page, "bulk"), "the sheet opens");
+    await listSorted(page);
+    assert.deepEqual(deskCalls(backend, "ticketFile").map((c) => c.h), [H(50)], "the file is fetched once for both legs");
+    await expectText(page, "#bulk .sl-h", "Will add · 2 ticketson 2 stops");
+    await page.click("#bulkPunch");
+    await added(page);
+    const adds = calls(backend, "addTicket").map((b) => b.args.ticket);
+    assert.deepEqual(adds.map((t) => [t.stop, t.who, t.page, t.from]), [
+      [LEG1, "Mo", 1, "T050:aaaaaaaaaa50"],
+      [LEG2, "Mo", 1, "T050:aaaaaaaaaa50"],
+    ]);
+    assert.equal(backend.fake.tables.Tickets.filter((r) => r.planner_id === "T050:aaaaaaaaaa50").length, 2, "the backend takes the same tie on the other leg");
+  },
+});
+
+cases.push({
   name: "320 px: the notice and the list's review fit with no sideways scroll",
   viewport: { width: 320, height: 568 },
   async run({ page }) {

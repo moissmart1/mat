@@ -2420,12 +2420,13 @@ function addTicket_(args, ctx) {
     placeTitle = cellText_(stopRow.title);
   }
   var live = countedTickets_(all, removedStops_(stops), removedStays_());
-  // From the list (auto-add): a second live picture of the same line, page
-  // and person is refused under the lock, so two phones, or a run repeated
-  // after a lost reply, never add it twice.
+  // From the list (auto-add): a second live picture of the same line, page,
+  // person and place (a connection's other leg is another stop) is refused
+  // under the lock, so two phones, or a run repeated after a lost reply,
+  // never add it twice.
   if (t.from !== "") {
     if (!hasColumn_("Tickets", "planner_id")) return err_("needs_migrate", MSG_.needsMigrate);
-    var twice = live.some(function (r) { return cellText_(r.planner_id) === t.from && cellNum_(r.page) === t.page && cellText_(r.who) === t.who; });
+    var twice = live.some(function (r) { return cellText_(r.planner_id) === t.from && cellNum_(r.page) === t.page && cellText_(r.who) === t.who && cellText_(r.stop) === t.stop && cellText_(r.stay) === t.stay; });
     if (twice) return err_("bad_input", MSG_.listTwice);
   }
   if (live.length >= TICKET_LIMITS.perTrip) return err_("bad_input", MSG_.ticketsPerTrip);

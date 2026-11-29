@@ -202,6 +202,14 @@ test("addTicket from the list: the tie is kept; a second live picture of the sam
     const r = await as("Mo", "addTicket", { ticket: pic({ from: "T001:0123456789ab", ...over }) });
     assert.equal(r.ok, true, JSON.stringify(over) + " " + r.message);
   }
+  // A connection's two legs: the same line, page and person on two stops is two pictures; twice on one stop is refused.
+  const legA = await as("Mo", "addTicket", { ticket: pic({ stop: LUNCH, from: "T020:0123456789ab" }) });
+  assert.equal(legA.ok, true, legA.message);
+  const legB = await as("Mo", "addTicket", { ticket: pic({ stop: SKY, from: "T020:0123456789ab" }) });
+  assert.equal(legB.ok, true, "the other leg takes the same picture: " + legB.message);
+  const legTwice = await as("Mo", "addTicket", { ticket: pic({ stop: SKY, from: "T020:0123456789ab" }) });
+  assert.equal(legTwice.ok, false);
+  assert.equal(legTwice.message, "That ticket from the list is already on this stop.");
   // Once the first is removed, the line may go in again.
   assert.equal((await as("Mo", "removeTicket", { id: first.data.ticket.id })).ok, true);
   assert.equal((await as("Mo", "addTicket", { ticket: pic({ from: "T001:0123456789ab" }) })).ok, true);
