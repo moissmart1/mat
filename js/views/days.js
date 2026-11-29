@@ -734,7 +734,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     }
     const stay = ev.target.closest(".tk-stay");
     if (stay) {
-      onStay(stay.dataset.stay);
+      onStay(stay.dataset.stay, stay);
       return;
     }
     const add = ev.target.closest(".tk-add");

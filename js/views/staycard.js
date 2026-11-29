@@ -205,6 +205,7 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
   const body = sheet.querySelector("#stayBody");
   const done = sheet.querySelector("#stayDone");
   let stayId = null;
+  let opener = null;
   let shown = ""; // what the card was last drawn from
   let recheck = null; // while open: is the distance still from a usable position?
 
@@ -279,12 +280,13 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
     }
   }
 
-  function open(id) {
+  function open(id, row = null) {
     stayId = id;
     if (!current()) {
       stayId = null;
       return false;
     }
+    opener = row ? { date: row.closest(".pg").dataset.date, eve: !!row.closest(".eve") } : null;
     shown = "";
     sheet.classList.add("is-open");
     sheet.inert = false;
@@ -317,7 +319,8 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
       const mid = rail ? rail.getBoundingClientRect().left + rail.getBoundingClientRect().width / 2 : 0;
       const off = (b) => Math.abs(b.getBoundingClientRect().left + b.getBoundingClientRect().width / 2 - mid);
       rows.sort((a, b) => off(a) - off(b));
-      if (rows[0]) rows[0].focus({ preventScroll: true });
+      const original = opener && rows.find(row => row.closest(".pg")?.dataset.date === opener.date && !!row.closest(".eve") === opener.eve);
+      (original || rows[0])?.focus({ preventScroll: true });
     }
   }
 
