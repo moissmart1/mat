@@ -30,6 +30,7 @@
 .rcc{max-height:calc(100% - 40px - env(safe-area-inset-top, 0px));overflow-y:auto;scrollbar-width:none}
 .phone.spop-open .ubar{top:calc(12px + env(safe-area-inset-top, 0px));bottom:auto}
 .rcc-ghost:active{transform:scale(.97)}
+#spop:focus{outline:none}
 .rcc :focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .rcc-ghost:focus-visible{outline-color:var(--print)}
 .rcc-top button{min-width:44px}

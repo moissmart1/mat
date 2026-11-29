@@ -13,6 +13,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { WITH_PLAN, makeBackend, ownKey, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { png } = require("./pictures.cjs");
 const { geoStub, HERE } = require("./geostub.cjs");
 
 const HOUR = 3600000;
@@ -42,7 +43,9 @@ const SHOTS = process.env.MAT_SPOP_SHOTS || "";
 async function shot(page, name) {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
-  await page.clock.fastForward(900); // the wet ink has dried
+  // The landing's animation runs on the real timeline: finish it, then let the wet ink dry on the page's clock.
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+  await page.clock.fastForward(900);
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await page.screenshot({ path: path.join(SHOTS, "built-" + name + ".png") });
 }
@@ -61,10 +64,10 @@ async function phone(page, be, { who = "Ajen", nowMs = NOV28, how = "1", storage
   await idle(page);
 }
 const idle = (page) => page.evaluate(() => globalThis.__matTest.store.idle());
-// Nothing came up: the start has settled, so a pop-up that was going to come has come (it is up in one tick of the start's last step).
+// Nothing came up: the start's open check has run (app.js sets __matTest.started beside the fake backend), and no stamp is up.
 const quiet = async (page) => {
+  await until(() => page.evaluate(() => !!globalThis.__matTest && globalThis.__matTest.started === true), "the start's open check has run");
   await idle(page);
-  await new Promise((r) => setTimeout(r, 250));
   assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp comes up");
 };
 const up = (page) => atRest(page, "#spop", { message: "the stamp comes up" });
@@ -85,6 +88,14 @@ const stampsDrawn = (page) => page.locator("#spopWell .bk-st").count();
 const pressAs = (be, who, def, at, extra = {}) => be.fake({ key: ownKey(be, who), action: "pressStamp", args: { def, at: new Date(at).toISOString(), seed: 4242, ...extra } });
 const ajenStamps = (be) => be.fake.tables.Stamps.filter((r) => r.who === "Ajen");
 const focusId = (page) => page.evaluate(() => document.activeElement && document.activeElement.id);
+// A backend with a picture ticket on Shibuya Sky (Dec 12, 14:00), so the Tickets tab and the next-ticket slot exist.
+async function withTicket(nowMs) {
+  const be = backendWith({ nowMs });
+  const ticket = { id: "tkt51000001", stop: "planstop1203", who: "", seat: "", page: 1, mime: "image/png", w: 120, h: 120, data: png(120, 120, 77) };
+  const r = await be.fake({ key: "test-key", actor: "Mo", action: "addTicket", args: { ticket } });
+  assert.equal(r.ok, true, r.message);
+  return be;
+}
 const sayText = (page) => text(page, "#spopSay");
 
 module.exports = [
@@ -94,11 +105,11 @@ module.exports = [
       const be = backendWith();
       await phone(page, be);
       await up(page);
-      assert.equal(await focusId(page), "spopPress");
+      assert.equal(await focusId(page), "spop", "focus is on the dialog, so no ring is drawn round the press button");
       assert.equal(await page.getAttribute("#spop", "aria-label"), "Roll call");
       assert.equal(await text(page, ".rcc-top"), "点呼Roll callNot now");
       assert.equal(await text(page, "#spopNo"), "No. 0 · before we go");
-      assert.equal(await text(page, "#spopPress"), "発行PRESSIssued");
+      assert.equal(await text(page, "#spopPress"), "出発PRESSDeparture stamp");
       assert.equal(await text(page, "#spopCap"), "The first stamp in your bookPress it and Mo knows you’re in.");
       await expectText(page, "#spopSay", "Mo is checking that everyone has MAT working before the trip.This phone is ready for no signal.");
       assert.equal(await page.locator("#spopSay .lamp").count(), 1, "the lamp");
@@ -122,7 +133,7 @@ module.exports = [
       // 31 minutes is.
       await awayFor(page, be, 31 * MIN);
       await up(page);
-      assert.equal(await focusId(page), "spopPress");
+      assert.equal(await focusId(page), "spop", "focus is on the dialog, so no ring is drawn round the press button");
       // Escape closes it, as does the scrim.
       await page.keyboard.press("Escape");
       await shut(page);
@@ -158,6 +169,9 @@ module.exports = [
       assert.equal(await isUp(page), true, "it never closes by itself");
       assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("spopWell")).getPropertyValue("--rot") !== ""), true, "the stamp's own tilt");
       assert.equal(await page.evaluate(() => document.querySelector(".rcc-done").getBoundingClientRect().height >= 44), true);
+      await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+      const fit = await page.evaluate(() => { const w = document.getElementById("spopWell").getBoundingClientRect(); const r = document.querySelector("#spopWell svg").getBoundingClientRect(); return { dx: Math.max(w.left - r.left, r.right - w.right), dy: Math.max(w.top - r.top, r.bottom - w.bottom), w: w.width }; });
+      assert.ok(fit.dx <= fit.w * 0.12 && fit.dy <= fit.w * 0.12, "the landed stamp is within its well (a tilt may overhang a little): " + JSON.stringify(fit));
       await shot(page, "press");
       const rows = ajenStamps(be);
       assert.equal(rows.length, 1);
@@ -400,7 +414,8 @@ module.exports = [
       const be = backendWith({ defs: odd, nowMs: DEC12 });
       await phone(page, be, { nowMs: DEC12 });
       await up(page);
-      assert.equal(await text(page, "#spopPress"), "<bPRESS<img src=x onerror=window.__pwn=1>");
+      assert.equal(await text(page, "#spopPress"), "出発PRESSDeparture stamp", "stamp zero's words are fixed, whatever the Sheet row says");
+      assert.equal(await page.getAttribute("#spopPress", "aria-label"), "Press the departure stamp");
       await page.click("#spopPress");
       await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
       await page.click(".rcc-done");
@@ -412,6 +427,87 @@ module.exports = [
       await until(() => stampsDrawn(page).then((n) => n === 1), "the day's stamp is drawn");
       assert.equal(await page.evaluate(() => document.querySelectorAll("#spop img, #spop i > i, #spop b > b").length), 0);
       assert.equal(await page.evaluate(() => window.__pwn === undefined), true);
+    },
+  },
+  {
+    name: "never mid-use: a slow first load, the person taps a tab meanwhile; this open shows nothing",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      await page.click("#spopLater");
+      await shut(page);
+      // Hold the next load: the kept trip shows at once, the load waits.
+      const real = be.handle;
+      let release;
+      const gate = new Promise((r) => (release = r));
+      be.handle = async (body) => {
+        if (body && body.action === "load") await gate;
+        return real(body);
+      };
+      await page.reload();
+      await until(() => page.evaluate(() => !!globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the kept trip shows while the load waits");
+      assert.equal(await page.evaluate(() => globalThis.__matTest.started === true), false, "the start has not settled");
+      await page.click('#nav button[data-tab="money"]');
+      release();
+      await quiet(page);
+      // The next open, with no touch before it, does come.
+      await awayFor(page, be, 31 * MIN);
+      await up(page);
+    },
+  },
+  {
+    name: "never mid-use, control: the same slow load with nobody touching brings the stamp when the start settles",
+    async run({ page }) {
+      const be = backendWith();
+      await phone(page, be);
+      await up(page);
+      await page.click("#spopLater");
+      await shut(page);
+      const real = be.handle;
+      let release;
+      const gate = new Promise((r) => (release = r));
+      be.handle = async (body) => {
+        if (body && body.action === "load") await gate;
+        return real(body);
+      };
+      await page.reload();
+      await until(() => page.evaluate(() => !!globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the kept trip shows while the load waits");
+      release();
+      await up(page);
+    },
+  },
+  {
+    name: "never over the tickets: the Tickets tab showing at a 31-minute return, nothing; back on Days at the next, the stamp",
+    async run({ page }) {
+      const be = await withTicket(DEC12);
+      await phone(page, be, { who: "Mo", nowMs: DEC12 });
+      await up(page);
+      await page.click("#spopLater");
+      await shut(page);
+      await until(() => visible(page, "#ticketsBtn"), "the Tickets key shows");
+      await page.click("#ticketsBtn");
+      await awayFor(page, be, 31 * MIN);
+      await quiet(page);
+      await page.click('#nav button[data-tab="days"]');
+      await awayFor(page, be, 31 * MIN);
+      await up(page);
+    },
+  },
+  {
+    name: "never over the next ticket: a ticket 2 hours away, nothing; the same ticket 5 hours away, the stamp",
+    async run({ page, newPhone }) {
+      const noon = Date.parse("2026-12-12T12:00:00+09:00"); // Shibuya Sky is at 14:00
+      const be = await withTicket(noon);
+      await phone(page, be, { who: "Mo", nowMs: noon });
+      await quiet(page);
+      assert.equal(await page.evaluate(() => document.querySelectorAll(".ntk").length > 0 && getComputedStyle(document.querySelector(".ntk")).display !== "none"), true, "the next-ticket slot is showing the ticket");
+      await awayFor(page, be, 31 * MIN);
+      await quiet(page);
+      const early = await newPhone();
+      const be2 = await withTicket(DEC12);
+      await phone(early, be2, { who: "Mo", nowMs: DEC12 });
+      await up(early);
     },
   },
   {

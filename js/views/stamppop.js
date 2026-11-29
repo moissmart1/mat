@@ -65,6 +65,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-modal", "true");
   panel.inert = true;
+  panel.tabIndex = -1;
   panel.innerHTML = MARKUP;
   phone.append(scrim, panel);
 
@@ -150,9 +151,10 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     b.type = "button";
     b.id = "spopPress";
     const day = cur.kind === "day";
-    const big = day ? dayNumber(d.date) : [...String(d.name_ja || "")].slice(0, 2).join("") || "MAT";
-    const sub = day ? d.place : d.name_en || "The book’s stamp";
-    b.setAttribute("aria-label", day ? "Press the stamp for " + monthDay(d.date) : "Press the book’s stamp");
+    // Stamp zero is the departure stamp whatever the Sheet row calls it (C-1: 出発 / Departure stamp).
+    const big = day ? dayNumber(d.date) : "出発";
+    const sub = day ? d.place : "Departure stamp";
+    b.setAttribute("aria-label", day ? "Press the stamp for " + monthDay(d.date) : "Press the departure stamp");
     const letters = el("b", "", big);
     letters.setAttribute("aria-hidden", "true");
     b.append(letters, el("small", "", "PRESS"));
@@ -267,8 +269,8 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     scrim.hidden = false;
     phone.classList.add("spop-open");
     panel.scrollTop = 0;
-    const b = $("spopPress");
-    if (b) b.focus({ preventScroll: true });
+    // Focus on the dialog itself: a ring drawn round the press button at open is not the C look; Tab reaches the button.
+    panel.focus({ preventScroll: true });
     return true;
   }
 

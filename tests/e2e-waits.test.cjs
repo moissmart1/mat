@@ -30,7 +30,6 @@ const SHEETS = ["stay", "reg", "stop", "you", "allDays", "line", "hist", "driver
 // Allowed real-time sleeps: file -> [{ next: the first words of the line the
 // sleep comes before, why }]. Line numbers move; the guarded check does not.
 const SLEEPS = {
-  "stamppop.e2e.cjs": [{ next: 'assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp comes up");', why: "nothing is due: checks the pop-up never comes up; the start's own try ran before the wait, so slowness can only make it pass early" }],
   "asking.e2e.cjs": [{ next: "assert.equal(await askShown(page), false);", why: "no location: checks the ask never appears; slowness can only make it pass early" }],
   "driver.e2e.cjs": [{ next: 'assert.equal(await text(page, "#driver .dc-bot"), "Hold the phone up to the driver.");', why: "a refused wake lock: checks the line never changes to the held-awake one" }],
   "nearest.e2e.cjs": [

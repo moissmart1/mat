@@ -89,7 +89,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     } else c.append(document.createTextNode(jp), el("br"), document.createTextNode(words));
     return c;
   };
-  const stampHead = headCell("", "点呼", "Stamp", "Stamp");
+  const stampHead = headCell("", "出発", "Stamp", "Stamp");
   rollHead.append(headCell("ck-rt", "点呼", "Roll call", "Roll call"), stampHead, headCell("", "圏外", "Ready", "Ready"));
   const rollRows = el("div", "ck-rb");
   rollRows.setAttribute("role", "rowgroup");
@@ -187,7 +187,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
       mark = el("span", "ck-mk");
       mark.style.setProperty("--rot", tiltOf(mine.seed) + "deg");
       mark.innerHTML = bookStampSVG(mine.seed, issue, defs, { name: mine.who, day: mine.day });
-    } else mark = el("span", "ck-no", [...String((issue && issue.name_ja) || "")][0] || "印");
+    } else mark = el("span", "ck-no", issue ? "出" : "印");
     mark.setAttribute("aria-hidden", "true");
     stampCell.append(mark);
     const readyCell = el("div", "ck-st");
@@ -226,8 +226,8 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     const defs = usableDefs(s.stampDefs);
     const issue = defs.find((d) => !d.date) || null;
     const stamps = rollStamps(s);
-    // Header cell two: the book's stamp (its first two letters), over Stamp.
-    const jp = (issue && [...String(issue.name_ja || "")].slice(0, 2).join("")) || "点呼";
+    // Header cell two: the departure stamp (出発), over Stamp.
+    const jp = issue ? "出発" : "点呼"; // stamp zero is the departure stamp, whatever the Sheet row calls it
     stampHead.firstChild.textContent = jp;
     rollRows.replaceChildren(...s.roll.filter((e) => e && typeof e === "object" && typeof e.name === "string" && e.name.trim()).map((e) => rollLine(e, s, sameName(e.name, s.me), stamps, issue, defs)));
   }

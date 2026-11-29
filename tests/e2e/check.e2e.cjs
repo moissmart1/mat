@@ -481,15 +481,15 @@ cases.push({
     assert.equal(await visible(page, "#ckRoll"), true);
     assert.equal(await page.getAttribute("#ckRoll", "role"), "table");
     assert.equal(await page.getAttribute("#ckRoll", "aria-label"), "Roll call");
-    await expectText(page, "#ckRoll .ck-rh", "点呼Roll call発行Stamp圏外Ready");
+    await expectText(page, "#ckRoll .ck-rh", "点呼Roll call出発Stamp圏外Ready");
     assert.equal(await page.getAttribute("#ckRoll .ck-rh [role=columnheader]:nth-child(2)", "aria-label"), "Stamp");
     // The roll call sits above the missing list, the note under its last person.
     assert.deepEqual(await page.evaluate(() => [...document.getElementById("check").children].map((n) => n.id || n.className)), ["sheet-top", "ckRoll", "ckRollNote", "ckMissH", "ckRows", "ckNone", "ck-foot"]);
     await expectText(page, "#ckRollNote", "Each person presses the book’s stamp once. Each phone also says whether it is ready for no signal.");
     assert.deepEqual(await rollRows(page), [
-      ["Mo", "This phone", "No stamp yet", "empty 発", "Ready", "済"],
-      ["Ajen", "!Not opened yet / Link made Dec 12", "No stamp yet", "empty 発", "Nothing said yet", "empty"],
-      ["Trenton", "!No link yet", "No stamp yet", "empty 発", "Nothing said yet", "empty"],
+      ["Mo", "This phone", "No stamp yet", "empty 出", "Ready", "済"],
+      ["Ajen", "!Not opened yet / Link made Dec 12", "No stamp yet", "empty 出", "Nothing said yet", "empty"],
+      ["Trenton", "!No link yet", "No stamp yet", "empty 出", "Nothing said yet", "empty"],
     ]);
     // The owner's seal is on (red); rows are not buttons: nothing in the roll call takes focus.
     assert.equal(await page.evaluate(() => document.querySelector("#ckRoll .ck-p .seal").classList.contains("is-on")), true);
@@ -503,14 +503,14 @@ cases.push({
     assert.equal((await rollRows(page))[1][1], "!Not opened yet / Link made Dec 12");
     await moLoads(page);
     await until(async () => (await rollRows(page))[1][2] === "No stamp yet" && (await rollRows(page))[1][1] !== "!Not opened yet / Link made Dec 12", "Ajen's row says he opened");
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "!No stamp yet / Opened Dec 12", "No stamp yet", "empty 発", "Nothing said yet", "empty"]);
+    assert.deepEqual((await rollRows(page))[1], ["Ajen", "!No stamp yet / Opened Dec 12", "No stamp yet", "empty 出", "Nothing said yet", "empty"]);
     // Ajen presses the book's first stamp: his own stamp, drawn small, in his cell after Mo's next load (Mo's own cell stays an empty ring).
     await pressZero(backend, "Ajen");
     await moLoads(page);
     await until(async () => (await rollRows(page))[1][2] === "Stamped Dec 12", "Ajen's row is stamped");
     assert.deepEqual((await rollRows(page))[1], ["Ajen", "Stamped Dec 12 / Nothing said about no signal yet", "Stamped Dec 12", "stamp JAPAN 2026 ★ MAT | AJEN ・ 12.12 ・ ALL ABOARD", "Nothing said yet", "empty"]);
-    assert.deepEqual((await rollRows(page))[2], ["Trenton", "!No link yet", "No stamp yet", "empty 発", "Nothing said yet", "empty"], "Trenton: the empty ring");
-    assert.deepEqual((await rollRows(page))[0], ["Mo", "This phone", "No stamp yet", "empty 発", "Ready", "済"], "the owner is never counted missing");
+    assert.deepEqual((await rollRows(page))[2], ["Trenton", "!No link yet", "No stamp yet", "empty 出", "Nothing said yet", "empty"], "Trenton: the empty ring");
+    assert.deepEqual((await rollRows(page))[0], ["Mo", "This phone", "No stamp yet", "empty 出", "Ready", "済"], "the owner is never counted missing");
     const box = await page.evaluate(() => { const c = getComputedStyle(document.querySelector("#ckRoll .ck-p:nth-child(2) .ck-mk svg")); return [c.width, c.height]; });
     assert.deepEqual(box, ["48px", "48px"], "48 px box (the tilt is not counted)");
     assert.equal(await page.evaluate(() => document.querySelectorAll("#ckRoll .ck-ds").length), 0, "the round Opened date stamp is gone");
@@ -539,7 +539,7 @@ cases.push({
     await thisPhone(page);
     await openSheet(page);
     // Opened and ready, no stamp yet.
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "!No stamp yet / Opened Dec 12 · ready for no signal", "No stamp yet", "empty 発", "Ready", "済"]);
+    assert.deepEqual((await rollRows(page))[1], ["Ajen", "!No stamp yet / Opened Dec 12 · ready for no signal", "No stamp yet", "empty 出", "Ready", "済"]);
     await closeSheet(page);
     await pressZero(backend, "Ajen");
     await moLoads(page);
@@ -573,7 +573,7 @@ cases.push({
     await open(page, { ...asOwner, backend });
     await thisPhone(page);
     await openSheet(page);
-    assert.deepEqual((await rollRows(page))[2], ["Trenton", "!Not opened yet / Link made Nov 22", "No stamp yet", "empty 発", "Nothing said yet", "empty"]);
+    assert.deepEqual((await rollRows(page))[2], ["Trenton", "!Not opened yet / Link made Nov 22", "No stamp yet", "empty 出", "Nothing said yet", "empty"]);
     // Its words are bold black, not red (the red is kept for the stamps and the margin rule).
     const ink = await page.evaluate(() => { const n = document.querySelector("#ckRoll .ck-p:nth-child(3) small.is-not"); const c = getComputedStyle(n); return [c.fontWeight, c.color]; });
     assert.deepEqual(ink, ["900", await page.evaluate(() => getComputedStyle(document.querySelector("#ckRoll .ck-n b")).color)]);

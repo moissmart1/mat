@@ -39,7 +39,8 @@ import { mountStub } from "./views/stub.js";
 import { mountStaySheet } from "./views/staysheet.js";
 import { mountCheck } from "./views/check.js";
 import { mountBookingSheet } from "./views/bookingsheet.js";
-import { tripNow, zoneOf, daySpan } from "./plan.js";
+import { tripNow, zoneOf, daySpan, instantOf, minutesOf } from "./plan.js";
+import { slotModel } from "./nextticket.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
@@ -51,6 +52,8 @@ const TABS = ["days", "money"];
 const DEMO_AWAY_MS = 10 * 60 * 1000;
 // A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js).
 const POP_AWAY_MS = 30 * 60 * 1000;
+// A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (Mo, 2026-11-29).
+const POP_TICKET_MS = 3 * 60 * 60 * 1000;
 // How often a running demo checks that the real day is still the one it started on.
 const DEMO_GUARD_MS = 30000;
 
@@ -460,6 +463,17 @@ function start() {
   // day's stamp the same way (js/views/stamppop.js). Never over anything else: while a sheet,
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
   // tried again at the next open.
+  const nextTicketSoon = (s) => {
+    try {
+      const m = slotModel(s, Date.now(), { have: (x) => !!keep && keep.have(x) });
+      const stop = m ? (Array.isArray(s.stops) ? s.stops : []).find((x) => x && x.id === m.id) : null;
+      const mins = stop ? minutesOf(stop.time) : null;
+      if (!stop || mins === null || mins === undefined) return false;
+      return instantOf(zoneOf(s.trip, rowOn(stop.date)), stop.date, mins) - Date.now() <= POP_TICKET_MS;
+    } catch {
+      return false;
+    }
+  };
   const popBusy = () => {
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
@@ -471,6 +485,8 @@ function start() {
       how = null;
     }
     if (s.status !== "ready" || !s.me || how !== "1" || clock.demoDay()) return true;
+    // Never over the tickets: the Tickets tab (the pass case) is showing, or the person's next ticket is within 3 hours.
+    if (tabs.tab() === "tickets" || nextTicketSoon(s)) return true;
     const open = [register, line, history, you, bulk, driver, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
     return tabs.sheet() || open.some((x) => x.isOpen());
   };
@@ -516,6 +532,8 @@ function start() {
   const realToday = () => tripNow(store.state, Date.now()).date;
   let demoOn = null; // the real trip-zone day the demo was started on
   let hiddenAt = null;
+  let touched = false; // the person has tapped, scrolled or typed since this open began: nothing comes up over them
+  for (const type of ["pointerdown", "keydown", "wheel", "touchmove"]) document.addEventListener(type, () => (touched = true), { capture: true, passive: true });
   let popHiddenAt = null; // when the page went out of sight (real time): 30 minutes away is an open
   // The one rule: a running demo ends when it was left more than 10 minutes
   // in the background, or the real trip-zone day is no longer the one it
@@ -535,7 +553,10 @@ function start() {
     endStaleDemo(away);
     const gone = popHiddenAt === null ? 0 : Date.now() - popHiddenAt;
     popHiddenAt = null;
-    if (gone >= POP_AWAY_MS) pop.tryOpen();
+    if (gone >= POP_AWAY_MS) {
+      touched = false; // a new open begins
+      pop.tryOpen();
+    }
   });
   // The slow timer exists only while a demo runs.
   let demoGuard = null;
@@ -1083,7 +1104,9 @@ function start() {
     // History is fetched quietly, so it opens at once (it then keeps itself up to date).
     if (store.state.status === "ready") store.loadHistory();
     // The start's own load has settled (answered, or failed with a kept trip on show): an open.
-    pop.tryOpen();
+    if (!touched) pop.tryOpen();
+    // Beside the fake backend only: the open check has run (tests/e2e/stamppop.e2e.cjs waits for it).
+    if (globalThis.__matTest) globalThis.__matTest.started = true;
   });
   // A new release reloads the page only when nothing would be lost (js/update.js).
   // Nothing unsent or still sending, no notice waiting to be read (it would be
