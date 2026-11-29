@@ -202,6 +202,14 @@ test("addTicket from the list: the tie is kept; a second live picture of the sam
     const r = await as("Mo", "addTicket", { ticket: pic({ from: "T001:0123456789ab", ...over }) });
     assert.equal(r.ok, true, JSON.stringify(over) + " " + r.message);
   }
+  // A connection's two legs: the same line, page and person on two stops is two pictures; twice on one stop is refused.
+  const legA = await as("Mo", "addTicket", { ticket: pic({ stop: LUNCH, from: "T020:0123456789ab" }) });
+  assert.equal(legA.ok, true, legA.message);
+  const legB = await as("Mo", "addTicket", { ticket: pic({ stop: SKY, from: "T020:0123456789ab" }) });
+  assert.equal(legB.ok, true, "the other leg takes the same picture: " + legB.message);
+  const legTwice = await as("Mo", "addTicket", { ticket: pic({ stop: SKY, from: "T020:0123456789ab" }) });
+  assert.equal(legTwice.ok, false);
+  assert.equal(legTwice.message, "That ticket from the list is already on this stop.");
   // Once the first is removed, the line may go in again.
   assert.equal((await as("Mo", "removeTicket", { id: first.data.ticket.id })).ok, true);
   assert.equal((await as("Mo", "addTicket", { ticket: pic({ from: "T001:0123456789ab" }) })).ok, true);
@@ -293,4 +301,20 @@ test("listTickets: with no list in the cache, a look within 30 seconds of the la
   nowMs += 30 * 1000;
   assert.equal((await as("Mo", "listTickets")).ok, true);
   assert.equal(fake.desk.calls.length, 2);
+});
+
+test("addTicket: the 8 a stop holds is per viewer: everyone's pictures count against all, a person's against theirs", async () => {
+  const { as } = trip();
+  const add = (over) => as("Mo", "addTicket", { ticket: pic({ page: 1, ...over }) });
+  for (let i = 0; i < 5; i++) assert.equal((await add({ who: "Mo", page: Math.min(i + 1, 8) })).ok, true, "Mo " + i);
+  for (let i = 0; i < 3; i++) assert.equal((await add({ who: "Ajen", page: i + 1 })).ok, true, "Ajen " + i);
+  // The stop holds 8 pictures, yet a person with none of their own can still add; Mo (5) can add 3 more, not a fourth.
+  assert.equal((await add({ who: "Trenton" })).ok, true);
+  for (let i = 5; i < 8; i++) assert.equal((await add({ who: "Mo", page: i + 1 })).ok, true, "Mo " + i);
+  const full = await add({ who: "Mo", page: 8 });
+  assert.equal(full.ok, false);
+  assert.match(full.message, /at most 8|8/);
+  // A picture for everyone counts against Mo (8): refused; Ajen (3) would still fit as their own.
+  assert.equal((await add({ who: "" })).ok, false);
+  assert.equal((await add({ who: "Ajen", page: 4 })).ok, true);
 });
