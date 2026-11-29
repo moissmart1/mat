@@ -6,12 +6,16 @@
 //   { id, kind, date, time, label, title, why, open }
 // Only what is still ahead counts (nothing dated before today, the trip's
 // own zone, as js/ready.js reckons it). Six kinds:
-//   night         a night with no stay (a run of them is one line)
-//   stay-jp       a stay with neither a Japanese name nor an address
+//   night         a night with no stay (a run of them is one line); not a
+//                 night on a long-haul flight (the next day's zone is 3 hours
+//                 or more away from this day's, by UTC offset)
+//   stay-jp       a stay with neither a Japanese name nor an address; only
+//                 when its first night falls on a day in Japan's zone
 //   stay-booking  a stay with no booking number and no picture
-//   ticket        a fixed-time stop with no picture and no facts
+//   ticket        a fixed-time stop with no picture and no facts; not when
+//                 its cost line says free (the word, or an amount of 0)
 //   codes         a stop with per-person codes, some people holding none
-//   place         a stop with no place and no position
+//   place         a fixed-time stop with no place and no position
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
 // { type: "stay-edit", id } | { type: "stop", id }.
 // ownerOf(state): this phone is on the first person's own link.
@@ -23,7 +27,7 @@
 // rollRow(entry, { owner, ownReady }): one person's row, as words.
 // shortDay(date): "Nov 25"; stampDay(date): "11.25" (the date string alone).
 
-import { tripNow, stayFor, nightOf, minutesOf } from "./plan.js";
+import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.js";
 import { ticketKinds, ticketMark, whoseOf, stayPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
 
@@ -43,6 +47,19 @@ export function ownerOf(s) {
 }
 
 export const lineWords = (n) => (!(n > 0) ? "" : n === 1 ? "1 thing missing" : n + " things missing");
+
+const JAPAN_ZONE = "Asia/Tokyo";
+// The zone of a date's row (eves and days); the trip's own when there is none.
+const zoneOn = (s, date) => zoneOf(s.trip, list(s.eves).concat(list(s.days)).find((d) => d && d.date === date));
+// A zone's offset from UTC, in minutes, around noon of that date.
+const offsetMin = (zone, date) => {
+  const noon = Date.parse(date + "T12:00:00Z");
+  return Math.round((noon - instantOf(zone, date, 720)) / 60000);
+};
+// Crossing an ocean overnight: day d and day d+1 sit 3 hours or more apart.
+const flightNight = (s, date) => Math.abs(offsetMin(zoneOn(s, dayPlus(date, 1)), date) - offsetMin(zoneOn(s, date), date)) >= 180;
+// A cost line that says free: the whole word, or an amount of exactly 0.
+const FREE_RE = /(?<![\w-])free(?![\w-])|[¥$]\s?0(?![\d,.]*\d)/i;
 
 const STAY_LABEL = "宿泊 Stay";
 const TICKET_LABEL = "券 Ticket";
@@ -72,7 +89,7 @@ export function missing(s, nowMs) {
   if (dates.length > 1) {
     const last = dates[dates.length - 1];
     const bare = [];
-    for (let d = dates[0]; d < last; d = dayPlus(d, 1)) if (d >= today && !stayFor(stays, d)) bare.push(d);
+    for (let d = dates[0]; d < last; d = dayPlus(d, 1)) if (d >= today && !stayFor(stays, d) && !flightNight(s, d)) bare.push(d);
     for (let i = 0; i < bare.length; ) {
       let j = i;
       while (j + 1 < bare.length && bare[j + 1] === dayPlus(bare[j], 1)) j += 1;
@@ -102,7 +119,7 @@ export function missing(s, nowMs) {
     const total = nightOf(stay, {}).total;
     const title = (nameOf(stay) || "A stay") + ", " + total + (total === 1 ? " night" : " nights");
     const date = first > today ? first : today;
-    if (!str(stay.nameJp) && !str(stay.addressJp)) {
+    if (!str(stay.nameJp) && !str(stay.addressJp) && zoneOn(s, first) === JAPAN_ZONE) {
       out.push({ id: "stay-jp:" + stay.id, kind: "stay-jp", date, time: "", label: STAY_LABEL, title, why: "No Japanese name or address: nothing to show a driver", open: { type: "stay", id: stay.id } });
     }
     const pics = s.ticketsReady === true ? stayPictures(stay, tickets) : [];
@@ -118,7 +135,7 @@ export function missing(s, nowMs) {
     const title = (str(stop.title) || "A stop") + (time ? ", " + time : "");
     const mine = tickets.filter((t) => t && t.stop === stop.id && typeof t.id === "string" && t.id && !t.gone);
     const base = { date: stop.date, time, title, open: { type: "stop", id: stop.id } };
-    if (stop.fixed === true && !mine.length && !ticketMark(stop, tickets, () => true)) {
+    if (stop.fixed === true && !FREE_RE.test(str(stop.detail)) && !mine.length && !ticketMark(stop, tickets, () => true)) {
       out.push({ ...base, id: "ticket:" + stop.id, kind: "ticket", label: TICKET_LABEL, why: "Fixed time, no ticket or reference" });
     }
     const k = ticketKinds(mine);
@@ -130,7 +147,7 @@ export function missing(s, nowMs) {
         out.push({ ...base, id: "codes:" + stop.id, kind: "codes", label: TICKET_LABEL, why: who + ", none for " + nameList(others) });
       }
     }
-    if (!str(stop.place) && !point(stop)) {
+    if (stop.fixed === true && !str(stop.place) && !point(stop)) {
       out.push({ ...base, id: "place:" + stop.id, kind: "place", label: PLACE_LABEL, why: "No place: Directions has only the name to go on" });
     }
   }
