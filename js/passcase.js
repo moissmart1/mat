@@ -7,13 +7,18 @@
 //
 // A ticket is a stop with ticket pictures (js/tickets.js ticketMark). A stop
 // with only a booking (its pages, or the facts alone: kind "bk") is not a
-// ticket (version 50, 1A): no pocket, not the window, not counted. A ticket is used when its stop is over by
-// the Days screen's own rule: an earlier day, or today and past by isPast
-// with the day's next stop (R38) kept. Untimed stops stand after the timed
-// ones of their day (stopsFor) and are used only once their day is over.
+// ticket (version 50, 1A): no pocket, not the window, not counted. A ticket is
+// over when its stop is over by the Days screen's own rule: an earlier day, or
+// today and past by isPast with the day's next stop (R38) kept. An over ticket
+// is "earlier" while it is today's, or yesterday's before NIGHT_ENDS_MIN (04:00
+// local, the hour a hotel night turns; issue #130): the app cannot know whether
+// anyone showed it, so it stays at full strength with how long ago. It is "used"
+// (the back pocket) only once that has passed: earlier days. Untimed stops
+// stand after the timed ones of their day (stopsFor) and are over only once
+// their day is over.
 //
 // passCase(state, nowMs, { have, here }) ->
-//   { on, date, next, today, later, used, toCome, todayLeft, empty, hook }
+//   { on, date, next, today, later, earlier, used, toCome, todayLeft, empty, hook }
 // - on: the trip has begun (tripStarted: from the eve when there is one): the
 //   Tickets key is in the bar in Before's place.
 // - date: today by the Days clock (plan.js tripNow: a day in its own zone
@@ -21,16 +26,21 @@
 // - next: the next ticket not yet used (soonest first), or null.
 // - today / later: the other tickets not yet used, today's and later days',
 //   soonest first (the window's is in neither).
-// - used: the used ones, most recent first.
+// - earlier: the tickets whose time has gone today (and yesterday's until
+//   04:00 local), most recent first, each with ago (null when untimed). Still
+//   shown, not used.
+// - used: the tickets of earlier days, most recent first.
 // - toCome: every ticket not yet used (the window's too).
 // - todayLeft: today's not yet used (the window's too, when it is today's):
 //   the key's badge.
 // - empty: no stop has a ticket (or the tickets are not loaded yet).
 // Each ticket: { id, date, time, title, detail, seat, day, line, colour,
-//   status: { kind: "have" | "needs", label, ref }, first, lead, whose }
+//   status: { kind: "have" | "needs", label, ref }, first, lead, whose, ago }
 // - first: the first picture's id (the stub's first: this phone's person's
 //   own, else the one for everyone; js/tickets.js openOrder) when it is on
 //   this phone, else null.
+// - ago: an earlier ticket's minutes since its time (counted across midnight
+//   for yesterday's), else null.
 // - lead: the window's only: the leave line the departure board prints for
 //   today's next stop (travel minutes, or where the phone is), else null.
 // - whose: whose it is for this phone's person (js/tickets.js whoseOf):
@@ -40,7 +50,7 @@
 //   mark } (nightOf), else null. It changes nothing else: a stay's pictures
 //   are never in the window, a pocket or a count.
 
-import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf } from "./plan.js";
+import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN } from "./plan.js";
 import { ticketMark, stayMark, whoseOf, openOrder } from "./tickets.js";
 import { tidyLine } from "./board.js";
 
@@ -69,7 +79,7 @@ function firstPicture(pics, me, people, have) {
 
 export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   const now = tripNow(s, nowMs);
-  const out = { on: tripStarted(s, nowMs), date: now.date, next: null, today: [], later: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null };
+  const out = { on: tripStarted(s, nowMs), date: now.date, next: null, today: [], later: [], earlier: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null };
   if (!s || s.status !== "ready" || s.ticketsReady !== true) return out;
 
   const days = list(s.days).filter((d) => d && typeof d.date === "string");
@@ -101,8 +111,12 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
       if (!mark || mark.kind === "bk") continue;
       const pics = tickets.filter((p) => p.stop === stop.id);
       const used = date < now.date || (date === now.date && isPast(stop, now.minutes, nextId));
+      // Yesterday's stay earlier until the night turns (04:00 local).
+      const lastNight = date === dayBefore(now.date) && now.minutes < NIGHT_ENDS_MIN;
+      const earlier = used && (date === now.date || lastNight);
       all.push({
         used,
+        earlier,
         stop,
         t: {
           id: stop.id,
@@ -119,6 +133,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           first: firstPicture(pics, me, people, have),
           lead: null,
           whose: whoseOf(stop, pics, me, people),
+          ago: earlier && minutesOf(stop.time) !== null ? Math.max(0, now.minutes + (date === now.date ? 0 : 1440) - minutesOf(stop.time)) : null,
         },
       });
     }
@@ -127,7 +142,8 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   out.empty = false;
 
   const ahead = all.filter((x) => !x.used);
-  out.used = all.filter((x) => x.used).reverse().map((x) => x.t);
+  out.earlier = all.filter((x) => x.earlier).reverse().map((x) => x.t);
+  out.used = all.filter((x) => x.used && !x.earlier).reverse().map((x) => x.t);
   out.toCome = ahead.length;
   out.todayLeft = ahead.filter((x) => x.t.date === now.date).length;
   if (ahead.length) {
@@ -141,4 +157,11 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
     for (const x of ahead.slice(1)) (x.t.date === now.date ? out.today : out.later).push(x.t);
   }
   return out;
+}
+
+// The empty window's second line: it points at the pocket(s) that hold tickets.
+export function emptyWindowWords(c) {
+  if (c.earlier.length && c.used.length) return "The earlier ones are in the pockets below.";
+  if (c.earlier.length) return "Today's earlier ones are in the pocket below.";
+  return "Earlier days are in the back pocket below.";
 }

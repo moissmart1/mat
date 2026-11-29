@@ -796,10 +796,10 @@ cases.push({
     assert.equal(await page.evaluate((s) => getComputedStyle(document.querySelector(s + " .wh-col .wh-s")).borderTopStyle, pk(SNOW)), "dashed");
     assert.equal(await attr(page, pk(SNOW), "aria-label"), "Show ticket: Snow park lift pass, Mon Dec 14 09:30, 2 codes, on this phone, no code for you yet, Mo and Trenton have theirs");
     assert.equal(await attr(page, pk(TEA), "aria-label"), "Show ticket: Tea ceremony, 17:00, 1 code, on this phone, one code for all of us");
-    // Used slots carry the same mark.
+    // Earlier-today slots carry the same mark.
     await expectText(page, pk(MEIJI) + " .wh-col", "Yours");
     await expectText(page, pk(LUNCH) + " .wh-col", "全All of us");
-    assert.equal(await attr(page, pk(LUNCH), "aria-label"), "Used: Lunch in Harajuku, 12:30, 2 pages, on this phone, 2 pages for all of us");
+    assert.equal(await attr(page, pk(LUNCH), "aria-label"), "Earlier today: Lunch in Harajuku, 12:30, 50 minutes ago, 2 pages, on this phone, 2 pages for all of us");
     // Every whose seal is decoration: the words are in the labels.
     assert.equal(await page.evaluate(() => [...document.querySelectorAll("#vTickets .wh-s")].every((x) => x.getAttribute("aria-hidden") === "true" && [...x.querySelectorAll("img")].every((i) => i.alt === ""))), true);
     await shot(page, "case-marks.jpg");

@@ -211,16 +211,16 @@ cases.push({
 });
 
 cases.push({
-  name: "the pockets: today, later days, the back pocket; a slot opens its stub; the two kinds of status; a booking is in no pocket",
+  name: "the pockets: today, earlier today, later days; a slot opens its stub; the two kinds of status; a booking is in no pocket",
   async run({ page }) {
     await ready(page);
     await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
     await goTickets(page);
     const pockets = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".pc-slots")].map((p) => [p.dataset.pocket, [...p.querySelectorAll(".pc-pk")].map((b) => b.dataset.id)])));
     // A number alone (dinner, Senso-ji) is a booking, not a ticket (version 50): in no pocket, not counted.
-    assert.deepEqual(pockets, { today: ["planstop1206"], later: ["planstop1301"], used: ["planstop1202", "planstop1201"] });
+    assert.deepEqual(pockets, { today: ["planstop1206"], earlier: ["planstop1202", "planstop1201"], later: ["planstop1301"] }, "no Used pocket on the first day");
     const foils = await page.evaluate(() => [...document.querySelectorAll(".pc-case > .pc-foil")].map((f) => f.textContent));
-    assert.deepEqual(foils, ["次 Next本日 Today · 2 left", "明日から Later days1 in this pocket", "使用済 Used, in the back pocket2"]);
+    assert.deepEqual(foils, ["次 Next本日 Today · 2 left", "本日 Earlier today · still here to show2", "明日から Later days1 in this pocket"]);
     await expectText(page, "#ticketsN", "2");
     // Pictures this phone cannot fetch: the dashed outline, needs signal once.
     const slot = (id) => '.pc-pk[data-id="' + id + '"]';
@@ -235,14 +235,14 @@ cases.push({
     await expectText(page, slot(EXPRESS) + " .pc-t", "10:08Sun 13");
     await expectText(page, slot(EXPRESS) + " .wh-col", "全All of us");
     await expectText(page, slot(LUNCH) + " .pc-st", "券2 pages · on this phone");
-    // The back pocket: struck through and dimmed.
-    const used = await page.evaluate((s) => {
+    // Earlier today: whole strength, no strike-through, with how long ago.
+    const early = await page.evaluate((s) => {
       const b = document.querySelector(s);
-      return { line: getComputedStyle(b.querySelector(".pc-nt")).textDecorationLine, op: getComputedStyle(b).opacity };
+      return { line: getComputedStyle(b.querySelector(".pc-nt")).textDecorationLine, op: getComputedStyle(b).opacity, ago: b.querySelector(".pc-ago").textContent, used: b.classList.contains("is-used") };
     }, slot(MEIJI));
-    assert.deepEqual(used, { line: "line-through", op: "0.55" });
+    assert.deepEqual(early, { line: "none", op: "1", ago: "4 h 20 min ago", used: false });
     // Names that read sensibly.
-    assert.equal(await page.evaluate((s) => document.querySelector(s).getAttribute("aria-label"), slot(MEIJI)), "Used: Meiji Shrine, 09:00, 1 code, on this phone, one code for all of us");
+    assert.equal(await page.evaluate((s) => document.querySelector(s).getAttribute("aria-label"), slot(MEIJI)), "Earlier today: Meiji Shrine, 09:00, 4 hours 20 minutes ago, 1 code, on this phone, one code for all of us");
     // Every slot opens its own stub.
     for (const [id, title] of [[EXPRESS, "Limited express to Nara"], [MEIJI, "Meiji Shrine"], [TEA, "Tea ceremony"]]) {
       await page.click(slot(id));
@@ -252,6 +252,47 @@ cases.push({
       await closeStub(page);
       assert.equal(await page.evaluate(() => document.activeElement.dataset.id), id, "focus back on the slot");
     }
+  },
+});
+
+cases.push({
+  name: "#130: past a ticket's grace it moves up to Earlier today at full strength, the next one takes the window, and with no signal a tap still opens its code; Used holds earlier days only",
+  async run({ page }) {
+    const backend = await ready(page);
+    await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
+    await goTickets(page);
+    await expectText(page, "#pcWin .pc-title", "Shibuya Sky");
+    // 14:31: the 14:00 ticket is 31 minutes past, the tea ceremony is next.
+    await advance(page, backend, 71 * 60 * 1000);
+    await until(() => page.evaluate(() => !!document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"]')), "Shibuya Sky moves to Earlier today");
+    await expectText(page, "#pcWin .pc-title", "Tea ceremony");
+    const r = await page.evaluate(() => {
+      const b = document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"]');
+      return { ago: b.querySelector(".pc-ago").textContent, label: b.getAttribute("aria-label"), op: getComputedStyle(b).opacity, line: getComputedStyle(b.querySelector(".pc-nt")).textDecorationLine, used: !!document.querySelector('[data-pocket="used"]'), order: [...document.querySelectorAll('[data-pocket="earlier"] .pc-pk')].map((x) => x.dataset.id) };
+    });
+    assert.deepEqual(r, { ago: "31 min ago", label: "Earlier today: Shibuya Sky, 14:00, 31 minutes ago, 3 codes, on this phone, yours, Car 7 · 10A", op: "1", line: "none", used: false, order: ["planstop1203", "planstop1202", "planstop1201"] });
+    await shot(page, "earlier-today.png");
+    // The minute's tick moves "ago" and leaves focus on a focused Earlier-today slot.
+    await page.focus('[data-pocket="earlier"] .pc-pk[data-id="planstop1202"]');
+    await page.evaluate(() => { window.__earlyBtn = document.activeElement; });
+    await advance(page, backend, 60 * 1000);
+    await until(() => page.evaluate(() => document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"] .pc-ago').textContent === "32 min ago"), "ago moves with the clock");
+    assert.equal(await page.evaluate(() => document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"]').getAttribute("aria-label").includes("32 minutes ago, 3 codes")), true, "and its name");
+    assert.deepEqual(await page.evaluate(() => ({ same: document.activeElement === window.__earlyBtn && window.__earlyBtn.isConnected, id: document.activeElement.dataset.id })), { same: true, id: "planstop1202" }, "focus stays on the slot across the tick");
+    // No signal: a tap still opens the code.
+    backend.failWith = "network";
+    await page.context().setOffline(true);
+    await page.focus('.pc-pk[data-id="planstop1203"]');
+    await page.keyboard.press("Enter");
+    await stubUp(page);
+    assert.equal(await stubTitle(page), "Shibuya Sky");
+    await until(() => page.evaluate(() => {
+      const imgs = [...document.querySelectorAll("#tix .stub-code img")];
+      return imgs.length === 3 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+    }), "the three codes show with no signal");
+    await closeStub(page);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "planstop1203", "focus back on the slot");
+    await page.context().setOffline(false);
   },
 });
 
@@ -421,6 +462,8 @@ cases.push({
     });
     assert.deepEqual(head, { apart: true, cut: 0 });
     await shot(page, "phone-320.png");
+    // Earlier today at 320 px: the "ago" line is whole too.
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll("#vTickets .pc-ago")].filter((e) => e.scrollWidth > e.clientWidth + 1).length), 0);
   },
 });
 

@@ -141,7 +141,7 @@ const cases = [
     },
   },
   {
-    name: "Dec 9 11:45 Eastern: still Day 1, the 12:20 flight next in 35 min, the clocks 11:45 and 01:45 木; the first pass Used, the second in the window",
+    name: "Dec 9 11:45 Eastern: still Day 1, the 12:20 flight next in 35 min, the clocks 11:45 and 01:45 木; the first pass Earlier today, the second in the window",
     timezoneId: ET,
     async run({ page }) {
       await ready(page, et("2026-12-09T11:45"), { backend: await ticketedTwelve(et("2026-12-09T11:45")) });
@@ -166,7 +166,7 @@ const cases = [
       await page.click("#ticketsBtn");
       await until(() => page.evaluate(() => document.getElementById("vTickets").classList.contains("is-active") && !!document.querySelector("#vTickets .pc-case")), "the pass case shows");
       await expectText(page, "#pcWin .pc-tk .pc-title", "Flight ZZ 7 to Tokyo");
-      assert.equal(await count(page, '.pc-pk.is-used[data-id="' + FLIGHT1 + '"]'), 1, "the first flight is in Used");
+      assert.equal(await count(page, '.pc-pk.is-early[data-id="' + FLIGHT1 + '"]'), 1, "the first flight is in Earlier today (#130)");
       assert.equal(await count(page, '.pc-pk.is-used[data-id="' + TRAIN + '"]'), 1, "the eve's train is in Used");
       await until(() => page.evaluate(() => [...document.querySelectorAll(".view")].every((v) => getComputedStyle(v).opacity === (v.classList.contains("is-active") ? "1" : "0"))), "the views have faded");
       await shot(page, "tab-1145.png");

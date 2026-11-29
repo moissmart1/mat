@@ -112,6 +112,8 @@
 /* Reference only: a plain cream slip, the number printed where a code would be. */
 .pc-pk.is-ref{background:var(--grain),#F4F1E8;color:var(--print)}
 /* The back pocket: used, struck through, dimmed. */
+.pc-pk.is-early{opacity:1}
+.pc-pk .pc-ago{display:block;font-size:11.5px;font-weight:700;opacity:.75}
 .pc-pk.is-used{opacity:.55}
 .pc-pk.is-used .pc-t,.pc-pk.is-used .pc-nt{text-decoration:line-through;text-decoration-thickness:1.5px}
 

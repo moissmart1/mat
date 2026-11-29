@@ -196,7 +196,7 @@ export function isPast(stop, minutes, nextId = null) {
   return m !== null && m < minutes && stop.id !== nextId;
 }
 
-const span = (n) => {
+export const span = (n) => {
   if (n < 60) return n + " min";
   const h = Math.floor(n / 60);
   const r = n % 60;
@@ -371,7 +371,7 @@ export function safeHref(v) {
 // A place that is text (not a link), else "".
 const placeText = (v) => (safeHref(v) ? "" : str(v));
 
-const dayBefore = (date) => {
+export const dayBefore = (date) => {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 };

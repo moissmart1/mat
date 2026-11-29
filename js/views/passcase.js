@@ -3,8 +3,8 @@
 // mock-up, which Mo picked on 2026-11-18). From the trip's first day its key
 // stands in Before's place in the bar. A leather case: the next ticket in its
 // clear window with a paper-white 切符 Show ticket key under it, then card
-// slots for the rest of today, later days, and the used ones in the back
-// pocket. Open Before items are a reservation slip (予約票) tucked behind the
+// slots for the rest of today, earlier today (still to show), later days, and
+// the earlier days in the back pocket. Open Before items are a reservation slip (予約票) tucked behind the
 // top of the case.
 //
 // mountPassCase(root, store, { clock, keep, where, onTicket, onBefore, onState })
@@ -35,14 +35,15 @@
 //   keeps its number). Every label says it in words too.
 // Every title, detail, seat and reference goes in with textContent.
 
-import { passCase } from "../passcase.js";
+import { passCase, emptyWindowWords } from "../passcase.js";
+import { span } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
 import { dayHead } from "../format.js";
 import { nightsShort, nightsLong } from "../staywords.js";
 
 // How often the case looks again while the app is on screen: a ticket's time
-// passing moves it to the back pocket, and midnight on Day 1 brings the key.
+// passing moves it to Earlier today, and midnight on Day 1 brings the key.
 const LOOK_MS = 30000;
 
 function el(tag, cls, text) {
@@ -227,22 +228,35 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     return b;
   }
 
+  // "31 minutes ago", "5 hours 31 minutes ago", for a screen reader.
+  function agoWords(n) {
+    const h = Math.floor(n / 60);
+    const m = n % 60;
+    const part = (v, w) => v + " " + w + (v === 1 ? "" : "s");
+    return (h ? part(h, "hour") + (m ? " " + part(m, "minute") : "") : part(m, "minute")) + " ago";
+  }
+
   function slot(t, pocket, today) {
     const wrap = el("div", "pc-slot");
-    const b = button("pc-pk is-" + t.status.kind + (pocket === "used" ? " is-used" : ""));
+    const b = button("pc-pk is-" + t.status.kind + (pocket === "used" ? " is-used" : pocket === "earlier" ? " is-early" : ""));
     b.dataset.id = t.id;
     b.dataset.act = "slot";
     if (t.colour) b.style.setProperty("--line", t.colour);
     const head = dayHead(t.date, []).en; // "Tue Dec 15"
     const [wd, , dn] = head.split(" ");
     const other = t.date !== today;
-    b.setAttribute("aria-label", (pocket === "used" ? "Used: " : "Show ticket: ") + (t.title || "Ticket") + ", " + (other ? head + (t.time ? " " : "") : "") + (t.time || (other ? "" : "today")) + ", " + statusWords(t.status) + whoseWords(t));
+    b.setAttribute("aria-label", (pocket === "used" ? "Used: " : pocket === "earlier" ? "Earlier today: " : "Show ticket: ") + (t.title || "Ticket") + ", " + (other ? head + (t.time ? " " : "") : "") + (t.time || (other ? "" : "today")) + ", " + (pocket === "earlier" && t.ago !== null ? agoWords(t.ago) + ", " : "") + statusWords(t.status) + whoseWords(t));
     const time = el("span", "pc-t");
     time.append(t.time || "—");
     // A later (or earlier) day's date under the time: the right is whose it is.
     if (other) time.append(el("small", "", wd + " " + dn));
     const n = el("span", "pc-n");
-    n.append(el("span", "pc-nt", t.title || "Ticket"), statusLine(t.status));
+    n.append(el("span", "pc-nt", t.title || "Ticket"));
+    if (pocket === "earlier" && t.ago !== null) {
+      n.append(el("span", "pc-ago", span(t.ago) + " ago"));
+      b.dataset.ago = String(t.ago);
+    }
+    n.append(statusLine(t.status));
     b.append(time, n);
     if (t.status.kind === "ref" && t.status.ref) {
       const r = el("span", "pc-refno", t.status.ref);
@@ -353,7 +367,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     } else {
       const none = el("div", "pc-none");
       if (c.empty) none.append(el("b", "", "No tickets on any stop yet."), el("span", "", "Open a stop, tap Edit, then add it under 切符 Ticket."));
-      else none.append(el("b", "", "No ticket still to come."), el("span", "", "The used ones are in the back pocket below."));
+      else none.append(el("b", "", "No ticket still to come."), el("span", "", emptyWindowWords(c)));
       win.append(none);
       box.append(win);
     }
@@ -364,12 +378,16 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       return p;
     };
     if (c.today.length) box.append(pocket(c.today, "today"));
+    if (c.earlier.length) {
+      box.append(foil("本日", "Earlier today · still here to show", String(c.earlier.length)));
+      box.append(pocket(c.earlier, "earlier"));
+    }
     if (c.later.length) {
       box.append(foil("明日から", "Later days", c.later.length + " in this pocket"));
       box.append(pocket(c.later, "later"));
     }
     if (c.used.length) {
-      box.append(foil("使用済", "Used, in the back pocket", String(c.used.length)));
+      box.append(foil("使用済", "Earlier days, in the back pocket", String(c.used.length)));
       box.append(pocket(c.used, "used"));
     }
     holder.append(box);
@@ -410,11 +428,21 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     // and the picture stay). Anything else that changed redraws.
     // The seals follow the people's pictures and who is on this phone.
     const faces = [(s.people || []).map((p) => [p && p.name, photoSig(p)]), s.me];
-    const next = JSON.stringify([c.next ? { ...c.next, lead: !!c.next.lead } : null, { ...c, next: null }, beforeOpen, faces]);
+    const next = JSON.stringify([c.next ? { ...c.next, lead: !!c.next.lead } : null, { ...c, next: null, earlier: c.earlier.map((t) => ({ ...t, ago: null })) }, beforeOpen, faces]);
     if (next === sig) {
       const lt = section.querySelector("#pcWin .pc-lt");
       const want = c.next && c.next.lead ? c.next.lead : "";
       if (lt && lt.textContent !== want) lt.textContent = want;
+      // "N min ago" on the earlier-today slots moves where it stands, too.
+      for (const t of c.earlier) {
+        const b = section.querySelector('[data-pocket="earlier"] .pc-pk[data-id="' + CSS.escape(t.id) + '"]');
+        if (!b || t.ago === null || b.dataset.ago === String(t.ago)) continue;
+        const old = b.dataset.ago;
+        b.dataset.ago = String(t.ago);
+        const sp = b.querySelector(".pc-ago");
+        if (sp) sp.textContent = span(t.ago) + " ago";
+        b.setAttribute("aria-label", b.getAttribute("aria-label").replace(agoWords(Number(old)), agoWords(t.ago)));
+      }
       return;
     }
     sig = next;
