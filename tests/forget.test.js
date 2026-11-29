@@ -47,9 +47,9 @@ test("forgetPhone works on a phone without indexedDB.databases", async () => {
   assert.deepEqual(s.deleted.unregistered, [SCOPE]);
 });
 
-test("Forget this phone and a refused key take mat.bulkBatch (Take all back's record) with the rest; a refused key keeps only the queue", async () => {
+test("Forget this phone and a refused key take mat.bulkBatch (Take all back's record) and mat.cacheStale (issue #126) with the rest; a refused key keeps only the queue", async () => {
   const mem = () => {
-    const m = new Map([["mat.bulkBatch", "[]"], ["mat.listSkip", "[]"], ["mat.key", "k"], ["mat.queue", "[1]"], ["other.app", "x"]]);
+    const m = new Map([["mat.bulkBatch", "[]"], ["mat.listSkip", "[]"], ["mat.cacheStale", "7"], ["mat.key", "k"], ["mat.queue", "[1]"], ["other.app", "x"]]);
     return { m, get length() { return m.size; }, key: (i) => [...m.keys()][i], removeItem: (k) => m.delete(k), setItem: (k, v) => m.set(k, v), getItem: (k) => m.get(k) ?? null };
   };
   const forgot = mem();

@@ -158,6 +158,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
   // A ticket's first picture, small: drawn once the keep hands it over.
   function thumb(id) {
     const box = el("span", "pc-th");
+    box.dataset.id = id;
     box.setAttribute("aria-hidden", "true");
     (async () => {
       const blob = keep ? await keep.get(id) : null;

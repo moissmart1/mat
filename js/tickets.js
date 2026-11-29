@@ -740,6 +740,26 @@ export function whoseOf(stop, pics, me, people = []) {
   return out("none", "");
 }
 
+// The order a stop's ticket pictures open in, for the person on this phone
+// (me), issue #127: my own code first, then the one for everyone, then the
+// others' codes in trip order (people, the state's names; a name not among
+// them after, by name); each person's pages by page. Ticket pictures only
+// (never a booking page, never a removed one), and never by upload order.
+// The stub's first page and the pass case's picture both come from here,
+// so what whoseOf says (mine, else all) is what opens.
+export function openOrder(list, me, people = []) {
+  const names = Array.isArray(people) ? people : [];
+  const rank = (who) => {
+    if (sameName(who, me)) return 0;
+    if (!who) return 1;
+    const i = names.findIndex((x) => sameName(x, who));
+    return i === -1 ? 1e6 : 2 + i;
+  };
+  const page = (t) => Number(t.page) || 0;
+  return ticketKinds(list).list.slice().sort((a, b) =>
+    rank(a.who) - rank(b.who) || nameKey(a.who).localeCompare(nameKey(b.who)) || page(a) - page(b) || String(a.id).localeCompare(String(b.id)));
+}
+
 // A stop's booking (the slip, 予約票): null, or { n, saved, ref, name }: n
 // its live booking pages, saved when every one is on this phone, ref and name
 // the stop's tkRef and tkName. There is one when the stop has a booking page,

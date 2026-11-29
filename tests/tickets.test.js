@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -425,6 +425,33 @@ test("ticketKinds and ticketMark: per-person codes, one code, pages, a booking, 
   assert.equal(ticketKinds([T("a", "s", { gone: true })]).kind, null);
   // Only this stop's, and never a removed one.
   assert.equal(ticketMark({ id: "s" }, [T("x", "other")], has), null);
+});
+
+test("openOrder (issue #127): mine first, then the code for everyone, then the others in trip order; pages by page; never a booking page or by upload order", () => {
+  const people = ["Mo", "Ajen", "Trenton"];
+  const pics = [
+    T("bk", "s", { role: "booking" }),
+    T("m", "s", { who: "Mo", seat: "Counter 1" }),
+    T("all", "s", { who: "" }),
+    T("a2", "s", { who: "Ajen", page: 2 }),
+    T("a1", "s", { who: "Ajen", page: 1 }),
+    T("t", "s", { who: "Trenton" }),
+    T("z", "s", { who: "Zed" }),
+    T("g", "s", { who: "Ajen", gone: true }),
+  ];
+  const ids = (l) => l.map((t) => t.id);
+  for (const list of [pics, pics.slice().reverse()]) {
+    assert.deepEqual(ids(openOrder(list, "Ajen", people)), ["a1", "a2", "all", "m", "t", "z"], "mine, everyone's, then trip order");
+    assert.deepEqual(ids(openOrder(list, "  ajen ", people)), ["a1", "a2", "all", "m", "t", "z"], "names match trimmed, in any case");
+    // No code of mine: the code for everyone first (what "Show the ticket for all of us" says).
+    assert.deepEqual(ids(openOrder(list, "Ken", people)), ["all", "m", "a1", "a2", "t", "z"]);
+    assert.deepEqual(ids(openOrder(list, "", people)), ["all", "m", "a1", "a2", "t", "z"], "nobody chosen: nobody's");
+  }
+  // Only others' codes: trip order; a booking page alone opens nothing.
+  assert.deepEqual(ids(openOrder([T("t", "s", { who: "Trenton" }), T("m", "s", { who: "Mo" }), T("bk", "s", { role: "booking" })], "Ajen", people)), ["m", "t"]);
+  assert.deepEqual(openOrder([T("bk", "s", { role: "booking" })], "Ajen", people), []);
+  // Pages of one PDF for everyone: by page.
+  assert.deepEqual(ids(openOrder([T("p2", "s", { page: 2 }), T("bk", "s", { role: "booking", page: 1 }), T("p1", "s", { page: 1 })], "Ajen", people)), ["p1", "p2"]);
 });
 
 test("whoseOf: mine (my first picture's seat by page, else the stop's, else none), all, none; holders in trip order", () => {

@@ -230,6 +230,21 @@ test("a booking is not a ticket: a stop with only booking pages, or only a numbe
   assert.equal(only.todayLeft, 0);
 });
 
+test("issue #127: the window's picture is the one the stub opens on: yours, else the code for everyone, never another's or a booking page, in any upload order", () => {
+  const tk = [pic("bk", "mix", { role: "booking" }), pic("mo", "mix", { who: "Mo", seat: "Counter 1" }), pic("all", "mix"), pic("aj", "mix", { who: "Ajen", seat: "Counter 2" })];
+  const people = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
+  for (const tickets of [tk, tk.slice().reverse()]) {
+    const base = { stops: [stop("mix", "2026-12-12", "18:00", { tkSeat: "Counter 1–3" })], people };
+    const trenton = passCase(state({ ...base, me: "Trenton", tickets }), NOON, { have: () => true }).next;
+    assert.equal(trenton.first, "all", "no code of yours: the code for everyone");
+    assert.equal(trenton.whose.kind, "all");
+    assert.equal(trenton.whose.seat, trenton.seat, "the seat under it is the stop's");
+    assert.equal(passCase(state({ ...base, me: "Ajen", tickets }), NOON, { have: () => true }).next.first, "aj", "your own code");
+    const noAll = tickets.filter((t) => t.id !== "all");
+    assert.equal(passCase(state({ ...base, me: "Trenton", tickets: noAll }), NOON, { have: () => true }).next.first, "mo", "none for you: the first holder in trip order");
+  }
+});
+
 // ---------- the hook: tonight's stay, when it has a booking (S2 鍵札) ----------
 
 const INN = { id: "inn00001", name: "Tsubame-so Guest House", nameJp: "つばめ荘", firstNight: "2026-12-11", lastNight: "2026-12-13", deleted: false, tkRef: "TSB-4827-KQ", tkName: "", tkPeople: "", tkRoom: "" };

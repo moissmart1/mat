@@ -260,6 +260,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // personal: this phone opened its own person's link (load said so); me is then theirs.
     // cleared: the trip was taken off this phone after its key was refused ({ kept: own unsent lines kept }).
     personal: false, cleared: null, queueStorageFailed: false,
+    // cacheStorageFailed: the trip as shown could not be saved as this
+    // phone's offline copy (issue #126); mat.cache still holds an older one.
+    cacheStorageFailed: false,
     history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
   };
 
@@ -373,9 +376,61 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   // ---- persistence ----
 
+  // A write that fails (the phone's storage full: issue #126) leaves the
+  // older saved copy as it was, still usable with no signal, and says so:
+  // cacheStorageFailed holds until a plan at least as new as the one that
+  // failed is saved (checkRev tries again). So that a phone closed meanwhile
+  // still knows when it opens again (with no signal too), the failed
+  // revision is marked in mat.cacheStale (a few bytes, best effort: they
+  // usually fit when the trip does not; "" when the revision is not known,
+  // and then any save that works clears it). The wipe takes it with every
+  // other mat.* key (js/forget.js clearTrip).
+  const STALE_KEY = "mat.cacheStale";
+  function staleRev() {
+    const v = getItem(STALE_KEY);
+    if (v === null) return null;
+    const n = Number(v);
+    return v.trim() !== "" && Number.isFinite(n) ? n : -Infinity;
+  }
+  // A plan at revision rev is at least as new as the one whose save failed (or nothing failed).
+  function newEnough(rev) {
+    const m = staleRev();
+    return m === null || m === -Infinity || (typeof rev === "number" && rev >= m);
+  }
   function saveCache() {
     if (!base) return;
-    setItem("mat.cache", JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt }));
+    const saved = setItem("mat.cache", JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt }));
+    if (wiped) return;
+    if (!saved) {
+      const m = staleRev();
+      // The mark keeps the newest revision that failed.
+      if (!(m !== null && typeof state.rev === "number" && m > state.rev)) setItem(STALE_KEY, typeof state.rev === "number" ? String(state.rev) : "");
+      state.cacheStorageFailed = true;
+      return;
+    }
+    if (newEnough(state.rev)) {
+      removeItem(STALE_KEY);
+      state.cacheStorageFailed = false;
+    } else state.cacheStorageFailed = true; // saved, but older than the plan that failed (a boot from the older copy)
+  }
+  // The check's second try at the offline copy (issue #126). Nothing newer
+  // than what failed to save here (a boot from the older copy): it waits for
+  // a load. A newer plan another copy of the app (a second tab) saved since
+  // is never written over (review M1): it is the offline copy, and when it is
+  // at least as new as the one that failed, all is well. Says whether
+  // anything changed.
+  function retryCache() {
+    const was = state.cacheStorageFailed;
+    if (!newEnough(state.rev)) return false;
+    const stored = getJson("mat.cache");
+    const storedRev = stored && typeof stored.rev === "number" ? stored.rev : null;
+    if (storedRev !== null && typeof state.rev === "number" && storedRev > state.rev) {
+      if (newEnough(storedRev)) {
+        removeItem(STALE_KEY);
+        state.cacheStorageFailed = false;
+      }
+    } else saveCache();
+    return state.cacheStorageFailed !== was;
   }
 
   const isAdd = (op) => op.api === ADD_API[op.kind];
@@ -616,6 +671,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     } catch {
       // storage that cannot be cleared: memory is cleared all the same
     }
+    removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
     memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? mine : null;
     base = null;
     ops = [];
@@ -635,6 +691,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       cleared: had ? { kept: mine.length } : null,
       linkKept: false, linkFault: null, linkChecking: false,
       queueStorageFailed: memoryQueue !== null,
+      cacheStorageFailed: false,
       settlementProvisional: false,
     });
     historyLoaded = false;
@@ -849,6 +906,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   async function checkRev() {
     // Storage can recover even while the backend is still unreachable.
     if (state.queueStorageFailed && durableStorage && state.status === "ready") saveQueue();
+    // So can the offline copy (issue #126): saved now, the views are told.
+    if (state.cacheStorageFailed && state.status === "ready" && retryCache()) emit();
     let r;
     const retry = retryFirst;
     retryFirst = false;
@@ -1022,11 +1081,15 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       return;
     }
     const cache = getJson("mat.cache");
+    state.cacheStorageFailed = false;
     if (cache && typeof cache === "object" && isData(cache.data)) {
       base = cache.data;
       state.rev = typeof cache.rev === "number" ? cache.rev : null;
       state.loadedAt = typeof cache.loadedAt === "number" ? cache.loadedAt : null;
       state.status = "ready";
+      // A newer plan failed to save before this phone was closed (review I1):
+      // the copy it opens with is older, and says so, with no signal too.
+      state.cacheStorageFailed = !newEnough(state.rev);
     }
     // Who you are, from the saved trip, until the load says again.
     if (base) takeIdentity(base);
