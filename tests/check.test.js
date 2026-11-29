@@ -117,7 +117,7 @@ test("codes for some: names the holders and the others in trip order; a picture 
 });
 
 test("a stop with a place, a Maps link as its place, or a position has its place", () => {
-  const place = (more) => ids(st({ stops: [stop("p1", { place: "", ...more })] })).filter((i) => i.startsWith("place"));
+  const place = (more) => ids(st({ stops: [stop("p1", { place: "", fixed: true, tkRef: "R", ...more })] })).filter((i) => i.startsWith("place"));
   assert.deepEqual(place({}), ["place:p1"]);
   assert.deepEqual(place({ place: "  " }), ["place:p1"]);
   assert.deepEqual(place({ place: "Meiji Jingu" }), []);
@@ -126,14 +126,14 @@ test("a stop with a place, a Maps link as its place, or a position has its place
   assert.deepEqual(place({ lat: "35.67", lng: "139.7" }), []);
   assert.deepEqual(place({ lat: 35.67 }), ["place:p1"], "half a position is none");
   assert.deepEqual(place({ lat: "", lng: "" }), ["place:p1"]);
-  const line = missing(st({ stops: [stop("p1", { place: "" })] }), NOW)[0];
+  const line = missing(st({ stops: [stop("p1", { place: "", fixed: true, tkRef: "R" })] }), NOW)[0];
   assert.equal(line.why, "No place: Directions has only the name to go on");
   assert.equal(line.label, "行先 Place");
 });
 
 test("nothing dated before today counts; a stay that began before today is dated today", () => {
   const stays = [full("sA", "2026-12-09", "2026-12-14", { nameJp: "", addressJp: "" }), full("sB", "2026-12-15", "2026-12-19")];
-  const base = (more) => st({ stays, stops: [stop("old", { date: "2026-12-11", place: "" }), stop("new", { date: "2026-12-13", place: "" })], ...more });
+  const base = (more) => st({ stays, stops: [stop("old", { date: "2026-12-11", place: "", fixed: true, tkRef: "R" }), stop("new", { date: "2026-12-13", place: "", fixed: true, tkRef: "R" })], ...more });
   assert.deepEqual(ids(base(), NOW), ["stay-jp:sA", "place:old", "place:new"], "before the trip: all of it");
   const mid = AT("2026-12-12");
   assert.deepEqual(missing(base(), mid).map((l) => [l.id, l.date]), [["stay-jp:sA", "2026-12-12"], ["place:new", "2026-12-13"]]);
@@ -148,7 +148,7 @@ test("nothing dated before today counts; a stay that began before today is dated
 test("deleted stops and stays, and stops off the plan, give nothing", () => {
   const s = st({
     stays: [...COVER, full("dead", "2026-12-12", "2026-12-13", { deleted: true, nameJp: "", addressJp: "", tkRef: "" })],
-    stops: [stop("d1", { deleted: true, place: "", fixed: true }), null, { id: "", date: "2026-12-12" }, { date: "2026-12-12", title: "No id" }, stop("ok1")],
+    stops: [stop("d1", { deleted: true, place: "", fixed: true, tkRef: "R" }), null, { id: "", date: "2026-12-12" }, { date: "2026-12-12", title: "No id" }, stop("ok1")],
   });
   assert.deepEqual(ids(s), []);
   const gone = st({ stays: [full("sA", "2026-12-09", "2026-12-19", { deleted: true })] });
@@ -159,11 +159,11 @@ test("order: by date, stays first, then stops by time, untimed last", () => {
   const s = st({
     stays: [full("sA", "2026-12-09", "2026-12-12", { nameJp: "", addressJp: "", tkRef: "" }), full("sB", "2026-12-14", "2026-12-19")],
     stops: [
-      stop("z", { date: "2026-12-12", time: "", title: "Untimed", place: "" }),
-      stop("y", { date: "2026-12-12", time: "15:00", title: "Late", place: "" }),
-      stop("x", { date: "2026-12-12", time: "09:00", title: "Early", place: "" }),
-      stop("w", { date: "2026-12-10", time: "09:00", title: "First day", place: "" }),
-      stop("v", { date: "2026-12-12", time: "09:00", title: "Another early", place: "" }),
+      stop("z", { date: "2026-12-12", time: "", title: "Untimed", place: "", fixed: true, tkRef: "R" }),
+      stop("y", { date: "2026-12-12", time: "15:00", title: "Late", place: "", fixed: true, tkRef: "R" }),
+      stop("x", { date: "2026-12-12", time: "09:00", title: "Early", place: "", fixed: true, tkRef: "R" }),
+      stop("w", { date: "2026-12-10", time: "09:00", title: "First day", place: "", fixed: true, tkRef: "R" }),
+      stop("v", { date: "2026-12-12", time: "09:00", title: "Another early", place: "", fixed: true, tkRef: "R" }),
     ],
   });
   assert.deepEqual(ids(s), ["stay-jp:sA", "stay-booking:sA", "place:w", "place:v", "place:x", "place:y", "place:z", "night:2026-12-13"]);
@@ -245,4 +245,37 @@ test("dates from the date string alone: Nov 25 and 11.25", () => {
   assert.equal(stampDay("2026-11-05"), "11.05");
   assert.equal(shortDay(""), "");
   assert.equal(stampDay("soon"), "");
+});
+
+// ---- Mo's 2026-11-28 ruling: four false alarms gone (made-up data) ----
+const ZONED = (eves, days) => ({ eves, days });
+const abroad = [{ date: "2026-12-08", tz: "America/Toronto" }, { date: "2026-12-09", tz: "America/New_York" }];
+
+test("a stay whose first night is outside Japan needs no Japanese; one in Japan still does", () => {
+  const away = { id: "sX", name: "Airport Inn", tkRef: "R", firstNight: "2026-12-08", lastNight: "2026-12-08" };
+  const mk = (stay) => st({ ...ZONED(abroad, DAYS), stays: [stay, full("sB", "2026-12-09", "2026-12-19")] });
+  assert.deepEqual(ids(mk(away)).filter((i) => i.startsWith("stay-jp")), []);
+  assert.deepEqual(ids(mk({ ...away, firstNight: "2026-12-11", lastNight: "2026-12-12" })).filter((i) => i.startsWith("stay-jp")), ["stay-jp:sX"]);
+});
+
+test("a night on a long-haul flight needs no stay; same-offset neighbours still do", () => {
+  const eves = [{ date: "2026-12-08", tz: "America/Toronto" }, { date: "2026-12-09", tz: "America/New_York" }];
+  const stays = [full("sA", "2026-12-10", "2026-12-19")];
+  const nights = (e) => ids(st({ eves: e, stays })).filter((i) => i.startsWith("night"));
+  assert.deepEqual(nights(eves), ["night:2026-12-08"], "Dec 9 flies to Japan; Dec 8 to Dec 9 is the same offset");
+  const home = [{ date: "2026-12-08", tz: "America/Toronto" }, { date: "2026-12-09", tz: "America/New_York" }, { date: "2026-12-10" }];
+  assert.deepEqual(nights(home).includes("night:2026-12-09"), false);
+});
+
+test("a free ride or entry needs no ticket; a paid fixed stop still does", () => {
+  const t = (detail) => ids(st({ stops: [stop("f1", { fixed: true, detail })] })).filter((i) => i.startsWith("ticket"));
+  for (const d of ["Free · about 5-10 min", "free for guests", "¥0", "CA$0 each", "$0"]) assert.deepEqual(t(d), [], d);
+  for (const d of ["paid · ¥8,250 each", "≈ ¥720", "duty-free shop", "freedom pass", "¥0.50", ""]) assert.deepEqual(t(d), ["ticket:f1"], d);
+});
+
+test("only a fixed-time stop needs a place; a fixed one with none still does", () => {
+  const p = (more) => ids(st({ stops: [stop("q1", { place: "", ...more })] })).filter((i) => i.startsWith("place"));
+  assert.deepEqual(p({}), []);
+  assert.deepEqual(p({ fixed: false }), []);
+  assert.deepEqual(p({ fixed: true }), ["place:q1"]);
 });

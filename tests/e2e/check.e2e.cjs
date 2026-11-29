@@ -23,8 +23,13 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { WITH_PLAN, NOON12, makeBackend, ownKey, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { WITH_PLAN: SHARED_PLAN, NOON12, makeBackend, ownKey, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 const { png } = require("./pictures.cjs");
+
+// Since 2026-11-28 only a fixed-time stop is asked for a place: the three
+// place-less stops of the shared plan are made fixed here (each with a
+// reference, so none of them also asks for a ticket).
+const WITH_PLAN = { ...SHARED_PLAN, stops: SHARED_PLAN.stops.map((x) => (["planstop1202", "planstop1204", "planstop1205"].includes(x.id) ? { ...x, fixed: true, tkRef: "MADE-UP-0" } : x)) };
 
 const KEY = "test-key";
 const D12 = "2026-12-12";
