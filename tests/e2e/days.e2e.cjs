@@ -98,6 +98,30 @@ const endOf = (page, date) => page.evaluate((sel) => {
   const under = Math.max(0, rail.getBoundingClientRect().bottom - parseFloat(getComputedStyle(rail).paddingBottom) - pg.getBoundingClientRect().bottom);
   return Math.max(0, v.scrollHeight - v.clientHeight - under);
 }, tk(date));
+// A glide of the rail one day on (way 1) or back (-1) that stops part way,
+// past half way and short of the day, as an iPhone's can when a quick swipe
+// catches the last one's glide (Mo's recording, 2026-11-28). The stand-in: the
+// rail's own place written back mid-glide stops the glide there (in Safari
+// that alone leaves it between two days, unsnapped and with no scrollend);
+// here the rail's snapping is also turned off for the rest of the case, so
+// Chrome cannot snap it either and only Days can put it back on a day.
+// Returns how far it got, in days.
+const stopPartWay = (page, way) => page.evaluate((way) => new Promise((done, fail) => {
+  const rail = document.getElementById("rail");
+  const s = rail.firstElementChild.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0);
+  const from = rail.scrollLeft;
+  const on = () => {
+    const f = (rail.scrollLeft - from) / s;
+    if (Math.abs(f) < 0.55) return;
+    rail.removeEventListener("scroll", on);
+    if (Math.abs(f) >= 0.97) return fail(new Error("the glide reached the day before it could be stopped: " + f));
+    rail.style.scrollSnapType = "none";
+    rail.scrollLeft = rail.scrollLeft;
+    done((rail.scrollLeft - from) / s);
+  };
+  rail.addEventListener("scroll", on);
+  rail.scrollTo({ left: from + way * s, behavior: "smooth" });
+}), way);
 // After a move through the days: the rail on that day and the view come to
 // rest where they should. The view's glide starts with a frame of its own,
 // which a slow machine draws well after the rail's scrollend (CI 2026-11-28:
@@ -338,6 +362,43 @@ module.exports = [
       const now = await landsOn(page, "2026-12-14", (p) => Math.abs(p.gap - was.gap) <= 1, "Day 5 ends where Day 3 ended (" + was.gap + ")");
       assert.ok(now.top > short.top, "down again for the long day: " + JSON.stringify({ short, now }));
       assert.ok((await page.evaluate(() => globalThis.__least)) >= short.top - 1, "never higher than the short day's end on the way");
+    },
+  },
+  {
+    name: "a glide stopped between two days comes to rest on the nearer one, then keeps the place (Mo's recording, 2026-11-28)",
+    async run({ page }) {
+      await ready(page, { seed: LONG_SHORT_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await toBottom(page);
+      await settled(page);
+      const at = await stopPartWay(page, 1);
+      assert.ok(at > 0.5 && at < 1, "stopped past half way to Dec 13: " + at);
+      // The phone then says the rail is at rest (in the recording the view
+      // then glided to the top, the rail still between Dec 10 and Dec 11).
+      await page.$eval("#rail", (r) => r.dispatchEvent(new Event("scrollend")));
+      // The nearer day, squarely, and the reader at the end of it.
+      const shortEnd = await endOf(page, "2026-12-13");
+      await landsOn(page, "2026-12-13", (p) => Math.abs(p.top - shortEnd) <= 1, "at the short day's end (" + shortEnd + ")");
+      await expectText(page, "#dayCount", /^Day 4 of 11/);
+    },
+  },
+  {
+    name: "a finger's glide stopped between two days with no scrollend (Safari) still comes to rest on a day",
+    async run({ page }) {
+      await ready(page, { seed: LONG_SHORT_LONG });
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      // Safari sends no scrollend for a glide stopped part way: none at all here.
+      await page.evaluate(() => window.addEventListener("scrollend", (ev) => ev.stopPropagation(), true));
+      // A finger touched the rail and lifted (the rail then knows it is swiped by touch).
+      await page.$eval("#rail", (r) => { r.dispatchEvent(new Event("touchstart")); r.dispatchEvent(new Event("touchend")); });
+      const at = await stopPartWay(page, -1);
+      assert.ok(at < -0.5 && at > -1, "stopped past half way to Dec 11: " + at);
+      // The rail's stillness is its rest (150 ms on the page's clock).
+      await until(async () => {
+        await page.clock.runFor(200);
+        return (await inView(page)) === "2026-12-11";
+      }, "Dec 11 is squarely in view");
+      await expectText(page, "#dayCount", /^Day 2 of 11/);
     },
   },
   {
