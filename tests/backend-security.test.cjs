@@ -616,3 +616,38 @@ test("C1 F-5: personKeysDamaged is true only for a readable PERSON_KEYS holding 
   assert.equal(P.personKeysDamaged(JSON.stringify({ Mo: { hash: h }, Ajen: "x" })), true);
   for (const raw of [null, undefined, "", "{}", "{bad", "[]", "null"]) assert.equal(P.personKeysDamaged(raw), false, String(raw));
 });
+
+test("C1 fix round 1: an unusable entry under a name no longer on the trip is listed by linksStatus and removed by issueLinks; then a replaced link is bad_key again", async () => {
+  const w = world();
+  const old = w.keys.Trenton;
+  w.fake.world.newLinkForPerson3(); // Trenton's link replaced: the old one must be refused (bad_key wipes that phone)
+  const keys = JSON.parse(w.fake.props.PERSON_KEYS);
+  keys["Ajen K"] = { hash: "abc" }; // a leftover entry, unusable, for a name not on the trip
+  w.fake.props.PERSON_KEYS = JSON.stringify(keys);
+  assert.equal((await w.as(old, "rev")).error, "server", "while it is there the old key is not told it is refused");
+  w.fake.logged.length = 0;
+  w.fake.world.linksStatus();
+  assert.ok(w.fake.logged.includes("Not on the trip any more, unreadable entry: Ajen K. Run issueLinks to remove it."), w.fake.logged.join("\n"));
+  w.fake.logged.length = 0;
+  w.fake.world.issueLinks();
+  assert.ok(w.fake.logged.includes("Removed the link of someone no longer on the trip: Ajen K."), w.fake.logged.join("\n"));
+  assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(w.fake.props.PERSON_KEYS), "Ajen K"), false);
+  assert.equal((await w.as(old, "rev")).error, "bad_key", "the replaced link is refused again");
+  for (const n of ["Mo", "Ajen"]) assert.equal((await w.as(w.keys[n], "rev")).ok, true, n + " keeps their link");
+  w.fake.logged.length = 0;
+  w.fake.world.linksStatus();
+  assert.equal(w.fake.logged.some((l) => /Ajen K/.test(l)), false, w.fake.logged.join("\n"));
+});
+
+test("C1 fix round 1: with an empty People tab, linksStatus names an unreadable leftover and suggests nothing", () => {
+  const w = world();
+  const keys = JSON.parse(w.fake.props.PERSON_KEYS);
+  keys["Old name"] = "x";
+  w.fake.props.PERSON_KEYS = JSON.stringify(keys);
+  w.fake.tables.People.length = 0;
+  w.fake.logged.length = 0;
+  w.fake.world.linksStatus();
+  const said = w.fake.logged.join("\n");
+  assert.match(said, /Unreadable entry: Old name\. The People tab lists nobody\./);
+  assert.equal(/issueLinks/.test(said), false, said);
+});

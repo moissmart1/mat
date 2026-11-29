@@ -116,13 +116,14 @@ const filesIn = (dir, re) => readdirSync(join(ROOT, dir), { recursive: true }).f
 
 // Lines that put a key in a query string: "?k=" / "&k=" (also built from
 // pieces, as "?" + "k="), a string that starts with "k=" (only "#k=", the
-// fragment, is fine), or a k parameter set on a URL.
+// fragment, is fine), "${"k"}=" in a template, or a k parameter set on a
+// URL (URLSearchParams with { k: … }, { k } or [["k", …]]).
 function keyInQuery(text) {
   const out = [];
   text.split("\n").forEach((line, i) => {
     // Adjacent string pieces joined: "?" + "k=" reads as "?k=".
     const joined = line.replace(/(["'`])\s*\+\s*(["'`])/g, "");
-    if (/[?&]k=/.test(joined) || /["'`]k=/.test(joined) || /searchParams\.(set|append)\(\s*["'`]k["'`]/.test(line) || /URLSearchParams\(\s*\{[^}]*\bk\s*:/.test(line)) out.push(i + 1);
+    if (/[?&]k=/.test(joined) || /["'`]k=/.test(joined) || /searchParams\.(set|append)\(\s*["'`]k["'`]/.test(line) || /URLSearchParams\(\s*\{[^}]*\bk\s*[:,}]/.test(line) || /URLSearchParams\(\s*\[\s*\[\s*["'`]k["'`]/.test(line) || /\$\{\s*["'`]k["'`]\s*\}=/.test(line)) out.push(i + 1);
   });
   return out;
 }
@@ -136,6 +137,11 @@ test("no script or click-through test builds an address with a key in its query 
   assert.deepEqual(keyInQuery('const q = SITE + sep + "k=" + link;'), [1], "a piece that starts with k=");
   assert.deepEqual(keyInQuery('page.goto(SITE + "#" + "k=" + key)'), [], "a fragment from pieces is fine");
   assert.deepEqual(keyInQuery("u.searchParams.set(`k`, key)"), [1]);
+  assert.deepEqual(keyInQuery("const q = new URLSearchParams({ k });"), [1], "shorthand k");
+  assert.deepEqual(keyInQuery("const q = new URLSearchParams({ a: 1, k, b });"), [1]);
+  assert.deepEqual(keyInQuery('const q = new URLSearchParams([["k", key]]);'), [1]);
+  assert.deepEqual(keyInQuery('page.goto(`${SITE}?${"k"}=${key}`)'), [1], "a template with the name in a placeholder");
+  assert.deepEqual(keyInQuery("const q = new URLSearchParams({ kind: 1 });"), [], "a name that only starts with k is fine");
   const bad = [];
   for (const f of [...filesIn("scripts", /\.(mjs|cjs|js)$/), ...filesIn("tests/e2e", /\.(cjs|js)$/)]) {
     for (const line of keyInQuery(readFileSync(join(ROOT, f), "utf8"))) bad.push(f + ":" + line);

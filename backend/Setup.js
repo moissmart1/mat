@@ -106,6 +106,17 @@ function linkableName_(name) {
 
 var UNREADABLE_ADVICE_ = "PERSON_KEYS can’t be read (it is not what issueLinks writes). Nobody can open the trip until it is fixed. If only its punctuation is broken (a quote, brace or comma), mend the text in Project Settings → Script Properties: every link keeps working. Deleting or emptying it cancels every personal link: each phone then clears itself, and issueLinks makes new links to send to everyone.";
 
+// Every name PERSON_KEYS holds an entry for, usable or not (personKeys_
+// leaves an unusable one out). [] when it is missing or can't be read.
+function personKeyNamesAll_() {
+  try {
+    var raw = JSON.parse(getProp_("PERSON_KEYS") || "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? Object.keys(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 // PERSON_KEYS, or null after saying in the log that it can't be read.
 function personKeysOrSay_() {
   try {
@@ -141,9 +152,11 @@ function issueLinks() {
   var r = withLock_(function () {
     var keys = personKeys_();
     var names = peopleNames_();
-    Object.keys(keys).forEach(function (name) {
+    // Every entry, usable or not (wave C1 fix round 1): an unusable one left
+    // for a name no longer on the trip is removed too (writing keys drops it).
+    personKeyNamesAll_().forEach(function (name) {
       if (names.indexOf(name) === -1) {
-        delete keys[name];
+        if (hasLink_(keys, name)) delete keys[name];
         gone.push(name);
       }
     });
@@ -270,6 +283,10 @@ function linksStatus() {
   var stale = Object.keys(keys).filter(function (name) { return names.indexOf(name) === -1; });
   if (stale.length && !names.length) Logger.log("Still has a link: " + stale.join(", ") + ". The People tab lists nobody.");
   else if (stale.length) Logger.log("Not on the trip any more, still has a link: " + stale.join(", ") + ". Run issueLinks to remove it.");
+  // An unusable entry for a name not on the trip (wave C1 fix round 1).
+  var staleBroken = Object.keys(raw).filter(function (name) { return names.indexOf(name) === -1 && !hasLink_(keys, name); });
+  if (staleBroken.length && !names.length) Logger.log("Unreadable entry: " + staleBroken.join(", ") + ". The People tab lists nobody.");
+  else if (staleBroken.length) Logger.log("Not on the trip any more, unreadable entry: " + staleBroken.join(", ") + ". Run issueLinks to remove it.");
   Logger.log(getProp_("TRIP_KEY") ? "The shared link still works." : "The shared link is retired.");
 }
 
