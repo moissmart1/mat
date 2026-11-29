@@ -346,7 +346,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   let steer = null; // where keepPlace is moving the view, until it stops
   let steerTimer = null;
   let recheck = false; // a move through the days: measure again once rows have slid
+  // Where a jump that names a day (or a reveal after it) last put the view;
+  // null once the reader has scrolled away from it. Only while the view
+  // still stands there may something arriving later (the slot, the strip)
+  // bring the next stop clear: the reader's place is theirs (v48).
+  let placedAt = null;
   function noteReader(i = cur) {
+    if (placedAt !== null && Math.abs(root.scrollTop - placedAt) > 1) placedAt = null;
     want = root.scrollTop;
     const m = most(i);
     atEnd = m > 0 && want >= m - 2;
@@ -396,6 +402,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       // Where the jump left the view is the reader's place on this day, even
       // when it did not have to move.
       noteReader();
+      placedAt = root.scrollTop;
     } else keepPlace(smooth);
   }
 
@@ -1014,8 +1021,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // The next ticket's slot comes up over the foot of the day (its tickets
   // arrive after the day is drawn): today's next stop is brought clear of it.
   const phoneEl = root.closest(".phone");
-  // The strip at the top coming (net-on: since version 49 it also says, on Days, that pictures
-  // are missing) pushes the day down by its height: the next stop is brought clear the same way.
+  // The strip at the top coming (net-on: since version 50 it also says, on Days, that pictures
+  // are missing) pushes the day down by its height: the next stop is brought clear the same way,
+  // with or without the slot (with none, the tab bar can still cover its foot).
+  // Either only while the view stands where the app last put it, and no glide is under way:
+  // never once the reader has scrolled (a phone losing signal in a subway must not move them).
   if (phoneEl) {
     let slotWas = phoneEl.classList.contains("has-slot");
     let netWas = phoneEl.classList.contains("net-on");
@@ -1028,7 +1038,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       if (!came) return;
       // Never under something standing over the day (any sheet, the stub, the register, the book).
       const covered = !!phoneEl.querySelector(".sheet.is-open") || /(^|\s)[a-z]+-open(\s|$)/.test(phoneEl.className);
-      if (on && root.classList.contains("is-active") && dates.length && settledOn === cur && !held() && !covered) revealNext();
+      const placed = steer === null && placedAt !== null && Math.abs(root.scrollTop - placedAt) <= 1;
+      if (placed && root.classList.contains("is-active") && dates.length && settledOn === cur && !held() && !covered) {
+        revealNext();
+        placedAt = root.scrollTop;
+      }
     }).observe(phoneEl, { attributes: true, attributeFilter: ["class"] });
   }
 

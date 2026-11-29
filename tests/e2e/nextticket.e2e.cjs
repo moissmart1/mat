@@ -606,6 +606,29 @@ async function nothingBehind(page, name, picture = "") {
 }
 
 cases.push({ name: "nothing behind the slot, upright at 390", async run({ page }) { await nothingBehind(page, "390"); } });
+// The reader's place is theirs (v48, review I1): the strip coming later (here: signal lost) does not move a reader who scrolled.
+cases.push({
+  name: "the strip coming does not move a reader who has scrolled: at the top of the day, signal drops, the view stays",
+  async run({ page }) {
+    const backend = await ready(page, { nowMs: at("2026-12-12T18:40:00"), only: ALL_KEPT });
+    await kept(page, ALL_KEPT);
+    await waitSlot(page);
+    await settle(page);
+    assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("net-on")), false, "no strip yet");
+    assert.ok((await page.evaluate(() => document.getElementById("vDays").scrollTop)) > 0, "the day put its next stop in view");
+    // The reader goes back to the top of the day.
+    await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
+    await until(() => page.evaluate(() => document.getElementById("vDays").scrollTop === 0), "at the top");
+    await settle(page);
+    // Signal drops: the green strip comes.
+    backend.failWith = "network";
+    await page.evaluate(() => globalThis.__matTest.store.checkRev().catch(() => {}));
+    await until(() => page.evaluate(() => document.getElementById("phone").classList.contains("net-on")), "the strip comes");
+    await settle(page);
+    assert.equal(await page.evaluate(() => document.getElementById("vDays").scrollTop), 0, "the reader's place is kept");
+    backend.failWith = null;
+  },
+});
 // At 320 × 568: what the slot holds is read the same way in each of the three cases below.
 const look320 = (p) => p.evaluate(() => ({ seal: document.querySelector("#nextTicket .wh-s").getBoundingClientRect().width, jp: getComputedStyle(document.querySelector("#nextTicket .ntk-lj")).display, h: document.getElementById("ntBtn").getBoundingClientRect().height }));
 cases.push({
