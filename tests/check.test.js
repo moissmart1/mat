@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missing, ownerOf, rollRow, shortDay, stampDay } from "../js/check.js";
+import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
@@ -191,28 +191,75 @@ test("a state with nothing loaded gives nothing and does not throw", () => {
 
 const R = (name, more = {}) => ({ name, opened: "2026-11-25", ready: null, said: "", linkDay: "2026-11-22", ...more });
 
-test("the six row states", () => {
+const ST = (day) => ({ who: "x", seed: 7, at: "2026-11-28T14:00:00.000Z", day });
+
+test("the row states, with the book's first stamp", () => {
   const words = (r) => r.lines.map((l) => (l.not ? "!" : "") + l.text);
-  // The owner (this phone): the stamp of the day, the ready box from this phone's own answer now.
-  const me = rollRow(R("Mo", { ready: false, said: "2026-11-24" }), { owner: true, ownReady: true });
-  assert.deepEqual([words(me), me.opened, me.openedLabel, me.ready, me.readyLabel], [["This phone"], "11.25", "Opened Nov 25", "ok", "Ready"]);
+  // The owner (this phone): his stamp if he has pressed it, else the empty ring; the ready box from this phone's own answer now.
+  const me = rollRow(R("Mo", { ready: false, said: "2026-11-24" }), { owner: true, ownReady: true, stamp: ST("2026-11-28") });
+  assert.deepEqual([words(me), me.stamped, me.stampedLabel, me.ready, me.readyLabel], [["This phone"], "11.28", "Stamped Nov 28", "ok", "Ready"]);
+  const bare = rollRow(R("Mo"), { owner: true });
+  assert.deepEqual([words(bare), bare.stamped, bare.stampedLabel], [["This phone"], "", "No stamp yet"]);
   assert.deepEqual([rollRow(R("Mo"), { owner: true, ownReady: false }).ready, rollRow(R("Mo"), { owner: true, ownReady: false }).readyLabel], ["no", "Not ready"]);
   assert.deepEqual([rollRow(R("Mo"), { owner: true }).ready, rollRow(R("Mo"), { owner: true }).readyLabel], ["no", "Nothing said yet"]);
-  // Not opened, with a link.
+  // Not opened, no stamp, with a link: as before.
   const shut = rollRow(R("Trenton", { opened: "" }));
-  assert.deepEqual([words(shut), shut.opened, shut.openedLabel, shut.ready, shut.readyLabel], [["!Not opened yet", "Link made Nov 22"], "", "Not opened", "no", "Nothing said yet"]);
+  assert.deepEqual([words(shut), shut.stamped, shut.stampedLabel, shut.ready, shut.readyLabel], [["!Not opened yet", "Link made Nov 22"], "", "No stamp yet", "no", "Nothing said yet"]);
   // Not opened, no link.
   const none = rollRow(R("Trenton", { opened: "", linkDay: "" }));
-  assert.deepEqual([words(none), none.opened, none.ready], [["!No link yet"], "", "no"]);
-  // Opened, nothing said.
-  const quiet = rollRow(R("Ajen"));
-  assert.deepEqual([words(quiet), quiet.opened, quiet.openedLabel, quiet.ready, quiet.readyLabel], [["Opened Nov 25", "Nothing said about no signal yet"], "11.25", "Opened Nov 25", "no", "Nothing said yet"]);
-  // Opened, ready.
-  const yes = rollRow(R("Ajen", { ready: true, said: "2026-11-26" }));
-  assert.deepEqual([words(yes), yes.ready, yes.readyLabel], [["Ready for no signal, said Nov 26"], "ok", "Ready"]);
-  // Opened, not ready.
-  const no = rollRow(R("Ajen", { ready: false, said: "2026-11-26" }));
-  assert.deepEqual([words(no), no.opened, no.ready, no.readyLabel], [["!Not ready yet, said Nov 26"], "11.25", "no", "Not ready"]);
+  assert.deepEqual([words(none), none.stamped, none.ready], [["!No link yet"], "", "no"]);
+  // Opened, no stamp: the missing stamp first, then what the phone said.
+  assert.deepEqual(words(rollRow(R("Ajen"))), ["!No stamp yet", "Opened Nov 25"]);
+  assert.deepEqual(words(rollRow(R("Ajen", { ready: true, said: "2026-11-26" }))), ["!No stamp yet", "Opened Nov 25 · ready for no signal"]);
+  assert.deepEqual(words(rollRow(R("Ajen", { ready: false, said: "2026-11-26" }))), ["!No stamp yet", "Opened Nov 25 · phone not ready"]);
+  const open = rollRow(R("Ajen", { ready: true }));
+  assert.deepEqual([open.stamped, open.stampedLabel, open.ready, open.readyLabel], ["", "No stamp yet", "ok", "Ready"]);
+  // Stamped: ready, not ready, nothing said.
+  const yes = rollRow(R("Ajen", { ready: true, said: "2026-11-26" }), { stamp: ST("2026-11-28") });
+  assert.deepEqual([words(yes), yes.stamped, yes.stampedLabel, yes.ready, yes.readyLabel], [["Stamped Nov 28 · ready for no signal"], "11.28", "Stamped Nov 28", "ok", "Ready"]);
+  const no = rollRow(R("Ajen", { ready: false, said: "2026-11-27" }), { stamp: ST("2026-11-28") });
+  assert.deepEqual([words(no), no.ready, no.readyLabel], [["Stamped Nov 28", "!Phone not ready yet, said Nov 27"], "no", "Not ready"]);
+  assert.deepEqual(words(rollRow(R("Ajen", { ready: false }), { stamp: ST("2026-11-28") })), ["Stamped Nov 28", "!Phone not ready yet"]);
+  const quiet = rollRow(R("Ajen"), { stamp: ST("2026-11-28") });
+  assert.deepEqual([words(quiet), quiet.ready, quiet.readyLabel], [["Stamped Nov 28", "Nothing said about no signal yet"], "no", "Nothing said yet"]);
+  // Stamped but the roll has no opened day for them: stamped wins.
+  assert.deepEqual(words(rollRow(R("Ajen", { opened: "", ready: true }), { stamp: ST("2026-11-28") })), ["Stamped Nov 28 · ready for no signal"]);
+  // A stamp with no usable day shows nobody stamped.
+  assert.equal(rollRow(R("Ajen"), { stamp: { ...ST("soon") } }).stamped, "");
+  // A book with no issue row: nobody is shown stamped, and the words are as they were.
+  const old = rollRow(R("Ajen", { ready: false, said: "2026-11-26" }), { book: false });
+  assert.deepEqual([words(old), old.stamped, old.stampedLabel], [["!Not ready yet, said Nov 26"], "", "No stamp yet"]);
+  assert.deepEqual(words(rollRow(R("Ajen"), { book: false })), ["Opened Nov 25", "Nothing said about no signal yet"]);
+  assert.deepEqual(words(rollRow(R("Ajen", { ready: true, said: "2026-11-26" }), { book: false })), ["Ready for no signal, said Nov 26"]);
+});
+
+test("rollStamps: who has pressed the book's first stamp, and the day it was pressed", () => {
+  const ISS = { id: "iss", date: "", name_ja: "発行", name_en: "Issued", motif: "crest", ink: "shu", shape: "round" };
+  const D1 = { id: "d1", date: "2030-01-05", name_ja: "一", name_en: "One", motif: "lamp", ink: "ai", shape: "round" };
+  const press = (who, def, at, extra = {}) => ({ def, who, at, seed: 5, ...extra });
+  const s = { trip: { tz: "Asia/Tokyo", start: "2030-01-05" }, stampDefs: [D1, ISS], stamps: [
+    press("Ajen", "iss", "2030-01-02T15:00:00.000Z"),
+    press("Trenton", "iss", "2030-01-04T15:00:00.000Z"),
+    press("Mo", "iss", "2030-01-02T15:00:00.000Z", { gone: true }),
+    press("Ajen", "d1", "2030-01-05T01:00:00.000Z"),
+  ] };
+  const got = rollStamps(s);
+  assert.deepEqual([...got.keys()], ["Ajen", "Trenton"], "a day stamp and a lifted one are not stamp zero");
+  // Jan 2 10:00 in Toronto: the trip has not begun, so Toronto's day. Jan 5 00:00 in Japan: it has, so Japan's day.
+  assert.equal(got.get("Ajen").day, "2030-01-02");
+  assert.equal(got.get("Trenton").day, "2030-01-05");
+  assert.equal(got.get("Ajen").seed, 5);
+  assert.equal(rollStamps({ ...s, stampDefs: [D1] }).size, 0, "no issue row: nobody");
+  assert.equal(rollStamps({ stamps: s.stamps }).size, 0);
+  assert.equal(rollStamps(null).size, 0);
+  // The day either side of the trip's first day, in Toronto's evening before it.
+  const t = (at) => rollStamps({ ...s, stamps: [press("Ajen", "iss", at)] }).get("Ajen").day;
+  assert.equal(t("2030-01-04T14:59:00.000Z"), "2030-01-04", "Jan 4 23:59 in Japan: Toronto's Jan 4");
+  assert.equal(t("2030-01-04T15:00:00.000Z"), "2030-01-05", "Jan 5 00:00 in Japan: Japan's Jan 5");
+});
+
+test("the roll call's note", () => {
+  assert.equal(ROLL_NOTE, "Each person presses the book’s stamp once. Each phone also says whether it is ready for no signal.");
 });
 
 test("dates from the date string alone: Nov 25 and 11.25", () => {

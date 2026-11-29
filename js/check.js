@@ -21,12 +21,16 @@
 // ownerOf(state): this phone is on the first person's own link.
 //
 // The roll call (issue 96), from state.roll (the owner's load only):
-// rollRow(entry, { owner, ownReady }): one person's row, as words.
+// rollRow(entry, { owner, ownReady, stamp, book }): one person's row, as words.
+// The second column is the person's stamp of the book's issue stamp (stamp
+// zero, version 51): rollStamps(state) -> Map(name -> { who, seed, at, day }),
+// day dated where the group is (groupDay, the backend's seenDay rule).
 // shortDay(date): "Nov 25"; stampDay(date): "11.25" (the date string alone).
 
 import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.js";
 import { ticketKinds, ticketMark, whoseOf, stayPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
+import { groupDay, usableDefs } from "./stampbook.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -181,22 +185,44 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const shortDay = (date) => (DATE_RE.test(str(date)) ? MONTHS[Number(date.slice(5, 7)) - 1] + " " + Number(date.slice(8, 10)) : "");
 export const stampDay = (date) => (DATE_RE.test(str(date)) ? date.slice(5).replace("-", ".") : "");
 
-export const ROLL_NOTE = "Each phone says two things only: that it opened, and whether it is ready for no signal.";
+export const ROLL_NOTE = "Each person presses the book’s stamp once. Each phone also says whether it is ready for no signal.";
 
-// One person's row: { name, lines: [{ text, not }], opened: "11.25" | "",
-// openedLabel, ready: "ok" | "no", readyLabel }. opened "" draws the empty
-// circle; ready "no" the empty circle. The owner's ready box is this phone's
-// own answer now (ownReady), never the stored one.
-export function rollRow(e, { owner = false, ownReady = null } = {}) {
+export { groupDay };
+
+// Who has pressed the book's issue stamp (stamp zero): the issue definition is the
+// one with no date; a stamp lifted from History (gone) does not count. Empty with
+// no issue row in the book. Each stamp carries the day it was pressed, as the
+// group dates it.
+export function rollStamps(s) {
+  const out = new Map();
+  const issue = usableDefs(s && s.stampDefs).find((d) => !d.date);
+  if (!issue) return out;
+  for (const x of list(s && s.stamps)) {
+    if (!x || x.def !== issue.id || x.gone || typeof x.who !== "string" || !x.who || out.has(x.who)) continue;
+    out.set(x.who, { who: x.who, seed: x.seed, at: x.at, day: groupDay(s, x.at) });
+  }
+  return out;
+}
+
+// One person's row: { name, lines: [{ text, not }], stamped: "11.28" | "",
+// stampedLabel, opened: "11.25" | "", openedLabel, ready: "ok" | "no",
+// readyLabel }. stamped "" draws the empty ring. The owner's ready box is this
+// phone's own answer now (ownReady), never the stored one. stamp: this person's
+// entry of rollStamps (or null). book: the book has an issue stamp (false: the
+// column cannot be answered, nobody is shown stamped and the words are as before).
+export function rollRow(e, { owner = false, ownReady = null, stamp = null, book = true } = {}) {
   const name = str(e && e.name);
   const opened = str(e && e.opened);
   const said = shortDay(e && e.said);
-  const stamp = stampDay(opened);
+  const mark = stampDay(opened);
+  const stampedOn = stamp && DATE_RE.test(str(stamp.day)) ? str(stamp.day) : "";
   const out = {
     name,
     lines: [],
-    opened: stamp,
-    openedLabel: stamp ? "Opened " + shortDay(opened) : "Not opened",
+    stamped: stampedOn ? stampDay(stampedOn) : "",
+    stampedLabel: stampedOn ? "Stamped " + shortDay(stampedOn) : "No stamp yet",
+    opened: mark,
+    openedLabel: mark ? "Opened " + shortDay(opened) : "Not opened",
     ready: "no",
     readyLabel: "Nothing said yet",
   };
@@ -209,14 +235,26 @@ export function rollRow(e, { owner = false, ownReady = null } = {}) {
     readyIs(ownReady === true ? true : ownReady === false ? false : null);
     return out;
   }
-  if (!stamp) {
+  const r = e && e.ready === true ? true : e && e.ready === false ? false : null;
+  if (!mark && !stampedOn) {
     const link = shortDay(e && e.linkDay);
     if (link) out.lines.push({ text: "Not opened yet", not: true }, { text: "Link made " + link, not: false });
     else out.lines.push({ text: "No link yet", not: true });
     return out;
   }
-  const r = e.ready === true ? true : e.ready === false ? false : null;
   readyIs(r);
+  if (book) {
+    if (stampedOn) {
+      const on = "Stamped " + shortDay(stampedOn);
+      if (r === true) out.lines.push({ text: on + " · ready for no signal", not: false });
+      else if (r === false) out.lines.push({ text: on, not: false }, { text: "Phone not ready yet" + (said ? ", said " + said : ""), not: true });
+      else out.lines.push({ text: on, not: false }, { text: "Nothing said about no signal yet", not: false });
+    } else {
+      const was = "Opened " + shortDay(opened);
+      out.lines.push({ text: "No stamp yet", not: true }, { text: was + (r === true ? " · ready for no signal" : r === false ? " · phone not ready" : ""), not: false });
+    }
+    return out;
+  }
   if (r === true) out.lines.push({ text: "Ready for no signal" + (said ? ", said " + said : ""), not: false });
   else if (r === false) out.lines.push({ text: "Not ready yet" + (said ? ", said " + said : ""), not: true });
   else out.lines.push({ text: "Opened " + shortDay(opened), not: false }, { text: "Nothing said about no signal yet", not: false });

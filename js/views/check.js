@@ -18,14 +18,16 @@
 //   "stay" (the hotel card) or "day" (js/app.js does it).
 // - beforeOpen(): app.js closes the other sheets.
 // - The roll call (issue 96), above the missing list, when the load gave one
-//   (state.roll, the owner's own link only): each person's opened day as a
-//   date stamp and whether their phone said it is ready for no signal. The
+//   (state.roll, the owner's own link only): each person's own stamp of the
+//   book's first stamp (stamp zero, version 51; the empty ring until they press
+//   it) and whether their phone said it is ready for no signal. The
 //   owner's own ready box is this phone's answer now (ready.answer()). The
 //   rows are not buttons.
 // - ready: { answer(), subscribe(fn) }: this phone's own ready answer (app.js).
 // Every word is set with textContent.
 
-import { missing, ownerOf, rollRow, ROLL_NOTE } from "../check.js";
+import { missing, ownerOf, rollRow, rollStamps, ROLL_NOTE } from "../check.js";
+import { bookStampSVG, tiltOf, usableDefs } from "../stampbook.js";
 import { weekdayOf, dayHead } from "../format.js";
 import { safeHref } from "../plan.js";
 import { fillSeal } from "../picture.js";
@@ -87,7 +89,8 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     } else c.append(document.createTextNode(jp), el("br"), document.createTextNode(words));
     return c;
   };
-  rollHead.append(headCell("ck-rt", "点呼", "Roll call", "Roll call"), headCell("", "開封", "Opened", "Opened"), headCell("", "圏外", "Ready", "Ready"));
+  const stampHead = headCell("", "点呼", "Stamp", "Stamp");
+  rollHead.append(headCell("ck-rt", "点呼", "Roll call", "Roll call"), stampHead, headCell("", "圏外", "Ready", "Ready"));
   const rollRows = el("div", "ck-rb");
   rollRows.setAttribute("role", "rowgroup");
   roll.append(rollHead, rollRows);
@@ -159,9 +162,10 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     return li;
   }
 
-  // One person's row of the roll call: the seal and the words, the opened stamp, the ready box.
-  function rollLine(e, s, isOwner) {
-    const r = rollRow(e, { owner: isOwner, ownReady: ownReady() });
+  // One person's row of the roll call: the seal and the words, their stamp, the ready box.
+  function rollLine(e, s, isOwner, stamps, issue, defs) {
+    const mine = [...stamps.values()].find((x) => sameName(x.who, e.name)) || null;
+    const r = rollRow(e, { owner: isOwner, ownReady: ownReady(), stamp: mine, book: !!issue });
     const row = el("div", "ck-p");
     row.setAttribute("role", "row");
     row.dataset.name = r.name;
@@ -174,24 +178,36 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     words.append(el("b", "", r.name));
     for (const l of r.lines) words.append(el("small", l.not ? "is-not" : "", l.text));
     who.append(seal, words);
-    const openedCell = el("div", "ck-st");
-    openedCell.setAttribute("role", "cell");
-    openedCell.setAttribute("aria-label", r.openedLabel);
+    const stampCell = el("div", "ck-st");
+    stampCell.setAttribute("role", "cell");
+    stampCell.setAttribute("aria-label", r.stampedLabel);
     let mark;
-    if (r.opened) {
-      mark = el("span", "ck-ds");
-      mark.append(el("i", "", "開封"), el("b", "", r.opened), el("i", "", "MAT"));
-    } else mark = el("span", "ck-no", "開");
+    if (r.stamped && mine && issue) {
+      // The person's own stamp, small, at its own tilt. bookStampSVG escapes its text.
+      mark = el("span", "ck-mk");
+      mark.style.setProperty("--rot", tiltOf(mine.seed) + "deg");
+      mark.innerHTML = bookStampSVG(mine.seed, issue, defs, { name: mine.who, day: mine.day });
+    } else mark = el("span", "ck-no", [...String((issue && issue.name_ja) || "")][0] || "印");
     mark.setAttribute("aria-hidden", "true");
-    openedCell.append(mark);
+    stampCell.append(mark);
     const readyCell = el("div", "ck-st");
     readyCell.setAttribute("role", "cell");
     readyCell.setAttribute("aria-label", r.readyLabel);
     const box = el("span", r.ready === "ok" ? "ck-ok" : "ck-no", "済");
     box.setAttribute("aria-hidden", "true");
     readyCell.append(box);
-    row.append(who, openedCell, readyCell);
+    row.append(who, stampCell, readyCell);
     return row;
+  }
+
+  // What the roll call prints, as text: a change in any of it draws the rows again.
+  function rollKey(s) {
+    const defs = usableDefs(s.stampDefs);
+    const issue = defs.find((d) => !d.date) || null;
+    const pics = (Array.isArray(s.people) ? s.people : []).map((p) => (p ? [p.name, p.photo, p.initials] : null));
+    const stamps = [...rollStamps(s).values()].map((x) => [x.who, x.seed, x.at, x.day]);
+    const book = issue ? [issue.id, issue.name_ja, issue.name_en, issue.motif, issue.ink, issue.shape, defs.filter((d) => d.date).map((d) => d.date)] : null;
+    return JSON.stringify([s.roll, s.me, ownReady(), pics, book, stamps]);
   }
 
   function drawRoll() {
@@ -204,11 +220,16 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
       rollRows.replaceChildren();
       return;
     }
-    const pics = (Array.isArray(s.people) ? s.people : []).map((p) => (p ? [p.name, p.photo, p.initials] : null));
-    const key = JSON.stringify([s.roll, s.me, ownReady(), pics]);
+    const key = rollKey(s);
     if (key === rollSig) return;
     rollSig = key;
-    rollRows.replaceChildren(...s.roll.filter((e) => e && typeof e === "object" && typeof e.name === "string" && e.name.trim()).map((e) => rollLine(e, s, sameName(e.name, s.me))));
+    const defs = usableDefs(s.stampDefs);
+    const issue = defs.find((d) => !d.date) || null;
+    const stamps = rollStamps(s);
+    // Header cell two: the book's stamp (its first two letters), over Stamp.
+    const jp = (issue && [...String(issue.name_ja || "")].slice(0, 2).join("")) || "点呼";
+    stampHead.firstChild.textContent = jp;
+    rollRows.replaceChildren(...s.roll.filter((e) => e && typeof e === "object" && typeof e.name === "string" && e.name.trim()).map((e) => rollLine(e, s, sameName(e.name, s.me), stamps, issue, defs)));
   }
 
   function drawSheet() {
@@ -258,7 +279,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
       return;
     }
     const next = missing(s, now());
-    const key = JSON.stringify([next, s.roll, ownReady(), (Array.isArray(s.people) ? s.people : []).map((p) => (p ? [p.name, p.photo, p.initials] : null))]) + "|" + safeHref(s.sheetUrl);
+    const key = JSON.stringify([next, rollKey(s)]) + "|" + safeHref(s.sheetUrl);
     if (key === sig) return;
     sig = key;
     lines = next;
