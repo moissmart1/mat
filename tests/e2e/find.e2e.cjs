@@ -8,10 +8,12 @@ const { WITH_PLAN, makeBackend, open, until, atRest, text, expectText, NOON12 } 
 
 const SEED = {
   ...WITH_PLAN,
+  daysBefore: [{ date: "2026-12-09", kind: "eve" }],
   stops: [
     ...WITH_PLAN.stops,
     { id: "findstop1401", date: "2026-12-14", time: "10:30", title: "Lantern workshop", place: "Niseko village hall", detail: "Bring gloves" },
-    { id: "findstop1501", date: "2026-12-15", time: "15:00", title: "Lantern workshop", place: "Otaru canal" },
+    { id: "findstop1501", date: "2026-12-15", time: "15:00", title: "Lantern workshop", place: "Otaru canal", signJp: "ランタン教室" },
+    { id: "findstopeve01", date: "2026-12-09", time: "21:00", title: "Night bus to Tokyo", place: "Shinjuku bus terminal" },
   ],
 };
 
@@ -49,6 +51,7 @@ module.exports = [
       assert.match(hits[1].what, /Day 6 · Otaru canal/);
       assert.equal(hits[0].mark, "Lan");
       assert.ok(hits.every((h) => h.h >= 44), "touch targets are 44 px");
+      assert.match(await page.$eval('#allDaysHits .ad-hit[data-id="findstop1501"]', (b) => b.getAttribute("aria-label")), /^Lantern workshop, Tuesday December 15, 15:00, day 6, Otaru canal\. Open$/);
       await page.click('#allDaysHits .ad-hit[data-id="findstop1501"]');
       await atRest(page, "#allDays", { open: false, message: "the list closes" });
       await expectText(page, "#dayCount", /^Day 6 of 11/);
@@ -64,21 +67,50 @@ module.exports = [
         const view = document.getElementById("vDays").getBoundingClientRect();
         return r.top >= view.top && r.bottom <= view.bottom;
       }), "the stop is in sight");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.closest(".r") && document.activeElement.closest(".r").dataset.id), "findstop1501", "focus is on the opened stop");
     },
   },
   {
-    name: "a place and the Japanese sign are searched; a miss says so; Clear and closing bring the eleven days back",
+    name: "a stop on the evening before is found as Day 1, and choosing it opens Day 1 with that row open",
+    async run({ page }) {
+      await ready(page);
+      await openList(page);
+      await page.fill("#allDaysFind", "night bus");
+      await expectText(page, "#allDaysCount", /^1 stop matches “night bus”$/);
+      assert.equal(await text(page, "#allDaysHits .ad-hit .ad-what small"), "Day 1 · The evening before · Shinjuku bus terminal · used");
+      await page.click("#allDaysHits .ad-hit");
+      await atRest(page, "#allDays", { open: false, message: "the list closes" });
+      await expectText(page, "#dayCount", /^Day 1 of 11/);
+      await until(() => page.evaluate(() => !!document.querySelector('#rail .eve .r[data-id="findstopeve01"].is-open')), "the eve row is open on Day 1");
+    },
+  },
+  {
+    name: "a place and the Japanese sign are searched, Enter and Escape work as in the receipt find; a miss says so; Clear and closing bring the eleven days back",
     async run({ page }) {
       await ready(page);
       await openList(page);
       await page.fill("#allDaysFind", "otaru");
       await expectText(page, "#allDaysCount", /^1 stop matches “otaru”$/);
+      await page.fill("#allDaysFind", "ランタン");
+      await expectText(page, "#allDaysCount", /^1 stop matches “ランタン”$/);
+      assert.equal(await text(page, "#allDaysHits .ad-hit .ad-what small"), "Day 6 · ランタン教室 · Otaru canal");
       await page.fill("#allDaysFind", "zzqx");
       await expectText(page, "#allDaysCount", /^Nothing matches “zzqx”\. Try part of the name or the place\.$/);
       await page.fill("#allDaysFind", "z");
       assert.equal(await rowsShown(page), 11, "one character is not a search");
       await page.fill("#allDaysFind", "lan");
       assert.equal(await rowsShown(page), 0);
+      assert.equal(await page.$eval("#allDaysCount", (p) => p.hidden), false, "the status line is always in the page");
+      assert.ok((await page.$eval("#allDaysClear", (b) => b.getBoundingClientRect().width)) >= 44, "Clear is a 44 px target");
+      await page.focus("#allDaysFind");
+      await page.keyboard.press("Escape");
+      assert.equal(await page.inputValue("#allDaysFind"), "", "Escape clears the field first");
+      assert.equal(await page.$eval("#allDays", (e) => e.classList.contains("is-open")), true, "and the sheet stays");
+      assert.equal(await rowsShown(page), 11);
+      await page.fill("#allDaysFind", "lan");
+      await page.keyboard.press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "", "Enter puts the keyboard away");
+      assert.equal(await page.inputValue("#allDaysFind"), "lan");
       await page.click("#allDaysClear");
       assert.equal(await rowsShown(page), 11, "Clear restores the days");
       assert.equal(await page.inputValue("#allDaysFind"), "");
