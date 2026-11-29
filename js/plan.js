@@ -196,7 +196,7 @@ export function isPast(stop, minutes, nextId = null) {
   return m !== null && m < minutes && stop.id !== nextId;
 }
 
-const span = (n) => {
+export const span = (n) => {
   if (n < 60) return n + " min";
   const h = Math.floor(n / 60);
   const r = n % 60;

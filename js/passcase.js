@@ -8,12 +8,15 @@
 // A ticket is a stop with ticket pictures (js/tickets.js ticketMark). A stop
 // with only a booking (its pages, or the facts alone: kind "bk") is not a
 // ticket (version 50, 1A): no pocket, not the window, not counted. A ticket is used when its stop is over by
-// the Days screen's own rule: an earlier day, or today and past by isPast
-// with the day's next stop (R38) kept. Untimed stops stand after the timed
-// ones of their day (stopsFor) and are used only once their day is over.
+// over by the Days screen's own rule: an earlier day, or today and past by
+// isPast with the day's next stop (R38) kept. Today's past tickets are not
+// "used" (the app cannot know whether anyone showed them; issue #130): they
+// stay in the "earlier" pocket at full strength, with how long ago. "Used"
+// holds earlier days only. Untimed stops stand after the timed ones of their
+// day (stopsFor) and are over only once their day is over.
 //
 // passCase(state, nowMs, { have, here }) ->
-//   { on, date, next, today, later, used, toCome, todayLeft, empty, hook }
+//   { on, date, next, today, later, earlier, used, toCome, todayLeft, empty, hook }
 // - on: the trip has begun (tripStarted: from the eve when there is one): the
 //   Tickets key is in the bar in Before's place.
 // - date: today by the Days clock (plan.js tripNow: a day in its own zone
@@ -21,7 +24,9 @@
 // - next: the next ticket not yet used (soonest first), or null.
 // - today / later: the other tickets not yet used, today's and later days',
 //   soonest first (the window's is in neither).
-// - used: the used ones, most recent first.
+// - earlier: today's tickets whose time has gone, most recent first, each with
+//   ago (minutes since its time; null when untimed). Still shown, not used.
+// - used: the tickets of earlier days, most recent first.
 // - toCome: every ticket not yet used (the window's too).
 // - todayLeft: today's not yet used (the window's too, when it is today's):
 //   the key's badge.
@@ -69,7 +74,7 @@ function firstPicture(pics, me, people, have) {
 
 export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   const now = tripNow(s, nowMs);
-  const out = { on: tripStarted(s, nowMs), date: now.date, next: null, today: [], later: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null };
+  const out = { on: tripStarted(s, nowMs), date: now.date, next: null, today: [], later: [], earlier: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null };
   if (!s || s.status !== "ready" || s.ticketsReady !== true) return out;
 
   const days = list(s.days).filter((d) => d && typeof d.date === "string");
@@ -103,6 +108,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
       const used = date < now.date || (date === now.date && isPast(stop, now.minutes, nextId));
       all.push({
         used,
+        earlier: used && date === now.date,
         stop,
         t: {
           id: stop.id,
@@ -119,6 +125,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           first: firstPicture(pics, me, people, have),
           lead: null,
           whose: whoseOf(stop, pics, me, people),
+          ago: used && date === now.date && minutesOf(stop.time) !== null ? Math.max(0, now.minutes - minutesOf(stop.time)) : null,
         },
       });
     }
@@ -127,7 +134,8 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   out.empty = false;
 
   const ahead = all.filter((x) => !x.used);
-  out.used = all.filter((x) => x.used).reverse().map((x) => x.t);
+  out.earlier = all.filter((x) => x.earlier).reverse().map((x) => x.t);
+  out.used = all.filter((x) => x.used && !x.earlier).reverse().map((x) => x.t);
   out.toCome = ahead.length;
   out.todayLeft = ahead.filter((x) => x.t.date === now.date).length;
   if (ahead.length) {
