@@ -239,7 +239,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     r.listDone = cards.filter((c) => lanswers.has(c.key)).map((c) => ({ card: c, act: lanswers.get(c.key) }));
     let after = r.now + r.items.reduce((n, i) => n + i.pages, 0);
     for (const { card, act } of r.listDone) {
-      if (act === "replace" || act === "first" || act === "add") after += card.newPages;
+      if (act === "replace" || act === "first" || act === "add") after += card.newPages * (card.keyPage ? Math.max(1, (card.places || []).length) : 1);
       if (act === "replace" || act === "first" || act === "off") after -= card.drop.length;
     }
     r.after = after;
@@ -268,7 +268,8 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     for (const c of plan.changed) {
       const got = chgFiles.get(c.key) || [];
       const label = [c.tid, lineTitle(c.row)].filter(Boolean).join(" · ");
-      const newPages = got.reduce((n, f) => n + Math.max(1, f.pages || 1), 0);
+      // A connection's file is its first page only on each leg (the key page).
+      const newPages = c.keyPage ? got.length : got.reduce((n, f) => n + Math.max(1, f.pages || 1), 0);
       // Where the line's pictures are: a stop or a stay, or every one of them (a connection's legs).
       const at = c.stay ? { stay: c.stay } : { stop: c.stop };
       const word = c.stay ? "stay" : "stop";
@@ -278,12 +279,15 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       // Adding first has to fit what each person sees on each place (everyone's pictures and their own: at most 8).
       const fitsAll = () => places.every((p) => viewerLoad(store.state.tickets, p, p.who) + newPages <= LIMITS.perStop);
       if (c.add.length && !got.length && !c.drop.length) continue; // its file could not be fetched: said in the asides
-      const base = { kind: "changed", key: c.key, label, file: got[0] || null, onList: true, rowIds: [c.tid], who: c.who, ...at, places, drop: c.drop, got, newPages, choices: [] };
+      const base = { kind: "changed", key: c.key, label, file: got[0] || null, onList: true, rowIds: [c.tid], who: c.who, ...at, places, drop: c.drop, got, newPages, keyPage: !!c.keyPage, reset: !!c.reset, choices: [] };
       if (stopGone) {
         out.push({ ...base, slip: "placeGone", row: c.row, ask: c.tid + "’s " + word + " is no longer on the trip.", hint: "Add its new file from Add tickets by hand.", short: "its " + word + " was removed", lchoices: [{ act: "keep", label: "Leave it", sub: "nothing changes" }] });
         continue;
       }
-      if (got.length && c.drop.length) {
+      if (got.length && c.reset) {
+        // A connection's file that is on the trip whole: all its pictures off first (the same tie would be a twin), then its first page on each leg.
+        out.push({ ...base, slip: "first", row: c.row, ask: c.tid + "’s file is on " + here + " whole: keep only its first page on each leg?", hint: "The old " + (c.drop.length === 1 ? "picture comes" : c.drop.length + " pictures come") + " off first and can be put back from History.", short: "whole file on the trip", lchoices: [{ act: "first", label: "Keep the first page", sub: "first page on " + plural(places.length, "place", "places") + ", the old off" }, { act: "keep", label: "Keep the old ones", sub: "nothing changes" }] });
+      } else if (got.length && c.drop.length) {
         const fits = fitsAll();
         const pics = c.drop.length === 1 ? "its picture" : "its " + c.drop.length + " pictures";
         out.push({ ...base, slip: fits ? "replace" : "first", row: c.row, ask: c.tid + "’s file changed in the list: replace " + pics + " on " + here + "?", hint: fits ? "The old ones come off afterwards and can be put back from History." : "Adding first would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "file changed", lchoices: [fits ? { act: "replace", label: "Replace them", sub: plural(newPages, "new page", "new pages") + " in, then the old off" } : { act: "first", label: "Take the old ones off first", sub: "then add the new " + plural(newPages, "page", "pages") }, { act: "keep", label: "Keep the old ones", sub: "the new file stays out" }] });
@@ -849,7 +853,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       b.dataset.line = it.key;
       b.setAttribute("aria-expanded", String(openLine === it.key));
       const lab = dayLabel(st);
-      b.append(el("b", "", (st.time || "—")), el("span", "", lab.title), el("small", "", (it.rowIds.length ? it.rowIds.join(" ") + " · " : "") + it.file.name + (it.pages > 1 ? " · " + it.pages + " pages" : "")));
+      b.append(el("b", "", (st.time || "—")), el("span", "", lab.title), el("small", "", (it.rowIds.length ? it.rowIds.join(" ") + " · " : "") + it.file.name + (it.pages > 1 ? " · " + it.pages + " pages" : "") + (it.cut === "key" ? " · first page of each file" : "")));
       if (it.who) b.append(seal(it.who));
       line.append(b);
       if (openLine === it.key) {
@@ -1375,7 +1379,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         const without = { ...store.state, tickets: (store.state.tickets || []).filter((t) => !drops.has(t.id)) };
         card.got.forEach((f, i) => {
           const said = new Map(sortFiles({ files: [f], rows, state: without }).items.map((x) => [placeKey(x), seatFor(x, rows)]));
-          (card.places || [{ ...placeOf(card), who: card.who, seat: "" }]).forEach((pl, n) => extra.push({ key: card.key + "#" + i + (n ? "@" + n : ""), file: f, label: card.label, ...placeOf(pl), who: pl.who || "", seat: said.get(placeKey(pl)) || pl.seat || "", rowIds: card.rowIds, pages: Math.min(Math.max(1, f.pages || 1), LIMITS.perStop), cut: "", from: "card" }));
+          (card.places || [{ ...placeOf(card), who: card.who, seat: "" }]).forEach((pl, n) => extra.push({ key: card.key + "#" + i + (n ? "@" + n : ""), file: f, label: card.label, ...placeOf(pl), who: pl.who || "", seat: said.get(placeKey(pl)) || pl.seat || "", rowIds: card.rowIds, pages: card.keyPage ? 1 : Math.min(Math.max(1, f.pages || 1), LIMITS.perStop), cut: card.keyPage && f.pages > 1 ? "key" : "", from: "card" }));
         });
       }
       const ids = card.drop.map((t) => ({ id: t.id, label: card.label }));
@@ -1596,7 +1600,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     }
     for (const it of adding.items) {
       // Fix round 1, M9: which limit cut a PDF.
-      if (it.pages < it.file.pages) adding.notAdded.push({ label: (it.rowIds[0] || it.file.name) + " · pages " + (it.pages + 1) + (it.file.pages > it.pages + 1 ? "–" + it.file.pages : ""), why: it.cut === "trip" ? "trip full, " + LIMITS.perTrip + " of " + LIMITS.perTrip : (it.cut === "stay" ? "stay" : "stop") + " full, " + LIMITS.perStop + " of " + LIMITS.perStop });
+      if (it.pages < it.file.pages && it.cut !== "key") adding.notAdded.push({ label: (it.rowIds[0] || it.file.name) + " · pages " + (it.pages + 1) + (it.file.pages > it.pages + 1 ? "–" + it.file.pages : ""), why: it.cut === "trip" ? "trip full, " + LIMITS.perTrip + " of " + LIMITS.perTrip : (it.cut === "stay" ? "stay" : "stop") + " full, " + LIMITS.perStop + " of " + LIMITS.perStop });
       if (it.short) adding.notAdded.push({ label: it.label, why: it.short + " pages couldn’t be made into pictures here" });
       else if (it.failed) adding.notAdded.push({ label: it.newStay ? it.newStay.name : it.stay ? placeTitle(it) : it.label, why: it.message });
     }

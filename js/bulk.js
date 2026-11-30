@@ -427,6 +427,9 @@ export function flightNumbers(title) {
   for (const x of m[1].matchAll(ANY_NO)) if (!out.includes(x[1] + x[2])) out.push(x[1] + x[2]);
   return out;
 }
+// A flight line with two or more flight numbers (a connection): its file goes on every leg as its key page
+// only (page 1, the airline's confirmation); the pages after it are receipts and the fare. Mo, 2026-11-29.
+export const keyPageLine = (row) => !!row && low(row.type) === "flight" && flightNumbers(row.title).length >= 2;
 const numbersIn = (title) => [...String(title || "").toUpperCase().matchAll(ANY_NO)].map((x) => x[1] + x[2]);
 // { legs: [{ stop, no, idx }], unsure: [{ no, idx, stops }] } (idx: the number's place in the title).
 export function legStops(row, s) {
@@ -683,7 +686,9 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
     }
     const has = loadOn(p, pk);
     const room = Math.max(0, Math.min(LIMITS.perStop - has, LIMITS.perTrip - trip));
-    const want = p.want && p.want <= p.pages ? p.want : p.pages;
+    // A file on a connection's leg is its first page only (the key page); a one-page file is just the file.
+    const key = p.pages > 1 && list.some((r) => p.rowIds.includes(r.ticket_id) && keyPageLine(r));
+    const want = key ? 1 : p.want && p.want <= p.pages ? p.want : p.pages;
     if (want > room) {
       const full = room === 0;
       const tripFull = LIMITS.perTrip - trip <= LIMITS.perStop - has;
@@ -700,7 +705,7 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
     }
     extra.set(pk, (extra.get(pk) || []).concat([{ who: p.who, n: want }]));
     trip += want;
-    out.items.push({ key: p.key, file: p.file, label: p.label, ...placeOf(p), who: p.who, rowIds: p.rowIds, legs: p.legs, pages: want, cut: want < p.pages ? p.cut || (onStay ? "stay" : "stop") : "", from: p.from });
+    out.items.push({ key: p.key, file: p.file, label: p.label, ...placeOf(p), who: p.who, rowIds: p.rowIds, legs: p.legs, pages: want, cut: want < p.pages ? (key ? "key" : p.cut || (onStay ? "stay" : "stop")) : "", from: p.from });
   }
   out.cards = pending.concat(limitCards);
   out.after = trip;

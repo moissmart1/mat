@@ -77,7 +77,7 @@ export function cellsOf(items, state = {}) {
       key: g.key, d: l.d, when: l.stay ? "stay" : l.when, title: l.title, stay: l.stay, tickets: n,
       who: [...new Set(g.items.map((i) => i.who).filter(Boolean))].map(initial),
       itemKeys: g.items.map((i) => i.key),
-      small: line + (n > 1 ? " · " + n + " tickets" : ""),
+      small: line + (n > 1 ? " · " + n + " tickets" : "") + (g.items.some((i) => i.cut === "key") ? " · first page of each file" : ""),
     };
   });
 }
@@ -216,6 +216,12 @@ function listQuestion(card, rows, state) {
       break;
     case "replace":
     case "first":
+      if (card.reset) {
+        // A connection's file on the trip whole: only its first page stays, on each leg.
+        title = "the whole file is on the trip";
+        options = [opt("first", "Keep only the first page of each file, on each leg", plural(olds, "old picture comes", "old pictures come") + " off first; they can be put back from History"), opt("keep", "Keep the old pictures", "nothing changes")];
+        break;
+      }
       title = "the list has a newer file";
       options = [card.slip === "replace"
         ? opt("replace", "Replace the old pictures with the new file", "the " + plural(olds, "old one", "old ones") + " can be put back from History")

@@ -200,3 +200,51 @@ test("changed (issue 125): a line whose pictures are on several stops lists ever
   assert.deepEqual(p.changed[0].places, [{ stop: "s-tr", who: "B", seat: "1A" }, { stop: "s-aq", who: "B", seat: "2B" }]);
   assert.equal(p.changed[0].drop.length, 3);
 });
+
+// ---------- the key page of a connection's file (issue 125 follow-up) ----------
+
+const FSTOPS = [
+  { id: "s-f1", date: "2026-12-10", time: "10:00", title: "QX101 Alpha → Bravo" },
+  { id: "s-f2", date: "2026-12-10", time: "12:20", title: "QX202 Bravo → Charlie" },
+];
+const conn2 = R({ ticket_id: "T010", type: "flight", start_date: "2026-12-10", start_time: "10:00", end_date: "2026-12-11", title: "QX101 + QX202 Alpha → Bravo → Charlie", traveler: "ALL" });
+const kstate = (tickets) => ({ days: DAYS, stops: FSTOPS, people: [{ name: "A" }, { name: "B" }], tickets });
+const whole = (n, o = {}) => Array.from({ length: n }, (_, i) => tk("w" + i + (o.stop || ""), "s-f1", "T010:ccccccccccc3", { page: i + 1, ...o }));
+
+test("key page: a connection's file already on the trip whole (8 pages on the first leg, for all) is offered to be replaced: every picture off, the first page on each leg", () => {
+  const p = listPlan({ rows: [conn2], files: [F(3, "T010 eticket.pdf", "ccccccccccc3", "application/pdf")], state: kstate(whole(8)) });
+  assert.equal(p.changed.length, 1);
+  const c = p.changed[0];
+  assert.equal(c.keyPage, true);
+  assert.equal(c.reset, true);
+  assert.equal(c.drop.length, 8);
+  assert.deepEqual(c.add.map((a) => a.tie), ["T010:ccccccccccc3"]);
+  assert.deepEqual(c.places.map((x) => [x.stop, x.who]), [["s-f1", ""], ["s-f2", ""]]);
+});
+
+test("key page: each person's own whole file gets the same, for that person, on every leg", () => {
+  const t = whole(5, { who: "A" }).concat(whole(3, { who: "B" }).map((x, i) => ({ ...x, id: "q" + i })));
+  const p = listPlan({ rows: [conn2], files: [F(3, "T010 eticket.pdf", "ccccccccccc3", "application/pdf")], state: kstate(t) });
+  assert.deepEqual(p.changed[0].places.map((x) => [x.stop, x.who]), [["s-f1", "A"], ["s-f1", "B"], ["s-f2", "A"], ["s-f2", "B"]]);
+  assert.equal(p.changed[0].drop.length, 8);
+});
+
+test("key page: a file already first-page-only on the trip is nothing to do; a one-leg line with its whole file is left alone", () => {
+  const first = [tk("a", "s-f1", "T010:ccccccccccc3", { page: 1 }), tk("b", "s-f2", "T010:ccccccccccc3", { page: 1 })];
+  assert.deepEqual(listPlan({ rows: [conn2], files: [F(3, "T010 eticket.pdf", "ccccccccccc3", "application/pdf")], state: kstate(first) }).changed, []);
+  const one = R({ ticket_id: "T010", type: "flight", start_date: "2026-12-10", title: "QX101 Alpha → Bravo" });
+  assert.deepEqual(listPlan({ rows: [one], files: [F(3, "T010 eticket.pdf", "ccccccccccc3", "application/pdf")], state: kstate(whole(8)) }).changed, []);
+});
+
+test("key page: a changed file (a new print) on a connection is a key-page card, not a reset", () => {
+  const first = [tk("a", "s-f1", "T010:ccccccccccc3", { page: 1 }), tk("b", "s-f2", "T010:ccccccccccc3", { page: 1 })];
+  const p = listPlan({ rows: [conn2], files: [F(3, "T010 eticket.pdf", "newnewnewnew", "application/pdf")], state: kstate(first) });
+  assert.equal(p.changed[0].keyPage, true);
+  assert.ok(!p.changed[0].reset);
+  assert.equal(p.changed[0].drop.length, 2);
+});
+
+test("key page: a line that is not a connection is never marked", () => {
+  const p = listPlan({ rows: ROWS, files: FILES.map((f) => (f.h[0] === "3" ? { ...f, print: "zzzzzzzzzzz9" } : f)), state: state([tk("x3", "s-tr", "T003:ccccccccccc3", { who: "B" })]) });
+  assert.ok(!p.changed[0].keyPage);
+});
