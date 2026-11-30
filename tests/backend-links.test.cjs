@@ -30,7 +30,7 @@ function world(names = ["Mo", "Ajen", "Trenton"], opts = {}) {
     return e ? String(e.hash).slice(0, 12) : "";
   };
   // Everything a link change may touch, as it stands.
-  const snap = () => JSON.stringify([fake.props.PERSON_KEYS, fake.props.SEEN, fake.props.LINK_CHANGES, fake.props.LOGSEQ, fake.props.REV, fake.tables.Log]);
+  const snap = () => JSON.stringify([fake.props.PERSON_KEYS, fake.props.SEEN, fake.props.LINK_CHANGES, fake.props.LINK_SPENT, fake.props.LOGSEQ, fake.props.REV, fake.tables.Log]);
   const linkLog = () => fake.tables.Log.filter((r) => r.kind === "link");
   return { t, fake, keys, as, mo, mark, snap, linkLog };
 }
@@ -343,31 +343,161 @@ test("the editor's issueLinks after a setLink: already has a link, changes nothi
   assert.equal((await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was })).error, "stale");
 });
 
-test("twelve changes in 24 hours, then no more until the day has passed; already and had:false do not count", async () => {
+test("twelve new links in 24 hours, then no more until the day has passed; a cancel is neither counted nor stopped", async () => {
   const w = world();
   for (let i = 0; i < 12; i++) {
-    const r = i % 3 === 2
-      ? await w.mo("cancelLink", { name: "Ajen", was: w.mark("Ajen") })
-      : await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") });
-    assert.equal(r.ok, true, "change " + (i + 1) + " " + r.message);
+    const r = await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") });
+    assert.equal(r.ok, true, "link " + (i + 1) + " " + r.message);
+    if (i % 3 === 2) assert.equal((await w.mo("cancelLink", { name: "Ajen", was: w.mark("Ajen") })).data.had, true);
     w.t.ms += 60000;
   }
   assert.equal((await w.mo("links")).data.room, 0);
+  assert.equal(JSON.parse(w.fake.props.LINK_CHANGES).length, 12, "cancels are not counted");
   const before = w.snap();
-  // Cancelled last: asking again is no change and is answered.
-  assert.equal((await w.mo("cancelLink", { name: "Ajen", was: "" })).data.had, false);
-  const limit = "That’s enough link changes for one day. Use the script editor for more.";
   const set = { name: "Ajen", hash: sha256(newKey()), was: "" };
-  assert.deepEqual([(await w.mo("setLink", set)).error, (await w.mo("setLink", set)).message], ["bad_input", limit]);
-  assert.equal((await w.mo("cancelLink", { name: "Trenton", was: w.mark("Trenton") })).message, limit);
+  const r = await w.mo("setLink", set);
+  assert.deepEqual([r.error, r.message], ["limit", "That’s enough link changes for one day. Use the script editor for more."]);
   assert.equal(w.snap(), before);
-  w.t.ms = T0 + 24 * 3600000 - 1;
-  assert.equal((await w.mo("setLink", set)).message, limit);
-  w.t.ms = T0 + 24 * 3600000;
-  assert.equal((await w.mo("setLink", set)).ok, true, "the first change is a day old");
-  assert.equal((await w.mo("setLink", set)).data.already, true);
-  assert.equal((await w.mo("setLink", { ...set, hash: sha256(newKey()), was: w.mark("Ajen") })).message, limit, "already did not count, and there is no more room");
+  // A cancel still goes through, and the key is off at once.
+  assert.deepEqual((await w.mo("cancelLink", { name: "Trenton", was: w.mark("Trenton") })).data, { name: "Trenton", had: true });
+  assert.equal((await w.as(w.keys.Trenton, "rev")).error, "bad_key");
   assert.equal(JSON.parse(w.fake.props.LINK_CHANGES).length, 12);
+  w.t.ms = T0 + 24 * 3600000 - 1;
+  assert.equal((await w.mo("setLink", set)).error, "limit");
+  w.t.ms = T0 + 24 * 3600000;
+  assert.equal((await w.mo("setLink", set)).ok, true, "the first one is a day old");
+  assert.equal((await w.mo("setLink", set)).data.already, true);
+  assert.equal((await w.mo("setLink", { ...set, hash: sha256(newKey()), was: w.mark("Ajen") })).error, "limit", "already did not count, and there is no more room");
+});
+
+// ---------- review fix round 1 ----------
+
+test("I2: a late first request never brings a cancelled or replaced link back, for anyone, however it was taken off", async () => {
+  const w = world(["Mo", "Trenton"]);
+  const first = { name: "Ajen", hash: sha256(newKey()), was: "" };
+  const spent = async (args, how) => {
+    const before = w.snap();
+    const r = await w.mo("setLink", args);
+    assert.deepEqual([r.ok, r.error, r.message], [false, "stale", "That link was changed somewhere else just now. Look again."], how);
+    assert.equal(w.snap(), before, how);
+  };
+  await w.mo("setLink", first);
+  await w.mo("cancelLink", { name: "Ajen", was: w.mark("Ajen") });
+  await spent(first, "cancelled, the mark \"\" again");
+  await spent({ ...first, name: "Trenton", was: w.mark("Trenton") }, "nor for another person");
+  const second = { name: "Ajen", hash: sha256(newKey()), was: "" };
+  await w.mo("setLink", second);
+  await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") });
+  await w.mo("cancelLink", { name: "Ajen", was: w.mark("Ajen") });
+  await spent(second, "replaced, then cancelled");
+  // From the script editor, the same.
+  const third = { name: "Ajen", hash: sha256(newKey()), was: "" };
+  await w.mo("setLink", third);
+  w.fake.world.cancelLinkForPerson2();
+  await spent(third, "cancelled in the editor");
+  // Through a damaged entry ("x" both times).
+  const obj = JSON.parse(w.fake.props.PERSON_KEYS);
+  obj.Ajen = { hash: "cut" };
+  w.fake.props.PERSON_KEYS = JSON.stringify(obj);
+  const fourth = { name: "Ajen", hash: sha256(newKey()), was: "x" };
+  await w.mo("setLink", fourth);
+  await w.mo("cancelLink", { name: "Ajen", was: w.mark("Ajen") });
+  const again = JSON.parse(w.fake.props.PERSON_KEYS);
+  again.Ajen = { hash: "cut" };
+  w.fake.props.PERSON_KEYS = JSON.stringify(again);
+  await spent(fourth, "damaged again");
+  assert.equal(HEX64.test(w.fake.props.LINK_SPENT), false, "marks only");
+});
+
+test("I2: LINK_SPENT is bounded: the newest 60 of the last 14 days; a full one still fits a property", async () => {
+  const w = world();
+  const at = new Date(T0).toISOString();
+  const old = (n, ms) => ({ a: new Date(T0 - ms).toISOString(), m: sha256("made-up-" + n).slice(0, 12) });
+  w.fake.props.LINK_SPENT = JSON.stringify([old("a", 14 * 86400000), ...Array.from({ length: 60 }, (_, i) => old(i, 86400000))]);
+  await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") });
+  const list = JSON.parse(w.fake.props.LINK_SPENT);
+  assert.equal(list.length, 60);
+  assert.deepEqual(list.at(-1), { a: at, m: sha256(w.keys.Ajen).slice(0, 12) }, "the newest is kept");
+  assert.equal(list[0].m, old(1, 0).m, "at the bound the oldest goes");
+  assert.ok(w.fake.props.LINK_SPENT.length < 4000);
+  assert.equal(P.linkSpentWith(null, [], at).length, 0);
+  assert.deepEqual(P.linkSpentFrom(""), []);
+});
+
+test("I2: LINK_SPENT that can't be read: no new link (said, nothing changed, the list as it was); Cancel and the editor still work", async () => {
+  for (const raw of ["not json", "{}", "null", "[1]", '[{"a":"x","m":"000000000000"}]', '[{"a":"2026-12-01T09:00:00.000Z","m":"short"}]']) {
+    const w = world();
+    w.fake.props.LINK_SPENT = raw;
+    assert.equal(P.linkSpentFrom(raw), null);
+    const before = w.snap();
+    const r = await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") });
+    assert.deepEqual([r.error, r.message], ["bad_input", "The list of old links can’t be read. Use the script editor."], raw);
+    assert.equal(w.snap(), before);
+    assert.equal((await w.mo("cancelLink", { name: "Ajen", was: w.mark("Ajen") })).data.had, true);
+    assert.equal((await w.as(w.keys.Ajen, "rev")).error, "bad_key");
+    w.fake.logged.length = 0;
+    w.fake.world.newLinkForPerson3();
+    assert.equal((await w.as(w.keys.Trenton, "rev")).error, "bad_key");
+    assert.equal(w.fake.props.LINK_SPENT, raw, "never written over");
+  }
+});
+
+test("M3: a change never lands without its History line: a failed Log write changes nothing, and trying again makes one change and one line", async () => {
+  const w = world();
+  const real = w.fake.world.appendLog_;
+  const args = { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") };
+  for (const [action, a] of [["setLink", args], ["cancelLink", { name: "Trenton", was: w.mark("Trenton") }]]) {
+    const before = w.fake.props.PERSON_KEYS;
+    w.fake.world.appendLog_ = () => { throw new Error("boom"); };
+    assert.equal((await w.mo(action, a)).error, "server");
+    assert.equal(w.fake.props.PERSON_KEYS, before, action);
+    w.fake.world.appendLog_ = real;
+    assert.equal((await w.mo(action, a)).ok, true);
+  }
+  assert.deepEqual(w.linkLog().map((r) => r.summary), ["gave Ajen a new link", "cancelled Trenton’s link"]);
+  // The other way round (the link can't be written): a line too many, never one too few.
+  const set = w.fake.world.setPersonKeys_;
+  w.fake.world.setPersonKeys_ = () => { throw new Error("boom"); };
+  await w.mo("setLink", { name: "Ajen", hash: sha256(newKey()), was: w.mark("Ajen") });
+  w.fake.world.setPersonKeys_ = set;
+  assert.equal(w.linkLog().length, 3);
+});
+
+test("M4: opened means opened on the link they have: after the editor's new link; an older record; a load that was on its way on the old one", async () => {
+  const w = world();
+  for (const n of ["Ajen", "Trenton"]) await w.as(w.keys[n], "load");
+  const opened = async (n) => (await w.mo("links")).data.people.find((p) => p.name === n).opened;
+  w.fake.world.newLinkForPerson2();
+  assert.equal(await opened("Ajen"), "", "the editor's new link is not opened yet");
+  assert.equal(await opened("Trenton"), "2026-12-01", "nobody else's record went");
+  // A record from before this release, older than the link.
+  w.fake.props.SEEN = JSON.stringify({ Ajen: { o: "2026-11-20" }, Trenton: { o: "2026-12-01" } });
+  assert.equal(await opened("Ajen"), "");
+  // A load let in on the old link, whose note is written after setLink.
+  const w2 = world();
+  const was = w2.mark("Ajen");
+  const real = w2.fake.world.stampBook_;
+  let once = true;
+  w2.fake.world.stampBook_ = (...a) => {
+    if (once) {
+      once = false;
+      w2.fake.world.handle_({ key: w2.keys.Mo, action: "setLink", args: { name: "Ajen", hash: sha256(newKey()), was } });
+    }
+    return real(...a);
+  };
+  const r = await w2.as(w2.keys.Ajen, "load", { ready: true });
+  assert.deepEqual([r.ok, r.data.readyKept], [true, false]);
+  assert.equal(w2.linkLog().length, 1, "the link was changed while it loaded");
+  assert.equal((await w2.mo("links")).data.people[1].opened, "");
+});
+
+test("M4: a load that only looks (peek) notes nothing; the next load does", async () => {
+  const w = world();
+  const peek = await w.as(w.keys.Ajen, "load", { peek: true });
+  assert.deepEqual([peek.ok, peek.data.me, "readyKept" in peek.data], [true, "Ajen", false]);
+  assert.equal(w.fake.props.SEEN, undefined);
+  await w.as(w.keys.Ajen, "load", { peek: "true" });
+  assert.equal(JSON.parse(w.fake.props.SEEN).Ajen.o, "2026-12-01");
 });
 
 test("a link left over from someone no longer on the trip: listed, can be cancelled, never set", async () => {

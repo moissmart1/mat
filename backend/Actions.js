@@ -86,6 +86,7 @@ var MSG_ = {
   linksOff: "Links are changed from the script editor only.",
   linkOwn: "Your own link is changed from the script editor.",
   linkMoved: "That link was changed somewhere else just now. Look again.",
+  linkSpentBad: "The list of old links can’t be read. Use the script editor.",
   linkLimit: "That’s enough link changes for one day. Use the script editor for more.",
 };
 var STAMP_REFUSALS_ = { not_open: "stampNotOpen", closed: "stampClosed", late: "stampLate", future: "stampFuture" };
@@ -549,7 +550,9 @@ function load_(holder, pre, args) {
     var start = data.trip.start;
     var day = seenDay(torontoNow_().slice(0, 10), dayIn_(nowIso_(), tz), start);
     var ready = args ? args.ready : undefined;
-    var noted = noteSeen_(holder.name, day, props.SEEN, ready, names);
+    // peek (issue 92): a phone looking whose link it was given, before it takes it. Nothing is noted:
+    // a friend's link opened on the owner's phone is not that friend opening it. Its next load notes.
+    var noted = args && args.peek === true ? { seen: seenFrom(props.SEEN), kept: false } : noteSeen_(holder, day, props.SEEN, ready, names);
     if (ready === true || ready === false) data.readyKept = noted.kept;
     if (names.length && names[0] === holder.name) {
       data.roll = rollFrom(noted.seen, names, personKeysFrom(props.PERSON_KEYS), function (at) {
@@ -566,12 +569,17 @@ function load_(holder, pre, args) {
 // row, nothing logged. A busy lock or a failed write leaves it for the next
 // load; the load answers as normal either way. day: "YYYY-MM-DD" (seenDay).
 // -> { seen: SEEN as it now stands (or would), kept: whether it is stored }
-function noteSeen_(name, day, raw, ready, names) {
+function noteSeen_(holder, day, raw, ready, names) {
+  var name = holder.name;
   var next = seenAfter(seenFrom(raw), name, day, ready, names);
   if (!next.changed) return { seen: next.seen, kept: true };
   try {
     var wrote = withLock_(function () {
-      var fresh = seenAfter(seenFrom(getProp_("SEEN")), name, day, ready, names);
+      var now = getProps_(["SEEN", PERSON_KEYS_PROP_]);
+      // The link it came on was changed meanwhile (issue 92): it says nothing about the new one.
+      var keysNow = personKeysFrom(now[PERSON_KEYS_PROP_]);
+      if (holder.mark !== undefined && markOf_(keysNow, name) !== holder.mark) return { ok: false };
+      var fresh = seenAfter(seenFrom(now.SEEN), name, day, ready, names);
       if (fresh.changed) setProp_("SEEN", JSON.stringify(fresh.seen));
       return { ok: true, seen: fresh.seen };
     });
@@ -2631,7 +2639,9 @@ function ownerOnly_(holder) {
 // passed ownerOnly_ (dispatch_). A hash never goes out in full, only its mark
 // (linkMark), which also says which link a change was planned against (was).
 
-var LINK_CHANGES_MAX_ = 12; // in any 24 hours, setLink and cancelLink together
+// New links in any 24 hours. A cancel is neither counted nor stopped: it needs
+// a link to take away, and the owner must always be able to.
+var LINK_CHANGES_MAX_ = 12;
 
 // PERSON_KEYS as it stands, every entry in it, usable or not (its own keys
 // only are ever looked at). Throws when it can't be read.
@@ -2653,12 +2663,21 @@ function links_(holder) {
   var keys = personKeys_();
   var seen = seenFrom(getProp_("SEEN"));
   var names = peopleNames_();
+  var trip = tripInfo_();
+  var tz = trip.tz || "Asia/Tokyo";
+  // Opened on the link they have: a first open dated before the link was made was of an older one.
+  var openedOf = function (name) {
+    if (!hasLink_(seen, name)) return "";
+    var at = hasLink_(keys, name) ? keys[name].at : "";
+    var made = at ? seenDay(dayIn_(at, "America/Toronto"), dayIn_(at, tz), trip.start) : "";
+    return seen[name].o >= made ? seen[name].o : "";
+  };
   return ok_({
     people: names.map(function (name) {
       return {
         name: name, self: name === holder.name, mark: markOf_(rawKeys, name),
         at: hasLink_(keys, name) ? keys[name].at : "",
-        opened: hasLink_(seen, name) ? seen[name].o : "",
+        opened: openedOf(name),
       };
     }),
     left: Object.keys(rawKeys).filter(function (name) { return names.indexOf(name) === -1; }).map(function (name) {
@@ -2680,21 +2699,14 @@ function linkHashTaken_(hash, keys, name) {
   return taken;
 }
 
-// A change made: counted, and the person's first-open record dropped (read
-// afresh, in the caller's lock), so "opened" means opened on the new link.
-function linkChanged_(name, kept, now) {
-  setProp_("LINK_CHANGES", JSON.stringify(kept.concat([now])));
-  var seen = seenFrom(getProp_("SEEN"));
-  if (hasLink_(seen, name)) {
-    delete seen[name];
-    setProp_("SEEN", JSON.stringify(seen));
-  }
-}
-
 // Gives `name` the link whose key has this SHA-256; their old one is refused
 // from the next request on. The same hash again changes nothing and answers
-// ok (a lost reply, a second tap), before `was` is looked at. Only this
-// name's entry is written: another person's, even a damaged one, stays as it is.
+// ok (a lost reply, a second tap), before `was` is looked at. A hash that was
+// taken off, from anyone, is never taken again (LINK_SPENT): a request that
+// arrives late brings nothing back; while that list can't be read no link is
+// given at all. Only this name's entry is written: another person's, even a
+// damaged one, stays as it is. The History line comes first: a change can
+// fail with a line, never be made without one.
 function setLink_(args, holder) {
   var name = args.name, hash = args.hash, was = args.was;
   if (!linkableName_(name)) return err_("bad_input", MSG_.badRequest);
@@ -2708,14 +2720,17 @@ function setLink_(args, holder) {
       return ok_({ name: name, mark: markOf_(rawKeys, name), at: keys[name].at, already: true }, rev_());
     }
     if (markOf_(rawKeys, name) !== was) return err_("stale", MSG_.linkMoved);
+    var spent = linkSpentFrom(getProp_(LINK_SPENT_PROP_));
+    if (spent === null) return err_("bad_input", MSG_.linkSpentBad);
+    if (spent.some(function (e) { return e.m === linkMark({ hash: hash }); })) return err_("stale", MSG_.linkMoved);
     if (linkHashTaken_(hash, keys, name)) return err_("bad_input", MSG_.badRequest);
     var now = nowIso_();
     var kept = linkChangesKept(getProp_("LINK_CHANGES"), now);
-    if (kept.length >= LINK_CHANGES_MAX_) return err_("bad_input", MSG_.linkLimit);
+    if (kept.length >= LINK_CHANGES_MAX_) return err_("limit", MSG_.linkLimit);
+    appendLog_({ actor: holder.name, via: "app" }, "new", "link", name, "gave " + name + " a new link", null, null);
+    setProp_("LINK_CHANGES", JSON.stringify(kept.concat([now])));
     rawKeys[name] = { hash: hash, at: now };
     setPersonKeys_(rawKeys);
-    linkChanged_(name, kept, now);
-    appendLog_({ actor: holder.name, via: "app" }, "new", "link", name, "gave " + name + " a new link", null, null);
     return ok_({ name: name, mark: linkMark(rawKeys[name]), at: now }, rev_());
   });
 }
@@ -2731,13 +2746,9 @@ function cancelLink_(args, holder) {
     var rawKeys = rawPersonKeys_();
     if (!hasLink_(rawKeys, name)) return ok_({ name: name, had: false }, rev_());
     if (markOf_(rawKeys, name) !== was) return err_("stale", MSG_.linkMoved);
-    var now = nowIso_();
-    var kept = linkChangesKept(getProp_("LINK_CHANGES"), now);
-    if (kept.length >= LINK_CHANGES_MAX_) return err_("bad_input", MSG_.linkLimit);
+    appendLog_({ actor: holder.name, via: "app" }, "cancel", "link", name, "cancelled " + name + "’s link", null, null);
     delete rawKeys[name];
     setPersonKeys_(rawKeys);
-    linkChanged_(name, kept, now);
-    appendLog_({ actor: holder.name, via: "app" }, "cancel", "link", name, "cancelled " + name + "’s link", null, null);
     return ok_({ name: name, had: true }, rev_());
   });
 }

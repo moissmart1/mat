@@ -1068,6 +1068,35 @@ function linkChangesKept(raw, nowIso) {
   return list.filter(function (t) { return typeof t === "string" && Date.parse(t) > from; });
 }
 
+// LINK_SPENT: the marks of hashes taken off, [{ a: ISO time, m: mark }],
+// oldest first. null when it is there but is not exactly that (a hand edit):
+// nobody can then tell which links were taken off. Absent: [].
+function linkSpentFrom(raw) {
+  if (raw === null || raw === undefined || raw === "") return [];
+  var list;
+  try {
+    list = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  if (!Array.isArray(list)) return null;
+  var good = list.every(function (e) { return e && typeof e === "object" && typeof e.a === "string" && isFinite(Date.parse(e.a)) && typeof e.m === "string" && /^[0-9a-f]{12}$/.test(e.m); });
+  return good ? list : null;
+}
+
+// LINK_SPENT with these hashes added at nowIso. Kept for 14 days and at most
+// LINK_SPENT_MAX_ of them, the newest (about 3.5 KB of a property's 9): past
+// that the oldest goes. Twelve new links a day and the editor's own runs stay
+// far under it for days, and a request can only be minutes late.
+var LINK_SPENT_MAX_ = 60;
+var LINK_SPENT_MS_ = 14 * 24 * 60 * 60 * 1000;
+function linkSpentWith(raw, hashes, nowIso) {
+  var from = Date.parse(nowIso) - LINK_SPENT_MS_;
+  var kept = (linkSpentFrom(raw) || []).filter(function (e) { return Date.parse(e.a) > from; }).map(function (e) { return { a: e.a, m: e.m }; });
+  hashes.forEach(function (h) { kept.push({ a: nowIso, m: h.slice(0, 12) }); });
+  return kept.slice(-LINK_SPENT_MAX_);
+}
+
 // Who holds a key: { kind: "person", name } | { kind: "check" } |
 // { kind: "shared" } | null. given is the key as sent, givenHash its SHA-256
 // in hex, shared the shared trip key (null or "" once retired: then nothing
@@ -2030,5 +2059,5 @@ function ticketSnap_(t, stopTitle) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
+  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
 }
