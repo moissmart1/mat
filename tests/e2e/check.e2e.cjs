@@ -113,27 +113,31 @@ const tk = (date) => '#rail .pg[data-date="' + date + '"]';
 const cases = [];
 
 cases.push({
-  name: "the owner's phone: no line on Days, only the strip; You's row says 8 missing; a friend's and the shared link's have none of it",
-  async run(ctx) {
-    const { page } = ctx;
-    const backend = await owner(page);
+  name: "the owner's phone: no line on Days, only the strip; You's row says 8 missing",
+  async run({ page }) {
+    await owner(page);
     await thisPhone(page);
     assert.equal(await noLine(page), true, "no trip check line on Days");
     assert.deepEqual(await page.evaluate(() => [...document.querySelector("#vDays").children].filter((n) => !n.hidden).map((n) => (n.classList.contains("brd-wrap") ? "strip" : n.id === "rail" ? "rail" : n.className.split(" ")[0]))), ["bar", "strip", "rail"]);
     assert.equal(await youCount(page), "8 missing");
-
-    for (const who of ["Ajen", null]) {
-      const other = await ctx.newPhone();
-      // A friend on their own link; then Mo on the shared link (not a personal one).
-      await open(other, { seed: WITH_PLAN, backend, tab: "days", ...(who ? { own: who } : { key: KEY, me: "Mo" }) });
-      await until(() => other.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
-      await thisPhone(other);
-      assert.equal(await other.evaluate(() => ["ckLine", "check", "ckScrim", "ckRows"].map((id) => document.getElementById(id))).then((n) => n.every((x) => x === null)), true, "nothing of it in the page (" + (who || "shared link") + ")");
-      assert.equal(await other.evaluate(() => document.querySelectorAll(".ck-line, .ck:not(#bks)").length), 0);
-      assert.equal(await other.evaluate(() => /Trip check|点検/.test(document.body.innerText)), false, "no word of it");
-    }
   },
 });
+
+// A friend on their own link; Mo on the shared link (not a personal one): one phone each, on the owner's trip.
+for (const who of ["Ajen", null]) {
+  cases.push({
+    name: (who ? "a friend's phone (" + who + ")" : "the shared link, even as Mo") + ": none of the trip check, not a word of it",
+    async run({ page }) {
+      const backend = await everyoneOpened(WITH_PLAN);
+      await open(page, { seed: WITH_PLAN, backend, tab: "days", ...(who ? { own: who } : { key: KEY, me: "Mo" }) });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
+      await thisPhone(page);
+      assert.equal(await page.evaluate(() => ["ckLine", "check", "ckScrim", "ckRows"].map((id) => document.getElementById(id))).then((n) => n.every((x) => x === null)), true, "nothing of it in the page");
+      assert.equal(await page.evaluate(() => document.querySelectorAll(".ck-line, .ck:not(#bks)").length), 0);
+      assert.equal(await page.evaluate(() => /Trip check|点検/.test(document.body.innerText)), false, "no word of it");
+    },
+  });
+}
 
 cases.push({
   name: "You's Trip check opens the sheet; Done, Escape and the scrim close it; focus goes back to the You key",
