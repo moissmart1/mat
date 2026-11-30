@@ -24,7 +24,7 @@
 //   or for everyone) gets nothing from the list.
 // - noticeText(n) -> the notice's words.
 
-import { idsAtStart, placeKey } from "./bulk.js";
+import { idsAtStart, placeKey, keyPageLine, legStops } from "./bulk.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const low = (v) => str(v).toLowerCase();
@@ -96,8 +96,12 @@ export function listPlan({ rows = [], files = [], state = {}, skip = new Set() }
     }
     const prints = new Set(mine.map((f) => f.print));
     const tiedPrints = new Set((byTid.get(tid) || []).map((t) => printOfTie(t.from)));
-    const add = mine.filter((f) => !tiedPrints.has(f.print)).map((file) => ({ file, tie: tieOf(tid, file.print) })).filter((a) => !skip.has(a.tie));
-    const drop = tied.filter((t) => !prints.has(printOfTie(t.from)));
+    // A connection's file is its first page only on each leg (the key page). One already on the trip whole
+    // (a page after the first) is replaced: every picture of the line off, the first page back on each leg.
+    const keyPage = keyPageLine(row);
+    const reset = keyPage && tied.some((t) => Number(t.page) > 1);
+    const add = mine.filter((f) => reset || !tiedPrints.has(f.print)).map((file) => ({ file, tie: tieOf(tid, file.print) })).filter((a) => !skip.has(a.tie));
+    const drop = reset ? tied : tied.filter((t) => !prints.has(printOfTie(t.from)));
     if (!add.length && !drop.length) continue;
     // Where the new file goes: where the line's pictures are now.
     const at = (drop[0] || tied[0] || (byTid.get(tid) || [])[0]);
@@ -111,6 +115,15 @@ export function listPlan({ rows = [], files = [], state = {}, skip = new Set() }
       if (!seen.has(k)) seen.set(k, { ...place, who: t.who || "", seat: t.seat || "" });
     }
     one.places = [...seen.values()];
+    if (keyPage) {
+      one.keyPage = true;
+      if (reset) one.reset = true;
+      // The first page goes on every leg, for each person who has the file on one.
+      const legs = legStops(row, state).legs;
+      for (const w of [...new Set(one.places.filter((p) => p.stop).map((p) => p.who))]) {
+        for (const l of legs) if (!seen.has(placeKey({ stop: l.stop.id }) + "|" + w)) one.places.push({ stop: l.stop.id, who: w, seat: "" });
+      }
+    }
     if (at.stay) one.stay = at.stay;
     changed.push(one);
   }

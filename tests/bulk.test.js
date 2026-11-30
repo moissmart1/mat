@@ -3,7 +3,7 @@
 // Everything is made up: people A, B and C, invented places, references and codes.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { flightNumbers, parseCsv, parseList, listRefused, idsAtStart, rowsForFile, sortFiles, factsFor, seatFor, stopLabel, refUsable, nameHasRef, LIST_CUT, listTwice, newStopFrom, placeOf } from "../js/bulk.js";
+import { keyPageLine, flightNumbers, parseCsv, parseList, listRefused, idsAtStart, rowsForFile, sortFiles, factsFor, seatFor, stopLabel, refUsable, nameHasRef, LIST_CUT, listTwice, newStopFrom, placeOf } from "../js/bulk.js";
 
 const HEAD = "ticket_id,booking_key,start_date,start_time,end_date,end_time,type,title,provider,confirmation,traveler,ticket_ref,seat,holder,how_to_use,file_url,manage_url,deadline,deadline_what,notes,status,book_now_no,updated,added_by";
 const COLS = HEAD.split(",");
@@ -862,4 +862,54 @@ test("minors: every unsure leg gets its own card about its lines; a leg placed b
   const answered = sortFiles({ files: [png("f", "T010 x.png")], rows: one, state: legState({ stops }), answers: new Map([["f#leg0", sortFiles({ files: [png("f", "T010 x.png")], rows: one, state: legState({ stops }) }).cards[0].choices[1]]]) });
   const leg = answered.items.find((i) => i.stop === "o2b");
   assert.equal(seatFor(leg, one), "2B");
+});
+
+// ---------- the key page of a connection's file (issue 125 follow-up) ----------
+
+const lone = (o = {}) => conn({ ticket_id: "T020", title: "QX101 Alpha → Bravo", ...o });
+const THREE = [...LEGS_STOPS.slice(0, 2), { id: "s-f3c", date: "2026-12-10", time: "15:00", title: "QX555 Charlie → Delta" }];
+
+test("key page: only a flight line with two or more flight numbers", () => {
+  assert.equal(keyPageLine(conn()), true);
+  assert.equal(keyPageLine(conn({ title: "QX101 + QX202 + QX555 A → B → C → D" })), true);
+  assert.equal(keyPageLine(lone()), false);
+  assert.equal(keyPageLine(conn({ type: "train" })), false);
+  assert.equal(keyPageLine(null), false);
+});
+
+test("key page: a 7-page file on a two-leg line goes on each leg as its first page only, and the tile says why", () => {
+  const out = sortFiles({ files: [pdf("f", "T010 A eticket.pdf", 7)], rows: [conn()], state: legState() });
+  assert.equal(out.cards.length, 0);
+  assert.deepEqual(out.items.map((i) => [i.stop, i.who, i.pages, i.cut]), [["s-f1", "A", 1, "key"], ["s-f2", "A", 1, "key"]]);
+  assert.equal(out.after, 2);
+});
+
+test("key page: a three-leg line puts page 1 on three legs", () => {
+  const rows = [conn({ title: "QX101 + QX202 + QX555 A → B → C → D", end_date: "2026-12-10" })];
+  const out = sortFiles({ files: [pdf("f", "T010 A eticket.pdf", 5)], rows, state: legState({ stops: THREE }) });
+  assert.deepEqual(out.items.map((i) => [i.stop, i.pages, i.cut]), [["s-f1", 1, "key"], ["s-f2", 1, "key"], ["s-f3c", 1, "key"]]);
+  assert.equal(out.after, 3);
+});
+
+test("key page: a one-leg line and a non-flight line keep the whole file", () => {
+  const one = sortFiles({ files: [pdf("f", "T020 A eticket.pdf", 7)], rows: [lone()], state: legState() });
+  assert.deepEqual(one.items.map((i) => [i.pages, i.cut]), [[7, ""]]);
+  const train = sortFiles({ files: [pdf("f", "T010 A eticket.pdf", 4)], rows: [conn({ type: "train" })], state: legState() });
+  assert.deepEqual(train.items.map((i) => [i.pages, i.cut]), [[4, ""]]);
+});
+
+test("key page: a 1-page file is just the file (nothing cut, no note)", () => {
+  const out = sortFiles({ files: [pdf("f", "T010 A eticket.pdf", 1)], rows: [conn()], state: legState() });
+  assert.deepEqual(out.items.map((i) => [i.pages, i.cut]), [[1, ""], [1, ""]]);
+});
+
+test("key page: two people, an outbound file of 2 pages and a return file of 7 pages: 1 page on each of the four legs per person", () => {
+  const rows = realRows("A").concat(realRows("B").map((r, i) => ({ ...r, ticket_id: "T00" + (i + 3) })));
+  const out = sortFiles({ files: [pdf("a", "T001 T002 Air A.pdf", 7), pdf("b", "T003 T004 Air B.pdf", 2)], rows, state: legState({ stops: REAL }) });
+  assert.equal(out.cards.length, 0, JSON.stringify(out.cards));
+  assert.equal(out.items.length, 8);
+  assert.ok(out.items.every((i) => i.pages === 1));
+  assert.deepEqual(out.items.filter((i) => i.who === "A").map((i) => i.cut), ["key", "key", "key", "key"]);
+  assert.deepEqual(out.items.filter((i) => i.who === "B").map((i) => i.cut), ["key", "key", "key", "key"]);
+  assert.equal(out.after, 8);
 });

@@ -505,6 +505,136 @@ cases.push({
   },
 });
 
+const KEY_LEGS = () => {
+  const ids = ["planstop1301", "planstop1302", "planstop1401", "planstop1402"];
+  return { ids, trip: { ...TRIP, stops: [...TRIP.stops, { id: ids[0], date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: ids[1], date: "2026-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }, { id: ids[2], date: "2026-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: ids[3], date: "2026-12-14", time: "", title: "QX404 Bravo to Alpha" }] } };
+};
+const keyLines = (who, a, b) => [
+  line({ ticket_id: a, start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: who, seat: "4A / 9C", status: "active" }),
+  line({ ticket_id: b, start_date: "2026-12-14", start_time: "05:00", type: "flight", title: "QX303 + QX404 Charlie to Bravo to Alpha", traveler: who, seat: "5A / 6C", status: "active" }),
+];
+
+cases.push({
+  name: "key page: two people, a 2-page outbound file and a 7-page return file each: only page 1 of each goes on every leg, 8 pictures in all, said on the review",
+  async run({ page }) {
+    const { ids, trip } = KEY_LEGS();
+    const lines = [...keyLines("Mo", "T050", "T051"), ...keyLines("Trenton", "T052", "T053")];
+    const folder = [
+      { h: H(50), name: "T050 Mo out.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(2)) },
+      { h: H(51), name: "T051 Mo back.pdf", mime: "application/pdf", print: "aaaaaaaaaa51", data: b64(pdfBytes(7)) },
+      { h: H(52), name: "T052 Trenton out.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(2)) },
+      { h: H(53), name: "T053 Trenton back.pdf", mime: "application/pdf", print: "aaaaaaaaaa53", data: b64(pdfBytes(7)) },
+    ];
+    const backend = tripWith({ lines, folder, trip });
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await page.dispatchEvent("#setListNt", "click");
+    await until(() => sheetUp(page, "bulk"), "the sheet opens");
+    await listSorted(page);
+    await expectText(page, "#bulk .sl-h", "Will add · 8 ticketson 4 stops");
+    const tiles = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.match(tiles, /first page of each file/);
+    await page.click("#bulkPunch");
+    await added(page);
+    const adds = calls(backend, "addTicket").map((b) => b.args.ticket);
+    assert.equal(adds.length, 8);
+    assert.ok(adds.every((t) => t.page === 1), JSON.stringify(adds.map((t) => t.page)));
+    assert.deepEqual([...new Set(adds.map((t) => t.stop))].sort(), [...ids].sort());
+    assert.deepEqual(["Mo", "Trenton"].map((w) => adds.filter((t) => t.who === w).length), [4, 4]);
+    assert.equal(backend.fake.tables.Tickets.length, 8);
+  },
+});
+
+cases.push({
+  name: "key page: a connection's file already on the trip whole (8 pages, first leg, for all) is offered to be replaced by its first page on each leg, one 入鋏",
+  async run({ page }) {
+    const { ids, trip } = KEY_LEGS();
+    const lines = [keyLines("ALL", "T050", "T051")[0]];
+    const folder = [{ h: H(50), name: "T050 all.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(8)) }];
+    const backend = tripWith({ lines, folder, trip });
+    for (let i = 1; i <= 8; i++) {
+      assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole00000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
+    }
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await expectText(page, "#setListNt", "検札1 ticket changed in the listCheck ›");
+    await page.dispatchEvent("#setListNt", "click");
+    await listSorted(page);
+    const said = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.match(said, /the whole file is on the trip.*Keep only the first page of each file, on each leg/);
+    await page.click('#bulk [data-lchoice="chg:T050|first"]');
+    await page.click("#bulkPunch");
+    await added(page);
+    const rows = backend.fake.tables.Tickets;
+    assert.deepEqual(rows.filter((r) => r.gone !== "yes").map((r) => [r.stop, Number(r.page)]).sort(), [[ids[0], 1], [ids[1], 1]].sort());
+    assert.equal(rows.filter((r) => r.gone === "yes").length, 8);
+  },
+});
+
+const threeLines = () => [...keyLines("Mo", "T050", "T051"), ...keyLines("Trenton", "T052", "T053"), ...keyLines("Ajen", "T054", "T055")];
+const threeFolder = (failMo) => [
+  { h: H(50), name: "T050 T051 Mo eTicket.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(5)), ...(failMo ? { fail: "gone" } : {}) },
+  { h: H(52), name: "T052 T053 Trenton booking.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(7)) },
+  { h: H(54), name: "T054 T055 Ajen.pdf", mime: "application/pdf", print: "aaaaaaaaaa54", data: b64(pdfBytes(2)) },
+];
+async function oldWhole(backend, stop) {
+  // Real shape: Mo's 5 pages and Trenton's 3 on the first leg, all tied and for all of us (8 in all).
+  for (let i = 1; i <= 8; i++) {
+    const t = i <= 5 ? ["T050", "aaaaaaaaaa50", i] : ["T052", "aaaaaaaaaa52", i - 5];
+    assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole0000000" + i, stop, t[0] + ":" + t[1]), page: t[2] } })).ok, true);
+  }
+}
+
+cases.push({
+  name: "key page, real shape: three people, the old 8 pages for all on the first leg, outbound-and-return files: one press puts each person's page 1 on all four legs, no full card, the old 8 off",
+  async run({ page }) {
+    const { ids, trip } = KEY_LEGS();
+    const backend = tripWith({ lines: threeLines(), folder: threeFolder(false), trip });
+    await oldWhole(backend, ids[0]);
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await page.dispatchEvent("#setListNt", "click");
+    await listSorted(page);
+    const said = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.doesNotMatch(said, /is full/, said);
+    // The count line: 8 on the trip now, 8 - 8 old + 12 new = 12 after; the same once the reset is answered.
+    assert.match(said, /Pictures: 8 now, 12 after/, said);
+    await page.click('#bulk [data-lchoice="chg:T050|first"]');
+    await page.click('#bulk [data-lchoice="chg:T052|first"]');
+    assert.match(await page.evaluate(() => document.getElementById("bulk").textContent), /Pictures: 8 now, 12 after/);
+    await page.click("#bulkPunch");
+    await added(page);
+    const rows = backend.fake.tables.Tickets;
+    const live = rows.filter((r) => r.gone !== "yes");
+    assert.equal(live.length, 12, JSON.stringify(live.map((r) => [r.stop, r.who, r.page])));
+    assert.ok(live.every((r) => Number(r.page) === 1));
+    for (const w of ["Mo", "Trenton", "Ajen"]) assert.deepEqual(live.filter((r) => r.who === w).map((r) => r.stop).sort(), [...ids].sort(), w);
+    assert.equal(rows.filter((r) => r.gone === "yes").length, 8);
+  },
+});
+
+cases.push({
+  name: "key page: a whole file whose desk fetch fails is no card at all: nothing is taken off with nothing put back",
+  async run({ page }) {
+    const { ids, trip } = KEY_LEGS();
+    const backend = tripWith({ lines: threeLines().slice(0, 2), folder: threeFolder(true).slice(0, 1), trip });
+    for (let i = 1; i <= 5; i++) assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole0000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await page.dispatchEvent("#setListNt", "click");
+    await until(() => sheetUp(page, "bulk"), "the sheet opens");
+    await until(() => deskCalls(backend, "ticketFile").length >= 1, "the file is asked for");
+    await until(() => page.evaluate(() => !document.querySelector("#bulk .ba-prog")), "the fetch is over", 20000);
+    const said = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.doesNotMatch(said, /take its|gone from the list|whole file|Keep only the first page/i, said);
+    assert.equal(calls(backend, "removeTicket").length, 0);
+  },
+});
+
 cases.push({
   name: "320 px: the notice and the list's review fit with no sideways scroll",
   viewport: { width: 320, height: 568 },
