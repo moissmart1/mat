@@ -4,6 +4,8 @@
 // line (changeText) for 6 seconds, with Undo only while the change can be
 // undone; a newer change replaces it and starts the 6 seconds again. A
 // notice from the store shows the same way, without Undo, and is cleared.
+// What it says of lines held on this phone (state.heldText) is put right, or
+// goes, while it shows, once they are sent: nobody types them in again (#92).
 
 import { changeText } from "../format.js";
 
@@ -27,16 +29,19 @@ export function mountUndoBar(root, store) {
   let seen = store.state.lastChange ? store.state.lastChange.token : null; // the change last shown
   let undoToken = null; // what Undo undoes, while it shows
   let timer = null;
+  let held = null; // the sentence about held lines, while it shows
 
   function hide() {
     clearTimeout(timer);
     timer = null;
+    held = null;
     bar.hidden = true;
     undoToken = null;
   }
 
   function show(text, token) {
     clearTimeout(timer);
+    held = null;
     words.textContent = text;
     undoToken = token;
     undo.hidden = !token;
@@ -57,10 +62,15 @@ export function mountUndoBar(root, store) {
 
   function render(s) {
     const c = s.lastChange;
+    if (held !== null && s.heldText !== held) {
+      if (s.heldText) words.textContent = held = s.heldText;
+      else hide();
+    }
     if (s.notice) {
       const text = s.notice;
       seen = c ? c.token : seen; // the notice is newer than the change
       show(text, null);
+      if (text === s.heldText) held = text;
       store.clearNotice();
       return;
     }
