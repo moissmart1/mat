@@ -26,6 +26,14 @@ async function ready(page, { seed = WITH_PLAN, id = SKY, tickets = 11, nowMs } =
     }, rw),
     "the stop opens",
   );
+  // The day's ticket is tilted until its glide has ended (a tilted key measures taller): wait for it to lie straight.
+  await until(async () => {
+    await page.clock.runFor(60);
+    return page.evaluate((sel) => {
+      const b = document.querySelector(sel + " .r-msg, " + sel + " .r-edit");
+      return Math.abs(b.getBoundingClientRect().height - b.offsetHeight) < 0.6;
+    }, rw);
+  }, "the ticket lies straight");
   return backend;
 }
 // The page's clock is faked: a frame (the note's announcement waits one) comes when it runs.
