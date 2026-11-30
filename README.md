@@ -10,6 +10,8 @@ A phone web app for three friends splitting the costs of one trip. You ring up w
 
 The trip side: **Days** shows one ticket per trip day (its stops, the hotel for the night, a hotel card to show a taxi driver) and a stop sheet to add, change or remove stops. Settings has **Try another day**, a demo clock that shows Days as it will look on a chosen day; a reload or Stop ends it.
 
+The hotel card’s **方位 Compass** key points to that hotel. The Days strip can call the named export `openCompass()` from `js/app.js` for tonight’s stay. Start uses the phone’s location and an approximate heading. Pin it here saves a rounded hotel pin on this phone. Closing the compass, hiding the app or leaving it idle for ten minutes stops tracking.
+
 ## Run it
 
 ```bash

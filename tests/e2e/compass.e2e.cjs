@@ -1,0 +1,246 @@
+const assert = require("node:assert/strict");
+const { WITH_PLAN, open, atRest, expectText, until, advance } = require("./helpers.cjs");
+
+async function setup(page, { choice = "unset", orientation = "granted", ...options } = {}) {
+  await page.addInitScript(answer => {
+    const gps = window.gps = { fixes: [], errors: [], clears: [], asks: 0 };
+    Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
+      getCurrentPosition() {},
+      watchPosition(fix, error) {
+        gps.fixes.push(fix);
+        gps.errors.push(error);
+        return gps.fixes.length - 1;
+      },
+      clearWatch(id) { gps.clears.push(id); },
+    } });
+    Object.defineProperty(window, "DeviceOrientationEvent", { configurable: true, value: {
+      requestPermission: async () => { gps.asks++; return answer; },
+    } });
+    Object.defineProperty(navigator, "permissions", { configurable: true, value: {
+      query: async () => ({state: "prompt"}),
+    } });
+    gps.fix = i => gps.fixes[i]({ coords: { latitude: 1.12345678, longitude: 2.23456789, accuracy: 5 } });
+  }, orientation);
+  const seed = structuredClone(WITH_PLAN);
+  for (const stay of seed.stays) Object.assign(stay, { lat: "1", lng: "2" });
+  const backend = await open(page, { seed, tab: "days", storage: { "mat.where": choice }, ...options });
+  await until(() => page.evaluate(() => window.__matTest.store.state.status === "ready"), "trip ready");
+  await page.evaluate(() => window.__matTest.store.idle());
+  return backend;
+}
+async function enter(page) {
+  await page.evaluate(async () => (await import("/js/app.js")).openCompass());
+  await atRest(page, "#compass");
+}
+
+const cases = [
+  { name: "pin and compass stay on the phone, Done clears tracking", async run({ page }) {
+    const backend = await setup(page);
+    const before = backend.requests.length;
+    await enter(page);
+    await page.click("#cpPin");
+    await page.evaluate(() => gps.fix(0));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith("mat.pin.")))));
+    assert.deepEqual(saved, { lat: 1.12346, lng: 2.23457 });
+    await page.click("#cpGo");
+    await page.evaluate(() => {
+      gps.fix(1);
+      const orient = new Event("deviceorientation");
+      Object.defineProperty(orient, "webkitCompassHeading", { value: 45 });
+      window.dispatchEvent(orient);
+    });
+    await expectText(page, "#cpMsg", /Approximate heading/);
+    assert.notEqual(await page.locator("#cpFace").evaluate(el => el.style.transform), "");
+    await page.click("#cpDone");
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0, 1]);
+    assert.equal(backend.requests.length, before);
+  } },
+  { name: "closing mid-pin ignores both queued callbacks even after reopening", async run({ page }) {
+    await setup(page);
+    await enter(page);
+    await page.click("#cpPin");
+    await page.click("#cpDone");
+    await enter(page);
+    await page.evaluate(() => { gps.fix(0); gps.errors[0]({ code: 1 }); });
+    assert.deepEqual(await page.evaluate(() => [gps.clears, gps.fixes.length, Object.keys(localStorage).some(k => k.startsWith("mat.pin."))]), [[0], 1, false]);
+    await expectText(page, "#cpMsg", /Tap Start/);
+  } },
+  { name: "hiding the page cancels the watch and ignores late fixes", async run({ page }) {
+    await setup(page);
+    await enter(page);
+    await page.click("#cpGo");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      gps.fix(0);
+    });
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0]);
+    await expectText(page, "#cpFar", /–/);
+  } },
+  { name: "compass refusal leaves north up and GPS refusal clears the watch", async run({ page }) {
+    await setup(page, { orientation: "denied" });
+    await enter(page);
+    await page.click("#cpGo");
+    await expectText(page, "#cpMsg", /didn’t allow the compass/);
+    await page.evaluate(() => gps.errors[0]({ code: 1 }));
+    await expectText(page, "#cpMsg", /phone’s settings/);
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0]);
+  } },
+  { name: "a night after checkout has no hotel or active sensor", async run({ page }) {
+    await setup(page, { nowMs: Date.UTC(2040, 0, 1) });
+    await enter(page);
+    await expectText(page, "#cpMsg", "No hotel tonight");
+    assert.equal(await page.locator("#cpGo").isVisible(), false);
+    assert.equal(await page.evaluate(() => gps.fixes.length), 0);
+  } },
+  { name: "tracking stops after ten minutes without user interaction", async run({ page }) {
+    await setup(page);
+    await enter(page);
+    await page.click("#cpGo");
+    await page.clock.fastForward(600001);
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0]);
+  } },
+];
+cases.push({
+  name: "losing the plan target stops tracking; a pin can supply a new target",
+  async run({ page }) {
+    const backend = await setup(page);
+    await enter(page);
+    await page.click("#cpGo");
+    for (const row of backend.fake.tables.Stays) Object.assign(row, { lat: "", lng: "", place: "" });
+    await page.evaluate(() => window.__matTest.store.refresh());
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0]);
+    assert.equal(await page.locator("#cpGo").isVisible(), false);
+    await page.click("#cpPin");
+    await page.evaluate(() => gps.fix(1));
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0, 1]);
+    assert.equal(await page.locator("#cpGo").isVisible(), true);
+  },
+}, {
+  name: "another tab switching Location off stops an active watch",
+  async run({ page }) {
+    await setup(page);
+    await enter(page);
+    await page.click("#cpGo");
+    await page.evaluate(() => {
+      localStorage.setItem("mat.where", "off");
+      window.dispatchEvent(new StorageEvent("storage", { key: "mat.where", newValue: "off", storageArea: localStorage }));
+      gps.fix(0);
+    });
+    await expectText(page, "#cpMsg", /Location is off or refused/);
+    await page.click("#cpPin");
+    assert.deepEqual(await page.evaluate(() => [gps.clears, gps.fixes.length]), [[0], 1]);
+  },
+});
+
+for (const choice of ["off", "refused"]) cases.push({
+  name: "Location " + choice + " blocks Start and Pin before either permission prompt",
+  async run({ page }) {
+    await setup(page, { choice });
+    await enter(page);
+    await page.click("#cpGo");
+    await page.click("#cpPin");
+    await expectText(page, "#cpMsg", /Location is off or refused/);
+    assert.deepEqual(await page.evaluate(() => [gps.fixes.length, gps.asks]), [0, 0]);
+  },
+});
+for (const reason of ["Forget", "refused link"]) cases.push({
+  name: reason + " removes pins and stops tracking",
+  async run({ page }) {
+    const backend = await setup(page);
+    await enter(page);
+    await page.click("#cpPin");
+    await page.evaluate(() => gps.fix(0));
+    await page.click("#cpGo");
+    if (reason === "Forget") await page.evaluate(() => window.__matTest.store.forgot());
+    else {
+      backend.failWith = "bad_key";
+      await page.evaluate(() => window.__matTest.store.checkRev());
+    }
+    assert.deepEqual(await page.evaluate(() => [gps.clears, Object.keys(localStorage).some(k => k.startsWith("mat.pin."))]), [[0, 1], false]);
+  },
+});
+for (const [width,height] of [[320,568],[393,852],[844,390],[1440,900]]) cases.push({
+  name: "hotel card opens the compass at " + width + " by " + height,
+  viewport: { width, height },
+  async run({ page }) {
+    await setup(page);
+    await page.locator('#rail .pg[data-date="2026-12-12"] .tk-stay').first().click();
+    await atRest(page, "#stay");
+    await page.click("#stay .sy-cp");
+    await atRest(page, "#compass");
+    const box = await page.locator("#compass").boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= (width >= 1000 ? width / 2 : width) + 1);
+    assert.ok((await page.locator("#cpPick button").first().boundingBox()).height >= 44);
+    await page.click("#cpDone");
+    await atRest(page, "#stay");
+  },
+});
+cases.push({
+  name: "the night lasts until 04:00: 01:00 on the change night is still the first hotel, and a run open over midnight keeps it",
+  async run({ page }) {
+    const backend = await setup(page, { nowMs: Date.parse("2026-12-12T23:30:00+09:00") });
+    await enter(page);
+    await expectText(page, "#cpEn", "Asakusa hotel");
+    await page.click("#cpGo");
+    // Touch the sheet now and then: the run's own 10-minute idle stop is not what is tested.
+    const wait = async min => {
+      for (let left = min; left > 0; left -= 8) {
+        await advance(page, backend, Math.min(8, left) * 60000);
+        await page.evaluate(() => document.getElementById("compass").dispatchEvent(new Event("pointerdown")));
+      }
+    };
+    await wait(90);
+    await expectText(page, "#cpEn", "Asakusa hotel");
+    assert.deepEqual(await page.evaluate(() => gps.clears), [], "still running at 01:00");
+    await wait(178);
+    assert.deepEqual(await page.evaluate(() => gps.clears), [], "still running at 03:58");
+    await wait(8);
+    await expectText(page, "#cpName", "Niseko lodge");
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0], "the stay changed at 04:00, so the run stopped");
+  },
+}, {
+  name: "01:30 after the last night is still that night's hotel, not No hotel tonight",
+  async run({ page }) {
+    await setup(page, { nowMs: Date.parse("2026-12-16T01:30:00+09:00") });
+    await enter(page);
+    await expectText(page, "#cpName", "Niseko lodge");
+  },
+}, {
+  name: "Escape from a compass opened on the hotel card returns to the card, focus on its compass key",
+  async run({ page }) {
+    await setup(page);
+    await page.locator('#rail .pg[data-date="2026-12-12"] .tk-stay').first().click();
+    await atRest(page, "#stay");
+    await page.click("#stay .sy-cp");
+    await atRest(page, "#compass");
+    await page.keyboard.press("Escape");
+    await atRest(page, "#compass", { open: false });
+    await atRest(page, "#stay");
+    assert.equal(await page.evaluate(() => document.activeElement.classList.contains("sy-cp")), true);
+  },
+}, {
+  name: "the stamp pop-up never opens over the compass",
+  async run({ page }) {
+    const backend = await setup(page, { pop: true, how: "0", own: "Ajen", nowMs: Date.parse("2026-11-28T23:00:00+09:00") });
+    await enter(page);
+    backend.fake.tables.StampDefs.push({ id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" });
+    await page.evaluate(() => window.__matTest.store.refresh());
+    await page.evaluate(() => localStorage.setItem("mat.how", "1"));
+    const away = async ms => {
+      await page.evaluate(h => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") }); document.dispatchEvent(new Event("visibilitychange")); }, true);
+      await advance(page, backend, ms);
+      await page.evaluate(h => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") }); document.dispatchEvent(new Event("visibilitychange")); }, false);
+    };
+    await away(31 * 60000);
+    await page.evaluate(() => window.__matTest.store.idle());
+    assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp over the compass");
+    assert.equal(await page.evaluate(() => document.getElementById("compass").classList.contains("is-open")), true, "the compass stays");
+    // Control: with the compass shut, the same return does bring the stamp up.
+    await page.click("#cpDone");
+    await atRest(page, "#compass", { open: false });
+    await away(31 * 60000);
+    await atRest(page, "#spop", { message: "the stamp comes up once the compass is shut" });
+  },
+});
+module.exports = cases;

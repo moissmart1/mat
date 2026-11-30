@@ -152,6 +152,9 @@ function card(stay, far = "", tag = null) {
   if (map) btns.append(link("r-map sy-map", "地図 Map ↗", map));
   const booking = safeHref(stay.link);
   if (booking) btns.append(link("r-map alt", "Booking ↗", booking));
+  const compass = el("button", "r-map alt sy-cp", "方位 Compass");
+  compass.type = "button";
+  btns.append(compass);
   // Edit stay: always the last key, so the row is always drawn.
   const edit = el("button", "r-edit", "Edit");
   edit.type = "button";
@@ -241,7 +244,7 @@ function forForms(stay) {
 // What the driver's screen (js/views/driver.js) shows for one stay.
 const driverWhat = (stay) => ({ mark: "宿泊", title: str(stay.name) || str(stay.nameJp), nameJp: stay.nameJp, addressJp: stay.addressJp });
 
-export function mountStayCard(root, store, { driver = null, where = null, keep = null, clock = null, onEdit = () => {}, onBooking = () => {} } = {}) {
+export function mountStayCard(root, store, { driver = null, where = null, keep = null, clock = null, onCompass = () => {}, onEdit = () => {}, onBooking = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "stayScrim";
   scrim.hidden = true;
@@ -306,6 +309,7 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
   body.addEventListener("click", (ev) => {
     const copyKey = ev.target.closest("[data-copy]");
     if (copyKey) copyBox(copyKey);
+    else if (ev.target.closest(".sy-cp") && stayId) onCompass(stayId);
     else if (ev.target.closest(".drv")) openDriver();
     else if (ev.target.closest(".r-edit") && stayId) onEdit(stayId);
     else if (ev.target.closest(".bk-key") && stayId) onBooking(stayId, ev.target.closest(".bk-key"));
