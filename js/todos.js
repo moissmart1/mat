@@ -158,7 +158,77 @@ export function showBeforeTab({ loaded = false, beforeTrip = false, openCount = 
   return beforeTrip || openCount > 0;
 }
 
-// The tab button's accessible name.
-export function tabName(openCount) {
-  return openCount > 0 ? "Before we go, " + openCount + " open" : "Before we go";
+// The tab button's accessible name: "Before we go, 5 open, 2 yours".
+export function tabName(openCount, mineCount = 0) {
+  if (!(openCount > 0)) return "Before we go";
+  return "Before we go, " + openCount + " open" + (mineCount > 0 ? ", " + mineCount + " yours" : "");
+}
+
+// ---- who each booking waits on (#91): the planner's Who column ----
+
+// The words for all of us, matched whole after trimming, any case.
+const EVERYONE = ["everyone", "everybody", "all", "all of us", "all 3", "all three"];
+
+// Who the planner says an item waits on: { all, names }. From t.who (free
+// text from the planner, "" when it has no Who column), split on , & + / and
+// the word "and"; each part matched whole to a person's name without regard
+// to case (names in the planner's order, each once). A part that is nobody's
+// name is dropped: it is never printed. The everyone words, or every person
+// named, is all of us ({ all: true, names: [] }).
+export function waitsOn(t, people) {
+  const nobody = { all: false, names: [] };
+  const who = str(t && t.who);
+  if (!who) return nobody;
+  const names = (Array.isArray(people) ? people : []).map((p) => str(p && p.name)).filter(Boolean);
+  const found = [];
+  for (const raw of who.split(/[,&+/]|\band\b/i)) {
+    const part = raw.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!part) continue;
+    if (EVERYONE.includes(part)) return { all: true, names: [] };
+    const name = names.find((n) => n.toLowerCase() === part);
+    if (name && !found.includes(name)) found.push(name);
+  }
+  if (names.length && names.every((n) => found.includes(n))) return { all: true, names: [] };
+  return { all: false, names: found };
+}
+
+// Whether an item is this phone's person's to do: still open, and claimed by
+// them, or claimed by nobody and waiting on them (or on all of us).
+export function isMine(t, me, people) {
+  const who = str(me);
+  if (!t || !who || isDone(t)) return false;
+  const by = str(t.claimedBy);
+  if (by) return by === who;
+  const w = waitsOn(t, people);
+  return w.all || w.names.includes(who);
+}
+
+// How many of the open items are mine.
+export function mineCount(todos, me, people) {
+  return openTodos(todos).filter((t) => isMine(t, me, people)).length;
+}
+
+// "A and B", "A, B and C".
+const andList = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+
+// Who an item waits on (waitsOn's answer), in words for `me`'s phone: "all of
+// us", "you", "Ajen", "you and Ajen" (you first), or "" for nobody.
+export function waitWords(w, me) {
+  if (!w) return "";
+  if (w.all) return "all of us";
+  const who = str(me);
+  const names = who && w.names.includes(who) ? [who, ...w.names.filter((n) => n !== who)] : w.names;
+  return andList(names.map((n) => (n === who ? "you" : n)));
+}
+
+// The line a slip gains when someone other than the one it waits on is doing
+// it: "Waiting on you · Trenton’s doing it", "Waiting on Ajen · you’re doing
+// it", "Waiting on all of us · Mo’s doing it". "" when nobody is doing it,
+// nobody is waited on, or the one doing it is the only one waited on.
+export function waitLine(t, me, people) {
+  const by = str(t && t.claimedBy);
+  if (!by) return "";
+  const w = waitsOn(t, people);
+  if (!w.all && (w.names.length === 0 || (w.names.length === 1 && w.names[0] === by))) return "";
+  return "Waiting on " + waitWords(w, me) + " · " + (by === str(me) ? "you’re" : by + "’s") + " doing it";
 }

@@ -4,7 +4,7 @@
 // here is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { homeToday, dueLine, dueText, openTodos, doneTodos, isDone, plannerPending, tickedLine, isStale, showBeforeTab, tabName, untickOutcome, todoProblemHead } from "../js/todos.js";
+import { homeToday, dueLine, dueText, openTodos, doneTodos, isDone, plannerPending, tickedLine, isStale, showBeforeTab, tabName, untickOutcome, todoProblemHead, waitsOn, isMine, mineCount, waitLine, waitWords } from "../js/todos.js";
 
 const item = (o) => ({ id: "1", item: "x", bookBy: "", status: "", note: "", link: "", claimedBy: "", tickedBy: "", tickedAt: "", done: false, ...o });
 
@@ -137,6 +137,10 @@ test("the Before tab's accessible name carries the open count, and none at 0", (
   assert.equal(tabName(18), "Before we go, 18 open");
   assert.equal(tabName(1), "Before we go, 1 open");
   assert.equal(tabName(0), "Before we go");
+  // #91: with the items waiting on this phone's person.
+  assert.equal(tabName(5, 2), "Before we go, 5 open, 2 yours");
+  assert.equal(tabName(5, 0), "Before we go, 5 open");
+  assert.equal(tabName(0, 0), "Before we go");
 });
 
 test("the undo bar's line for each change to an item", async () => {
@@ -169,4 +173,97 @@ test("wave A 5: untickOutcome: pending, kept after a written tick, and nothing t
   assert.equal(untickOutcome(item({ tickedBy: "" }), { planner: "pending", todo: item({ tickedBy: "Mo" }) }), null, "an undo that ticks again is no untick");
   assert.equal(untickOutcome(written, { planner: "pending" }), null);
   assert.equal(untickOutcome(null, null), null);
+});
+
+// ---------- #91: who each booking waits on (the planner's Who column) ----------
+
+const PEOPLE = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
+const w = (who, people = PEOPLE) => waitsOn(item({ who }), people);
+const NOBODY = { all: false, names: [] };
+
+test("#91 waitsOn: one name in any case, two names, the everyone words, all three named; a stranger is dropped; empty is nobody", () => {
+  assert.deepEqual(w("Ajen"), { all: false, names: ["Ajen"] });
+  assert.deepEqual(w("  aJEN "), { all: false, names: ["Ajen"] });
+  assert.deepEqual(w("Ajen and Mo"), { all: false, names: ["Ajen", "Mo"] });
+  for (const two of ["Ajen, Mo", "Ajen & Mo", "Ajen + Mo", "Ajen/Mo", "ajen AND mo", "Ajen,Mo,ajen"]) assert.deepEqual(w(two), { all: false, names: ["Ajen", "Mo"] }, two);
+  for (const all of ["Everyone", "everybody", "ALL", "All of us", "all  of   us", "all 3", "All three", "Mo, everyone"]) assert.deepEqual(w(all), { all: true, names: [] }, all);
+  assert.deepEqual(w("Mo, Ajen and Trenton"), { all: true, names: [] }, "every person named is all of us");
+  assert.deepEqual(w("Mo & Ajen & Trenton & Bob"), { all: true, names: [] });
+  // Free text from the planner that is nobody's name is never printed.
+  assert.deepEqual(w("Bob"), NOBODY);
+  assert.deepEqual(w("Ajen and Bob"), { all: false, names: ["Ajen"] });
+  assert.deepEqual(w("Moe"), NOBODY, "a name is matched whole, not by its start");
+  assert.deepEqual(w("Andrea"), NOBODY, "the word and only splits as a word");
+  assert.deepEqual(w("<b>Mo</b>"), NOBODY);
+  for (const none of ["", "   ", undefined, null, 42, " , & / "]) assert.deepEqual(waitsOn(item({ who: none }), PEOPLE), NOBODY, String(none));
+  assert.deepEqual(waitsOn(item({}), PEOPLE), NOBODY, "no Who column: nobody");
+  // No people loaded yet: nobody can be matched, and no list is everyone.
+  assert.deepEqual(w("Ajen", []), NOBODY);
+  assert.deepEqual(waitsOn(item({ who: "Ajen" }), undefined), NOBODY);
+  assert.deepEqual(w("everyone", []), { all: true, names: [] });
+  assert.deepEqual(waitsOn(null, PEOPLE), NOBODY);
+});
+
+test("#91 isMine: open, and claimed by me, or claimed by nobody and waiting on me or on all of us", () => {
+  const m = (o) => isMine(item(o), "Ajen", PEOPLE);
+  assert.equal(m({ who: "Ajen" }), true);
+  assert.equal(m({ who: "everyone" }), true);
+  assert.equal(m({ who: "Mo and Ajen" }), true);
+  assert.equal(m({ who: "Mo" }), false);
+  assert.equal(m({ who: "" }), false);
+  assert.equal(m({ who: "", claimedBy: "Ajen" }), true, "claimed by me");
+  assert.equal(m({ who: "Mo", claimedBy: "Ajen" }), true, "I took it over");
+  assert.equal(m({ who: "Ajen", claimedBy: "Trenton" }), false, "someone else is doing it");
+  assert.equal(m({ who: "everyone", claimedBy: "Mo" }), false);
+  assert.equal(m({ who: "Ajen", status: "Booked" }), false, "done in the planner");
+  assert.equal(m({ who: "Ajen", tickedBy: "Mo" }), false, "ticked");
+  assert.equal(m({ claimedBy: "Ajen", tickedBy: "Ajen" }), false);
+  assert.equal(isMine(item({ who: "Ajen" }), "", PEOPLE), false, "nobody chosen on this phone");
+  assert.equal(isMine(item({ who: "", claimedBy: "" }), "", PEOPLE), false);
+  assert.equal(isMine(null, "Ajen", PEOPLE), false);
+});
+
+test("#91 mineCount: the open items that are mine (the picture's five slips on Ajen's phone: 2)", () => {
+  const slips = [
+    item({ id: "1", who: "Ajen" }),
+    item({ id: "2", who: "Mo", claimedBy: "Mo" }),
+    item({ id: "3", who: "Everyone" }),
+    item({ id: "4", who: "Ajen", claimedBy: "Trenton" }),
+    item({ id: "5" }),
+    item({ id: "6", who: "Ajen", status: "Booked" }),
+  ];
+  assert.equal(mineCount(slips, "Ajen", PEOPLE), 2);
+  assert.equal(mineCount(slips, "Mo", PEOPLE), 2, "Mo's own claim and everyone's");
+  assert.equal(mineCount(slips, "Trenton", PEOPLE), 2, "the one he took over and everyone's");
+  assert.equal(mineCount([], "Ajen", PEOPLE), 0);
+  assert.equal(mineCount(undefined, "Ajen", PEOPLE), 0);
+  assert.equal(mineCount([null, item({ who: "Ajen" })], "Ajen", PEOPLE), 1);
+});
+
+test("#91 waitLine: only when someone other than the one waited on is doing it", () => {
+  const line = (o, me = "Ajen") => waitLine(item(o), me, PEOPLE);
+  assert.equal(line({ who: "Ajen", claimedBy: "Trenton" }), "Waiting on you · Trenton’s doing it");
+  assert.equal(line({ who: "Ajen", claimedBy: "Mo" }, "Mo"), "Waiting on Ajen · you’re doing it");
+  assert.equal(line({ who: "Ajen", claimedBy: "Trenton" }, "Mo"), "Waiting on Ajen · Trenton’s doing it");
+  assert.equal(line({ who: "everyone", claimedBy: "Mo" }), "Waiting on all of us · Mo’s doing it");
+  assert.equal(line({ who: "Ajen and Mo", claimedBy: "Trenton" }, "Trenton"), "Waiting on Ajen and Mo · you’re doing it");
+  assert.equal(line({ who: "Ajen and Mo", claimedBy: "Trenton" }, "Mo"), "Waiting on you and Ajen · Trenton’s doing it", "you first");
+  assert.equal(line({ who: "Ajen and Mo", claimedBy: "Mo" }), "Waiting on you and Mo · Mo’s doing it", "the one doing it is not the only one waited on");
+  // Nothing to say: nobody doing it, nobody waited on, or the one waited on is doing it.
+  assert.equal(line({ who: "Ajen" }), "");
+  assert.equal(line({ who: "", claimedBy: "Mo" }), "");
+  assert.equal(line({ who: "Bob", claimedBy: "Mo" }), "");
+  assert.equal(line({ who: "Ajen", claimedBy: "Ajen" }), "");
+  assert.equal(line({ who: "ajen", claimedBy: "Ajen" }, "Mo"), "");
+  assert.equal(waitLine(null, "Ajen", PEOPLE), "");
+});
+
+test("#91 waitWords: who it waits on in words for this phone, you first", () => {
+  assert.equal(waitWords({ all: true, names: [] }, "Mo"), "all of us");
+  assert.equal(waitWords({ all: false, names: ["Ajen"] }, "Ajen"), "you");
+  assert.equal(waitWords({ all: false, names: ["Ajen"] }, "Mo"), "Ajen");
+  assert.equal(waitWords({ all: false, names: ["Ajen", "Mo"] }, "Mo"), "you and Ajen");
+  assert.equal(waitWords({ all: false, names: ["Ajen", "Mo", "Kai"] }, "Trenton"), "Ajen, Mo and Kai");
+  assert.equal(waitWords({ all: false, names: [] }, "Mo"), "");
+  assert.equal(waitWords(null, "Mo"), "");
 });

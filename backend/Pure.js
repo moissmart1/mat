@@ -12,7 +12,7 @@ var TABS = {
   Expenses: ["id", "day", "title", "amount", "currency", "rate", "paid_by", "split", "split_mode", "split_vals", "note", "kind", "receipt", "added_by", "added_at", "deleted_at", "planner_id"],
   Settlements: ["id", "from", "to", "cad", "stamped_by", "stamped_at", "seed", "rot", "removed_at"],
   Log: ["id", "at", "who", "via", "action", "kind", "ref", "summary", "before", "after", "undoes", "undone_by"],
-  Todos: ["id", "item", "book_by", "status", "note", "link", "claimed_by", "ticked_by", "ticked_at", "ticked_item", "planner_written", "planner_was", "gone"],
+  Todos: ["id", "item", "book_by", "status", "note", "link", "claimed_by", "ticked_by", "ticked_at", "ticked_item", "planner_written", "planner_was", "gone", "who"],
   StampDefs: ["id", "date", "name_ja", "name_en", "place", "motif", "ink", "shape"],
   Stamps: ["id", "def", "who", "at", "seed", "gone", "here"],
   // The real ticket on a stop: one row per picture (no data), and the
@@ -1353,6 +1353,7 @@ var MONTHS_ = ["january", "february", "march", "april", "may", "june", "july", "
 // Planner text cut to max characters (never inside a surrogate pair), with "…".
 var TODO_ITEM_MAX_ = 300;
 var TODO_NOTE_MAX_ = 2000;
+var TODO_WHO_MAX_ = 40;
 function cutText_(s, max) {
   if (s.length <= max) return s;
   var t = s.slice(0, max - 1);
@@ -1422,8 +1423,10 @@ function headOf_(row) {
 // there is no tab or it is empty); year: the trip's. The table ends at the
 // first fully blank row after an item, or at a row that is the header again
 // (a second table below is never read with the first one's columns). Item is
-// cut to 300 characters and Notes to 2,000.
-// -> { items: [{ id, item, bookBy, status, note, link, row, statusCol }],
+// cut to 300 characters, Notes to 2,000 and Who to 40. Who (#91: who the
+// booking waits on, free text) is optional, read by its header wherever it
+// is: no Who column, every item's who is "".
+// -> { items: [{ id, item, bookBy, status, note, link, row, statusCol, who }],
 // problems: [{ id, message, row, what }], missing }: missing is why the tab
 // can't be read at all (else null); row is the item's 1-based row in the tab
 // (the sheet's own row number) and statusCol the 0-based column of Status,
@@ -1467,6 +1470,7 @@ function todosFromRows(rows, year) {
       link: /^https:\/\//i.test(link) ? link : "",
       row: r + 1,
       statusCol: head.indexOf("status"),
+      who: cutText_(plannerText_(cell(row, "who")), TODO_WHO_MAX_),
     });
   }
   return { items: items, problems: problems, missing: null };
@@ -1494,6 +1498,8 @@ function todoFromRow(o) {
     done: isBooked(status) || tickedBy !== "",
     // The tick met a formula in the planner's Status: the planner works it out.
     plannerComputes: tickedBy !== "" && cellText_(o.planner_written) === "formula",
+    // Who the planner says it waits on (#91): free text, "" before migrate adds the column.
+    who: cellText_(o.who),
   };
 }
 

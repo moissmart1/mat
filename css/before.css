@@ -42,6 +42,19 @@ div.bw-b{min-height:0}
 .bw-dm{padding:8px 12px 8px 10px}
 .bw-foot{border-top:1px solid rgba(40,64,143,.4)}
 .bw-pp{border-top-color:rgba(40,64,143,.4)}
+/* Who each booking waits on (#91, look A): printed in the form's blue = the planner's name;
+   stamped in red = someone tapped I'll do it. Two seals overlap by 9 px and fit the 62 px counterfoil. */
+.bw-seal.is-asg{border:1.7px solid var(--ai);color:var(--ai)}
+.bw-seal.is-asg.is-all{font-family:var(--seal);font-size:16px}
+.rv-who{display:block;font-size:11px;font-weight:700;line-height:1.1;color:var(--print);text-align:center}
+.rv-who.is-me{color:var(--shu);font-weight:900;font-size:12px}
+.rv-two{display:flex}
+.rv-two .bw-seal{width:30px;height:30px;font-size:10.5px;background:var(--paper)}
+.rv-two .bw-seal+.bw-seal{margin-left:-9px;transform:rotate(-8deg)}
+.bw-on{display:block;margin-top:3px;font-size:12.5px;font-weight:700;line-height:1.3}
+.bw-on b{font-weight:900}
+.bw-band .num.is-me{margin-left:6px;border-color:var(--shu);color:var(--shu)}
+.bw-nums{display:flex}
 @media (max-width:350px){
   .bw{margin-left:16px;margin-right:16px}
   /* The count sits beside the Japanese title; the subtitle can use the full width below. */
@@ -49,6 +62,7 @@ div.bw-b{min-height:0}
   .bw-title{display:contents}
   .bw-title span{grid-area:1 / 1}
   .bw-title i{grid-area:2 / 1 / 3 / -1}
-  .bw-band .num{grid-area:1 / 2;align-self:start}
+  /* Both counts (#91) in one wrapper, on the first row beside 予約票. */
+  .bw-nums{grid-area:1 / 2;align-self:start}
   .bw-title span{letter-spacing:.3em}
 }

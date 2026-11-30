@@ -740,7 +740,7 @@ function start() {
   const ticketsN = document.getElementById("ticketsN");
   const pillRoll = rollingCount(beforeN); // a change after the count has settled rolls in
   const tixRoll = rollingCount(ticketsN);
-  let listState = { show: false, open: 0 }; // what the Before list last said
+  let listState = { show: false, open: 0, mine: 0 }; // what the Before list last said (mine: how many are yours, #91)
   let caseState = { on: false, todayLeft: 0 }; // what the pass case last said
   let passCase = null;
   // A key that goes while it has focus hands it on: the Days key, or in WIDE
@@ -775,7 +775,7 @@ function start() {
     // A change while the app is open rolls the new number in; the first count shown, and loading, do not.
     if (showBefore && open > 0) pillRoll.set(open);
     else pillRoll.reset();
-    beforeBtn.setAttribute("aria-label", tabName(open));
+    beforeBtn.setAttribute("aria-label", tabName(open, listState.mine || 0));
     // The Tickets key: today's tickets still to come, no badge at none.
     const left = caseState.todayLeft;
     ticketsN.hidden = !tripOn || left < 1;

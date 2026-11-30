@@ -9,9 +9,10 @@
 //   zone) the tab is always there; from the first day on only while
 //   something is open (showBeforeTab, js/todos.js). No planner linked, or no
 //   items: no tab.
-// - onState({ show, open }): told on every redraw whether the tab is in the
-//   bar and how many items are open (a row just ticked, still stamped in
-//   place, is not counted); the app draws the button and, when the tab goes
+// - onState({ show, open, mine }): told on every redraw whether the tab is in
+//   the bar, how many items are open (a row just ticked, still stamped in
+//   place, is not counted) and how many of those are this phone's person's
+//   (isMine, js/todos.js); the app draws the button and, when the tab goes
 //   while it is showing, goes back to Days.
 // - now(): the real time, for the due lines (counted on the Toronto
 //   calendar, js/todos.js) and for when a fetch is due.
@@ -38,6 +39,15 @@
 // on it, behind a dotted tear line), the done ones torn off below a dashed
 // line (css/before.css). Only the look: every word and control is as before.
 //
+// Who each booking waits on (#91, look A): the planner's Who column is
+// printed on the counterfoil in the form's blue (the person's seal in blue
+// outline, their name under it, "Yours" on their own phone, 全 and "All of
+// us" for everyone); whoever tapped I'll do it is stamped in red as before.
+// When the two are different people both seals stand on the counterfoil and
+// the slip gains a line ("Waiting on Ajen · Trenton’s doing it"). The band
+// counts the items that are yours beside the open ones. No Who column, or a
+// blank one: the pad is exactly as before.
+//
 // Redrawing while someone is reading: a row that is drawn the same keeps its
 // node, so the open row, focus and a stamp landing all survive a sync.
 // Everything from the planner goes in with textContent; a link only through
@@ -50,7 +60,7 @@ import { wetInk, rollingCount } from "../fx.js";
 import { thud, primeSound } from "../sound.js";
 import { tapOnRelease } from "./tap.js";
 import { clock as hhmm, localDay, dayHead } from "../format.js";
-import { homeToday, slipNo, dueLine, byBookBy, doneTodos, isDone, plannerPending, tickedLine, isStale, showBeforeTab, todoProblemHead } from "../todos.js";
+import { homeToday, slipNo, dueLine, byBookBy, doneTodos, isDone, plannerPending, tickedLine, isStale, showBeforeTab, todoProblemHead, waitsOn, waitLine, waitWords, mineCount } from "../todos.js";
 
 // How long a just-ticked row stays stamped in place, at the least.
 const HOLD_MS = 1600;
@@ -105,7 +115,12 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
   title.id = "bwTitle";
   title.append(el("span", "", "予約票"), el("i", "", "Reservation slips · Before we go"));
   const count = el("span", "num");
-  band.append(title, count);
+  // "2 yours" (#91): the open items waiting on this phone's person; read as "5 open, 2 yours".
+  const mineN = el("span", "num is-me");
+  mineN.hidden = true;
+  const nums = el("span", "bw-nums");
+  nums.append(count, mineN);
+  band.append(title, nums);
   const rows = el("div", "bw-rows");
   rows.id = "bwOpen";
   const perf = el("div", "bw-perf");
@@ -154,13 +169,57 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     fillSeal(s, people.find((p) => p.name === name) || null, name);
     return s;
   }
-  // The counterfoil: the slip's number, and who is on it.
-  function stub(id, position, sealEl) {
+  // The counterfoil: the slip's number, and who is on it (seals, and the name under them).
+  function stub(id, position, ...marks) {
     const st = el("div", "rv-stub");
     const no = el("i", "rv-no", slipNo(id, position));
     no.setAttribute("aria-hidden", "true");
-    st.append(no, sealEl);
+    st.append(no, ...marks.filter(Boolean));
     return st;
+  }
+  // A seal printed by the planner, in the form's blue: a person's, or 全 for all of us.
+  function asgSeal(name) {
+    if (name === null) {
+      const s = el("span", "bw-seal is-asg is-all", "全");
+      s.setAttribute("aria-hidden", "true");
+      return s;
+    }
+    const s = seal(name);
+    s.classList.add("is-asg");
+    return s;
+  }
+  // Seals overlapped on one counterfoil: the second on top, turned.
+  function twoSeals(a, b) {
+    const pair = el("span", "rv-two");
+    pair.setAttribute("aria-hidden", "true");
+    pair.append(a, b);
+    return pair;
+  }
+  // The name under the seal. Print only: the row's head says it to a screen reader.
+  function whoName(text, mine = false) {
+    const b = el("b", "rv-who" + (mine ? " is-me" : ""), text);
+    b.setAttribute("aria-hidden", "true");
+    return b;
+  }
+  // What the counterfoil shows of an open item (#91, look A):
+  // - nobody waited on, nobody on it: the empty ring (as before);
+  // - nobody waited on, someone on it: their red seal (as before);
+  // - waited on, nobody on it: the blue seal(s), and under them "Yours", the
+  //   name or "All of us" (nothing for two names);
+  // - the one waited on is on it: the red seal and the name ("You" on their phone);
+  // - someone else is on it: the blue seal then the red one, no name (the
+  //   slip says it: waitLine).
+  function stubMarks(t, w) {
+    const by = t.claimedBy;
+    const waited = w.all || w.names.length > 0;
+    if (!waited) return [seal(by, !by)];
+    if (!by) {
+      if (w.all) return [asgSeal(null), whoName("All of us")];
+      if (w.names.length > 1) return [twoSeals(asgSeal(w.names[0]), asgSeal(w.names[1]))];
+      return [asgSeal(w.names[0]), w.names[0] === me ? whoName("Yours", true) : whoName(w.names[0])];
+    }
+    if (!waitLine(t, me, people)) return [seal(by), whoName(by === me ? "You" : by)];
+    return [twoSeals(asgSeal(w.all ? null : w.names.find((n) => n !== by)), seal(by))];
   }
   const picKey = (name) => {
     const p = people.find((x) => x.name === name);
@@ -177,7 +236,12 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     return line;
   }
 
-  const onText = (t) => (!t.claimedBy ? "" : t.claimedBy === me ? ", you’re on it" : ", " + t.claimedBy + " is on it");
+  // The row head's hidden words: who is on it, or (nobody on it) who it waits on.
+  const onText = (t, w) => {
+    if (t.claimedBy) return t.claimedBy === me ? ", you’re on it" : ", " + t.claimedBy + " is on it";
+    if (w.all) return ", for all of us";
+    return w.names.length ? ", waiting on " + waitWords(w, me) : "";
+  };
 
   function openRow(t, today, position) {
     const r = el("div", "bw-r" + (t.pending ? " is-pending" : ""));
@@ -191,7 +255,18 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     head.append(label, el("span", "bw-n", t.item));
     const due = dueEl(t, today);
     if (due) head.append(due);
-    if (t.claimedBy) head.append(el("span", "bw-vh", onText(t)));
+    const w = waitsOn(t, people);
+    // Someone other than the one it waits on is doing it: the slip says both.
+    const line = waitLine(t, me, people);
+    if (line) {
+      // "Waiting on <b>you</b> · Trenton’s doing it": the ones waited on in heavier print.
+      const on = waitWords(w, me);
+      const said = el("span", "bw-on", "Waiting on ");
+      said.append(el("b", "", on), line.slice(("Waiting on " + on).length));
+      head.append(said);
+    }
+    const vh = onText(t, w);
+    if (vh && !line) head.append(el("span", "bw-vh", vh));
 
     const more = el("div", "bw-more");
     more.id = moreId;
@@ -226,8 +301,8 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     else ctl.append(claim, tick);
     inner.append(ctl);
     more.append(inner);
-    r.append(stub(t.id, position, seal(t.claimedBy, !t.claimedBy)), head, more);
-    drawn.set(r, JSON.stringify(["o", t.id, slipNo(t.id, position), t.item, t.bookBy, today, t.note, href, t.claimedBy, me, personal, picKey(t.claimedBy), !!t.pending]));
+    r.append(stub(t.id, position, ...stubMarks(t, w)), head, more);
+    drawn.set(r, JSON.stringify(["o", t.id, slipNo(t.id, position), t.item, t.bookBy, today, t.note, href, t.claimedBy, me, personal, picKey(t.claimedBy), !!t.pending, t.who, w, w.names.map(picKey)]));
     return r;
   }
 
@@ -389,7 +464,7 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
       hitId = null;
       doneOpen = false;
       shownProblems = null;
-      for (const box of [rows, doneBox, probs, count]) box.replaceChildren();
+      for (const box of [rows, doneBox, probs, count, mineN]) box.replaceChildren();
       doneB.textContent = "";
       at.textContent = "";
     }
@@ -399,8 +474,16 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     const stillOpen = shownOpen.filter((t) => !landed.has(t.id)).length;
     // A row still stamped in place counts as shown, so the tab stays until its stamp has moved on.
     const show = showBeforeTab({ loaded: ready, beforeTrip: before, openCount: shownOpen.length });
+    // "Yours" counts only while the planner names someone on an open item: with
+    // no Who column (or a blank one) the pad, the band and the key are as before,
+    // even for an item this phone's person is on.
+    const named = shownOpen.some((t) => {
+      const w = waitsOn(t, people);
+      return w.all || w.names.length > 0;
+    });
+    const mine = named ? mineCount(todos, me, people) : 0;
     // The app puts the person on Days if this was their screen, then focus can follow.
-    onState({ show, open: stillOpen });
+    onState({ show, open: stillOpen, mine });
     if (!show) {
       // Focus in the list goes to the day counter before the list goes.
       if (!section.hidden && section.contains(document.activeElement)) {
@@ -415,6 +498,9 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     section.hidden = false;
     count.replaceChildren(String(stillOpen), el("small", "", "open"));
     openRoll.set(stillOpen);
+    mineN.hidden = mine < 1;
+    if (mine > 0) mineN.replaceChildren(el("span", "bw-vh", ", "), String(mine), el("small", "", "yours"));
+    else mineN.replaceChildren();
 
     const today = homeToday(now());
     const fresh = shownOpen.map((t, i) => (landed.has(t.id) ? landedRow(t, i) : openRow(t, today, i)));
