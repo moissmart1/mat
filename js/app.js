@@ -979,7 +979,7 @@ function start() {
       closeForDays();
       allDays.open();
       // The Find field is on screen once the sheet has risen.
-      setTimeout(() => tip("findStop", document.getElementById("allDaysFind"), "below"), 450);
+      setTimeout(() => tip("findStop", document.getElementById("allDaysFind"), "below", document.getElementById("allDays")), 450);
     },
     onStampBook: () => {
       closeForDays();
@@ -1064,14 +1064,37 @@ function start() {
   const tipsOff = typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOTIPS === true;
   const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck].some((x) => x !== skip && x.isOpen());
   const tips = mountTips(phone, { storage: raw, busy: (id) => sheetOpen(id === "findStop" ? allDays : null) });
-  const tip = (id, anchor, side) => tipsOff || tips.offer(id, anchor, { side });
+  const tip = (id, anchor, side, host) => tipsOff || tips.offer(id, anchor, { side, host });
+  // A tag never arrives mid-scroll or mid-touch: it waits for the page to have been still a moment.
+  let lastMove = 0;
+  const moved = () => (lastMove = Date.now());
+  document.addEventListener("scroll", moved, true);
+  document.addEventListener("pointerdown", moved, true);
+  const still = (ms) => Date.now() - lastMove >= ms;
   let squaresTimer = 0;
   const squaresSoon = () => {
-    clearTimeout(squaresTimer);
+    if (squaresTimer) return;
     squaresTimer = setTimeout(() => {
+      squaresTimer = 0;
+      if (!still(1000)) return squaresSoon();
       const pager = document.getElementById("pager");
       if (pager && pager.querySelectorAll(".sq").length >= 2) tip("squares", pager, "below");
     }, 1500);
+  };
+  // The receipt's Find tag: Money shown, six lines or more, the Find line whole inside the phone. Looked at on a tab change,
+  // a store change and when the line comes into view, so a line already in view, two panes or a receipt that has just grown count.
+  let findItemTimer = 0;
+  const findItemSoon = () => {
+    if (findItemTimer) return;
+    findItemTimer = setTimeout(() => {
+      findItemTimer = 0;
+      if (!still(600)) return findItemSoon();
+      const q = document.getElementById("rcQuery");
+      if (!q || document.querySelectorAll("#rc .rc-row").length < 6) return;
+      const r = q.getBoundingClientRect();
+      const p = phone.getBoundingClientRect();
+      if (r.width > 0 && r.top >= p.top && r.bottom <= p.bottom) tip("findItem", q, "above");
+    }, 600);
   };
   // Days opens on the next stop, with the squares scrolled away: the tag waits until they are in view.
   if (typeof IntersectionObserver === "function") {
@@ -1084,11 +1107,12 @@ function start() {
     if (store.state.online === false && m && m.kind === "ready-off" && ready.decided()) tip("nosignal", document.getElementById("net"), "below");
   };
   const findLineSeen = typeof IntersectionObserver === "function" ? new IntersectionObserver((seen) => {
-    if (seen.some((e) => e.isIntersecting) && document.querySelectorAll("#rc .rc-row").length >= 6) tip("findItem", document.getElementById("rcQuery"), "above");
+    if (seen.some((e) => e.isIntersecting)) findItemSoon();
   }, { threshold: 1 }) : null;
   let findLine = null;
   store.subscribe(() => {
     squaresSoon();
+    findItemSoon();
     noSignalNow();
     const f = document.getElementById("rcFind");
     if (f && f !== findLine && findLineSeen) {
@@ -1097,7 +1121,10 @@ function start() {
     }
   });
   ready.subscribe(noSignalNow);
-  tabs.onShown(squaresSoon);
+  tabs.onShown(() => {
+    squaresSoon();
+    findItemSoon();
+  });
   phone.addEventListener("click", (ev) => {
     if (ev.target.closest("#pager .sq, #dayCount")) tips.used("squares");
   });

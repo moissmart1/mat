@@ -8,7 +8,7 @@
 //   when given, is written back as mat.queue afterwards (a refused key keeps
 //   the person's own unsent lines). keepSettings (a refused key, wave C2):
 //   the small settings that say nothing of the trip stay (SETTINGS: sound,
-//   the how-to seen, which pictures are fetched). The Location choice is not
+//   the how-to seen, the tips seen, which pictures are fetched). The Location choice is not
 //   one of them: a refused link resets it (js/where.js reset, #109), so the
 //   phone is not asked under the next link until someone turns it on.
 //   Never throws.

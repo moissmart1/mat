@@ -30,6 +30,18 @@ const tag = async (page, backend, text) => {
     return (await tipsOf(page)).includes(text);
   }, "the tag " + JSON.stringify(text) + " shows (now " + JSON.stringify(await tipsOf(page)) + ")", 8000);
 };
+// As tag(), without putting Days' squares in view (the Money cases).
+const soon = (page, backend, text) =>
+  until(async () => {
+    await wait(page, backend, 600);
+    return (await tipsOf(page)).includes(text);
+  }, "the tag " + JSON.stringify(text) + " shows", 8000);
+const inPhone = (page) =>
+  page.evaluate(() => {
+    const r = document.querySelector(".tip").getBoundingClientRect();
+    const p = document.getElementById("phone").getBoundingClientRect();
+    return r.top >= p.top && r.bottom <= p.bottom && r.left >= p.left && r.right <= p.right;
+  });
 const none = async (page, backend, ms = 2500) => {
   await wait(page, backend, ms);
   assert.deepEqual(await tipsOf(page), [], "no tag");
@@ -118,6 +130,7 @@ module.exports = [
       await advance(page, backend, 600);
       await until(async () => (await tipsOf(page)).includes(FIND_STOP), "the Find tag shows: " + JSON.stringify(await tipsOf(page)));
       assert.equal((await tipsOf(page)).length, 1, "one at a time");
+      assert.equal(await page.evaluate(() => !!document.querySelector("#allDays .tip")), true, "drawn inside the sheet's dialog, where a screen reader reaches it");
       const under = await page.evaluate(() => document.querySelector(".tip").getBoundingClientRect().top >= document.getElementById("allDaysFind").getBoundingClientRect().bottom);
       assert.equal(under, true, "under the Find field");
       await page.fill("#allDaysFind", "s");
@@ -177,12 +190,49 @@ module.exports = [
       await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length >= 6), "the receipt draws");
       await advance(page, backend, 2000);
       await page.evaluate(() => document.getElementById("rcFind").scrollIntoView({ block: "center" }));
-      await until(async () => (await tipsOf(page)).includes(FIND_ITEM), "the tag shows: " + JSON.stringify(await tipsOf(page)));
+      await soon(page, backend, FIND_ITEM);
       const above = await page.evaluate(() => document.querySelector(".tip").getBoundingClientRect().bottom <= document.getElementById("rcQuery").getBoundingClientRect().top);
       assert.equal(above, true, "above the Find line");
+      assert.equal(await inPhone(page), true, "inside the phone");
       await page.fill("#rcQuery", "ra");
       await until(async () => (await tipsOf(page)).length === 0, "typing ends the tag");
       assert.equal((await kept(page)).findItem.done, true);
+    },
+  },
+  {
+    name: "Money: a receipt that grows to six lines with the Find line already in view brings the tag (no scroll, no tab change)",
+    async run({ page }) {
+      const backend = await open(page, { seed: { ...SEED, expenses: SEED.expenses.slice(0, 3) }, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length > 0), "the receipt draws");
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#rc .rc-row").length < 6), true, "fewer than six lines");
+      await page.evaluate(() => document.getElementById("rcFind").scrollIntoView({ block: "center" }));
+      await wait(page, backend, 3000);
+      assert.deepEqual(await tipsOf(page), [], "too few lines: no tag");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tips")) === null || (await kept(page)).findItem === undefined, true, "not counted");
+      await page.evaluate(() => {
+        for (const t of ["Onigiri", "Tea", "Taxi"]) globalThis.__matTest.store.addExpense({ day: "pre", title: t, amount: 450, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+      });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length >= 6), "six lines");
+      await page.evaluate(() => document.getElementById("rcFind").scrollIntoView({ block: "center" }));
+      await soon(page, backend, FIND_ITEM);
+      assert.equal(await inPhone(page), true);
+    },
+  },
+  {
+    name: "Money: the Find line scrolled back up to the top of the screen: the tag flips under the line, inside the phone, and is counted once seen",
+    async run({ page }) {
+      const backend = await open(page, { seed: SEED, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length >= 6), "the receipt draws");
+      await page.evaluate(() => {
+        const f = document.getElementById("rcFind");
+        const v = document.getElementById("vMoney");
+        v.scrollTop += f.getBoundingClientRect().top - v.getBoundingClientRect().top - 4;
+      });
+      await soon(page, backend, FIND_ITEM);
+      const under = await page.evaluate(() => document.querySelector(".tip").getBoundingClientRect().top >= document.getElementById("rcQuery").getBoundingClientRect().bottom);
+      assert.equal(under, true, "under the line, since above it there is no room");
+      assert.equal(await inPhone(page), true, "inside the phone");
+      assert.deepEqual((await kept(page)).findItem, { n: 1, done: false });
     },
   },
   {
@@ -239,15 +289,50 @@ module.exports = [
     },
   },
   {
-    name: "keyboard: Got it is reachable by Tab and Escape ends the tag; no focus is taken",
+    name: "keyboard: Tab reaches Got it, Escape from there ends the tag; no focus is taken; Escape elsewhere does not end it",
     async run({ page }) {
       const backend = await days(page);
       await tag(page, backend, SQUARES);
       assert.equal(await page.evaluate(() => !!document.activeElement.closest(".tip")), false, "no focus taken");
-      assert.equal(await page.evaluate(() => document.querySelector(".tip button").tabIndex >= 0), true);
       await page.keyboard.press("Escape");
-      await until(async () => (await tipsOf(page)).length === 0, "Escape closes it");
+      assert.deepEqual(await tipsOf(page), [SQUARES], "Escape with the focus elsewhere leaves it");
+      assert.equal((await kept(page)).squares.done, false);
+      let reached = false;
+      for (let i = 0; i < 6 && !reached; i++) {
+        await page.keyboard.press("Shift+Tab");
+        reached = await page.evaluate(() => !!document.activeElement.closest(".tip"));
+      }
+      assert.equal(reached, true, "Shift+Tab from the start of the page reaches Got it (the last thing in the phone)");
+      await page.keyboard.press("Escape");
+      await until(async () => (await tipsOf(page)).length === 0, "Escape from the tag closes it");
       assert.equal((await kept(page)).squares.done, true);
+    },
+  },
+  {
+    name: "the Escape that closes All days closes its tag but does not end it",
+    async run({ page }) {
+      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      await page.click("#dayCount");
+      await atRest(page, "#allDays");
+      await advance(page, backend, 600);
+      await until(async () => (await tipsOf(page)).includes(FIND_STOP), "the Find tag shows");
+      await page.keyboard.press("Escape");
+      await atRest(page, "#allDays", { open: false });
+      await until(async () => (await tipsOf(page)).length === 0, "the tag goes with the sheet");
+      assert.deepEqual((await kept(page)).findStop, { n: 1, done: false });
+    },
+  },
+  {
+    name: "the squares tag does not arrive mid-scroll: it waits until the page has been still",
+    async run({ page }) {
+      const backend = await days(page);
+      await top(page);
+      for (let i = 0; i < 6; i++) {
+        await page.evaluate((y) => { document.getElementById("vDays").scrollTop = y; document.dispatchEvent(new Event("scroll")); }, i % 2);
+        await advance(page, backend, 400);
+      }
+      assert.deepEqual(await tipsOf(page), [], "scrolling every 400 ms: nothing comes");
+      await tag(page, backend, SQUARES);
     },
   },
 ];
