@@ -849,3 +849,32 @@ test("validateStop: tkLater is \"\", boarding, pickup or later; anything else is
   assert.equal(P.stopToRow({ ...STOP, tkLater: "pickup" }).tk_later, "pickup");
   assert.equal(P.summarize("edit", "stop", { ...STOP, title: "Shibuya Sky", tkLater: "" }, { ...STOP, title: "Shibuya Sky", tkLater: "boarding" }), "changed Shibuya Sky: ticket to come");
 });
+
+// ---------- #91: the Book Now tab's optional Who column ----------
+
+test("#91 todosFromRows reads Who by its header wherever it is; no Who column (or a blank one) is no one", () => {
+  // The real planner's order: Who last, after PASS CHECK before buying.
+  const head = ["#", "Item", "Book by", "Days left", "Status", "Notes", "Booking link", "PASS CHECK before buying", " WHO "];
+  const r = P.todosFromRows([head, [1, "Snow park bus", "Dec 1", 3, "", "", "", "yes", " Ajen "], [2, "Inn", "", "", "", "", "", "", ""]], 2026);
+  assert.deepEqual(r.items.map((x) => [x.id, x.who]), [["1", "Ajen"], ["2", ""]]);
+  assert.equal(r.items[0].statusCol, 4);
+  const none = P.todosFromRows([["#", "Item", "Book by", "Status"], [1, "x", "", ""]], 2026);
+  assert.equal(none.missing, null, "Who is optional");
+  assert.equal(none.items[0].who, "");
+  // Free text, cut to 40 characters like other planner text (never half an emoji).
+  const long = P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", "Ajen ".repeat(60)]], 2026).items[0].who;
+  assert.equal(long.length, 40);
+  assert.ok(long.endsWith("…"));
+  assert.equal(P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", "a".repeat(38) + "😀b"]], 2026).items[0].who, "a".repeat(38) + "…");
+  assert.equal(P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", 42]], 2026).items[0].who, "42");
+});
+
+test("#91 Todos has a who column (last, text); a formula-looking Who is neutralised on write like any text cell; todoFromRow carries it", () => {
+  assert.equal(P.TABS.Todos[P.TABS.Todos.length - 1], "who");
+  assert.equal(P.isTextColumn("Todos", "who"), true);
+  const row = P.objToRow(P.TABS.Todos, { id: "1", item: "x", who: "=HYPERLINK(\"https://x.example.test\",\"Mo\")" });
+  assert.equal(row[P.TABS.Todos.indexOf("who")], "'=HYPERLINK(\"https://x.example.test\",\"Mo\")");
+  assert.equal(P.todoFromRow({ id: "1", item: "x", who: "Ajen" }).who, "Ajen");
+  assert.equal(P.todoFromRow({ id: "1", item: "x" }).who, "", "a Sheet not migrated yet has no who");
+  assert.equal(P.todoFromRow({ id: "1", item: "x", who: null }).who, "");
+});

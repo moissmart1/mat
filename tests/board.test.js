@@ -30,6 +30,21 @@ test("before the trip: someone else on it is named; nobody on it says only the d
   assert.equal(boardFor(state({ todos: [todo({})] }), now).l2, "");
 });
 
+test("#91 before the trip: the next booking waiting on you with nobody on it ends · yours; on it, someone else's, or no Who: as before", () => {
+  const now = at("2026-11-17T12:00:00+09:00");
+  const people = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
+  const l2 = (o, me = "Ajen") => boardFor(state({ me, people, todos: [todo(o)] }), now).l2;
+  assert.equal(l2({ bookBy: "2026-11-28", who: "Ajen" }), "By Sat Nov 28 · yours");
+  assert.equal(l2({ bookBy: "2026-11-28", who: "everyone" }), "By Sat Nov 28 · yours");
+  assert.equal(l2({ bookBy: "2026-11-14", who: "ajen" }), "Was due Sat Nov 14 · 2 days late · yours");
+  assert.equal(l2({ who: "Ajen" }), "Yours", "no date: the word alone");
+  assert.equal(l2({ bookBy: "2026-11-28", who: "Mo" }), "By Sat Nov 28");
+  assert.equal(l2({ bookBy: "2026-11-28", who: "Ajen", claimedBy: "Ajen" }), "By Sat Nov 28 · You’re on it");
+  assert.equal(l2({ bookBy: "2026-11-28", who: "Ajen", claimedBy: "Trenton" }), "By Sat Nov 28 · Trenton is on it");
+  assert.equal(l2({ bookBy: "2026-11-28" }), "By Sat Nov 28");
+  assert.equal(boardFor(state({ me: "Ajen", todos: [todo({ bookBy: "2026-11-28", who: "Ajen" })] }), now).l2, "By Sat Nov 28", "no people loaded: nobody matched");
+});
+
 test("before the trip: a late booking says how late, counted on the Toronto calendar like the list", () => {
   const now = at("2026-11-17T12:00:00+09:00"); // Nov 16 in Toronto
   assert.equal(boardFor(state({ todos: [todo({ bookBy: "2026-11-14" })] }), now).l2, "Was due Sat Nov 14 · 2 days late");

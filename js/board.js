@@ -6,6 +6,7 @@
 //
 // boardFor(state, nowMs, here) -> null, or one of
 //   { kind: "before", small: "出発まで", big: "23", unit: "日", l1: "Book next: <item>", l2: "By Fri Nov 20 · You’re on it" }
+//   (nobody on it and the planner says it waits on you, #91: "By Sat Nov 28 · yours")
 //   { kind: "trip",   small: "次 Next",  big: "14:20", unit: "", l1: "<next stop's title>", l2: "Leave by 13:50 · in 38 min" }
 // - before the trip: the days to go (the trip's zone) and the next booking
 //   still open on the Before list (earliest book-by date; the same order and
@@ -25,7 +26,7 @@
 // On a day in its own zone (plan.js tripNow) the small label is "次 Next · 現地".
 
 import { tripNow, daysToGo, stopsFor, nextStopId, nextLine, hereLine } from "./plan.js";
-import { homeToday, dueLine, openTodos } from "./todos.js";
+import { homeToday, dueLine, openTodos, isMine } from "./todos.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 
@@ -38,11 +39,13 @@ export function tidyLine(line) {
 
 const onIt = (t, me) => (!str(t.claimedBy) ? "" : t.claimedBy === me ? "You’re on it" : t.claimedBy + " is on it");
 
-// "By Fri Nov 20 · You’re on it"; late: "Was due Fri Nov 20 · 2 days late · …".
-function bookLine(t, me, today) {
+// "By Fri Nov 20 · You’re on it"; late: "Was due Fri Nov 20 · 2 days late · …";
+// nobody on it and it waits on you (#91): "By Sat Nov 28 · yours" ("Yours" alone with no date).
+function bookLine(t, me, today, people) {
   const d = dueLine(t.bookBy, today);
   const due = !d ? "" : d.state === "late" ? "Was due " + d.date + " · " + d.tail : "By " + d.date;
-  return [due, onIt(t, me)].filter(Boolean).join(" · ");
+  const yours = !str(t.claimedBy) && isMine(t, me, people) ? (due ? "yours" : "Yours") : "";
+  return [due, onIt(t, me), yours].filter(Boolean).join(" · ");
 }
 
 export function boardFor(s, nowMs, here = null) {
@@ -56,7 +59,7 @@ export function boardFor(s, nowMs, here = null) {
     const todos = (Array.isArray(s.todos) ? s.todos : []).filter((t) => t && typeof t.id === "string" && t.id && typeof t.item === "string");
     const next = openTodos(todos)[0];
     if (!next) return null;
-    return { kind: "before", small: "出発まで", big: String(toGo), unit: "日", l1: "Book next: " + next.item.trim(), l2: bookLine(next, s.me, homeToday(nowMs)) };
+    return { kind: "before", small: "出発まで", big: String(toGo), unit: "日", l1: "Book next: " + next.item.trim(), l2: bookLine(next, s.me, homeToday(nowMs), s.people) };
   }
   const days = Array.isArray(s.days) ? s.days : [];
   if (!days.some((d) => d && d.date === now.date)) return null;

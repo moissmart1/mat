@@ -311,7 +311,7 @@ function mcpGetTrip_(args, who) {
 // "Before we go" (Task 19): each item still open, and how many are done.
 function mcpTodos_(todos) {
   var open = todos.filter(function (x) { return !x.done; }).map(function (x) {
-    return { id: x.id, item: x.item, book_by: x.bookBy, claimed_by: x.claimedBy };
+    return { id: x.id, item: x.item, book_by: x.bookBy, claimed_by: x.claimedBy, who: x.who };
   });
   return { open: open, done: todos.length - open.length };
 }

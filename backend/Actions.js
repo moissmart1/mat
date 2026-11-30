@@ -1426,9 +1426,13 @@ function pullTodos_(read, by, readAt) {
   var inPlanner = {};
   var jobs = [];
   var problems = read.problems.slice();
+  // Who (#91) only where the Todos tab has the column: a Sheet not migrated
+  // yet syncs as before (and is never sent a change it can't hold).
+  var withWho = hasColumn_("Todos", "who");
   read.items.forEach(function (it) {
     inPlanner[it.id] = true;
     var cols = { item: it.item, book_by: it.bookBy, status: it.status, note: it.note, link: it.link };
+    if (withWho) cols.who = it.who;
     var r = byId[it.id];
     if (!r) {
       cols.id = it.id;

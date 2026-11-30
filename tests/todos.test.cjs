@@ -60,9 +60,9 @@ test("todosFromRows finds the header below a title row and skips the blank item,
   assert.equal(r.missing, null);
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.items, [
-    { id: "1", item: "Rail pass reservation", bookBy: "2026-11-25", status: "Not booked", note: "Seats for three", link: "https://rail.example.test/book", row: 4, statusCol: 4 },
-    { id: "2", item: "Tea ceremony class", bookBy: "2026-12-01", status: "Pending", note: "", link: "", row: 5, statusCol: 4 },
-    { id: "3", item: "Snow park day trip", bookBy: "2026-12-05", status: "Booked", note: "", link: "", row: 6, statusCol: 4 },
+    { id: "1", item: "Rail pass reservation", bookBy: "2026-11-25", status: "Not booked", note: "Seats for three", link: "https://rail.example.test/book", row: 4, statusCol: 4, who: "Mo" },
+    { id: "2", item: "Tea ceremony class", bookBy: "2026-12-01", status: "Pending", note: "", link: "", row: 5, statusCol: 4, who: "" },
+    { id: "3", item: "Snow park day trip", bookBy: "2026-12-05", status: "Booked", note: "", link: "", row: 6, statusCol: 4, who: "" },
   ]);
 });
 
@@ -75,7 +75,7 @@ test("todosFromRows: # as 17 or 17.0 text; a # that is not whole skips the row; 
 
 test("todosFromRows: header cells match trimmed and in any case; Notes and Booking link are optional; no header or no tab is missing", () => {
   const r = P.todosFromRows([[" # ", "ITEM", "book BY", " status"], [4, " Visa forms ", "", ""]], 2026);
-  assert.deepEqual(r.items, [{ id: "4", item: "Visa forms", bookBy: "", status: "", note: "", link: "", row: 2, statusCol: 3 }]);
+  assert.deepEqual(r.items, [{ id: "4", item: "Visa forms", bookBy: "", status: "", note: "", link: "", row: 2, statusCol: 3, who: "" }]);
   assert.equal(P.todosFromRows([["#", "Item", "Book by"], [1, "x", ""]], 2026).missing, "The planner’s Book Now tab has no row with the columns #, Item, Book by and Status.");
   assert.equal(P.todosFromRows([], 2026).missing, "The planner has no Book Now tab to read.");
   assert.equal(P.todosFromRows(null, 2026).missing, "The planner has no Book Now tab to read.");
@@ -166,15 +166,15 @@ test("a first pull adds every item, writes no History, bumps rev and answers the
   assert.ok(r.rev > rev0);
   assert.deepEqual(r.data, {
     todos: [
-      { id: "1", item: "Rail pass reservation", bookBy: "2026-11-25", status: "Not booked", note: "Seats for three", link: "https://rail.example.test/book", claimedBy: "", tickedBy: "", tickedAt: "", done: false, plannerComputes: false },
-      { id: "2", item: "Tea ceremony class", bookBy: "2026-12-01", status: "Pending", note: "", link: "", claimedBy: "", tickedBy: "", tickedAt: "", done: false, plannerComputes: false },
-      { id: "3", item: "Snow park day trip", bookBy: "2026-12-05", status: "Booked", note: "", link: "", claimedBy: "", tickedBy: "", tickedAt: "", done: true, plannerComputes: false },
+      { id: "1", item: "Rail pass reservation", bookBy: "2026-11-25", status: "Not booked", note: "Seats for three", link: "https://rail.example.test/book", claimedBy: "", tickedBy: "", tickedAt: "", done: false, plannerComputes: false, who: "Mo" },
+      { id: "2", item: "Tea ceremony class", bookBy: "2026-12-01", status: "Pending", note: "", link: "", claimedBy: "", tickedBy: "", tickedAt: "", done: false, plannerComputes: false, who: "" },
+      { id: "3", item: "Snow park day trip", bookBy: "2026-12-05", status: "Booked", note: "", link: "", claimedBy: "", tickedBy: "", tickedAt: "", done: true, plannerComputes: false, who: "" },
     ],
     pulledAt: "2026-11-20T15:00:00.000Z",
     more: false,
     problems: [],
   });
-  assert.deepEqual(stored(call, "1"), { id: "1", item: "Rail pass reservation", book_by: "2026-11-25", status: "Not booked", note: "Seats for three", link: "https://rail.example.test/book", claimed_by: "", ticked_by: "", ticked_at: "", ticked_item: "", planner_written: "", planner_was: "", gone: "" });
+  assert.deepEqual(stored(call, "1"), { id: "1", item: "Rail pass reservation", book_by: "2026-11-25", status: "Not booked", note: "Seats for three", link: "https://rail.example.test/book", claimed_by: "", ticked_by: "", ticked_at: "", ticked_item: "", planner_written: "", planner_was: "", gone: "", who: "Mo" });
   assert.equal(logRows(call).length, logs, "a pull writes no History");
   assert.deepEqual(writes(call), [], "a pull with nothing ticked writes nothing to the planner");
   const load = (await call("load")).data;
@@ -279,7 +279,7 @@ test("a tick with the planner writable: saved first, one History entry, then exa
   const r = await call("tickTodo", { id: "1" });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.data.planner, "written");
-  assert.deepEqual(r.data.todo, { id: "1", item: "Rail pass reservation", bookBy: "2026-11-25", status: "Booked", note: "Seats for three", link: "https://rail.example.test/book", claimedBy: "", tickedBy: "Mo", tickedAt: "2026-11-20T15:00:00.000Z", done: true, plannerComputes: false });
+  assert.deepEqual(r.data.todo, { id: "1", item: "Rail pass reservation", bookBy: "2026-11-25", status: "Booked", note: "Seats for three", link: "https://rail.example.test/book", claimedBy: "", tickedBy: "Mo", tickedAt: "2026-11-20T15:00:00.000Z", done: true, plannerComputes: false, who: "Mo" });
   assert.ok(r.rev > rev0);
   assert.deepEqual(writes(call), [{ kind: "cell", tab: "Book Now", cell: "E4", value: "Booked" }, tickLog()]);
   assert.deepEqual([stored(call, "1").planner_written, stored(call, "1").status], ["yes", "Booked"]);
@@ -579,7 +579,7 @@ test("load: todos not gone, camel-cased, with done; todosPulledAt empty before a
   const reads = call.fake.planner.reads;
   const d = (await call("load")).data;
   assert.equal(call.fake.planner.reads, reads);
-  assert.deepEqual(Object.keys(d.todos[0]), ["id", "item", "bookBy", "status", "note", "link", "claimedBy", "tickedBy", "tickedAt", "done", "plannerComputes"]);
+  assert.deepEqual(Object.keys(d.todos[0]), ["id", "item", "bookBy", "status", "note", "link", "claimedBy", "tickedBy", "tickedAt", "done", "plannerComputes", "who"]);
   assert.equal(/planner_?[wW]ritten|gone/.test(JSON.stringify(d.todos)), false);
 });
 
@@ -596,7 +596,7 @@ test("migrate adds the Todos tab once", async () => {
   assert.deepEqual(m.data.added, P.TABS.Todos.map((c) => "Todos." + c));
   assert.deepEqual((await call.fake({ key: KEY, action: "migrate", args: {} })).data.added, []);
   assert.equal((await call("syncTodos")).ok, true);
-  assert.deepEqual(P.TABS.Todos, ["id", "item", "book_by", "status", "note", "link", "claimed_by", "ticked_by", "ticked_at", "ticked_item", "planner_written", "planner_was", "gone"]);
+  assert.deepEqual(P.TABS.Todos, ["id", "item", "book_by", "status", "note", "link", "claimed_by", "ticked_by", "ticked_at", "ticked_item", "planner_written", "planner_was", "gone", "who"]);
   for (const col of P.TABS.Todos) assert.equal(P.isTextColumn("Todos", col), true, col);
 });
 
@@ -607,7 +607,7 @@ test("get_trip lists the open todos (id, item, book_by, claimed_by) and counts t
   await call("tickTodo", { id: "1" });
   const r = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_trip", arguments: {} } }, { t: "claude-token" });
   const trip = JSON.parse(r.result.content[0].text);
-  assert.deepEqual(trip.todos, { open: [{ id: "2", item: "Tea ceremony class", book_by: "2026-12-01", claimed_by: "Ajen" }], done: 2 });
+  assert.deepEqual(trip.todos, { open: [{ id: "2", item: "Tea ceremony class", book_by: "2026-12-01", claimed_by: "Ajen", who: "" }], done: 2 });
 });
 
 // ---------- fix round 1 (R49): the reviewer's probes P1 to P11, and the new rules ----------
@@ -2538,4 +2538,53 @@ test("review M3 (ticksafe): when keeping a Booked left behind fails, an older on
   call.fake.world.keepTodoLeft_("1", "Rail pass reservation", "Not booked");
   call.fake.world.setProp_ = realSet;
   assert.equal(leftKept(call), false);
+});
+
+// ---------- #91: the planner's Who column, pulled like a note ----------
+
+test("#91 a pull writes Who; a changed Who updates the row on the next pull; get_trip lists it", async () => {
+  const call = linked();
+  await call("syncTodos");
+  assert.deepEqual([stored(call, "1").who, stored(call, "2").who], ["Mo", ""]);
+  call.fake.planner.tabs["Book Now"] = bookNow({ ...B1, Who: "Ajen and Mo" }, { ...B2, Who: "Everyone" }, B3);
+  const r = await forced(call);
+  assert.deepEqual(r.data.todos.map((t) => [t.id, t.who]), [["1", "Ajen and Mo"], ["2", "Everyone"], ["3", ""]]);
+  assert.deepEqual((await call("load")).data.todos.map((t) => t.who), ["Ajen and Mo", "Everyone", ""]);
+  const trip = JSON.parse(call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_trip", arguments: {} } }, { t: "claude-token" }).result.content[0].text);
+  assert.deepEqual(trip.todos.open.map((t) => [t.id, t.who]), [["1", "Ajen and Mo"], ["2", "Everyone"]]);
+  // Unchanged: nothing written again.
+  const n = call.fake.requests.length;
+  const rev = (await call("rev")).rev;
+  await forced(call);
+  assert.equal((await call("rev")).rev, rev, "an unchanged Who writes nothing");
+  assert.ok(call.fake.requests.length > n);
+  // Taken out of the planner (the column blanked, or gone): the row is cleared.
+  call.fake.planner.tabs["Book Now"] = [["#", "Item", "Book by", "Status"], [1, B1.Item, B1["Book by"], B1.Status], [2, B2.Item, B2["Book by"], B2.Status]];
+  await forced(call);
+  assert.deepEqual([stored(call, "1").who, stored(call, "2").who], ["", ""]);
+});
+
+test("#91 a Who that looks like a formula is kept as text: stored neutralised, read back as written", async () => {
+  const f = "=HYPERLINK(\"https://x.example.test\",\"Mo\")";
+  const call = linked({ book: bookNow({ ...B1, Who: f }) });
+  const r = await call("syncTodos");
+  assert.equal(r.data.todos[0].who, f.slice(0, 39) + "…", "cut to 40 like other planner text");
+  assert.equal(stored(call, "1").who, "'" + r.data.todos[0].who);
+  assert.equal((await call("load")).data.todos[0].who, r.data.todos[0].who);
+});
+
+test("#91 a Sheet without the Todos who column pulls with no error and no who, rewrites nothing each pull; migrate adds it and the next pull fills it", async () => {
+  const call = linked({ over: { missingColumns: ["Todos.who"] } });
+  const r = await call("syncTodos");
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.data.todos.map((t) => t.who), ["", "", ""]);
+  assert.equal("who" in stored(call, "1"), false, "nothing written to a column the Sheet lacks");
+  const rev = (await call("rev")).rev;
+  await forced(call);
+  assert.equal((await call("rev")).rev, rev, "a Who the Sheet can't hold is no change to write on every pull");
+  const m = await call.fake({ key: KEY, action: "migrate", args: {} });
+  assert.deepEqual(m.data.added, ["Todos.who"]);
+  const after = await forced(call);
+  assert.deepEqual(after.data.todos.map((t) => t.who), ["Mo", "", ""]);
+  assert.equal(stored(call, "1").who, "Mo");
 });
