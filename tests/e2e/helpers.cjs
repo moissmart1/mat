@@ -85,10 +85,13 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 //   real phone (green when every picture is kept) instead of "Setting up",
 //   since the runner blocks the service worker. false: the real answer (no
 //   worker: Setting up), for the cases that test those states.
+// - tips: false (the default) keeps the paper tags (#97, js/views/tips.js) from coming up
+//   (MAT_TEST_NOTIPS, read by js/app.js only beside the fake backend), so no other case meets them;
+//   tips.e2e.cjs passes tips: true.
 // - pop: false (the default) keeps the stamp that comes up on open (stamp zero, each day's stamp)
 //   from coming up (MAT_TEST_NOPOP, read by js/app.js only beside the fake backend);
 //   true turns it on, for the cases that are about it.
-async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true, pop = false } = {}) {
+async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true, pop = false, tips = false } = {}) {
   const be = backend || makeBackend(seed, { now: nowMs });
   if (own) {
     key = ownKey(be, own);
@@ -99,6 +102,7 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1",
   // The stamp that comes up on open (js/app.js popBusy, only beside the fake backend) is off by default,
   // so no other case meets it; stamppop.e2e.cjs passes pop: true.
   if (!pop) await page.addInitScript(() => (globalThis.MAT_TEST_NOPOP = true));
+  if (!tips) await page.addInitScript(() => (globalThis.MAT_TEST_NOTIPS = true));
   await page.exposeFunction("__matBridge", async (body) => {
     try {
       return { env: await be.handle(body) };

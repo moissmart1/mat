@@ -366,13 +366,13 @@ module.exports = [
     },
   },
   {
-    name: "never over something else: the how-this-works lines unseen, then You open at a return; it comes at the next open",
+    name: "never over something else: You open at a return; it comes at the next open (the how-this-works sheet no longer opens by itself, #97)",
     async run({ page }) {
       const be = backendWith();
       await phone(page, be, { how: null });
-      await until(() => visible(page, "#howOk"), "the how-this-works lines show");
-      await quiet(page);
-      await page.click("#howOk");
+      await up(page);
+      await page.click("#spopLater");
+      await shut(page);
       await quiet(page);
       // You open: a return after 31 minutes brings nothing.
       await page.click("#youBtn");

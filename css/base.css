@@ -233,3 +233,13 @@ i{font-style:normal}
   .net{right:var(--rail)}
   .ubar{right:calc(var(--rail) + var(--gr));bottom:16px}
 }
+
+/* The paper tags that teach what nobody would find alone (#97, look B): paper, a notch at the thing, headed ご案内 as a station notice is. Nothing is dimmed. Above the sheets (24) and the undo bar (30), below the veil (40) and the gate (50). */
+.tip{position:absolute;z-index:36;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:9px 8px 9px 13px;border-radius:3px;background:var(--grain), var(--paper);color:var(--print);box-shadow:var(--paper-edge), 0 10px 20px -8px #000;transform:rotate(-.6deg);animation:tip-in .22s ease-out}
+.tip::before{content:"";position:absolute;left:var(--px,50%);width:14px;height:14px;background:var(--paper);transform:translateX(-50%) rotate(45deg)}
+.tip.is-up::before{top:-6px}
+.tip.is-down::before{bottom:-6px}
+.tip p{margin:0;font-size:14.5px;font-weight:700;line-height:1.3}
+.tip p b{display:block;font-size:11.5px;font-weight:900;letter-spacing:.12em;color:var(--shu);margin-bottom:2px}
+.tip button{align-self:stretch;min-width:58px;min-height:44px;border:0;border-left:1.5px dashed rgba(21,18,15,.5);background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:900;padding:0 4px 0 12px}
+@keyframes tip-in{from{opacity:0;transform:translateY(-4px) rotate(-.6deg)}to{opacity:1;transform:rotate(-.6deg)}}

@@ -28,6 +28,7 @@ import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
+import { mountTips } from "./views/tips.js";
 import { tabName } from "./todos.js";
 import { rollingCount } from "./fx.js";
 import { createUpdater, otherVersionIn } from "./update.js";
@@ -529,13 +530,7 @@ function start() {
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
     const s = store.state;
-    let how = null;
-    try {
-      how = storage.getItem("mat.how");
-    } catch {
-      how = null;
-    }
-    if (s.status !== "ready" || !s.me || how !== "1" || clock.demoDay()) return true;
+    if (s.status !== "ready" || !s.me || clock.demoDay()) return true;
     // Never over the tickets: the Tickets tab (the pass case) is showing, or the person's next ticket is within 3 hours.
     if (tabs.tab() === "tickets" || nextTicketSoon(s)) return true;
     const open = [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
@@ -672,6 +667,7 @@ function start() {
       you.close(false);
       history.open();
     },
+    onTips: () => tips.reset(),
     // Trip check (the owner's phone only): the sheet over Days, You closing first.
     checkCount: () => tripCheck.count(),
     // This phone: the row in You says whether it works with no signal; a tap opens the sheet "This phone".
@@ -1027,6 +1023,8 @@ function start() {
     onAllDays: () => {
       closeForDays();
       allDays.open();
+      // The Find field is on screen once the sheet has risen.
+      setTimeout(() => tip("findStop", document.getElementById("allDaysFind"), "below", document.getElementById("allDays")), 450);
     },
     onStampBook: () => {
       closeForDays();
@@ -1105,6 +1103,79 @@ function start() {
         forgetting.then(after, after);
       } else takePasted(key);
     },
+  });
+  // The paper tags (#97, js/views/tips.js): each beside its thing, the first time that thing comes up.
+  // Tests that are not about them switch them off (MAT_TEST_NOTIPS, beside the fake backend only).
+  const tipsOff = typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOTIPS === true;
+  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck].some((x) => x !== skip && x.isOpen());
+  const tips = mountTips(phone, { storage: raw, busy: (id) => sheetOpen(id === "findStop" ? allDays : null) });
+  const tip = (id, anchor, side, host) => tipsOff || tips.offer(id, anchor, { side, host });
+  // A tag never arrives mid-scroll or mid-touch: it waits for the page to have been still a moment.
+  let lastMove = 0;
+  const moved = () => (lastMove = Date.now());
+  document.addEventListener("scroll", moved, true);
+  document.addEventListener("pointerdown", moved, true);
+  const still = (ms) => Date.now() - lastMove >= ms;
+  let squaresTimer = 0;
+  const squaresSoon = () => {
+    if (squaresTimer) return;
+    squaresTimer = setTimeout(() => {
+      squaresTimer = 0;
+      if (!still(1000)) return squaresSoon();
+      const pager = document.getElementById("pager");
+      if (pager && pager.querySelectorAll(".sq").length >= 2) tip("squares", pager, "below");
+    }, 1500);
+  };
+  // The receipt's Find tag: Money shown, six lines or more, the Find line whole inside the phone. Looked at on a tab change,
+  // a store change and when the line comes into view, so a line already in view, two panes or a receipt that has just grown count.
+  let findItemTimer = 0;
+  const findItemSoon = () => {
+    if (findItemTimer) return;
+    findItemTimer = setTimeout(() => {
+      findItemTimer = 0;
+      if (!still(600)) return findItemSoon();
+      const q = document.getElementById("rcQuery");
+      if (!q || document.querySelectorAll("#rc .rc-row").length < 6) return;
+      const r = q.getBoundingClientRect();
+      const p = phone.getBoundingClientRect();
+      if (r.width > 0 && r.top >= p.top && r.bottom <= p.bottom) tip("findItem", q, "above");
+    }, 600);
+  };
+  // Days opens on the next stop, with the squares scrolled away: the tag waits until they are in view.
+  if (typeof IntersectionObserver === "function") {
+    new IntersectionObserver((seen) => {
+      if (seen.some((e) => e.isIntersecting)) squaresSoon();
+    }, { threshold: 1 }).observe(document.getElementById("pager"));
+  }
+  const noSignalNow = () => {
+    const m = ready.model();
+    if (store.state.online === false && m && m.kind === "ready-off" && ready.decided()) tip("nosignal", document.getElementById("net"), "below");
+  };
+  const findLineSeen = typeof IntersectionObserver === "function" ? new IntersectionObserver((seen) => {
+    if (seen.some((e) => e.isIntersecting)) findItemSoon();
+  }, { threshold: 1 }) : null;
+  let findLine = null;
+  store.subscribe(() => {
+    squaresSoon();
+    findItemSoon();
+    noSignalNow();
+    const f = document.getElementById("rcFind");
+    if (f && f !== findLine && findLineSeen) {
+      findLine = f;
+      findLineSeen.observe(f);
+    }
+  });
+  ready.subscribe(noSignalNow);
+  tabs.onShown(() => {
+    squaresSoon();
+    findItemSoon();
+  });
+  phone.addEventListener("click", (ev) => {
+    if (ev.target.closest("#pager .sq, #dayCount")) tips.used("squares");
+  });
+  phone.addEventListener("input", (ev) => {
+    if (ev.target.id === "allDaysFind") tips.used("findStop");
+    else if (ev.target.id === "rcQuery") tips.used("findItem");
   });
   function takePasted(key) {
     keyHere = key;

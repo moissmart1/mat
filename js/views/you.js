@@ -111,6 +111,7 @@ const MARKUP = `
   <div class="set-days" id="setDemoDays" hidden></div>
   <button type="button" class="set-r" id="setHow" aria-expanded="false" aria-controls="setHowLines"><span>How this works</span><b id="setHowV">Show</b></button>
   <div class="how" id="setHowLines" hidden></div>
+  <button type="button" class="set-r" id="setTips"><span>Show the tips again<small>The small paper tags that point things out</small></span><b id="setTipsV">Show</b></button>
   <button type="button" class="set-r" id="setInstall" aria-expanded="false"><span>Add to Home Screen<small>Opens like an app, full screen</small><span class="set-steps" id="setInstallHow" hidden><span>1. Tap Share, then Add to Home Screen.</span><span>2. If it asks for your trip link, paste: it’s already copied.</span></span></span><b>Set up</b></button>
   <button type="button" class="set-r" id="setInvite"><span>Invite link<small>For the other two. Keep it between&nbsp;you.</small></span><b id="setInviteV" aria-live="polite" data-w="Not copied">Copy</b></button>
   <button type="button" class="set-r" id="setClaude"><span>Claude link<small>Lets your Claude add stops and expenses. Keep it to yourself.</small></span><b id="setClaudeV" aria-live="polite" data-w="Not copied">Copy</b></button>
@@ -180,7 +181,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {} } = {}) {
+export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -219,6 +220,8 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   const how = $("setHow");
   const howV = $("setHowV");
   const howLines = $("setHowLines");
+  const tipsRow = $("setTips");
+  const tipsV = $("setTipsV");
   const demoRow = $("setDemo");
   const demoV = $("setDemoV");
   const demoDays = $("setDemoDays");
@@ -668,6 +671,10 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     tell(ok ? HEARD_FETCHED : HEARD_NO_SIGNAL);
   });
   how.addEventListener("click", () => setHow(howLines.hidden));
+  tipsRow.addEventListener("click", () => {
+    onTips();
+    say(tipsV, "Done", SAID_MS, () => "Show");
+  });
   demoRow.addEventListener("click", () => setDemo(demoDays.hidden));
   demoDays.addEventListener("click", (ev) => {
     const b = ev.target.closest("button[data-date]");
