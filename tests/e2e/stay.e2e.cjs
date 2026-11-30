@@ -317,7 +317,7 @@ module.exports = [
       const rows = await dayRows(page);
       assert.equal(rows.length, 11);
       for (const s of ["D 03", "Sat Dec 12", "Tokyo", "today"]) assert.ok(rows[2].includes(s), "the third row reads " + s + ": " + rows[2]);
-      for (const s of ["Temples, then the view", "used"]) assert.ok(rows[1].includes(s), "the second row reads " + s + ": " + rows[1]);
+      for (const s of ["Senso-ji", "10:00", "Fri Dec 11", "used"]) assert.ok(rows[1].includes(s), "the second row reads " + s + ": " + rows[1]);
       assert.equal(/today|used/.test(rows[5]), false, "an ahead day is neither: " + rows[5]);
       assert.equal(rows.some((r) => r.includes("undefined")), false);
       assert.equal(await page.evaluate(() => document.querySelector("#allDays .ad-row").tagName), "BUTTON");

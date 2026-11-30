@@ -5,8 +5,10 @@ var TABS = {
   Trip: ["key", "value"],
   People: ["name", "initials", "order", "etransfer", "simplify", "email", "photo"],
   // tz: a day in its own time zone (blank: the trip's); kind: "eve" for the
-  // evening before the first day. Both typed in the Sheet only: no action writes them.
-  Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind"],
+  // evening before the first day; main (issue 102): the day's main thing, the
+  // big line of its row in All days (blank: the app picks). All three typed in
+  // the Sheet only: no action writes them.
+  Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
   Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
   Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room", "address_en", "phone"],
@@ -669,6 +671,8 @@ function dayFromRow(o) {
     lng: coordsOf_(o).lng,
     tz: dayZone_(o.tz),
     kind: cellText_(o.kind).trim().toLowerCase() === "eve" ? "eve" : "",
+    // "" on an older Sheet without the column (until migrate).
+    main: cellText_(o.main),
   };
 }
 

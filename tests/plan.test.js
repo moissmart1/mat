@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine } from "../js/plan.js";
+import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain } from "../js/plan.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { start: "2026-12-10", end: "2026-12-20", tz: TZ };
@@ -460,4 +460,50 @@ test("openDayIndex and daysToGo take the Days clock's date when given", () => {
   assert.equal(daysToGo(T12, eve, "2026-12-08"), 1);
   assert.equal(daysToGo({ start: "2026-12-12", tz: TZ }, eve, "2026-12-08"), 4);
   assert.equal(daysToGo(T12, eve, undefined), 0, "undefined: the trip zone's date");
+});
+
+// ---------- #102: the day's main thing, for All days ----------
+const ms = (id, time, title, more = {}) => ({ id, date: "2026-12-14", time, title, deleted: false, ...more });
+const pic = (stop, more = {}) => ({ id: "tkt" + stop, stop, who: "", page: 1, role: "", gone: "", ...more });
+
+test("mainStop: a ticketed or fixed stop beats an earlier plain one; travel, meals and check-in are left out", () => {
+  const plain = ms("a", "09:00", "Morning walk");
+  const ticketed = ms("b", "14:00", "Shibuya Sky");
+  assert.equal(mainStop([plain, ticketed], [pic("b")]).id, "b", "a ticket picture");
+  assert.equal(mainStop([plain, ms("c", "15:00", "Tea house", { tkRef: "ZX81", booked: true })], []).id, "c", "a booking (its facts)");
+  assert.equal(mainStop([plain, ms("d", "16:00", "Museum", { fixed: true })], []).id, "d", "fixed");
+  assert.equal(mainStop([plain, ticketed], [pic("b", { gone: "yes" })]).id, "a", "a picture taken off is no ticket");
+  // A fixed train is travel: left out, so the plain stop is picked.
+  assert.equal(mainStop([ms("t", "08:10", "Train north", { fixed: true }), ms("w", "11:00", "Lantern workshop")], []).id, "w");
+  for (const t of ["Snow park bus", "Flight ZZ 8 home", "Fly to Osaka", "Airport shuttle", "TAXI to hotel", "Ferry", "Hotel check-in", "Checkout", "Check out", "Ramen at Ichiran", "Coffee", "Breakfast", "Kyoto station", "Drive north", "Transfer"]) {
+    assert.equal(mainStop([ms("x", "09:00", t, { fixed: true })], []), null, t);
+  }
+  // Whole words only: "Busan market" and "Trainspotting" are not travel.
+  assert.equal(mainStop([ms("x", "09:00", "Busan market")], []).id, "x");
+  assert.equal(mainStop([ms("x", "09:00", "Trainspotting bar")], []).id, "x");
+  // Deleted or untitled stops are never picked.
+  assert.equal(mainStop([ms("x", "09:00", "Gone", { deleted: true }), ms("y", "10:00", "  ")], []), null);
+});
+
+test("mainStop: else the earliest with a time, else the first; only meals: no pick", () => {
+  assert.equal(mainStop([ms("l", "12:00", "Later thing"), ms("e", "09:30", "Early thing"), ms("u", "", "Untimed")], []).id, "e");
+  assert.equal(mainStop([ms("u1", "", "Buy gloves"), ms("u2", "", "Look around")], []).id, "u1", "untimed only: the first");
+  assert.equal(mainStop([ms("b", "08:00", "Breakfast"), ms("l", "12:30", "Lunch in Harajuku"), ms("d", "19:00", "Dinner")], []), null);
+  assert.equal(mainStop([], []), null);
+  assert.equal(mainStop(undefined, undefined), null);
+  // The earliest ticketed one, not the first in the Sheet.
+  assert.equal(mainStop([ms("p", "15:00", "Late show", { fixed: true }), ms("q", "10:00", "Early show", { fixed: true })], []).id, "q");
+});
+
+test("dayMain: Mo's line, then the picked stop with its time, then the title, then nothing", () => {
+  const day = { date: "2026-12-14", city: "Niseko", title: "A slow day in the village", main: "" };
+  const stops = [ms("w", "10:30", "Lantern workshop"), ms("o", "09:00", "Other day", { date: "2026-12-15", fixed: true })];
+  assert.deepEqual(dayMain({ ...day, main: "  Lanterns and snow " }, stops, []), { text: "Lanterns and snow", time: "", from: "sheet" });
+  assert.deepEqual(dayMain(day, stops, []), { text: "Lantern workshop", time: "10:30", from: "stop" });
+  assert.deepEqual(dayMain(day, [ms("u", "", "Look around")], []), { text: "Look around", time: "", from: "stop" }, "an untimed pick has no time");
+  assert.deepEqual(dayMain(day, [ms("b", "08:45", "Snow park bus", { fixed: true })], []), { text: "A slow day in the village", time: "", from: "title" });
+  assert.deepEqual(dayMain({ date: "2026-12-14", city: "Niseko" }, [], []), { text: "", time: "", from: "" });
+  assert.deepEqual(dayMain(undefined, undefined, undefined), { text: "", time: "", from: "" });
+  // A day from an older backend (no main field) or a hand-typed number reads as not written.
+  assert.equal(dayMain({ ...day, main: 7 }, stops, []).from, "stop");
 });

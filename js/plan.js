@@ -6,6 +6,9 @@
 import { dateIn } from "./time.js";
 import { jpyOf } from "./money.js";
 import { metres, walkMinutes, distanceText, point } from "./geo.js";
+// A cycle (tickets.js reads tripNow from here): both sides use the other only
+// inside functions, never while the module loads.
+import { ticketMark } from "./tickets.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -422,6 +425,39 @@ export function header(day) {
     city: str(d.city),
     title: str(d.title),
   };
+}
+
+// ---------- the day's main thing (#102, All days) ----------
+
+// A stop that is getting somewhere, a meal or a check-in, by whole words in
+// its title: never the day's main thing.
+const NOT_MAIN_RE = /\b(train|flight|fly|bus|shuttle|taxi|ferry|transfer|drive|airport|station|check[- ]?in|check[- ]?out|breakfast|brunch|lunch|dinner|supper|ramen|coffee)\b/i;
+
+// The day's main stop, from that day's stops (stops; tickets: the trip's
+// ticket pictures): of the live, titled stops that are not travel, a meal or
+// a check-in, the earliest with a ticket or booking (ticketMark) or a fixed
+// time; else the earliest with a time; else the first. null: none left.
+export function mainStop(stops, tickets) {
+  const left = list(stops).filter((s) => s && !s.deleted && str(s.title) && !NOT_MAIN_RE.test(s.title));
+  const timed = left.filter((s) => minutesOf(s.time) !== null).sort((a, b) => minutesOf(a.time) - minutesOf(b.time));
+  const ordered = timed.concat(left.filter((s) => minutesOf(s.time) === null));
+  const all = () => true;
+  return ordered.find((s) => s.fixed === true || ticketMark(s, tickets, all)) || timed[0] || ordered[0] || null;
+}
+
+// What All days leads a day's row with: { text, time, from }. from "sheet":
+// Mo's own line (Days.main); "stop": the main stop of the day (time its HH:MM,
+// or ""); "title": the day's title; "": nothing, text "".
+export function dayMain(day, stops, tickets) {
+  const d = day || {};
+  const own = str(d.main);
+  if (own) return { text: own, time: "", from: "sheet" };
+  const date = typeof d.date === "string" ? d.date : "";
+  const pick = date ? mainStop(list(stops).filter((s) => s && s.date === date), tickets) : null;
+  if (pick) return { text: str(pick.title), time: minutesOf(pick.time) === null ? "" : pick.time, from: "stop" };
+  const title = str(d.title);
+  if (title) return { text: title, time: "", from: "title" };
+  return { text: "", time: "", from: "" };
 }
 
 export function dayTotalYen(expenses, date) {
