@@ -112,7 +112,15 @@ function station(jp, en, cls, wide = false) {
   const s = el("div", cls);
   const big = jp || en;
   const b = el("b", "", big);
-  b.style.fontSize = fsFor(big, wide) + "px";
+  const size = fsFor(big, wide);
+  if (wide) b.style.fontSize = size + "px";
+  else {
+    // Full-width glyphs plus the station heading’s .07em tracking.
+    const ems = Math.max(1, Array.from(big).length) * 1.07;
+    s.style.setProperty("--station-width", Math.ceil(ems * size) + "px");
+    // Leave a little room for glyph rounding at fractional pixel sizes.
+    b.style.fontSize = "clamp(14px, calc(97cqi / " + ems + "), " + size + "px)";
+  }
   s.append(b);
   if (jp && en) s.append(el("span", "", en));
   return s;
