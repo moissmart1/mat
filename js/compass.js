@@ -4,6 +4,7 @@
 // Pure: no DOM, no clock, no storage, so it is all under test.
 //
 import { point, pointFromLink, metres } from "./geo.js";
+import { stayShownFor } from "./plan.js";
 export { metres as distanceM };
 
 const RAD = Math.PI / 180;
@@ -108,4 +109,10 @@ export function wayText(m, deg, accuracy = null) {
   if (m > WALK_MAX_M) return dir + ", in a straight line. Take a train or a taxi.";
   const min = Math.max(1, Math.round((m * 1.3) / WALK_M_MIN)); // streets are not straight
   return dir + ", about " + min + " min on foot.";
+}
+
+// Tonight's hotel by the app's own rule (the night lasts until 04:00, as on the
+// Days ticket): `now` is tripNow()'s { date, minutes }.
+export function tonightStay(stays, now) {
+  return stayShownFor(stays, now.date, { today: now.date, minutes: now.minutes });
 }

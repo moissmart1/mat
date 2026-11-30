@@ -1,12 +1,14 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-import { stayFor, tripNow } from "../plan.js";
-import { stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M } from "../compass.js";
+import { tripNow } from "../plan.js";
+import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M } from "../compass.js";
 
 const PIN_KEY = "mat.pin.";
 // How long after Start with no heading before the dial says there is no compass.
 const NO_HEADING_MS = 2500;
 // End the session ten minutes after the last interaction.
 const IDLE_MS = 10 * 60 * 1000;
+// The dial is redrawn only for a change of at least this many degrees.
+const MIN_TURN = 1;
 
 const MSG = {
   unpinFailed: "Couldn’t remove the pin on this phone.",
@@ -193,7 +195,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
   function render() {
     if (!opened) return;
     const list = stays();
-    const s = chosenId ? list.find(stay => stay.id === chosenId) : stayFor(list, tripNow(store.state, clock.now()).date);
+    const s = chosenId ? list.find(stay => stay.id === chosenId) : tonightStay(list, tripNow(store.state, clock.now()));
     const nextId = s?.id || null;
     if (nextId !== stayId) stop();
     stayId = nextId;
@@ -270,6 +272,8 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     const desiredNeedle = (hotelBearing ?? 0) + desiredFace;
     const faceTurn = turn(norm(faceAt), norm(desiredFace));
     const needleTurn = turn(norm(needleAt), norm(desiredNeedle));
+    // A still phone jitters by fractions of a degree: redraw from 1 degree up.
+    if (Math.abs(faceTurn) < MIN_TURN && Math.abs(needleTurn) < MIN_TURN) return;
     if (faceTurn) {
       faceAt += faceTurn;
       face.style.transform = "rotate(" + faceAt + "deg)";
@@ -399,7 +403,10 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
 
   done.addEventListener("click", () => close());
   scrim.addEventListener("click", () => close());
-  document.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
+  document.addEventListener("keydown", ev => {
+    // Close only this sheet: the hotel card under it must not see the same Escape.
+    if (ev.key === "Escape" && opened && !ev.isComposing) { ev.stopImmediatePropagation(); close(); }
+  });
   go.addEventListener("click", () => start(false));
   pinBtn.addEventListener("click", () => start(true));
   unpinBtn.addEventListener("click", () => {

@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { WITH_PLAN, open, atRest, expectText, until } = require("./helpers.cjs");
+const { WITH_PLAN, open, atRest, expectText, until, advance } = require("./helpers.cjs");
 
 async function setup(page, { choice = "unset", orientation = "granted", ...options } = {}) {
   await page.addInitScript(answer => {
@@ -174,6 +174,73 @@ for (const [width,height] of [[320,568],[393,852],[844,390],[1440,900]]) cases.p
     assert.ok((await page.locator("#cpPick button").first().boundingBox()).height >= 44);
     await page.click("#cpDone");
     await atRest(page, "#stay");
+  },
+});
+cases.push({
+  name: "the night lasts until 04:00: 01:00 on the change night is still the first hotel, and a run open over midnight keeps it",
+  async run({ page }) {
+    const backend = await setup(page, { nowMs: Date.parse("2026-12-12T23:30:00+09:00") });
+    await enter(page);
+    await expectText(page, "#cpEn", "Asakusa hotel");
+    await page.click("#cpGo");
+    // Touch the sheet now and then: the run's own 10-minute idle stop is not what is tested.
+    const wait = async min => {
+      for (let left = min; left > 0; left -= 8) {
+        await advance(page, backend, Math.min(8, left) * 60000);
+        await page.evaluate(() => document.getElementById("compass").dispatchEvent(new Event("pointerdown")));
+      }
+    };
+    await wait(90);
+    await expectText(page, "#cpEn", "Asakusa hotel");
+    assert.deepEqual(await page.evaluate(() => gps.clears), [], "still running at 01:00");
+    await wait(178);
+    assert.deepEqual(await page.evaluate(() => gps.clears), [], "still running at 03:58");
+    await wait(8);
+    await expectText(page, "#cpName", "Niseko lodge");
+    assert.deepEqual(await page.evaluate(() => gps.clears), [0], "the stay changed at 04:00, so the run stopped");
+  },
+}, {
+  name: "01:30 after the last night is still that night's hotel, not No hotel tonight",
+  async run({ page }) {
+    await setup(page, { nowMs: Date.parse("2026-12-16T01:30:00+09:00") });
+    await enter(page);
+    await expectText(page, "#cpName", "Niseko lodge");
+  },
+}, {
+  name: "Escape from a compass opened on the hotel card returns to the card, focus on its compass key",
+  async run({ page }) {
+    await setup(page);
+    await page.locator('#rail .pg[data-date="2026-12-12"] .tk-stay').first().click();
+    await atRest(page, "#stay");
+    await page.click("#stay .sy-cp");
+    await atRest(page, "#compass");
+    await page.keyboard.press("Escape");
+    await atRest(page, "#compass", { open: false });
+    await atRest(page, "#stay");
+    assert.equal(await page.evaluate(() => document.activeElement.classList.contains("sy-cp")), true);
+  },
+}, {
+  name: "the stamp pop-up never opens over the compass",
+  async run({ page }) {
+    const backend = await setup(page, { pop: true, how: "0", own: "Ajen", nowMs: Date.parse("2026-11-28T23:00:00+09:00") });
+    await enter(page);
+    backend.fake.tables.StampDefs.push({ id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" });
+    await page.evaluate(() => window.__matTest.store.refresh());
+    await page.evaluate(() => localStorage.setItem("mat.how", "1"));
+    const away = async ms => {
+      await page.evaluate(h => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") }); document.dispatchEvent(new Event("visibilitychange")); }, true);
+      await advance(page, backend, ms);
+      await page.evaluate(h => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") }); document.dispatchEvent(new Event("visibilitychange")); }, false);
+    };
+    await away(31 * 60000);
+    await page.evaluate(() => window.__matTest.store.idle());
+    assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp over the compass");
+    assert.equal(await page.evaluate(() => document.getElementById("compass").classList.contains("is-open")), true, "the compass stays");
+    // Control: with the compass shut, the same return does bring the stamp up.
+    await page.click("#cpDone");
+    await atRest(page, "#compass", { open: false });
+    await away(31 * 60000);
+    await atRest(page, "#spop", { message: "the stamp comes up once the compass is shut" });
   },
 });
 module.exports = cases;

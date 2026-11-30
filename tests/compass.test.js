@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, norm, isSpot } from "../js/compass.js";
+import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, norm, isSpot } from "../js/compass.js";
 
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) < tol);
 
@@ -63,4 +63,16 @@ test("the line under the distance", () => {
   assert.equal(wayText(1360, 125, 15), "Southeast, about 22 min on foot.");
   assert.equal(wayText(80, 0, null), "North, about 1 min on foot.");
   assert.equal(wayText(40000, 270), "West, in a straight line. Take a train or a taxi.");
+});
+
+test("tonight's hotel follows the app's night rule: last night's stay until 04:00", () => {
+  const a = { id: "a", firstNight: "2026-12-10", lastNight: "2026-12-11" };
+  const b = { id: "b", firstNight: "2026-12-12", lastNight: "2026-12-19" };
+  const stays = [a, b];
+  assert.equal(tonightStay(stays, { date: "2026-12-12", minutes: 60 }).id, "a", "01:00 on the change night: still A");
+  assert.equal(tonightStay(stays, { date: "2026-12-12", minutes: 240 }).id, "b", "04:00: B");
+  assert.equal(tonightStay(stays, { date: "2026-12-12", minutes: 23 * 60 }).id, "b");
+  assert.equal(tonightStay(stays, { date: "2026-12-20", minutes: 90 }).id, "b", "01:30 after the last night: still B");
+  assert.equal(tonightStay(stays, { date: "2026-12-20", minutes: 300 }), null, "after 04:00 there is no hotel tonight");
+  assert.equal(tonightStay([], { date: "2026-12-12", minutes: 60 }), null);
 });
