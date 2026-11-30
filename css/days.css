@@ -55,6 +55,8 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .stn span{font-size:12.5px;margin-top:7px}
 .stn.to{align-items:flex-end;text-align:right}
 .stn.to b{letter-spacing:.07em;margin-right:-.07em}
+.tk-route:not(.is-one) .stn{flex:1 1 min(var(--station-width),65%);container-type:inline-size}
+.tk-route:not(.is-one) .stn>*{width:100%;margin-right:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* One name across the whole ticket (no route): it may wrap rather than run off. */
 .tk-route.is-one .stn b{white-space:normal;overflow-wrap:anywhere;line-height:1.05;letter-spacing:.02em}
 .arr{width:40px;height:20px;flex:none;margin-bottom:22px;fill:var(--print)}
