@@ -181,7 +181,7 @@ export function waitsOn(t, people) {
   if (!who) return nobody;
   const names = (Array.isArray(people) ? people : []).map((p) => str(p && p.name)).filter(Boolean);
   const found = [];
-  for (const raw of who.split(/[,&+/]|\band\b/i)) {
+  for (const raw of who.split(/[,&+/;\n]|\band\b/i)) {
     const part = raw.replace(/\s+/g, " ").trim().toLowerCase();
     if (!part) continue;
     if (EVERYONE.includes(part)) return { all: true, names: [] };

@@ -185,7 +185,7 @@ test("#91 waitsOn: one name in any case, two names, the everyone words, all thre
   assert.deepEqual(w("Ajen"), { all: false, names: ["Ajen"] });
   assert.deepEqual(w("  aJEN "), { all: false, names: ["Ajen"] });
   assert.deepEqual(w("Ajen and Mo"), { all: false, names: ["Ajen", "Mo"] });
-  for (const two of ["Ajen, Mo", "Ajen & Mo", "Ajen + Mo", "Ajen/Mo", "ajen AND mo", "Ajen,Mo,ajen"]) assert.deepEqual(w(two), { all: false, names: ["Ajen", "Mo"] }, two);
+  for (const two of ["Ajen, Mo", "Ajen & Mo", "Ajen + Mo", "Ajen/Mo", "ajen AND mo", "Ajen,Mo,ajen", "Ajen\nMo", "Ajen;Mo"]) assert.deepEqual(w(two), { all: false, names: ["Ajen", "Mo"] }, two);
   for (const all of ["Everyone", "everybody", "ALL", "All of us", "all  of   us", "all 3", "All three", "Mo, everyone"]) assert.deepEqual(w(all), { all: true, names: [] }, all);
   assert.deepEqual(w("Mo, Ajen and Trenton"), { all: true, names: [] }, "every person named is all of us");
   assert.deepEqual(w("Mo & Ajen & Trenton & Bob"), { all: true, names: [] });
