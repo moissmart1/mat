@@ -420,7 +420,7 @@ test("a Date time cell on Apps Script is read in the script's zone, and a second
 
 test("validateStay", () => {
   const stay = { id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2026-12-10", lastNight: "2026-12-12" };
-  assert.deepEqual(P.validateStay(stay).value, { ...stay, nameJp: "", addressJp: "", note: "", place: "", link: "", photo: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "" });
+  assert.deepEqual(P.validateStay(stay).value, { ...stay, nameJp: "", addressJp: "", note: "", place: "", link: "", photo: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "" });
   assert.equal(P.validateStay({ ...stay, lastNight: "2026-12-09" }).message, "The last night can’t be before the first.");
   assert.equal(P.validateStay({ ...stay, name: "" }).message, "Say where you’re staying.");
   assert.equal(P.validateStay({ ...stay, link: "javascript:x" }).message, "That link has to start with https://.");
@@ -431,7 +431,7 @@ test("validateStay", () => {
   assert.equal(P.validateStay({ ...stay, addressJp: "x".repeat(201) }).message, "Keep the address under 200 letters.");
 });
 test("a stay's booking: four facts at the end of Stays, both ways, each under 60 letters", () => {
-  assert.deepEqual(P.TABS.Stays.slice(-4), ["tk_ref", "tk_name", "tk_people", "tk_room"]);
+  assert.deepEqual(P.TABS.Stays.slice(-6, -2), ["tk_ref", "tk_name", "tk_people", "tk_room"]);
   for (const c of ["tk_ref", "tk_name", "tk_people", "tk_room"]) assert.equal(P.isTextColumn("Stays", c), true);
   const stay = { id: "stayAAAA0001", name: "Tsubame-so Guest House", firstNight: "2026-12-10", lastNight: "2026-12-12" };
   const v = P.validateStay({ ...stay, tkRef: " TSB-4827-KQ ", tkName: "M. EXAMPLE", tkPeople: "3", tkRoom: "Tatami room for 3" }).value;
@@ -450,6 +450,44 @@ test("a stay's booking: four facts at the end of Stays, both ways, each under 60
     assert.equal(P.validateStay({ ...stay, [f]: "x".repeat(61) }).message, "Keep each booking detail under 60 letters.");
     assert.equal(P.validateStay({ ...stay, [f]: 5 }).ok, false);
   }
+});
+test("issue 88: a stay's address for forms and phone: two columns at the end of Stays, both ways; a stay without them reads as before", () => {
+  assert.deepEqual(P.TABS.Stays.slice(-2), ["address_en", "phone"]);
+  for (const c of ["address_en", "phone"]) assert.equal(P.isTextColumn("Stays", c), true, c);
+  const stay = { id: "stayAAAA0001", name: "Example Inn", firstNight: "2026-12-10", lastNight: "2026-12-12" };
+  const v = P.validateStay({ ...stay, addressEn: "  9-9-9 Example-cho, Sample-ku, Tokyo 100-0000 ", phone: " +81 (3) 5550-0000 " }).value;
+  assert.deepEqual([v.addressEn, v.phone], ["9-9-9 Example-cho, Sample-ku, Tokyo 100-0000", "+81 (3) 5550-0000"]);
+  const row = P.stayToRow(v);
+  assert.deepEqual([row.address_en, row.phone], ["9-9-9 Example-cho, Sample-ku, Tokyo 100-0000", "+81 (3) 5550-0000"]);
+  const back = P.stayFromRow({ ...row, first_night: "2026-12-10", last_night: "2026-12-12" });
+  assert.deepEqual([back.addressEn, back.phone], ["9-9-9 Example-cho, Sample-ku, Tokyo 100-0000", "+81 (3) 5550-0000"]);
+  // A row before migrate (no such cells) reads them as empty; a patch without them leaves the row alone.
+  const old = P.stayFromRow({ id: "s", name: "N" });
+  assert.deepEqual([old.addressEn, old.phone], ["", ""]);
+  assert.equal("address_en" in P.stayToRow({ id: "s" }), false);
+  assert.equal("phone" in P.stayToRow({ id: "s" }), false);
+  // A phone typed in the Sheet as a number reads as text.
+  assert.equal(P.stayFromRow({ id: "s", name: "N", phone: 335550000 }).phone, "335550000");
+  // Limits: 160 letters for the address, 24 for the phone.
+  assert.equal(P.validateStay({ ...stay, addressEn: "x".repeat(160) }).ok, true);
+  assert.equal(P.validateStay({ ...stay, addressEn: "x".repeat(161) }).message, "Keep the address for forms under 160 letters.");
+  assert.equal(P.validateStay({ ...stay, phone: "0".repeat(24) }).ok, true);
+  assert.equal(P.validateStay({ ...stay, phone: "0".repeat(25) }).message, "Keep the phone number under 24 letters.");
+  // A phone is digits, spaces, +, - and brackets, with at least one digit.
+  for (const bad of ["03-5550-OOOO", "call 0355500000", "+", "03.5550.0000", "０３"]) {
+    assert.equal(P.validateStay({ ...stay, phone: bad }).message, "A phone number has only digits, spaces, +, - and brackets.", bad);
+  }
+  for (const f of ["addressEn", "phone"]) assert.equal(P.validateStay({ ...stay, [f]: 5 }).ok, false, f);
+  assert.equal(P.validateStay({ ...stay, phone: "   " }).value.phone, "");
+});
+test("issue 88: History names a stay's address for forms and phone, never their values", () => {
+  const stay = { id: "s", name: "Example Inn", addressEn: "", phone: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", note: "" };
+  assert.equal(P.summarize("edit", "stay", stay, { ...stay, addressEn: "1-1 Sample" }), "changed the stay Example Inn: address for forms");
+  assert.equal(P.summarize("edit", "stay", stay, { ...stay, phone: "03-5550-0000" }), "changed the stay Example Inn: phone");
+  assert.equal(P.summarize("edit", "stay", stay, { ...stay, addressEn: "1-1 Sample", phone: "03-5550-0000" }), "changed the stay Example Inn: address for forms, phone");
+  assert.equal(P.summarize("edit", "stay", stay, { ...stay, tkRef: "R1", phone: "03-5550-0000" }), "changed the stay Example Inn: ticket, phone");
+  // An entry from before the columns existed (no such keys) reads as before.
+  assert.equal(P.summarize("edit", "stay", { id: "s", name: "N" }, { id: "s", name: "N", addressEn: "", phone: "" }), "changed the stay N");
 });
 test("summarize: an edited stay names its booking as a stop's ticket facts, never their values", () => {
   const stay = { id: "s", name: "Tsubame-so Guest House", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", note: "" };
@@ -505,7 +543,8 @@ test("stay photo: column after link, read through safeUrl, written by stayToRow"
   const t = P.TABS.Stays;
   assert.equal(t[t.indexOf("link") + 1], "photo");
   // lat and lng came later: after deleted_at, where migrate adds them; the booking's four after those.
-  assert.deepEqual(t.slice(-7, -4), ["deleted_at", "lat", "lng"]);
+  // (and the address for forms and the phone after those, issue 88)
+  assert.deepEqual(t.slice(-9, -6), ["deleted_at", "lat", "lng"]);
   assert.equal(P.isTextColumn("Stays", "photo"), P.isTextColumn("Stops", "photo"));
   assert.equal(P.stayFromRow({ id: "s", photo: "https://example.org/a.jpg" }).photo, "https://example.org/a.jpg");
   for (const bad of ["=HYPERLINK(\"https://example.org/a.jpg\")", "http://example.org/a.jpg", "javascript:x", undefined]) {
@@ -519,7 +558,7 @@ test("stay rows round-trip and read safely", () => {
   assert.equal("deleted_at" in P.stayToRow(stay), false);
   assert.equal(P.stayFromRow({ id: "s", name: "N", link: "javascript:x", deleted_at: "x" }).link, "");
   assert.equal(P.stayFromRow({ id: "s", deleted_at: "x" }).deleted, true);
-  assert.deepEqual(P.TABS.Stays.slice(-7, -4), ["deleted_at", "lat", "lng"]);
+  assert.deepEqual(P.TABS.Stays.slice(-9, -6), ["deleted_at", "lat", "lng"]);
 });
 test("validateDayPatch", () => {
   assert.deepEqual(P.validateDayPatch({ city: " Tokyo ", lineColour: "#2fb6e8" }).value, { city: "Tokyo", lineColour: "#2fb6e8" });

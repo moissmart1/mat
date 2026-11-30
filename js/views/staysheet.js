@@ -3,7 +3,8 @@
 // (S-edit of the stay-ticket mock-up). The name, address and nights come from
 // the planner and are not changed here; this adds the booking: the stop
 // sheet's own Ticket part (js/views/ticketpart.js, { on: "stay" }: pictures or
-// a PDF, and Booking ref, Name on booking, People, Room) and the note.
+// a PDF, and Booking ref, Name on booking, People, Room), the address in
+// Latin letters and the phone (issue 88: the card's For forms) and the note.
 //
 // mountStaySheet(root, store, keep, { onClose }) -> { open(stayId), close(restoreFocus), isOpen() }
 // root is the phone. Built as the stop sheet is (js/views/stopsheet.js): the
@@ -39,6 +40,8 @@ const MARKUP = `
   <div class="st-day" id="syDay"></div>
   <p class="st-say">The name, address and nights come from the planner. Here you add the booking.</p>
   <div id="syTix"></div>
+  <label class="st-f"><span>Address in Latin letters</span><input id="syAddrEn" maxlength="160" autocomplete="off" placeholder="As you’d write it on a form"></label>
+  <label class="st-f"><span>Phone</span><input id="syPhone" type="tel" inputmode="tel" maxlength="24" autocomplete="off"></label>
   <label class="st-f"><span>Note</span><textarea id="syNote" maxlength="300" rows="2"></textarea></label>
   <p class="st-msg" id="syMsg" role="status"></p>
   <div class="st-btns"><button type="button" class="st-save" id="sySave">Save</button></div>
@@ -72,6 +75,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
   const msg = $("syMsg");
   const save = $("sySave");
   const note = $("syNote");
+  const addressEn = $("syAddrEn");
+  const phone = $("syPhone");
   const tixBox = $("syTix");
   const part = mountTicketPart(tixBox, store, keep, { on: "stay" });
 
@@ -86,8 +91,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
   const current = () => (store.state.stays || []).find((s) => s && s.id === stayId && !s.deleted) || null;
   const online = () => store.state.online !== false;
 
-  const read = () => ({ ...part.read(), note: note.value.trim() });
-  const fieldsOf = (stay) => ({ ...part.fieldsOf(stay), note: str(stay.note).trim() });
+  const read = () => ({ ...part.read(), addressEn: addressEn.value.trim(), phone: phone.value.trim(), note: note.value.trim() });
+  const fieldsOf = (stay) => ({ ...part.fieldsOf(stay), addressEn: str(stay.addressEn).trim(), phone: str(stay.phone).trim(), note: str(stay.note).trim() });
   const diff = (from, to) => {
     const out = {};
     for (const k of Object.keys(to)) if (to[k] !== from[k]) out[k] = to[k];
@@ -102,6 +107,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     if (!isOpen()) return;
     const busy = phase !== null;
     note.disabled = busy;
+    addressEn.disabled = busy;
+    phone.disabled = busy;
     part.setBusy(busy);
     sheet.classList.toggle("is-saving", phase === "saving");
     done.disabled = phase === "saving";
@@ -122,6 +129,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
 
   function fill(stay) {
     note.value = str(stay.note);
+    addressEn.value = str(stay.addressEn);
+    phone.value = str(stay.phone);
     part.fill(stay);
     was = fieldsOf(stay);
     const span = staySpan(stay);
@@ -163,6 +172,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     unsaved = false;
     session += 1;
     note.disabled = false;
+    addressEn.disabled = false;
+    phone.disabled = false;
     done.disabled = false;
     sheet.classList.remove("is-saving");
     sheet.classList.remove("is-open");
@@ -278,8 +289,10 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !ev.isComposing && isOpen()) close("done");
   });
-  // The keyboard's Next goes through the four facts; on Room it puts the keyboard away.
-  const order = part.inputs();
+  // The keyboard's Next goes through the four facts, then the address and
+  // the phone; on Phone it puts the keyboard away.
+  const order = [...part.inputs(), addressEn, phone];
+  order.forEach((f, i) => { f.enterKeyHint = i === order.length - 1 ? "done" : "next"; });
   sheet.addEventListener("keydown", (ev) => {
     const i = order.indexOf(ev.target);
     if (ev.key !== "Enter" || i < 0 || ev.isComposing) return;
@@ -292,6 +305,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     phase = null;
     close(false);
     note.value = "";
+    addressEn.value = "";
+    phone.value = "";
     part.clear();
     dayLine.replaceChildren();
     msg.textContent = "";

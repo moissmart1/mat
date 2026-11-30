@@ -106,7 +106,7 @@ function planKind_(kind) {
   if (kind === "stay") {
     return {
       tab: "Stays", key: "id", deletable: true, fromRow: stayFromRow, toRow: stayToRow, missing: MSG_.noStay,
-      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom"],
+      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone"],
     };
   }
   if (kind === "day") return { tab: "Days", key: "date", deletable: false, fromRow: dayFromRow, toRow: dayToRow, missing: MSG_.noDay, fields: DAY_PATCH_KEYS.concat(["lat", "lng"]) };
@@ -1198,6 +1198,8 @@ function saveStay_(args, ctx) {
   if (v.value.photo !== "" && !hasColumn_("Stays", "photo")) return err_("needs_migrate", MSG_.needsMigrate);
   // The same for the booking's four facts.
   if (stayFactsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
+  // The same for the address for forms and the phone (issue 88).
+  if (stayFormsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
   var row = findPlanRow_(plan, v.value.id);
   if (!row) return addPlanItem_("stay", v.value, ctx);
   var cur = plan.fromRow(row);
@@ -2323,6 +2325,11 @@ function driverNeedsMigrate_(stop) {
 function stayFactsNeedMigrate_(stay) {
   var any = stay.tkRef !== "" || stay.tkName !== "" || stay.tkPeople !== "" || stay.tkRoom !== "";
   return any && !hasColumn_("Stays", "tk_room");
+}
+
+// A stay's address for forms or phone (issue 88) on a Sheet whose Stays tab lacks the columns: refused rather than dropped.
+function stayFormsNeedMigrate_(stay) {
+  return (stay.addressEn !== "" || stay.phone !== "") && (!hasColumn_("Stays", "address_en") || !hasColumn_("Stays", "phone"));
 }
 
 // Whether a Tickets row is on one of the removed stops or stays (a row with

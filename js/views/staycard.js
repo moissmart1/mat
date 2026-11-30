@@ -32,8 +32,17 @@
 // (onBooking(stayId, button): the app holds the booking up, js/views/stub.js)
 // and a line saying whether its pictures are on this phone. Only rules and
 // type, no drawn objects. Without a booking the card is as it was, plus Edit.
+//
+// 記入用 For forms (issue 88, look A): when the stay has an address in Latin
+// letters (addressEn) or a phone, the card ends, after a tear line, with the
+// arrival card's two boxes, each with its own Copy: the stay's name and that
+// address (the name alone once when the address already holds it), and the
+// phone as typed. Copy copies exactly what its box shows and says Copied ✓
+// for 2 s, or Not copied (the text is then selected, to copy by hand). The
+// driver's screen is not given either: it stays Japanese only.
 
 import { safeHref, stayMapsUrl, stayDistance, tripNow, nightOf, staySpan } from "../plan.js";
+import { copyText } from "../clip.js";
 import { stayMark } from "../tickets.js";
 import { nightsShort, nightsLong, nightLabel, stayArrow, cardCell } from "../staywords.js";
 
@@ -183,7 +192,49 @@ function card(stay, far = "", tag = null) {
     d.append(el("span", "here", "現在地"), el("span", "dist", far));
     nodes.push(d);
   }
+  const forms = forForms(stay);
+  if (forms) nodes.push(forms);
   return nodes;
+}
+
+// The address box's text: the stay's name, a comma, the address; the address
+// alone when it already holds the name (in any case).
+function formsAddress(stay) {
+  const address = str(stay.addressEn);
+  const name = str(stay.name);
+  if (!address) return "";
+  if (!name || address.toLowerCase().includes(name.toLowerCase())) return address;
+  return name + ", " + address;
+}
+
+// One ruled box: its small caption, the value, its Copy key.
+function formsBox(which, jp, en, value) {
+  const box = el("div", "sy-box");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", en);
+  box.append(el("span", "sy-cap", jp + " " + en), el("span", "sy-v", value));
+  const key = el("button", "", "Copy");
+  key.type = "button";
+  key.dataset.copy = which;
+  key.setAttribute("aria-live", "polite");
+  box.append(key);
+  return box;
+}
+
+// 記入用 For forms, or null when the stay has neither.
+function forForms(stay) {
+  const address = formsAddress(stay);
+  const phone = str(stay.phone);
+  if (!address && !phone) return null;
+  const part = el("div", "sy-ff");
+  const head = el("div", "sy-ff-h");
+  const jp = el("b", "", "記入用");
+  jp.setAttribute("aria-hidden", "true");
+  head.append(jp, "For forms", el("small", "", "What the arrival card asks for"));
+  part.append(head);
+  if (address) part.append(formsBox("address", "日本の連絡先", "Address in Japan", address));
+  if (phone) part.append(formsBox("phone", "電話番号", "Phone", phone));
+  return part;
 }
 
 // What the driver's screen (js/views/driver.js) shows for one stay.
@@ -227,8 +278,33 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
   const closeDriver = () => {
     if (driverOpen()) driver.close(false);
   };
+  // Copy in For forms: what its box shows. Copied ✓ (or Not copied) for 2 s.
+  const COPIED_MS = 2000;
+  async function copyBox(key) {
+    if (key.dataset.busy) return;
+    const value = key.parentElement.querySelector(".sy-v");
+    key.dataset.busy = "1";
+    const ok = await copyText(value.textContent);
+    if (!key.isConnected) return;
+    key.textContent = ok ? "Copied ✓" : "Not copied";
+    key.classList.toggle("is-done", ok);
+    if (!ok) {
+      try {
+        getSelection().selectAllChildren(value);
+      } catch {
+        // no selection here: the text is still there to select by hand
+      }
+    }
+    setTimeout(() => {
+      delete key.dataset.busy;
+      key.textContent = "Copy";
+      key.classList.remove("is-done");
+    }, COPIED_MS);
+  }
   body.addEventListener("click", (ev) => {
-    if (ev.target.closest(".drv")) openDriver();
+    const copyKey = ev.target.closest("[data-copy]");
+    if (copyKey) copyBox(copyKey);
+    else if (ev.target.closest(".drv")) openDriver();
     else if (ev.target.closest(".r-edit") && stayId) onEdit(stayId);
     else if (ev.target.closest(".bk-key") && stayId) onBooking(stayId, ev.target.closest(".bk-key"));
   });
@@ -271,7 +347,7 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
     shown = sig;
     // A key keeps focus across a redraw.
     const a = document.activeElement;
-    const had = a && sheet.contains(a) ? [".drv", ".bk-key", ".r-edit"].find((c) => a.matches(c)) : null;
+    const had = a && sheet.contains(a) ? [".drv", ".bk-key", ".r-edit", '[data-copy="address"]', '[data-copy="phone"]'].find((c) => a.matches(c)) : null;
     body.replaceChildren(...card(stay, far, tag));
     if (had) {
       const key = body.querySelector(had);

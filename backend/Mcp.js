@@ -419,7 +419,7 @@ function mcpSaveStay_(args, who) {
   if (args.id === undefined) {
     ["name", "first_night", "last_night"].forEach(function (k) { if (args[k] === undefined) mcpBad_(k + " is missing."); });
   }
-  ["name", "first_night", "last_night", "name_jp", "address_jp", "note", "place", "link", "photo", "tk_ref", "tk_name", "tk_people", "tk_room"].forEach(function (k) {
+  ["name", "first_night", "last_night", "name_jp", "address_jp", "note", "place", "link", "photo", "tk_ref", "tk_name", "tk_people", "tk_room", "address_en", "phone"].forEach(function (k) {
     if (args[k] !== undefined) stay[mcpCamel_(k)] = args[k];
   });
   var request = { stay: stay };
@@ -554,6 +554,8 @@ function mcpTools_() {
         tk_name: arg("string", "The name the booking is under (tkName), under 60 letters."),
         tk_people: arg("string", "How many people are in the room (tkPeople), under 60 letters."),
         tk_room: arg("string", "The room, such as Tatami room for 3 (tkRoom), under 60 letters."),
+        address_en: arg("string", "The address in Latin letters, as a visitor writes it on a form such as the arrival card (addressEn), under 160 letters."),
+        phone: arg("string", "The stay’s phone number (phone): digits, spaces, +, - and brackets, under 24."),
       },
       run: mcpSaveStay_,
     },

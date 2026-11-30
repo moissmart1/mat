@@ -8,7 +8,8 @@ var TABS = {
   // evening before the first day. Both typed in the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind"],
   Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"],
-  Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room"],
+  // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
+  Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room", "address_en", "phone"],
   Expenses: ["id", "day", "title", "amount", "currency", "rate", "paid_by", "split", "split_mode", "split_vals", "note", "kind", "receipt", "added_by", "added_at", "deleted_at", "planner_id"],
   Settlements: ["id", "from", "to", "cad", "stamped_by", "stamped_at", "seed", "rot", "removed_at"],
   Log: ["id", "at", "who", "via", "action", "kind", "ref", "summary", "before", "after", "undoes", "undone_by"],
@@ -394,6 +395,9 @@ function tkLaterOf_(v) {
   return typeof v === "string" && TK_LATER_.indexOf(v) !== -1 ? v : null;
 }
 
+// A stay's phone: digits, spaces, +, - and brackets, at least one digit.
+var PHONE_RE_ = /^(?=.*[0-9])[0-9 +()\-]+$/;
+
 function validateStay(input) {
   if (!isObj_(input)) return fail_("That didn’t come through properly.");
   if (typeof input.id !== "string" || !ID_RE_.test(input.id)) return fail_("That stay has a bad id.");
@@ -421,9 +425,15 @@ function validateStay(input) {
     if (!fact.ok) return fact;
     facts[STAY_FACTS_[i]] = fact.value;
   }
+  // For forms (issue 88): the address in Latin letters and the phone.
+  var addressEn = optText_(input.addressEn, 160, "Keep the address for forms under 160 letters.");
+  if (!addressEn.ok) return addressEn;
+  var phone = optText_(input.phone, 24, "Keep the phone number under 24 letters.");
+  if (!phone.ok) return phone;
+  if (phone.value !== "" && !PHONE_RE_.test(phone.value)) return fail_("A phone number has only digits, spaces, +, - and brackets.");
   return {
     ok: true,
-    value: { id: input.id, name: name, nameJp: nameJp.value, addressJp: addressJp.value, firstNight: input.firstNight, lastNight: input.lastNight, note: note.value, place: place.value, link: link.value, photo: photo.value, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkRoom: facts.tkRoom },
+    value: { id: input.id, name: name, nameJp: nameJp.value, addressJp: addressJp.value, firstNight: input.firstNight, lastNight: input.lastNight, note: note.value, place: place.value, link: link.value, photo: photo.value, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkRoom: facts.tkRoom, addressEn: addressEn.value, phone: phone.value },
   };
 }
 
@@ -601,6 +611,8 @@ function stayFromRow(o) {
     tkName: cellText_(o.tk_name),
     tkPeople: cellText_(o.tk_people),
     tkRoom: cellText_(o.tk_room),
+    addressEn: cellText_(o.address_en),
+    phone: cellText_(o.phone),
   };
 }
 
@@ -715,6 +727,8 @@ function stayToRow(s) {
   put_(o, "tk_name", s.tkName);
   put_(o, "tk_people", s.tkPeople);
   put_(o, "tk_room", s.tkRoom);
+  put_(o, "address_en", s.addressEn);
+  put_(o, "phone", s.phone);
   return o;
 }
 
@@ -1049,9 +1063,15 @@ function summarize(action, kind, before, after) {
     if (action === "add") return "added the stay " + stayName;
     if (action === "delete") return "removed the stay " + stayName;
     if (action === "restore") return "put back the stay " + stayName;
-    // The booking's four facts are named as a stop's are: "ticket", never their values.
-    if (before && after && STAY_FACTS_.some(function (f) { return (before[f] || "") !== (after[f] || ""); })) return "changed the stay " + stayName + ": ticket";
-    return "changed the stay " + stayName;
+    // The booking's four facts are named as a stop's are: "ticket", never their values;
+    // the address for forms and the phone by those words (issue 88), never theirs either.
+    var stayChanged = [];
+    if (before && after) {
+      if (STAY_FACTS_.some(function (f) { return (before[f] || "") !== (after[f] || ""); })) stayChanged.push("ticket");
+      if ((before.addressEn || "") !== (after.addressEn || "")) stayChanged.push("address for forms");
+      if ((before.phone || "") !== (after.phone || "")) stayChanged.push("phone");
+    }
+    return "changed the stay " + stayName + (stayChanged.length ? ": " + stayChanged.join(", ") : "");
   }
   // A stamp in the book: the day it is for (a snapshot's `day`), never a place or a drawing.
   if (kind === "stamp") {
