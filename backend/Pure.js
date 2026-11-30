@@ -1037,6 +1037,37 @@ function personKeysDamaged(raw) {
   return Object.keys(JSON.parse(raw)).length !== Object.keys(personKeysFrom(raw)).length;
 }
 
+// ---- links from the owner's phone (issue 92) ----
+// The phone makes a key and sends only its SHA-256: no key ever reaches here.
+
+// The 12-character mark of a stored entry: "" when there is none (undefined),
+// "x" when it is there but unusable, else the first 12 characters of its hash.
+// It says which link a change was planned against; it opens nothing.
+function linkMark(rawEntry) {
+  if (rawEntry === undefined) return "";
+  return rawEntry && typeof rawEntry === "object" && typeof rawEntry.hash === "string" && KEY_HASH_RE_.test(rawEntry.hash) ? rawEntry.hash.slice(0, 12) : "x";
+}
+
+// Whether `hash` is 64 lowercase hex characters.
+function linkHashOk(hash) {
+  return typeof hash === "string" && KEY_HASH_RE_.test(hash);
+}
+
+// LINK_CHANGES (a JSON list of ISO times) without those 24 hours old or
+// older, and without anything that is not a time. Unreadable: [].
+var LINK_DAY_MS_ = 24 * 60 * 60 * 1000;
+function linkChangesKept(raw, nowIso) {
+  var list;
+  try {
+    list = JSON.parse(raw || "[]");
+  } catch (e) {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  var from = Date.parse(nowIso) - LINK_DAY_MS_;
+  return list.filter(function (t) { return typeof t === "string" && Date.parse(t) > from; });
+}
+
 // Who holds a key: { kind: "person", name } | { kind: "check" } |
 // { kind: "shared" } | null. given is the key as sent, givenHash its SHA-256
 // in hex, shared the shared trip key (null or "" once retired: then nothing
@@ -1229,6 +1260,8 @@ function canUndo(entry, allEntries) {
   if (entry.kind === "todo" && entry.action === "takeoff") return false;
   // A note that the planner kept a Booked the app could not record (round 2).
   if (entry.kind === "planner") return false;
+  // A link changed from the owner's phone (issue 92): the old key is gone, there is nothing to put back.
+  if (entry.kind === "link") return false;
   if (entry.undoneBy !== null && entry.undoneBy !== undefined && entry.undoneBy !== "") return false;
   for (var i = 0; i < allEntries.length; i++) {
     var o = allEntries[i];
@@ -1997,5 +2030,5 @@ function ticketSnap_(t, stopTitle) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
+  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
 }

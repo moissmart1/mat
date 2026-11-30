@@ -81,6 +81,12 @@ var MSG_ = {
   listFileTooBig: "That file is too big to fetch: add it by hand.",
   listFileGone: "That file isn’t with the list’s tickets any more.",
   listTwice: "That ticket from the list is already on this stop.",
+  // Links from the owner's phone (issue 92).
+  linksOwnerOnly: "Only {owner} can change links.",
+  linksOff: "Links are changed from the script editor only.",
+  linkOwn: "Your own link is changed from the script editor.",
+  linkMoved: "That link was changed somewhere else just now. Look again.",
+  linkLimit: "That’s enough link changes for one day. Use the script editor for more.",
 };
 var STAMP_REFUSALS_ = { not_open: "stampNotOpen", closed: "stampClosed", late: "stampLate", future: "stampFuture" };
 
@@ -241,6 +247,14 @@ function dispatch_(body, holder, pre) {
     var first = peopleNames_()[0];
     if (!ownerOnly_(holder)) return err_("bad_input", MSG_.listOwnerOnly.replace("{owner}", first || "the trip’s organiser"));
     return action === "listTickets" ? listTickets_(args) : listTicketFile_(args);
+  }
+  // Links from the owner's phone (issue 92): the claudeLink rule again, before
+  // the phone's actor is ever read. LINKS_PHONE "off" (Script Properties)
+  // stops all three.
+  if (action === "links" || action === "setLink" || action === "cancelLink") {
+    if (!ownerOnly_(holder)) return err_("bad_input", MSG_.linksOwnerOnly.replace("{owner}", peopleNames_()[0] || "the trip’s organiser"));
+    if (getProp_("LINKS_PHONE") === "off") return err_("bad_input", MSG_.linksOff);
+    return action === "links" ? links_(holder) : action === "setLink" ? setLink_(args, holder) : cancelLink_(args, holder);
   }
 
   var write;
@@ -424,7 +438,7 @@ function tripInfo_() {
 // The Script Properties load reads, in one getProperties() (issue 16).
 // SEEN (issue 96, the owner's roll call) and PERSON_KEYS (only each link's
 // day, for that roll call) come in the same read: no read of their own.
-var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS"];
+var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE"];
 
 // holder: who asked (handle_). me is the key's person ("" for the shared or
 // check key) and personal whether it is a person's own key, so a phone on
@@ -498,6 +512,8 @@ function load_(holder, pre, args) {
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
   var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
   if (isOwner) data.sheetUrl = sheetUrl_();
+  // Issue 92: the owner's phone may change the friends' links. Nobody else's load has this key.
+  if (isOwner && props.LINKS_PHONE !== "off") data.links = true;
   // Papers for the whole trip (issue #94): the live ones, once migrate has made the tab.
   // A removed paper is not sent; its pictures are left out with it.
   // One read, no probe: null when the tab is not there.
@@ -2607,6 +2623,123 @@ var LIST_CACHE_S_ = 600;
 function ownerOnly_(holder) {
   var owner = peopleNames_()[0];
   return !!holder && holder.kind === "person" && !!owner && holder.name === owner;
+}
+
+// ---- links from the owner's phone (issue 92) ----
+// The phone makes the key and sends its SHA-256 only: a key is never in a
+// request, a reply, the Log, the cache or a property here. Callers have
+// passed ownerOnly_ (dispatch_). A hash never goes out in full, only its mark
+// (linkMark), which also says which link a change was planned against (was).
+
+var LINK_CHANGES_MAX_ = 12; // in any 24 hours, setLink and cancelLink together
+
+// PERSON_KEYS as it stands, every entry in it, usable or not (its own keys
+// only are ever looked at). Throws when it can't be read.
+function rawPersonKeys_() {
+  var raw = getProp_(PERSON_KEYS_PROP_);
+  if (!personKeysReadable(raw)) throw new Error("PERSON_KEYS is not readable");
+  return raw ? JSON.parse(raw) : {};
+}
+
+// The mark of this name's entry among `rawKeys`, as its own entry only.
+function markOf_(rawKeys, name) {
+  return linkMark(hasLink_(rawKeys, name) ? rawKeys[name] : undefined);
+}
+
+// Who has a link: { people: [{ name, self, mark, at, opened }], left:
+// [{ name, mark }] (entries for names not on the trip any more), room }.
+function links_(holder) {
+  var rawKeys = rawPersonKeys_();
+  var keys = personKeys_();
+  var seen = seenFrom(getProp_("SEEN"));
+  var names = peopleNames_();
+  return ok_({
+    people: names.map(function (name) {
+      return {
+        name: name, self: name === holder.name, mark: markOf_(rawKeys, name),
+        at: hasLink_(keys, name) ? keys[name].at : "",
+        opened: hasLink_(seen, name) ? seen[name].o : "",
+      };
+    }),
+    left: Object.keys(rawKeys).filter(function (name) { return names.indexOf(name) === -1; }).map(function (name) {
+      return { name: name, mark: markOf_(rawKeys, name) };
+    }),
+    room: Math.max(0, LINK_CHANGES_MAX_ - linkChangesKept(getProp_("LINK_CHANGES"), nowIso_()).length),
+  }, rev_());
+}
+
+// Whether `hash` already opens something: another person's entry, the
+// release check's key, the shared key, the Claude link or the ticket desk.
+function linkHashTaken_(hash, keys, name) {
+  var taken = Object.keys(keys).some(function (n) { return n !== name && sameKey(hash, keys[n].hash); });
+  if (typeof CHECK_KEY_HASH === "string" && sameKey(hash, CHECK_KEY_HASH)) taken = true;
+  ["TRIP_KEY", "CLAUDE_TOKEN", "TICKET_DESK_KEY"].forEach(function (prop) {
+    var secret = getProp_(prop);
+    if (secret && sameKey(hash, sha256Hex_(secret))) taken = true;
+  });
+  return taken;
+}
+
+// A change made: counted, and the person's first-open record dropped (read
+// afresh, in the caller's lock), so "opened" means opened on the new link.
+function linkChanged_(name, kept, now) {
+  setProp_("LINK_CHANGES", JSON.stringify(kept.concat([now])));
+  var seen = seenFrom(getProp_("SEEN"));
+  if (hasLink_(seen, name)) {
+    delete seen[name];
+    setProp_("SEEN", JSON.stringify(seen));
+  }
+}
+
+// Gives `name` the link whose key has this SHA-256; their old one is refused
+// from the next request on. The same hash again changes nothing and answers
+// ok (a lost reply, a second tap), before `was` is looked at. Only this
+// name's entry is written: another person's, even a damaged one, stays as it is.
+function setLink_(args, holder) {
+  var name = args.name, hash = args.hash, was = args.was;
+  if (!linkableName_(name)) return err_("bad_input", MSG_.badRequest);
+  if (peopleNames_().indexOf(name) === -1) return err_("not_found", MSG_.noPerson);
+  if (name === holder.name) return err_("bad_input", MSG_.linkOwn);
+  if (!linkHashOk(hash) || typeof was !== "string") return err_("bad_input", MSG_.badRequest);
+  return withLock_(function () {
+    var rawKeys = rawPersonKeys_();
+    var keys = personKeys_();
+    if (hasLink_(keys, name) && sameKey(hash, keys[name].hash)) {
+      return ok_({ name: name, mark: markOf_(rawKeys, name), at: keys[name].at, already: true }, rev_());
+    }
+    if (markOf_(rawKeys, name) !== was) return err_("stale", MSG_.linkMoved);
+    if (linkHashTaken_(hash, keys, name)) return err_("bad_input", MSG_.badRequest);
+    var now = nowIso_();
+    var kept = linkChangesKept(getProp_("LINK_CHANGES"), now);
+    if (kept.length >= LINK_CHANGES_MAX_) return err_("bad_input", MSG_.linkLimit);
+    rawKeys[name] = { hash: hash, at: now };
+    setPersonKeys_(rawKeys);
+    linkChanged_(name, kept, now);
+    appendLog_({ actor: holder.name, via: "app" }, "new", "link", name, "gave " + name + " a new link", null, null);
+    return ok_({ name: name, mark: linkMark(rawKeys[name]), at: now }, rev_());
+  });
+}
+
+// Takes a link away: `name` is on the trip, or left over from someone who was.
+function cancelLink_(args, holder) {
+  var name = args.name, was = args.was;
+  if (typeof name !== "string") return err_("bad_input", MSG_.badRequest);
+  if (name === holder.name) return err_("bad_input", MSG_.linkOwn);
+  if (peopleNames_().indexOf(name) === -1 && personKeyNamesAll_().indexOf(name) === -1) return err_("not_found", MSG_.noPerson);
+  if (typeof was !== "string") return err_("bad_input", MSG_.badRequest);
+  return withLock_(function () {
+    var rawKeys = rawPersonKeys_();
+    if (!hasLink_(rawKeys, name)) return ok_({ name: name, had: false }, rev_());
+    if (markOf_(rawKeys, name) !== was) return err_("stale", MSG_.linkMoved);
+    var now = nowIso_();
+    var kept = linkChangesKept(getProp_("LINK_CHANGES"), now);
+    if (kept.length >= LINK_CHANGES_MAX_) return err_("bad_input", MSG_.linkLimit);
+    delete rawKeys[name];
+    setPersonKeys_(rawKeys);
+    linkChanged_(name, kept, now);
+    appendLog_({ actor: holder.name, via: "app" }, "cancel", "link", name, "cancelled " + name + "’s link", null, null);
+    return ok_({ name: name, had: true }, rev_());
+  });
 }
 
 function cachedDeskFiles_() {

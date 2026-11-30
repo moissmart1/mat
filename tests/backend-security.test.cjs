@@ -599,8 +599,8 @@ test("issue 101: only the owner's own load carries the Sheet's address; nothing 
   assert.equal(trenton.sheetUrl, "");
   assert.equal(JSON.stringify(ajen).includes("example.test/sheet"), false);
   assert.equal(ajen.plannerLinked, mo.plannerLinked, "plannerLinked still goes to everyone");
-  // The owner's answer has its own extras (the roll call, the ticket list); the rest is the same.
-  const rest = (d) => { const c = { ...d }; for (const k of ["me", "sheetUrl", "roll", "ticketList", "readyKept"]) delete c[k]; return c; };
+  // The owner's answer has its own extras (the roll call, the ticket list, the Links flag of #92); the rest is the same.
+  const rest = (d) => { const c = { ...d }; for (const k of ["me", "sheetUrl", "roll", "ticketList", "readyKept", "links"]) delete c[k]; return c; };
   assert.deepEqual(rest(ajen), rest(mo));
   const viaClaude = w.fake.mcp(rpc("get_trip", {}), { ...T, as: "Ajen" });
   assert.equal(JSON.stringify(viaClaude).includes("example.test/sheet"), false, "nor does the connector on a friend's behalf");
