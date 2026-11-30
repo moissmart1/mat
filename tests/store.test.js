@@ -6061,28 +6061,29 @@ async function offlineLines(fake, storage, who, titles) {
 test("C2 F-2 (fix round 1): another person's link opens at once; the other person's line is held on the phone, never sent, and the bar says so once", async () => {
   const fake = createFakeBackend(SEED);
   const ajen = fake.personKey("Ajen");
-  const mo = fake.personKey("Mo");
+  // Not Mo: the owner's phone does not take a friend's link (issue 92, tests/links.test.js).
+  const trenton = fake.personKey("Trenton");
   const storage = memStorage({ "mat.key": ajen });
   const p = await offlineLines(fake, storage, "Ajen", ["Ajen's ramen"]);
   const said = notices(p);
   const sentBefore = p.net.sent.length;
-  await p.store.boot({ candidate: mo });
+  await p.store.boot({ candidate: trenton });
   await p.store.idle();
   await p.store.checkRev();
   await p.store.flush();
   await p.store.idle();
-  assert.equal(storage.getItem("mat.key"), mo, "the link opens at once");
-  assert.deepEqual([p.store.state.me, p.store.state.personal, p.store.state.status], ["Mo", true, "ready"]);
-  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), [], "never written as Mo");
+  assert.equal(storage.getItem("mat.key"), trenton, "the link opens at once");
+  assert.deepEqual([p.store.state.me, p.store.state.personal, p.store.state.status], ["Trenton", true, "ready"]);
+  assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), [], "never written as Trenton");
   assert.equal(p.net.sent.slice(sentBefore).some((b) => b.action === "addExpense"), false, "never even sent");
   assert.deepEqual(queueOf(storage).map((q) => q.expense.title), ["Ajen's ramen"], "kept on the phone");
   assert.deepEqual(p.store.state.held, { n: 1, who: "Ajen" });
   assert.deepEqual(said, [HELD(1, "Ajen")], "said once");
   assert.deepEqual([p.store.outbox().unsent, p.store.outbox().waiting, p.store.unsentCount()], [0, 0, 1], "not counted as on its way; Forget still counts it");
-  // Mo's own new line goes out as Mo.
-  p.store.addExpense(draft({ title: "Mo's tea" }));
+  // Trenton's own new line goes out as Trenton.
+  p.store.addExpense(draft({ paidBy: "Trenton", title: "Trenton's tea" }));
   await p.store.idle();
-  assert.deepEqual(await addedByOf(fake, "Mo's tea"), ["Mo"]);
+  assert.deepEqual(await addedByOf(fake, "Trenton's tea"), ["Trenton"]);
   assert.deepEqual(await addedByOf(fake, "Ajen's ramen"), []);
   // Ajen's own link opened here again: the held line goes out, as Ajen.
   await p.store.boot({ candidate: ajen });
@@ -6101,16 +6102,16 @@ test("C2 fix round 1, I1: a refused phone's kept line is held under the next per
   await p.store.checkRev();
   await p.store.idle();
   assert.deepEqual(p.store.state.cleared, { kept: 1 });
-  // Mo's link is put on this phone (pasted, or opened from the address on a phone with no key).
-  storage.setItem("mat.key", fake.personKey("Mo"));
+  // Trenton's link is put on this phone (pasted, or opened from the address on a phone with no key).
+  storage.setItem("mat.key", fake.personKey("Trenton"));
   const q = phone({ fake, storage });
   const said = notices(q);
   await q.store.boot();
   await q.store.idle();
   await q.store.checkRev();
   await q.store.idle();
-  assert.equal(q.store.state.me, "Mo");
-  assert.deepEqual(await addedByOf(fake, "Ajen line"), [], "never written as Mo");
+  assert.equal(q.store.state.me, "Trenton");
+  assert.deepEqual(await addedByOf(fake, "Ajen line"), [], "never written as Trenton");
   assert.equal(q.net.sent.some((b) => b.action === "addExpense"), false);
   assert.deepEqual(q.store.state.held, { n: 1, who: "Ajen" });
   assert.deepEqual(said, [HELD(1, "Ajen")]);

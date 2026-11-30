@@ -241,7 +241,7 @@ module.exports = [
     },
   },
   {
-    name: "wave C2 fix round 1: another person's link opens at once; Ajen's unsent line is held, never written as Mo; the bar and You's Forget row say so; Ajen's own link sends it",
+    name: "wave C2 fix round 1: another person's link opens at once; Ajen's unsent line is held, never written as Trenton; the bar and You's Forget row say so; Ajen's own link sends it",
     async run({ page }) {
       const backend = await ready(page, { own: "Ajen" });
       const ajen = backend.ownKeys.Ajen;
@@ -252,16 +252,17 @@ module.exports = [
         return s.idle();
       });
       backend.failWith = null;
-      const mo = backend.fake.personKey("Mo");
+      // Not Mo: the owner's phone does not take a friend's link (issue 92, links.e2e.cjs).
+      const trenton = backend.fake.personKey("Trenton");
       const adds = () => backend.requests.filter((r) => r.action === "addExpense").length;
       const addsBefore = adds();
       await page.goto("about:blank");
-      await page.goto(ORIGIN + "/#k=" + mo);
-      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Mo"), "the phone is Mo at once");
+      await page.goto(ORIGIN + "/#k=" + trenton);
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Trenton"), "the phone is Trenton at once");
       await expectText(page, "#ubarT", "1 line by Ajen is kept on this phone, not sent. You → Forget this phone drops it.");
       await store(page, () => globalThis.__matTest.store.idle());
-      assert.equal(backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), false, "never written as Mo");
-      assert.equal(adds(), addsBefore, "never sent under Mo's link");
+      assert.equal(backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), false, "never written as Trenton");
+      assert.equal(adds(), addsBefore, "never sent under Trenton's link");
       await openYou(page);
       assert.equal(await text(page, "#setForgetS"), "Takes the trip and your link off this phone. 1 line by Ajen is kept on this phone, not sent.");
       await page.keyboard.press("Escape");

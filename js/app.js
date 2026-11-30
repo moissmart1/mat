@@ -44,6 +44,8 @@ import { readyAnswer } from "./ready.js";
 import { mountStub } from "./views/stub.js";
 import { mountStaySheet } from "./views/staysheet.js";
 import { mountCheck } from "./views/check.js";
+import { mountLinks } from "./views/links.js";
+import { copyText } from "./clip.js";
 import { mountBookingSheet } from "./views/bookingsheet.js";
 import { tripNow, tripOver, zoneOf, daySpan, instantOf, minutesOf } from "./plan.js";
 import { slotModel } from "./nextticket.js";
@@ -523,6 +525,12 @@ function start() {
       else if (to.type === "day") days.goDay(Math.max(0, (store.state.days || []).findIndex((d) => d && d.date === to.date)), false);
     },
   });
+  // The friends' links (issue 92): its sheet, opened from You, on the owner's phone only (js/views/links.js).
+  // The copy never goes through a field of the page: the link's key is never in it.
+  const links = mountLinks(phone, store, {
+    beforeOpen: () => closeForDays(),
+    copy: (text) => copyText(text, { noField: true }),
+  });
   // The stamp book, a panel like History, opened from the Days bar or today's ticket.
   const book = mountStampBook(phone, store, { where });
   // The stamp that comes up on open: stamp zero (the roll call) until it is pressed, each trip
@@ -543,7 +551,7 @@ function start() {
     }
   };
   // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
-  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck].some((x) => x !== skip && x.isOpen());
+  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
@@ -610,6 +618,7 @@ function start() {
     book.close(false);
     ready.close(false);
     tripCheck.close(false);
+    links.close(false);
     pop.close(false);
   };
   // A tab switch closes them (they belong to Days).
@@ -698,6 +707,10 @@ function start() {
       you.close(false);
       // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
       tripCheck.open(document.getElementById("youBtn"));
+    },
+    onLinks: () => {
+      you.close(false);
+      links.open(document.getElementById("youBtn"));
     },
     // 一括 Add tickets: its own sheet, where You stands (the Money pane on a computer).
     // On the owner's phone it opens straight on the list's slip (bulk C).

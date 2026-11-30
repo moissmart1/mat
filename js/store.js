@@ -62,7 +62,7 @@ const TODO_PULLS = 4;
 
 // How often an open phone asks for the planner's payments on its own.
 const PAY_AUTO_MS = 10 * 60 * 1000;
-const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers"];
+const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links"];
 // Every kind of item the store keeps, the field it is found by and the flag
 // that marks it gone. Stays and day headers only ever change here through an
 // undo from History (their writes come in later tasks). A todo is an item
@@ -279,6 +279,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // roll: the owner's roll call (issue 96): [{ name, opened, ready, said, linkDay }]
     // when the load had one (the trip's first person, on their own link), else null.
     roll: null,
+    // links: the owner's phone may change the friends' links (issue 92): the load said exactly true.
+    links: false,
     loadedAt: null, seenAt: null, lastChange: null, notice: null, setAside: [], noRate: [], keyRefused: false,
     // linkKept: a key is stored but no trip has loaded in this storage yet, and
     // the load got no answer (a link pasted with no signal, or a relaunch still
@@ -340,6 +342,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     if (base) for (const k of DATA_KEYS) state[k] = base[k];
     // Only an array is a roll call: an old backend, a friend's load or a saved trip from before has none.
     if (!Array.isArray(state.roll)) state.roll = null;
+    state.links = state.links === true;
     // A cache or a backend from before the book has neither list.
     if (!Array.isArray(state.stampDefs)) state.stampDefs = [];
     // A backend where migrate has not made the ticket tabs sends no tickets at all.
@@ -1018,7 +1021,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     for (const k of DATA_KEYS) state[k] = Array.isArray(state[k]) ? [] : null;
     Object.assign(state, {
       eves: [],
-      rev: null, me: null, personal: false, sheetUrl: "", plannerLinked: false, todosPulledAt: "", paymentsPulledAt: "", roll: null,
+      rev: null, me: null, personal: false, sheetUrl: "", plannerLinked: false, todosPulledAt: "", paymentsPulledAt: "", roll: null, links: false,
       paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 },
       loadedAt: null, lastChange: null, notice: null, setAside: [], noRate: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
@@ -1408,7 +1411,10 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // own key: only a refusal of the stored key takes the trip off. Not
   // checked (no signal, a server error): dropped, nothing stored, and the
   // phone says so (F-8). Another person's own key opens at once; any unsent
-  // lines of someone else's stay on the phone, held (heldBack).
+  // lines of someone else's stay on the phone, held (heldBack). Except on the
+  // owner's phone (issue 92: the trip's first person on their own link, who
+  // has the friends' links in their messages): there another person's key is
+  // not taken, so a tap on a link just sent never signs the owner out.
   async function tryCandidate(candidate) {
     const bootAt = boots;
     let r;
@@ -1425,6 +1431,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
+    const owner = keyPerson();
+    if (owner !== null && state.people.length && state.people[0].name === owner && typeof r.data.me === "string" && r.data.me !== "" && r.data.me !== owner) {
+      state.notice = "That is " + r.data.me + "’s link. This phone stays on yours.";
+      return;
+    }
     const before = myName;
     // Who this is, before the key is stored (re-review m2): never a moment
     // with the new key and the old person (whose lines would then go out).
@@ -2379,6 +2390,20 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     throw err;
   }
 
+  // The friends' links, from the owner's phone (issue 92): plain calls, never
+  // an op, never queued, nothing kept here or in storage. This store never
+  // sees a key: only its SHA-256 (hash) and the mark of the link it replaces
+  // (was). Each rejects as call does.
+  async function linksList() {
+    return (await call("links", {})).data;
+  }
+  async function setLink(name, hash, was) {
+    return (await call("setLink", { name, hash, was })).data;
+  }
+  async function cancelLink(name, was) {
+    return (await call("cancelLink", { name, was })).data;
+  }
+
   // ---- payments from the planner sheet ----
 
   // Asks the backend to bring in the planner's payments (R39): a plain call,
@@ -2665,7 +2690,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       return () => subs.delete(fn);
     },
     boot, refresh, checkRev, flush, idle, queueChanged, storageEvent, readyTick,
-    setMe, setPerson, markSeen, pageHidden, pageShown, forgot, unsentCount, notify, clearNotice, claudeToken, syncPayments, autoPayments,
+    setMe, setPerson, markSeen, pageHidden, pageShown, forgot, unsentCount, notify, clearNotice, claudeToken, linksList, setLink, cancelLink, syncPayments, autoPayments,
     syncTodos, tickTodo, claimTodo,
     pressStamp,
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile,

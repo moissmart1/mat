@@ -20,7 +20,7 @@
 // On or Off and turns it on or off; when the phone said no, it says so and
 // where to change it. Only the choice is shown, never a position. A phone
 // with no geolocation has no row.
-// onDemo(date): a trip day was picked under "Try another day". demo: the trip's
+// onLinks(): the Links row, the owner's only (issue 92). onDemo(date): a trip day was picked under "Try another day". demo: the trip's
 // clock (js/clock.js), so the row can say a demo is running.
 // screen(): the screen showing, "Days" or "Money", for Report a problem.
 // root is the phone. getKey() gives the trip key for the invite link; the key
@@ -102,6 +102,7 @@ const MARKUP = `
   <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Papers</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
   <button type="button" class="nt" id="setListNt" hidden><span class="nt-k" aria-hidden="true">検札</span><span class="nt-t" id="setListNtT"></span><u>Check ›</u></button>
   <button type="button" class="set-r" id="setCheck" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">点検</span>Trip check</span><small id="setCheckS">What the trip is still missing, and who has opened</small></span><b id="setCheckV">Open</b></button>
+  <button type="button" class="set-r" id="setLinks" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">合鍵</span>Links</span><small>A new link for someone, or cancel one</small></span><b>Open</b></button>
   <button type="button" class="set-r" id="setPhone" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">端末</span>This phone</span><small id="setPhoneS"></small></span><b id="setPhoneV"></b></button>
   <button type="button" class="set-r" id="setTix" hidden><span>Ticket pictures<small id="setTixS"></small></span><b id="setTixV">On Wi‑Fi and mobile</b></button>
   <button type="button" class="set-r" id="setHist"><span>History<small>Every change, with undo</small></span><b>Open</b></button>
@@ -181,7 +182,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {} } = {}) {
+export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -414,6 +415,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     const first = s.people.length ? s.people[0].name : null;
     const owner = s.personal === true && !!s.me && s.me === first;
     claudeRow.hidden = !owner;
+    linksRow.hidden = !(owner && s.links === true && s.status === "ready");
     planner.hidden = !(owner && s.plannerLinked === true);
     drawProblems(s, owner);
     const url = owner && typeof s.sheetUrl === "string" && /^https?:\/\//i.test(s.sheetUrl) ? s.sheetUrl : "";
@@ -603,6 +605,9 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     if (!checkRow.hidden) checkV.textContent = n > 0 ? n + " missing" : "Open";
   }
   checkRow.addEventListener("click", () => onCheck());
+  // Links (issue 92): the owner's, while the load says this phone may change them.
+  const linksRow = $("setLinks");
+  linksRow.addEventListener("click", () => onLinks());
   // This phone: whether it works with no signal (js/ready.js youRow); a tap opens the sheet, which holds the key.
   const phoneRow = $("setPhone");
   const phoneS = $("setPhoneS");

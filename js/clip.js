@@ -3,9 +3,11 @@
 // `text` may be a promise of the text: it then goes in as a ClipboardItem so
 // Safari still counts the tap that started it, even when the text takes a
 // moment to build. Falls back to writeText, then to the selection copy that
-// older phones need. Nothing here runs at import time.
+// older phones need. noField: not that last one, which puts the text in a
+// field of the page for a moment (a link's key is never put in the page,
+// issue 92). Nothing here runs at import time.
 
-export async function copyText(text) {
+export async function copyText(text, { noField = false } = {}) {
   const clip = globalThis.navigator && globalThis.navigator.clipboard;
   try {
     if (typeof text !== "string" && globalThis.ClipboardItem && clip && clip.write) {
@@ -29,6 +31,7 @@ export async function copyText(text) {
   } catch {
     // an older phone: fall back to the selection copy
   }
+  if (noField) return false;
   try {
     const t = document.createElement("textarea");
     t.value = plain;

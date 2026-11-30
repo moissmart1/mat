@@ -222,6 +222,7 @@ Each person opens the app from their own link, `https://<site>/#k=<their key>`. 
 
 **The owner's functions,** run from the script editor (pick the function, Run, then View → Executions or the run log). No menu or dialog, no new permission.
 
+- **From the owner’s phone (issue 92):** You → Links gives a friend a new link or cancels theirs. The phone makes the key (`crypto.getRandomValues`) and sends only its SHA-256; the key is on that screen once, for **Send** (the share sheet) or **Copy**, and is kept nowhere. Only the trip’s first person on their own link may, and never for their own link: that one is changed here, in the script editor. Twelve changes in any 24 hours (Script Property `LINK_CHANGES`, made on first use), each a History line with no link in it and no undo. Set the Script Property `LINKS_PHONE` to `off` to stop the screen; delete it to allow it again. A friend’s link opened on the owner’s phone is not taken: it stays on its own (Forget this phone first, to open another on purpose). If the owner’s phone is gone, see [MAT: if my phone is lost](#mat-if-my-phone-is-lost).
 - `issueLinks`: makes a link for everyone who has none and writes each new link **once** to that run's log (which only the script's owner can open): copy it from there and send it to that person. With the Script Property `SITE_URL` set to the app's address (`https://…/`) the log shows the whole link; otherwise it shows `#k=<key>` and says to put the address in front. Anyone who already has a link is listed as "already has a link (issued <date>)", without a key.
 - `newLinkForPerson1`, `newLinkForPerson2`, … (up to 6, in the People tab's `order`): replaces that person's link; the old one stops working at once. The new one is logged once.
 - `cancelLinkForPerson1`, … : that person's link stops working. Only their name is logged.
@@ -253,3 +254,11 @@ Each person opens the app from their own link, `https://<site>/#k=<their key>`. 
 3. After opening your own link: remove the old Home Screen icon and add it again from the app's You screen (Add to Home Screen); force-quit the app and open it again, and check You still says "This phone is". Ask the others to do the same. When each person has done that, run `linksStatus`, then `retireSharedLink`. From then on the old shared link is refused: a phone still on it clears the trip and asks for a link.
 4. Copy the Claude link again from You on your own link, if you use it (the token is the same; the old link keeps working).
 5. From step 2 on, never roll the backend back past this version (above): fix forward.
+
+### MAT: if my phone is lost
+
+1. On any phone or computer open script.google.com, signed in to the Google account that owns the trip. On a phone, ask the browser for the desktop site. With your own phone gone you need your password and a Google backup code: keep printed codes with your passport.
+2. Open the MAT backend project, then Editor. In the function list at the top pick `linksStatus` and press Run: the log lists everyone with a number. You are 1.
+3. Pick `newLinkForPerson1` (or a friend’s number) and press Run. The old link stops working at once. To shut someone out without a new link: `cancelLinkForPerson` and their number.
+4. Open the Execution log, copy the link on its last line, and open it in Safari on the phone that should have it. A friend’s link you send to them yourself.
+5. If your phone was taken while unlocked: also run `newLinkForPerson2` and `3` and send those, then in Project Settings, Script Properties, delete `CLAUDE_TOKEN`, run `setup`, and copy the Claude link again from You.

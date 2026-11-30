@@ -1,0 +1,73 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+/* The friends' links on the owner's phone (js/views/links.js, issue 92, look A,
+   the reissue window): the Trip check's cream paper in indigo print, a ledger
+   of who has a link with a date stamp each, and the new link as a ticket of
+   the app's own stock. Paper and print only. */
+
+.sheet.lk{background:var(--grain), #F4F1E8;color:var(--print);border-top:0;font-weight:700}
+.sheet.lk.is-open{box-shadow:var(--lift), 0 -24px 40px -10px #000;z-index:26}
+.phone.links-open .ubar{top:calc(12px + env(safe-area-inset-top, 0px));bottom:auto}
+.lk .sheet-top{flex-wrap:wrap;column-gap:10px;color:var(--ai);margin-bottom:0;padding-bottom:6px;border-bottom:3px double var(--ai)}
+.lk .sheet-top .lk-h{font-family:var(--seal);font-weight:400;font-size:21px;letter-spacing:.3em;color:var(--ai);margin:0 6px 0 0}
+.lk .sheet-top i{color:var(--print);font-size:13px}
+.lk .sheet-top button{color:var(--print);height:44px;min-width:44px}
+.lk button:disabled{opacity:.4}
+.lk :focus-visible{outline:2px solid var(--print);outline-offset:2px}
+.lk-say{margin:10px 0 2px;font-size:13.5px;font-weight:900;line-height:1.35}
+.lk-dot{font-family:var(--dot);font-weight:400}
+.lk-jp{font-family:var(--seal);font-weight:400}
+
+/* The ledger. */
+.lk-sec,.lk-row{display:grid;grid-template-columns:minmax(0,1fr) 74px;margin:0 calc(var(--gr) * -1) 0 calc(var(--gl) * -1);padding:0 var(--gr) 0 var(--gl);border-bottom:1px solid rgba(40,64,143,.4)}
+.lk-sec{align-items:baseline;padding-top:6px;padding-bottom:5px;background:rgba(40,64,143,.09);color:var(--ai);font-size:11.5px}
+.lk-sec .lk-jp{font-size:14px;letter-spacing:.3em;margin-right:8px}
+.lk-sec > span + span{text-align:center}
+.lk-who{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:start;padding:11px 8px 12px 0}
+.lk .seal{width:32px;height:32px;margin-top:2px;font-size:11px;display:grid;place-items:center;border-color:var(--print);color:var(--print)}
+.lk .seal.is-on{color:#fff;border-color:var(--shu)}
+.lk-w{min-width:0;overflow-wrap:anywhere}
+.lk-w b{display:block;font-size:17px;font-weight:900;line-height:1.2}
+.lk-w small{display:block;font-size:12.5px;font-weight:500;line-height:1.35}
+.lk-w small .lk-dot{font-size:13px}
+.lk-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.lk-acts:empty{display:none}
+.lk-q{flex:1 0 100%;margin:0;font-size:14px;font-weight:900;line-height:1.35}
+.lk-b{min-height:44px;padding:6px 14px;border:1.6px solid var(--print);border-radius:6px;background:none;color:var(--print);font-weight:900;font-size:14px;line-height:1.2}
+.lk-b.is-go{border-color:var(--ai);background:var(--ai);color:#fff}
+.lk-b:active,.lk-go button:active{opacity:.75}
+.lk-row.is-left{grid-template-columns:minmax(0,1fr);padding-top:11px;padding-bottom:12px}
+
+/* The stamps: printed, indigo; dashed until opened; vermilion when cancelled. */
+.lk-st{display:grid;place-items:center;padding:8px 0;border-left:1px dotted rgba(40,64,143,.55)}
+.lk-mk{width:56px;height:56px;border-radius:50%;border:2px solid var(--ai);color:var(--ai);display:grid;align-content:center;justify-items:center;font-family:var(--seal);font-weight:400;font-size:13px;line-height:1.05;text-align:center;transform:rotate(-9deg);opacity:.9;box-shadow:inset 0 0 0 2px #F4F1E8, inset 0 0 0 3px var(--ai)}
+.lk-mk small{font-family:var(--dot);font-size:10.5px}
+.lk-mk.is-wait{border-style:dashed;box-shadow:none;opacity:.6;transform:none}
+.lk-mk.is-void{border-color:var(--shu);color:var(--shu);font-size:17px;transform:rotate(7deg);box-shadow:inset 0 0 0 2px #F4F1E8, inset 0 0 0 3px var(--shu)}
+.lk-foot{margin:0;padding:11px 0 0;font-size:12px;font-weight:500;line-height:1.45}
+.lk-foot b{font-weight:900}
+
+/* The new link: a ticket off the day tickets' stock. */
+.lk-lead{margin:12px 0 10px;font-size:15.5px;font-weight:900;line-height:1.3;overflow-wrap:anywhere}
+.lk-tk{position:relative;margin:0 2px;padding:12px 14px;border-radius:5px;background:var(--grain), var(--stock) var(--mat-pattern);color:var(--print);box-shadow:var(--lift);overflow:hidden}
+.lk-k,.lk-end{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 10px;font-size:12px}
+.lk-k .lk-jp{font-size:15px;letter-spacing:.18em;margin-right:6px}
+.lk-tk h2{margin:8px 76px 2px 0;font-size:30px;font-weight:900;letter-spacing:-.01em;line-height:1.05;overflow-wrap:anywhere}
+.lk-d{margin-right:76px;font-family:var(--dot);font-weight:400;font-size:14px}
+.lk-re{position:absolute;right:12px;top:36px;width:64px;height:64px;border-radius:50%;border:2.5px solid var(--shu);color:var(--shu);display:grid;place-content:center;font-family:var(--seal);font-size:15px;line-height:1.05;text-align:center;transform:rotate(11deg);box-shadow:inset 0 0 0 2px var(--stock), inset 0 0 0 3.5px var(--shu);mix-blend-mode:multiply}
+.lk-perf{margin:11px -14px 9px;border-top:2px dashed rgba(21,18,15,.45)}
+.lk-end{align-items:center;font-size:12.5px}
+.lk-end .lk-dot{font-size:17px;letter-spacing:.06em}
+.lk-go{display:grid;gap:8px;margin-top:14px}
+.lk-go button{min-height:54px;padding:8px 12px;border:1.6px solid var(--shu);border-radius:8px;background:var(--shu);color:#fff;font-weight:900;font-size:17px;line-height:1.2;overflow-wrap:anywhere}
+.lk-go .is-copy{min-height:48px;border-color:var(--print);background:none;color:var(--print);font-size:15px}
+.lk-close{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+@media (max-width:350px){
+  .lk-sec,.lk-row{grid-template-columns:minmax(0,1fr) 66px}
+  .lk-row.is-left{grid-template-columns:minmax(0,1fr)}
+}
+
+/* On a computer the sheet is the Days pane's, as the other Days sheets; its
+   scrim covers the rail too, so a tab can't close a link not handed over. */
+@media (min-width:1000px) and (min-height:521px){
+  #links{left:0;right:calc(50% + var(--rail) / 2)}
+}

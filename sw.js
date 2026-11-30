@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "fd6170db2b";
+const SW_VERSION = "e0ebed1f27";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -39,6 +39,7 @@ const SHELL = [
   "css/check.css",
   "css/days.css",
   "css/history.css",
+  "css/links.css",
   "css/money.css",
   "css/nextticket.css",
   "css/passcase.css",
@@ -66,6 +67,7 @@ const SHELL = [
   "js/forget.js",
   "js/fx.js",
   "js/geo.js",
+  "js/linkkey.js",
   "js/meet.js",
   "js/money.js",
   "js/nextticket.js",
@@ -99,6 +101,7 @@ const SHELL = [
   "js/views/first.js",
   "js/views/history.js",
   "js/views/line.js",
+  "js/views/links.js",
   "js/views/money.js",
   "js/views/net.js",
   "js/views/nextticket.js",
