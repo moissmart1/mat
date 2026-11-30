@@ -40,7 +40,7 @@ function el(tag, cls, text) {
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
-// The row turns over (#102): the day's main thing is the big line (Mo's own
+// The row turns over (#102): the day's main thing is the big line (the owner's own
 // line, else the day's main stop with its time, else the title; dayMain), the
 // date and city under it. A day with none of them leads with its date.
 function dayRow(day, i, state, m) {
@@ -159,7 +159,7 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
     const days = list(s.days).filter((d) => d && typeof d.date === "string" && d.date);
     // Today by the Days clock (a day in its own zone is that place's).
     const today = tripNow(s, clock.now()).date;
-    // Each day's main thing (Mo's line, the main stop, the title): a Sheet
+    // Each day's main thing (the owner's line, the main stop, the title): a Sheet
     // edit, a new stop or a ticket can change it.
     const mains = days.map((d) => dayMain(d, s.stops, s.tickets));
     // Everything a row prints: its number and date, city, main thing, colour, today/used.

@@ -11,7 +11,7 @@ const assert = require("node:assert/strict");
 const { SEED, PLAN, makeBackend, open, ownKey, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 const { pngBytes, pdfBytes } = require("./pictures.cjs");
 
-const NOON12 = Date.parse("2026-12-12T13:20:00+09:00");
+const NOON12 = Date.parse("2037-12-12T13:20:00+09:00");
 const SENSO = "planstop1101";
 const MEIJI = "planstop1201";
 const SKY = "planstop1203";
@@ -20,18 +20,18 @@ const TRIP = { ...SEED, ...PLAN };
 const HEAD = ["ticket_id", "start_date", "start_time", "type", "title", "provider", "confirmation", "traveler", "seat", "holder", "file_url", "notes", "status"];
 const line = (o) => HEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 const LINES = [
-  line({ ticket_id: "T001", start_date: "2026-12-12", start_time: "14:00", type: "activity", title: "Shibuya Sky deck", confirmation: "QZ48810", traveler: "ALL", holder: "A PERSON", status: "active", notes: "never on the phone" }),
-  line({ ticket_id: "T005", start_date: "2026-12-12", start_time: "09:00", type: "activity", title: "Garden entry", traveler: "Mo", seat: "1A", status: "active" }),
-  line({ ticket_id: "T008", start_date: "2026-12-11", start_time: "10:00", type: "activity", title: "Temple walk", traveler: "ALL", status: "active" }),
-  line({ ticket_id: "T009", start_date: "2026-12-15", start_time: "10:00", type: "train", title: "No file yet", status: "active" }),
-  line({ ticket_id: "T010", start_date: "2026-12-12", start_time: "14:00", title: "Old booking", status: "cancelled" }),
-  line({ ticket_id: "T019", start_date: "2026-12-16", start_time: "19:30", title: "Lantern boat", status: "active" }),
-  line({ ticket_id: "T030", start_date: "2026-11-30", start_time: "08:00", title: "Before Japan", status: "active" }),
+  line({ ticket_id: "T001", start_date: "2037-12-12", start_time: "14:00", type: "activity", title: "Shibuya Sky deck", confirmation: "QZ48810", traveler: "ALL", holder: "A PERSON", status: "active", notes: "never on the phone" }),
+  line({ ticket_id: "T005", start_date: "2037-12-12", start_time: "09:00", type: "activity", title: "Garden entry", traveler: "Mika", seat: "1A", status: "active" }),
+  line({ ticket_id: "T008", start_date: "2037-12-11", start_time: "10:00", type: "activity", title: "Temple walk", traveler: "ALL", status: "active" }),
+  line({ ticket_id: "T009", start_date: "2037-12-15", start_time: "10:00", type: "train", title: "No file yet", status: "active" }),
+  line({ ticket_id: "T010", start_date: "2037-12-12", start_time: "14:00", title: "Old booking", status: "cancelled" }),
+  line({ ticket_id: "T019", start_date: "2037-12-16", start_time: "19:30", title: "Lantern boat", status: "active" }),
+  line({ ticket_id: "T030", start_date: "2037-11-30", start_time: "08:00", title: "Before Japan", status: "active" }),
 ];
 const b64 = (buf) => buf.toString("base64");
 const H = (n) => String(n).padStart(2, "0").repeat(16); // 32 hex characters
 const desk = (list) => {
-  const files = list.map((f) => ({ h: f.h, name: f.name, mime: f.mime, size: Math.ceil(f.data.length * 0.75), print: f.print, at: "2026-11-18T10:00:00.000Z" }));
+  const files = list.map((f) => ({ h: f.h, name: f.name, mime: f.mime, size: Math.ceil(f.data.length * 0.75), print: f.print, at: "2037-11-18T10:00:00.000Z" }));
   const byH = new Map(list.map((f) => [f.h, f]));
   return (body) => {
     if (body.action === "tickets") return { ok: true, files, skipped: 0, list: true };
@@ -43,7 +43,7 @@ const desk = (list) => {
 };
 const FOLDER = () => [
   { h: H(1), name: "T001 Sky order.png", mime: "image/png", print: "aaaaaaaaaaa1", data: b64(pngBytes(360, 360, 11)) },
-  { h: H(5), name: "T005 Mo.png", mime: "image/png", print: "aaaaaaaaaaa5", data: b64(pngBytes(300, 300, 15)) },
+  { h: H(5), name: "T005 Mika.png", mime: "image/png", print: "aaaaaaaaaaa5", data: b64(pngBytes(300, 300, 15)) },
   { h: H(8), name: "T008 Temple.pdf", mime: "application/pdf", print: "aaaaaaaaaaa8", data: b64(pdfBytes(2)) },
   { h: H(10), name: "T010 old.png", mime: "image/png", print: "aaaaaaaaaa10", data: b64(pngBytes(300, 300, 20)) },
   { h: H(19), name: "T019 Lantern boat.png", mime: "image/png", print: "aaaaaaaaaa19", data: b64(pngBytes(300, 300, 19)) },
@@ -63,7 +63,7 @@ const as = (backend, who, action, args) => backend.fake({ key: ownKey(backend, w
 const calls = (backend, action) => backend.requests.filter((b) => b.action === action);
 const deskCalls = (backend, action) => backend.fake.desk.calls.filter((c) => c.action === action);
 
-async function ready(page, backend, who = "Mo") {
+async function ready(page, backend, who = "Mika") {
   await open(page, { backend, nowMs: NOON12, own: who });
   await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length > 0 || document.querySelectorAll("#rail .pg").length > 0), "the app draws");
   await page.clock.resume();
@@ -88,7 +88,7 @@ cases.push({
   async run({ page }) {
     const backend = tripWith();
     // A stop someone filled by hand: Senso-ji (T008's) has a picture with no tie.
-    assert.equal((await as(backend, "Trenton", "addTicket", { ticket: handPic("handpic00001", SENSO) })).ok, true);
+    assert.equal((await as(backend, "Tess", "addTicket", { ticket: handPic("handpic00001", SENSO) })).ok, true);
     const addsBefore = calls(backend, "addTicket").length;
     const logged = [];
     page.on("console", (m) => logged.push(m.text()));
@@ -123,11 +123,11 @@ cases.push({
     assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem("mat.listSkip"))), ["T019:aaaaaaaaaa19"]);
     const adds = calls(backend, "addTicket").slice(addsBefore).map((b) => b.args.ticket);
     assert.deepEqual(adds.map((t) => [t.stop, t.who, t.page, t.from]), [
-      [MEIJI, "Mo", 1, "T005:aaaaaaaaaaa5"],
+      [MEIJI, "Mika", 1, "T005:aaaaaaaaaaa5"],
       [SKY, "", 1, "T001:aaaaaaaaaaa1"],
     ]);
     assert.deepEqual(backend.fake.tables.Tickets.filter((r) => r.planner_id).map((r) => [r.stop, r.planner_id]), [[MEIJI, "T005:aaaaaaaaaaa5"], [SKY, "T001:aaaaaaaaaaa1"]]);
-    // Facts only where empty: Sky's reference and the name on the booking from T001's line; Mo's seat on his own picture.
+    // Facts only where empty: Sky's reference and the name on the booking from T001's line; Mika's seat on his own picture.
     assert.equal(adds[0].seat, "1A");
     const sky = backend.fake.tables.Stops.find((s) => s.id === SKY);
     assert.equal(sky.tk_ref, "QZ48810");
@@ -239,7 +239,7 @@ cases.push({
     await page.dispatchEvent("#setListNt", "click");
     await listSorted(page);
     // Meanwhile the owner's computer adds the same line (another id, the same tie, page and person).
-    const other = await as(backend, "Mo", "addTicket", { ticket: { ...handPic("otherphone01", SKY, "T001:aaaaaaaaaaa1"), data: smallPng } });
+    const other = await as(backend, "Mika", "addTicket", { ticket: { ...handPic("otherphone01", SKY, "T001:aaaaaaaaaaa1"), data: smallPng } });
     assert.equal(other.ok, true);
     await page.click("#bulkPunch");
     await added(page);
@@ -252,13 +252,13 @@ cases.push({
 cases.push({
   name: "a changed line and a cancelled one are cards: replace (old ones off first when the stop would pass 8) and take off, both undoable",
   async run({ page }) {
-    const lines = [LINES[0], line({ ticket_id: "T010", start_date: "2026-12-12", start_time: "12:30", title: "Lunch voucher", status: "cancelled" })];
+    const lines = [LINES[0], line({ ticket_id: "T010", start_date: "2037-12-12", start_time: "12:30", title: "Lunch voucher", status: "cancelled" })];
     const backend = tripWith({ lines, folder: [FOLDER()[0]] });
     // T001's picture on the trip came from an older file; Sky also holds 7 pictures added by hand.
-    assert.equal((await as(backend, "Mo", "addTicket", { ticket: handPic("oldtie000001", SKY, "T001:000000000000") })).ok, true);
-    for (let i = 0; i < 7; i++) assert.equal((await as(backend, "Ajen", "addTicket", { ticket: { ...handPic("handsky0000" + i, SKY), page: i + 2 } })).ok, true);
+    assert.equal((await as(backend, "Mika", "addTicket", { ticket: handPic("oldtie000001", SKY, "T001:000000000000") })).ok, true);
+    for (let i = 0; i < 7; i++) assert.equal((await as(backend, "Aron", "addTicket", { ticket: { ...handPic("handsky0000" + i, SKY), page: i + 2 } })).ok, true);
     // T010's picture is on Lunch; the line is now cancelled in the list.
-    assert.equal((await as(backend, "Mo", "addTicket", { ticket: handPic("oldtie000010", "planstop1202", "T010:bbbbbbbbbbbb") })).ok, true);
+    assert.equal((await as(backend, "Mika", "addTicket", { ticket: handPic("oldtie000010", "planstop1202", "T010:bbbbbbbbbbbb") })).ok, true);
     await ready(page, backend);
     await openYou(page);
     await until(() => visible(page, "#setListNt"), "the notice shows");
@@ -284,7 +284,7 @@ cases.push({
     assert.equal(rows.filter((r) => r.planner_id === "T001:aaaaaaaaaaa1" && r.gone !== "yes").length, 1);
     await expectText(page, "#bulk .ba-done-s", "2 old pictures taken off. History puts them back.");
     // Undoable from History: each removal is a History line.
-    const hist = (await as(backend, "Mo", "history", {})).data.entries.filter((e) => e.kind === "ticket" && e.action === "remove");
+    const hist = (await as(backend, "Mika", "history", {})).data.entries.filter((e) => e.kind === "ticket" && e.action === "remove");
     assert.equal(hist.length, 2);
   },
 });
@@ -307,7 +307,7 @@ cases.push({
     await page.dispatchEvent("#setListNt", "click");
     await until(() => page.evaluate(() => !document.querySelector("#bulk .ba-prog")), "fetching ends", 20000);
     const asides = await page.evaluate(() => [...document.querySelectorAll("#bulk .sl-notes > span")].map((a) => a.textContent.replace(/\s+/g, " ").trim()));
-    assert.ok(asides.some((a) => a === "2 files couldn’t be fetched: T001 Sky order.png (The list’s ticket files can’t be reached right now. Try again later.), T005 Mo.png (no signal: Check the list again later)"), JSON.stringify(asides));
+    assert.ok(asides.some((a) => a === "2 files couldn’t be fetched: T001 Sky order.png (The list’s ticket files can’t be reached right now. Try again later.), T005 Mika.png (no signal: Check the list again later)"), JSON.stringify(asides));
     assert.equal(await page.evaluate(() => document.getElementById("bulkPunch").disabled), true);
     // The look itself failing (the desk unreachable): the notice says so instead of failing quietly.
     backend.fake.desk.answer = () => null;
@@ -370,7 +370,7 @@ cases.push({
   name: "not the owner: no notice, no look at the list, no Check line; the owner's looks are 10 minutes apart, and forced only by Check the list now",
   async run({ page, newPhone }) {
     const backend = tripWith();
-    await ready(page, backend, "Ajen");
+    await ready(page, backend, "Aron");
     await page.dispatchEvent("#youBtn", "click");
     await until(() => sheetUp(page, "you"), "You opens");
     await page.dispatchEvent("#setBulk", "click");
@@ -379,28 +379,28 @@ cases.push({
     assert.equal(await page.evaluate(() => document.getElementById("setListNt").hidden), true);
     assert.equal(calls(backend, "listTickets").length, 0);
     // A request made anyway is refused by the backend.
-    assert.equal((await as(backend, "Ajen", "listTickets", {})).message, "Only Mo can bring in tickets from the list.");
+    assert.equal((await as(backend, "Aron", "listTickets", {})).message, "Only Mika can bring in tickets from the list.");
 
-    const mo = await newPhone();
-    const moKey = ownKey(backend, "Mo");
-    const looks = () => backend.requests.filter((b) => b.action === "listTickets" && b.key === moKey);
-    await ready(mo, backend, "Mo");
-    await until(() => looks().length === 1, "Mo's phone looks at start");
-    await mo.clock.fastForward(5 * 60 * 1000);
+    const mika = await newPhone();
+    const mikaKey = ownKey(backend, "Mika");
+    const looks = () => backend.requests.filter((b) => b.action === "listTickets" && b.key === mikaKey);
+    await ready(mika, backend, "Mika");
+    await until(() => looks().length === 1, "Mika's phone looks at start");
+    await mika.clock.fastForward(5 * 60 * 1000);
     assert.equal(looks().length, 1, "not again within 10 minutes");
-    await mo.clock.fastForward(6 * 60 * 1000);
+    await mika.clock.fastForward(6 * 60 * 1000);
     await until(() => looks().length === 2, "again after 10 minutes");
     assert.equal(looks()[1].args.force, false);
-    await mo.dispatchEvent("#youBtn", "click");
-    await until(() => sheetUp(mo, "you"), "You opens");
-    await mo.dispatchEvent("#setBulk", "click");
-    await until(() => sheetUp(mo, "bulk"), "Add tickets opens");
-    await listSorted(mo);
-    await mo.click("#bulkByHand");
-    await mo.click("#bulkCheckList");
+    await mika.dispatchEvent("#youBtn", "click");
+    await until(() => sheetUp(mika, "you"), "You opens");
+    await mika.dispatchEvent("#setBulk", "click");
+    await until(() => sheetUp(mika, "bulk"), "Add tickets opens");
+    await listSorted(mika);
+    await mika.click("#bulkByHand");
+    await mika.click("#bulkCheckList");
     await until(() => looks().length === 3, "Check the list now looks at once");
     assert.equal(looks()[2].args.force, true);
-    await listSorted(mo);
+    await listSorted(mika);
   },
 });
 
@@ -409,10 +409,10 @@ cases.push({
   async run({ page }) {
     // The evening before Day 1 (Days.kind "eve") with a stop on it; invented.
     const BUS = "planstop0901";
-    const trip = { ...TRIP, daysBefore: [{ date: "2026-12-09", kind: "eve" }], stops: [...TRIP.stops, { id: BUS, date: "2026-12-09", time: "21:00", title: "Night bus to the coast" }] };
+    const trip = { ...TRIP, daysBefore: [{ date: "2037-12-09", kind: "eve" }], stops: [...TRIP.stops, { id: BUS, date: "2037-12-09", time: "21:00", title: "Night bus to the coast" }] };
     const lines = [
-      line({ ticket_id: "T040", start_date: "2026-12-09", start_time: "21:00", type: "bus", title: "Night bus", traveler: "ALL", status: "active" }),
-      line({ ticket_id: "T041", start_date: "2026-12-08", start_time: "21:00", type: "bus", title: "Before the eve", traveler: "ALL", status: "active" }),
+      line({ ticket_id: "T040", start_date: "2037-12-09", start_time: "21:00", type: "bus", title: "Night bus", traveler: "ALL", status: "active" }),
+      line({ ticket_id: "T041", start_date: "2037-12-08", start_time: "21:00", type: "bus", title: "Before the eve", traveler: "ALL", status: "active" }),
     ];
     const folder = [
       { h: H(41), name: "T040 bus.pdf", mime: "application/pdf", print: "aaaaaaaaaa41", data: b64(pdfBytes(1)) },
@@ -445,12 +445,12 @@ cases.push({
     const LEG2 = "planstop1302";
     const BACK1 = "planstop1401";
     const BACK2 = "planstop1402";
-    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2026-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }, { id: BACK1, date: "2026-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: BACK2, date: "2026-12-14", time: "", title: "QX404 Bravo to Alpha" }] };
+    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2037-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2037-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }, { id: BACK1, date: "2037-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: BACK2, date: "2037-12-14", time: "", title: "QX404 Bravo to Alpha" }] };
     const lines = [
-      line({ ticket_id: "T050", start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mo", seat: "4A / 9C", status: "active" }),
-      line({ ticket_id: "T051", start_date: "2026-12-14", start_time: "05:00", type: "flight", title: "QX303 + QX404 Charlie to Bravo to Alpha", traveler: "Mo", seat: "5A / 6C", status: "active" }),
+      line({ ticket_id: "T050", start_date: "2037-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mika", seat: "4A / 9C", status: "active" }),
+      line({ ticket_id: "T051", start_date: "2037-12-14", start_time: "05:00", type: "flight", title: "QX303 + QX404 Charlie to Bravo to Alpha", traveler: "Mika", seat: "5A / 6C", status: "active" }),
     ];
-    const folder = [{ h: H(50), name: "T050 T051 Mo.png", mime: "image/png", print: "aaaaaaaaaa50", data: b64(pngBytes(300, 300, 50)) }];
+    const folder = [{ h: H(50), name: "T050 T051 Mika.png", mime: "image/png", print: "aaaaaaaaaa50", data: b64(pngBytes(300, 300, 50)) }];
     const backend = tripWith({ lines, folder, trip });
     await ready(page, backend);
     await openYou(page);
@@ -464,10 +464,10 @@ cases.push({
     await added(page);
     const adds = calls(backend, "addTicket").map((b) => b.args.ticket);
     assert.deepEqual(adds.map((t) => [t.stop, t.who, t.page, t.seat, t.from]), [
-      [LEG1, "Mo", 1, "4A", "T050:aaaaaaaaaa50"],
-      [LEG2, "Mo", 1, "9C", "T050:aaaaaaaaaa50"],
-      [BACK1, "Mo", 1, "5A", "T050:aaaaaaaaaa50"],
-      [BACK2, "Mo", 1, "6C", "T050:aaaaaaaaaa50"],
+      [LEG1, "Mika", 1, "4A", "T050:aaaaaaaaaa50"],
+      [LEG2, "Mika", 1, "9C", "T050:aaaaaaaaaa50"],
+      [BACK1, "Mika", 1, "5A", "T050:aaaaaaaaaa50"],
+      [BACK2, "Mika", 1, "6C", "T050:aaaaaaaaaa50"],
     ]);
     assert.equal(backend.fake.tables.Tickets.filter((r) => r.planner_id === "T050:aaaaaaaaaa50").length, 4, "the backend takes the same tie on every leg");
   },
@@ -478,13 +478,13 @@ cases.push({
   async run({ page }) {
     const LEG1 = "planstop1301";
     const LEG2 = "planstop1302";
-    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2026-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }] };
-    const lines = [line({ ticket_id: "T050", start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mo", seat: "4A / 9C", status: "active" })];
-    const folder = [{ h: H(50), name: "T050 Mo.png", mime: "image/png", print: "aaaaaaaaaa50", data: b64(pngBytes(300, 300, 50)) }];
+    const trip = { ...TRIP, stops: [...TRIP.stops, { id: LEG1, date: "2037-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: LEG2, date: "2037-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }] };
+    const lines = [line({ ticket_id: "T050", start_date: "2037-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: "Mika", seat: "4A / 9C", status: "active" })];
+    const folder = [{ h: H(50), name: "T050 Mika.png", mime: "image/png", print: "aaaaaaaaaa50", data: b64(pngBytes(300, 300, 50)) }];
     const backend = tripWith({ lines, folder, trip });
-    // The older file's pictures are on both legs, tied, for Mo.
+    // The older file's pictures are on both legs, tied, for Mika.
     for (const [id, stop, seat] of [["oldleg0000001", LEG1, "4A"], ["oldleg0000002", LEG2, "9C"]]) {
-      assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic(id, stop, "T050:000000000000"), who: "Mo", seat } })).ok, true);
+      assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...handPic(id, stop, "T050:000000000000"), who: "Mika", seat } })).ok, true);
     }
     await ready(page, backend);
     await openYou(page);
@@ -498,7 +498,7 @@ cases.push({
     await added(page);
     const seq = backend.requests.slice(before).filter((b) => b.action === "addTicket" || b.action === "removeTicket");
     const adds = seq.filter((b) => b.action === "addTicket").map((b) => [b.args.ticket.stop, b.args.ticket.who, b.args.ticket.seat, b.args.ticket.from]);
-    assert.deepEqual(adds, [[LEG1, "Mo", "4A", "T050:aaaaaaaaaa50"], [LEG2, "Mo", "9C", "T050:aaaaaaaaaa50"]]);
+    assert.deepEqual(adds, [[LEG1, "Mika", "4A", "T050:aaaaaaaaaa50"], [LEG2, "Mika", "9C", "T050:aaaaaaaaaa50"]]);
     const rows = backend.fake.tables.Tickets;
     assert.deepEqual(rows.filter((r) => r.gone !== "yes").map((r) => [r.stop, r.planner_id]).sort(), [[LEG1, "T050:aaaaaaaaaa50"], [LEG2, "T050:aaaaaaaaaa50"]], "both legs hold the new one, no duplicates");
     assert.equal(rows.filter((r) => r.gone === "yes").length, 2);
@@ -507,23 +507,23 @@ cases.push({
 
 const KEY_LEGS = () => {
   const ids = ["planstop1301", "planstop1302", "planstop1401", "planstop1402"];
-  return { ids, trip: { ...TRIP, stops: [...TRIP.stops, { id: ids[0], date: "2026-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: ids[1], date: "2026-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }, { id: ids[2], date: "2026-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: ids[3], date: "2026-12-14", time: "", title: "QX404 Bravo to Alpha" }] } };
+  return { ids, trip: { ...TRIP, stops: [...TRIP.stops, { id: ids[0], date: "2037-12-13", time: "07:00", title: "QX101 Alpha to Bravo" }, { id: ids[1], date: "2037-12-13", time: "07:50", title: "QX202 Bravo to Charlie" }, { id: ids[2], date: "2037-12-14", time: "05:00", title: "QX303 Charlie to Bravo" }, { id: ids[3], date: "2037-12-14", time: "", title: "QX404 Bravo to Alpha" }] } };
 };
 const keyLines = (who, a, b) => [
-  line({ ticket_id: a, start_date: "2026-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: who, seat: "4A / 9C", status: "active" }),
-  line({ ticket_id: b, start_date: "2026-12-14", start_time: "05:00", type: "flight", title: "QX303 + QX404 Charlie to Bravo to Alpha", traveler: who, seat: "5A / 6C", status: "active" }),
+  line({ ticket_id: a, start_date: "2037-12-13", start_time: "07:00", type: "flight", title: "QX101 + QX202 Alpha to Bravo to Charlie", traveler: who, seat: "4A / 9C", status: "active" }),
+  line({ ticket_id: b, start_date: "2037-12-14", start_time: "05:00", type: "flight", title: "QX303 + QX404 Charlie to Bravo to Alpha", traveler: who, seat: "5A / 6C", status: "active" }),
 ];
 
 cases.push({
   name: "key page: two people, a 2-page outbound file and a 7-page return file each: only page 1 of each goes on every leg, 8 pictures in all, said on the review",
   async run({ page }) {
     const { ids, trip } = KEY_LEGS();
-    const lines = [...keyLines("Mo", "T050", "T051"), ...keyLines("Trenton", "T052", "T053")];
+    const lines = [...keyLines("Mika", "T050", "T051"), ...keyLines("Tess", "T052", "T053")];
     const folder = [
-      { h: H(50), name: "T050 Mo out.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(2)) },
-      { h: H(51), name: "T051 Mo back.pdf", mime: "application/pdf", print: "aaaaaaaaaa51", data: b64(pdfBytes(7)) },
-      { h: H(52), name: "T052 Trenton out.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(2)) },
-      { h: H(53), name: "T053 Trenton back.pdf", mime: "application/pdf", print: "aaaaaaaaaa53", data: b64(pdfBytes(7)) },
+      { h: H(50), name: "T050 Mika out.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(2)) },
+      { h: H(51), name: "T051 Mika back.pdf", mime: "application/pdf", print: "aaaaaaaaaa51", data: b64(pdfBytes(7)) },
+      { h: H(52), name: "T052 Tess out.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(2)) },
+      { h: H(53), name: "T053 Tess back.pdf", mime: "application/pdf", print: "aaaaaaaaaa53", data: b64(pdfBytes(7)) },
     ];
     const backend = tripWith({ lines, folder, trip });
     await ready(page, backend);
@@ -541,7 +541,7 @@ cases.push({
     assert.equal(adds.length, 8);
     assert.ok(adds.every((t) => t.page === 1), JSON.stringify(adds.map((t) => t.page)));
     assert.deepEqual([...new Set(adds.map((t) => t.stop))].sort(), [...ids].sort());
-    assert.deepEqual(["Mo", "Trenton"].map((w) => adds.filter((t) => t.who === w).length), [4, 4]);
+    assert.deepEqual(["Mika", "Tess"].map((w) => adds.filter((t) => t.who === w).length), [4, 4]);
     assert.equal(backend.fake.tables.Tickets.length, 8);
   },
 });
@@ -554,7 +554,7 @@ cases.push({
     const folder = [{ h: H(50), name: "T050 all.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(8)) }];
     const backend = tripWith({ lines, folder, trip });
     for (let i = 1; i <= 8; i++) {
-      assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole00000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
+      assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...handPic("whole00000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
     }
     await ready(page, backend);
     await openYou(page);
@@ -573,17 +573,17 @@ cases.push({
   },
 });
 
-const threeLines = () => [...keyLines("Mo", "T050", "T051"), ...keyLines("Trenton", "T052", "T053"), ...keyLines("Ajen", "T054", "T055")];
-const threeFolder = (failMo) => [
-  { h: H(50), name: "T050 T051 Mo eTicket.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(5)), ...(failMo ? { fail: "gone" } : {}) },
-  { h: H(52), name: "T052 T053 Trenton booking.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(7)) },
-  { h: H(54), name: "T054 T055 Ajen.pdf", mime: "application/pdf", print: "aaaaaaaaaa54", data: b64(pdfBytes(2)) },
+const threeLines = () => [...keyLines("Mika", "T050", "T051"), ...keyLines("Tess", "T052", "T053"), ...keyLines("Aron", "T054", "T055")];
+const threeFolder = (failMika) => [
+  { h: H(50), name: "T050 T051 Mika eTicket.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(5)), ...(failMika ? { fail: "gone" } : {}) },
+  { h: H(52), name: "T052 T053 Tess booking.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(7)) },
+  { h: H(54), name: "T054 T055 Aron.pdf", mime: "application/pdf", print: "aaaaaaaaaa54", data: b64(pdfBytes(2)) },
 ];
 async function oldWhole(backend, stop) {
-  // Real shape: Mo's 5 pages and Trenton's 3 on the first leg, all tied and for all of us (8 in all).
+  // Real shape: Mika's 5 pages and Tess's 3 on the first leg, all tied and for all of us (8 in all).
   for (let i = 1; i <= 8; i++) {
     const t = i <= 5 ? ["T050", "aaaaaaaaaa50", i] : ["T052", "aaaaaaaaaa52", i - 5];
-    assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole0000000" + i, stop, t[0] + ":" + t[1]), page: t[2] } })).ok, true);
+    assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...handPic("whole0000000" + i, stop, t[0] + ":" + t[1]), page: t[2] } })).ok, true);
   }
 }
 
@@ -611,7 +611,7 @@ cases.push({
     const live = rows.filter((r) => r.gone !== "yes");
     assert.equal(live.length, 12, JSON.stringify(live.map((r) => [r.stop, r.who, r.page])));
     assert.ok(live.every((r) => Number(r.page) === 1));
-    for (const w of ["Mo", "Trenton", "Ajen"]) assert.deepEqual(live.filter((r) => r.who === w).map((r) => r.stop).sort(), [...ids].sort(), w);
+    for (const w of ["Mika", "Tess", "Aron"]) assert.deepEqual(live.filter((r) => r.who === w).map((r) => r.stop).sort(), [...ids].sort(), w);
     assert.equal(rows.filter((r) => r.gone === "yes").length, 8);
   },
 });
@@ -621,7 +621,7 @@ cases.push({
   async run({ page }) {
     const { ids, trip } = KEY_LEGS();
     const backend = tripWith({ lines: threeLines().slice(0, 2), folder: threeFolder(true).slice(0, 1), trip });
-    for (let i = 1; i <= 5; i++) assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole0000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
+    for (let i = 1; i <= 5; i++) assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...handPic("whole0000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
     await ready(page, backend);
     await openYou(page);
     await until(() => visible(page, "#setListNt"), "the notice shows");

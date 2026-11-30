@@ -136,7 +136,7 @@ function ensureClaudeToken_() {
   setProp_("CLAUDE_TOKEN", Utilities.getUuid().replace(/-/g, ""));
 }
 
-// The planner sheet (R39, R45): Mo's own spreadsheet. The app reads it, and
+// The planner sheet (R39, R45): the owner's own spreadsheet. The app reads it, and
 // writes only what a "Before we go" tick needs (one Status cell, one Change
 // Log row: Actions.js). Its id is kept only in PLANNER_ID: never logged,
 // never in a reply.

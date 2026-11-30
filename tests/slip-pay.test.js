@@ -4,15 +4,15 @@ import assert from "node:assert/strict";
 import { payWords, footLine, stampRate, yenDigits, yenCents, centsYen, rateText, convWords, paidYenText, rateWords } from "../js/views/slip.js";
 
 test("payWords: an address gives the address and its sub-line", () => {
-  assert.deepEqual(payWords("Mo", "mo@example.com"), { address: "mo@example.com", sub: "Mo’s e-Transfer address" });
-  assert.deepEqual(payWords("Mo", "  mo@example.com "), { address: "mo@example.com", sub: "Mo’s e-Transfer address" });
+  assert.deepEqual(payWords("Mika", "mika@example.com"), { address: "mika@example.com", sub: "Mika’s e-Transfer address" });
+  assert.deepEqual(payWords("Mika", "  mika@example.com "), { address: "mika@example.com", sub: "Mika’s e-Transfer address" });
 });
 
 test("payWords: no address (empty, spaces or missing) gives the sentence", () => {
-  const none = { none: "Mo hasn’t added an e-Transfer address yet. Ask Mo how to pay." };
-  assert.deepEqual(payWords("Mo", ""), none);
-  assert.deepEqual(payWords("Mo", "   "), none);
-  assert.deepEqual(payWords("Mo", undefined), none);
+  const none = { none: "Mika hasn’t added an e-Transfer address yet. Ask Mika how to pay." };
+  assert.deepEqual(payWords("Mika", ""), none);
+  assert.deepEqual(payWords("Mika", "   "), none);
+  assert.deepEqual(payWords("Mika", undefined), none);
 });
 
 test("footLine: send first when you have something to pay, else as before", () => {
@@ -77,11 +77,11 @@ test("paidYenText: a stamped payment's yen and rate, or nothing for dollars", ()
 });
 
 test("rateWords: the line never says today's rate when it is not (fix round 1)", () => {
-  const noon11 = Date.parse("2026-12-11T12:00:00+09:00");
-  const noon12 = Date.parse("2026-12-12T12:00:00+09:00");
+  const noon11 = Date.parse("2037-12-11T12:00:00+09:00");
+  const noon12 = Date.parse("2037-12-12T12:00:00+09:00");
   assert.equal(rateWords("live", noon12, noon12 + 3600000), "today’s rate");
   // Japan's day, whatever the phone's: 23:30 on the 11th and 00:30 on the 12th are two days.
-  assert.equal(rateWords("live", Date.parse("2026-12-11T23:30:00+09:00"), Date.parse("2026-12-12T00:30:00+09:00")), "the rate of Fri Dec 11");
+  assert.equal(rateWords("live", Date.parse("2037-12-11T23:30:00+09:00"), Date.parse("2037-12-12T00:30:00+09:00")), "the rate of Fri Dec 11");
   assert.equal(rateWords("live", noon11, noon12), "the rate of Fri Dec 11");
   assert.equal(rateWords("fallback", noon12, noon12), "the stand-in rate");
   assert.equal(rateWords("last", noon12, noon12), "the last rate fetched");

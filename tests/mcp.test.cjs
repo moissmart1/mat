@@ -41,8 +41,8 @@ const own = (fake, name) => {
   if (!fake.keys[name]) fake.keys[name] = fake.personKey(name);
   return fake.keys[name];
 };
-const app = (fake, action, args, actor = "Mo") => fake({ key: own(fake, actor), action, args });
-const NAMES = ["Mo", "Ajen", "Trenton"];
+const app = (fake, action, args, actor = "Mika") => fake({ key: own(fake, actor), action, args });
+const NAMES = ["Mika", "Aron", "Tess"];
 
 // ---------- the brief's tests ----------
 
@@ -66,18 +66,18 @@ test("every tool has a name, a description and a schema", () => {
 
 test("Claude adds a stop: validated, logged as Claude (as the owner, whatever `as` says), undoable", async () => {
   const fake = createFakeBackend({});
-  const r = fake.mcp(rpc("tools/call", { name: "add_stop", arguments: { date: "2026-12-12", title: "Shibuya Sky", time: "14:00", travel_min: 30, sign_jp: "渋谷" } }), { ...T, as: "Ajen" });
+  const r = fake.mcp(rpc("tools/call", { name: "add_stop", arguments: { date: "2037-12-12", title: "Shibuya Sky", time: "14:00", travel_min: 30, sign_jp: "渋谷" } }), { ...T, as: "Aron" });
   const stop = body(r).stop;
   assert.deepEqual([stop.title, stop.travelMin, stop.signJp], ["Shibuya Sky", 30, "渋谷"]);
   const log = fake.tables.Log.at(-1);
-  assert.deepEqual([log.who, log.via], ["Mo", "claude"]);
+  assert.deepEqual([log.who, log.via], ["Mika", "claude"]);
   const u = fake.mcp(rpc("tools/call", { name: "undo", arguments: { log_id: body(r).log_id } }), T);
   assert.equal(body(u).stop.deleted, true);
 });
 
 test("a refusal comes back in the backend's words, as a tool error", () => {
   const fake = createFakeBackend({});
-  const r = fake.mcp(rpc("tools/call", { name: "add_stop", arguments: { date: "2026-12-12", title: "x", link: "javascript:alert(1)" } }), T);
+  const r = fake.mcp(rpc("tools/call", { name: "add_stop", arguments: { date: "2037-12-12", title: "x", link: "javascript:alert(1)" } }), T);
   assert.equal(r.result.isError, true);
   assert.equal(r.result.content[0].text, "That link has to start with https://.");
   assert.equal(fake.mcp(rpc("tools/call", { name: "nope", arguments: {} }), T).error.code, -32601);
@@ -86,7 +86,7 @@ test("a refusal comes back in the backend's words, as a tool error", () => {
 test("get_trip and explain_debt agree with the app's own maths", () => {
   const fake = createFakeBackend(seed);
   const trip = body(fake.mcp(rpc("tools/call", { name: "get_trip", arguments: {} }), T));
-  const people = ["Mo", "Ajen", "Trenton"];
+  const people = ["Mika", "Aron", "Tess"];
   const expected = money.owedList(people, seed.expenses, seed.payments, true);
   assert.deepEqual(trip.owed, expected.map((x) => ({ from: x.from, to: x.to, amount: dollars(x.cents) })));
   assert.equal(JSON.stringify(trip).includes("etransfer"), false);
@@ -97,9 +97,9 @@ test("get_trip and explain_debt agree with the app's own maths", () => {
 });
 
 test("add_expense defaults: everyone shares it, and the day is today in Japan", () => {
-  const fake = createFakeBackend({}, { clock: () => "2026-12-12T04:20:00.000Z" }); // 13:20 in Japan
-  const e = body(fake.mcp(rpc("tools/call", { name: "add_expense", arguments: { title: "Ramen", amount: 3000, currency: "JPY", paid_by: "Mo" } }), T)).expense;
-  assert.deepEqual([e.day, e.split.length, e.addedBy], ["2026-12-12", 3, "Mo"]);
+  const fake = createFakeBackend({}, { clock: () => "2037-12-12T04:20:00.000Z" }); // 13:20 in Japan
+  const e = body(fake.mcp(rpc("tools/call", { name: "add_expense", arguments: { title: "Ramen", amount: 3000, currency: "JPY", paid_by: "Mika" } }), T)).expense;
+  assert.deepEqual([e.day, e.split.length, e.addedBy], ["2037-12-12", 3, "Mika"]);
 });
 
 test("no reply ever holds the trip key or the token", () => {
@@ -110,10 +110,10 @@ test("no reply ever holds the trip key or the token", () => {
 
 test("claudeLink hands the token only to the trip's first person, on their own link (security)", async () => {
   const fake = createFakeBackend({});
-  assert.equal((await fake({ key: own(fake, "Mo"), action: "claudeLink", args: {} })).data.token, "claude-token");
-  const other = await fake({ key: own(fake, "Ajen"), action: "claudeLink", args: {} });
-  assert.deepEqual([other.ok, other.error, other.message, other.data], [false, "bad_input", "Only Mo can copy the Claude link.", undefined]);
-  const shared = await fake({ key: "test-key", actor: "Mo", action: "claudeLink", args: {} });
+  assert.equal((await fake({ key: own(fake, "Mika"), action: "claudeLink", args: {} })).data.token, "claude-token");
+  const other = await fake({ key: own(fake, "Aron"), action: "claudeLink", args: {} });
+  assert.deepEqual([other.ok, other.error, other.message, other.data], [false, "bad_input", "Only Mika can copy the Claude link.", undefined]);
+  const shared = await fake({ key: "test-key", actor: "Mika", action: "claudeLink", args: {} });
   assert.deepEqual([shared.ok, shared.error, shared.data], [false, "bad_input", undefined]);
   const check = await fake({ key: fake.CHECK_KEY, action: "claudeLink", args: {} });
   assert.deepEqual([check.ok, check.error, check.data], [false, "bad_input", undefined]);
@@ -210,37 +210,37 @@ test("bad arguments are -32602 and write nothing", () => {
   const stopsBefore = JSON.stringify(fake.tables.Stops);
   const cases = [
     ["add_stop", { title: "x" }],
-    ["add_stop", { date: "2026-12-12", title: "x", time: "9:30" }],
-    ["add_stop", { date: "2026-12-12", title: "x", time: "25:00" }],
-    ["add_stop", { date: "2026-12-12", title: "x", time: 1400 }],
-    ["add_stop", { date: "2026-12-12", title: "x", travel_min: 1.5 }],
-    ["add_stop", { date: "2026-12-12", title: "x", travel_min: -5 }],
-    ["add_stop", { date: "2026-12-12", title: "x", travel_min: "30" }],
-    ["add_stop", { date: "2026-12-12", title: "x", fixed: "yes" }],
-    ["add_stop", { date: "2026-12-12", title: "x", colour: "red" }],
-    ["add_stop", { date: "2026-12-12", title: 5 }],
+    ["add_stop", { date: "2037-12-12", title: "x", time: "9:30" }],
+    ["add_stop", { date: "2037-12-12", title: "x", time: "25:00" }],
+    ["add_stop", { date: "2037-12-12", title: "x", time: 1400 }],
+    ["add_stop", { date: "2037-12-12", title: "x", travel_min: 1.5 }],
+    ["add_stop", { date: "2037-12-12", title: "x", travel_min: -5 }],
+    ["add_stop", { date: "2037-12-12", title: "x", travel_min: "30" }],
+    ["add_stop", { date: "2037-12-12", title: "x", fixed: "yes" }],
+    ["add_stop", { date: "2037-12-12", title: "x", colour: "red" }],
+    ["add_stop", { date: "2037-12-12", title: 5 }],
     ["change_stop", { title: "x" }],
     ["change_stop", { id: "planstop1101", time: "noon" }],
     ["change_stop", { id: "planstop1101", travel_min: 2.5 }],
     ["remove_stop", {}],
-    ["add_expense", { title: "x", amount: "3000", currency: "JPY", paid_by: "Mo" }],
-    ["add_expense", { title: "x", amount: 3000, currency: "JPY", paid_by: "Mo", split: "Mo" }],
-    ["add_expense", { title: "x", amount: 3000, currency: "JPY", paid_by: "Mo", split: [1] }],
-    ["save_stay", { name: "x", first_night: "2026-12-12" }],
+    ["add_expense", { title: "x", amount: "3000", currency: "JPY", paid_by: "Mika" }],
+    ["add_expense", { title: "x", amount: 3000, currency: "JPY", paid_by: "Mika", split: "Mika" }],
+    ["add_expense", { title: "x", amount: 3000, currency: "JPY", paid_by: "Mika", split: [1] }],
+    ["save_stay", { name: "x", first_night: "2037-12-12" }],
     ["set_day", { city: "Tokyo" }],
     ["undo", {}],
     ["undo", { log_id: "1" }],
     ["undo", { log_id: 1.5 }],
     ["get_history", { limit: "5" }],
-    ["explain_debt", { from: "Mo" }],
-    ["explain_debt", { from: "Mo", to: "Nobody" }],
-    ["explain_debt", { from: "Mo", to: "Mo" }],
+    ["explain_debt", { from: "Mika" }],
+    ["explain_debt", { from: "Mika", to: "Nobody" }],
+    ["explain_debt", { from: "Mika", to: "Mika" }],
     ["get_trip", { extra: 1 }],
   ];
   for (const [name, args] of cases) {
     const msg = badArgs(fake, name, args);
     assert.match(msg, /^Invalid params/, name + " " + JSON.stringify(args));
-    for (const n of NAMES.concat(["Japan", "2026-12-1"])) assert.equal(msg.includes(n), false, msg);
+    for (const n of NAMES.concat(["Japan", "2037-12-1"])) assert.equal(msg.includes(n), false, msg);
   }
   assert.equal(fake.tables.Log.length, logBefore);
   assert.equal(JSON.stringify(fake.tables.Stops), stopsBefore);
@@ -248,29 +248,29 @@ test("bad arguments are -32602 and write nothing", () => {
 
 test("a time is trimmed before it is handed on; an empty one is no time", () => {
   const fake = createFakeBackend({});
-  assert.equal(ok(fake, "add_stop", { date: "2026-12-12", title: "a", time: " 14:00 " }).stop.time, "14:00");
-  assert.equal(ok(fake, "add_stop", { date: "2026-12-12", title: "b", time: "" }).stop.time, "");
+  assert.equal(ok(fake, "add_stop", { date: "2037-12-12", title: "a", time: " 14:00 " }).stop.time, "14:00");
+  assert.equal(ok(fake, "add_stop", { date: "2037-12-12", title: "b", time: "" }).stop.time, "");
   assert.deepEqual(fake.tables.Stops.map((r) => r.time), ["14:00", ""]);
-  assert.match(refusal(fake, "add_stop", { date: "2026-12-12", title: "c", travel_min: 601 }), /^Minutes to get there/);
+  assert.match(refusal(fake, "add_stop", { date: "2037-12-12", title: "c", travel_min: 601 }), /^Minutes to get there/);
 });
 
 // ---------- writes go through the app's own actions ----------
 
 test("writes are made as the first person (the owner) whatever `as` names, always via claude, never with a key (R35, security)", () => {
   const fake = createFakeBackend({});
-  for (const [as, who] of [["Trenton", "Mo"], ["ajen", "Mo"], [" Ajen ", "Mo"], [undefined, "Mo"]]) {
-    ok(fake, "add_stop", { date: "2026-12-11", title: "With " + as }, as === undefined ? T : { ...T, as });
+  for (const [as, who] of [["Tess", "Mika"], ["aron", "Mika"], [" Aron ", "Mika"], [undefined, "Mika"]]) {
+    ok(fake, "add_stop", { date: "2037-12-11", title: "With " + as }, as === undefined ? T : { ...T, as });
     const log = fake.tables.Log.at(-1);
     assert.deepEqual([log.who, log.via], [who, "claude"], String(as));
   }
   const viaApp = fake.requests.filter((r) => r.via === "claude");
   assert.equal(viaApp.length, 4, "each went through handleAs_ with via claude");
-  assert.ok(viaApp.every((r) => r.key === undefined && r.holder === "claude" && r.actor === "Mo"), "as the connector, without a key");
+  assert.ok(viaApp.every((r) => r.key === undefined && r.holder === "claude" && r.actor === "Mika"), "as the connector, without a key");
 });
 
 test("the write tools map their arguments to the API and answer { <kind>, log_id }", () => {
-  const fake = createFakeBackend(plan, { clock: () => "2026-12-11T01:00:00.000Z" });
-  const s = ok(fake, "add_stop", { date: "2026-12-12", title: "Tower", getting_there: "Walk", fixed: true, booked: true, place: "Tokyo Tower", link: "https://example.test/t", photo: "https://example.test/p.jpg", note: "n", detail: "d" });
+  const fake = createFakeBackend(plan, { clock: () => "2037-12-11T01:00:00.000Z" });
+  const s = ok(fake, "add_stop", { date: "2037-12-12", title: "Tower", getting_there: "Walk", fixed: true, booked: true, place: "Tokyo Tower", link: "https://example.test/t", photo: "https://example.test/p.jpg", note: "n", detail: "d" });
   assert.deepEqual(Object.keys(s).sort(), ["log_id", "stop"]);
   assert.match(s.stop.id, /^[A-Za-z][A-Za-z0-9]{19}$/);
   assert.deepEqual([s.stop.gettingThere, s.stop.fixed, s.stop.booked, s.stop.place, s.stop.detail], ["Walk", true, true, "Tokyo Tower", "d"]);
@@ -283,28 +283,28 @@ test("the write tools map their arguments to the API and answer { <kind>, log_id
   assert.equal(refusal(fake, "change_stop", { id: s.stop.id, title: "x" }), "Bring it back first.");
   assert.equal(refusal(fake, "remove_stop", { id: "nosuchstop1" }), "That stop isn’t there any more.");
 
-  const stay = ok(fake, "save_stay", { name: "Ryokan", first_night: "2026-12-14", last_night: "2026-12-15", name_jp: "旅館", address_jp: "住所", note: "late check-in" });
+  const stay = ok(fake, "save_stay", { name: "Ryokan", first_night: "2037-12-14", last_night: "2037-12-15", name_jp: "旅館", address_jp: "住所", note: "late check-in" });
   assert.match(stay.stay.id, /^[A-Za-z][A-Za-z0-9]{19}$/);
-  assert.deepEqual([stay.stay.nameJp, stay.stay.addressJp, stay.stay.firstNight], ["旅館", "住所", "2026-12-14"]);
-  const again = ok(fake, "save_stay", { id: stay.stay.id, name: "Ryokan Two", first_night: "2026-12-14", last_night: "2026-12-16" });
-  assert.deepEqual([again.stay.id, again.stay.name, again.stay.lastNight], [stay.stay.id, "Ryokan Two", "2026-12-16"]);
+  assert.deepEqual([stay.stay.nameJp, stay.stay.addressJp, stay.stay.firstNight], ["旅館", "住所", "2037-12-14"]);
+  const again = ok(fake, "save_stay", { id: stay.stay.id, name: "Ryokan Two", first_night: "2037-12-14", last_night: "2037-12-16" });
+  assert.deepEqual([again.stay.id, again.stay.name, again.stay.lastNight], [stay.stay.id, "Ryokan Two", "2037-12-16"]);
   assert.equal(ok(fake, "remove_stay", { id: stay.stay.id }).stay.deleted, true);
-  assert.equal(refusal(fake, "save_stay", { name: "x", first_night: "2026-12-15", last_night: "2026-12-14" }), "The last night can’t be before the first.");
+  assert.equal(refusal(fake, "save_stay", { name: "x", first_night: "2037-12-15", last_night: "2037-12-14" }), "The last night can’t be before the first.");
 
-  const day = ok(fake, "set_day", { date: "2026-12-14", city: "Kyoto", line_jp: "東海道新幹線", line_en: "Tokaido Shinkansen", line_colour: "#0072BC", from_jp: "東京", from_en: "Tokyo", to_jp: "京都", to_en: "Kyoto", title: "West" });
-  assert.deepEqual(day.day, { date: "2026-12-14", city: "Kyoto", title: "West", lineJp: "東海道新幹線", lineEn: "Tokaido Shinkansen", lineColour: "#0072BC", fromJp: "東京", fromEn: "Tokyo", toJp: "京都", toEn: "Kyoto", lat: "", lng: "", tz: "", kind: "", main: "" });
-  assert.equal(refusal(fake, "set_day", { date: "2026-12-14", line_colour: "blue" }), "Use a colour like #2FB6E8.");
-  assert.equal(refusal(fake, "set_day", { date: "2027-01-01", city: "x" }), "That day isn’t on this trip.");
+  const day = ok(fake, "set_day", { date: "2037-12-14", city: "Kyoto", line_jp: "東海道新幹線", line_en: "Tokaido Shinkansen", line_colour: "#0072BC", from_jp: "東京", from_en: "Tokyo", to_jp: "京都", to_en: "Kyoto", title: "West" });
+  assert.deepEqual(day.day, { date: "2037-12-14", city: "Kyoto", title: "West", lineJp: "東海道新幹線", lineEn: "Tokaido Shinkansen", lineColour: "#0072BC", fromJp: "東京", fromEn: "Tokyo", toJp: "京都", toEn: "Kyoto", lat: "", lng: "", tz: "", kind: "", main: "" });
+  assert.equal(refusal(fake, "set_day", { date: "2037-12-14", line_colour: "blue" }), "Use a colour like #2FB6E8.");
+  assert.equal(refusal(fake, "set_day", { date: "2038-01-01", city: "x" }), "That day isn’t on this trip.");
 
-  const e = ok(fake, "add_expense", { title: "Taxi", amount: 12.5, currency: "CAD", paid_by: "Ajen", split: ["Mo", "Ajen"], note: "airport", kind: "transport", day: "2026-12-13" });
-  assert.deepEqual([e.expense.amount, e.expense.currency, e.expense.paidBy, e.expense.split, e.expense.note, e.expense.kind, e.expense.day, e.expense.rate], [12.5, "CAD", "Ajen", ["Mo", "Ajen"], "airport", "transport", "2026-12-13", 111]);
-  assert.equal(refusal(fake, "add_expense", { title: "x", amount: 1, currency: "USD", paid_by: "Mo" }), "Use yen or Canadian dollars.");
+  const e = ok(fake, "add_expense", { title: "Taxi", amount: 12.5, currency: "CAD", paid_by: "Aron", split: ["Mika", "Aron"], note: "airport", kind: "transport", day: "2037-12-13" });
+  assert.deepEqual([e.expense.amount, e.expense.currency, e.expense.paidBy, e.expense.split, e.expense.note, e.expense.kind, e.expense.day, e.expense.rate], [12.5, "CAD", "Aron", ["Mika", "Aron"], "airport", "transport", "2037-12-13", 111]);
+  assert.equal(refusal(fake, "add_expense", { title: "x", amount: 1, currency: "USD", paid_by: "Mika" }), "Use yen or Canadian dollars.");
   assert.equal(refusal(fake, "add_expense", { title: "x", amount: 1, currency: "JPY", paid_by: "Nobody" }), "Pick who paid.");
 });
 
 test("the connector sets a stop's Japanese for a taxi driver (#95): add_stop and change_stop take name_jp and address_jp", () => {
-  const fake = createFakeBackend(plan, { clock: () => "2026-12-11T01:00:00.000Z" });
-  const s = ok(fake, "add_stop", { date: "2026-12-12", title: "Dinner, Torihana", time: "19:00", name_jp: "炭火焼鳥 鳥花 湖畔店", address_jp: "架空県湖畔市港町9-9-9 みどりビル3階" });
+  const fake = createFakeBackend(plan, { clock: () => "2037-12-11T01:00:00.000Z" });
+  const s = ok(fake, "add_stop", { date: "2037-12-12", title: "Dinner, Torihana", time: "19:00", name_jp: "炭火焼鳥 鳥花 湖畔店", address_jp: "架空県湖畔市港町9-9-9 みどりビル3階" });
   assert.deepEqual([s.stop.nameJp, s.stop.addressJp], ["炭火焼鳥 鳥花 湖畔店", "架空県湖畔市港町9-9-9 みどりビル3階"]);
   const row = fake.tables.Stops.find((r) => r.id === s.stop.id);
   assert.deepEqual([row.name_jp, row.address_jp], ["炭火焼鳥 鳥花 湖畔店", "架空県湖畔市港町9-9-9 みどりビル3階"]);
@@ -332,16 +332,16 @@ test("change_stop writes only the columns that changed (a hand-typed cell elsewh
 
 test("add_expense's default day follows the register: pre before the trip, today during, the last day after", () => {
   const at = (iso) => createFakeBackend({}, { clock: () => iso });
-  const day = (fake) => ok(fake, "add_expense", { title: "x", amount: 100, currency: "JPY", paid_by: "Mo" }).expense.day;
-  assert.equal(day(at("2026-12-09T14:59:00.000Z")), "pre"); // 23:59 on the 9th in Japan
-  assert.equal(day(at("2026-12-09T15:00:00.000Z")), "2026-12-10"); // midnight in Japan
-  assert.equal(day(at("2026-12-20T14:59:00.000Z")), "2026-12-20");
-  assert.equal(day(at("2026-12-21T03:00:00.000Z")), "2026-12-20");
+  const day = (fake) => ok(fake, "add_expense", { title: "x", amount: 100, currency: "JPY", paid_by: "Mika" }).expense.day;
+  assert.equal(day(at("2037-12-09T14:59:00.000Z")), "pre"); // 23:59 on the 9th in Japan
+  assert.equal(day(at("2037-12-09T15:00:00.000Z")), "2037-12-10"); // midnight in Japan
+  assert.equal(day(at("2037-12-20T14:59:00.000Z")), "2037-12-20");
+  assert.equal(day(at("2037-12-21T03:00:00.000Z")), "2037-12-20");
 });
 
 test("undo through the connector obeys the app's rules", async () => {
   const fake = createFakeBackend({});
-  const a = ok(fake, "add_stop", { date: "2026-12-12", title: "Tea" });
+  const a = ok(fake, "add_stop", { date: "2037-12-12", title: "Tea" });
   const c = ok(fake, "change_stop", { id: a.stop.id, title: "Matcha" });
   assert.equal(refusal(fake, "undo", { log_id: a.log_id }), "That was changed again since. Undo the newer change first.");
   const u = ok(fake, "undo", { log_id: c.log_id });
@@ -350,32 +350,32 @@ test("undo through the connector obeys the app's rules", async () => {
   assert.equal(fake.tables.Log.at(-1).via, "claude");
   assert.equal(refusal(fake, "undo", { log_id: c.log_id }), "That’s already been undone.");
   assert.equal(refusal(fake, "undo", { log_id: 999 }), "That change isn’t in the history.");
-  await app(fake, "setPerson", { name: "Mo", patch: { etransfer: "mo@example.com" } });
+  await app(fake, "setPerson", { name: "Mika", patch: { etransfer: "mika@example.com" } });
   const personLog = fake.tables.Log.at(-1).id;
   assert.equal(refusal(fake, "undo", { log_id: personLog }), "That change can’t be undone.");
   // An expense added in the app can be undone from Claude, and vice versa.
-  const e = await app(fake, "addExpense", { expense: { id: "exp0000001", day: "2026-12-12", title: "Ramen", amount: 1200, currency: "JPY", paidBy: "Mo", split: NAMES } });
+  const e = await app(fake, "addExpense", { expense: { id: "exp0000001", day: "2037-12-12", title: "Ramen", amount: 1200, currency: "JPY", paidBy: "Mika", split: NAMES } });
   assert.equal(ok(fake, "undo", { log_id: e.data.logId }).expense.deleted, true);
 });
 
 // ---------- reads ----------
 
 test("get_trip gives the trip, names only, the days, and only live stops, stays, expenses and payments", async () => {
-  const fake = createFakeBackend({ ...seed, ...plan, payments: [{ id: "pay0000001", from: "Ajen", to: "Mo", cad: 25, seed: 3, rot: 0 }, { id: "pay0000002", from: "Trenton", to: "Mo", cad: 5, seed: 3, rot: 0, removed: true }] });
+  const fake = createFakeBackend({ ...seed, ...plan, payments: [{ id: "pay0000001", from: "Aron", to: "Mika", cad: 25, seed: 3, rot: 0 }, { id: "pay0000002", from: "Tess", to: "Mika", cad: 5, seed: 3, rot: 0, removed: true }] });
   await app(fake, "deleteStop", { id: "planstop1102" });
   await app(fake, "deleteExpense", { id: "seedexp004" });
   const t = ok(fake, "get_trip", {});
   assert.deepEqual(Object.keys(t), ["trip", "people", "has_picture", "days", "stops", "stays", "expenses", "payments", "owed", "owed_direct", "todos"]);
   assert.deepEqual(t.todos, { open: [], done: 0 }, "no pull yet: nothing to do");
   assert.deepEqual(t.people, NAMES);
-  assert.equal(t.trip.name, "Japan 2026");
+  assert.equal(t.trip.name, "Japan 2037");
   assert.equal(t.days.length, 11);
   assert.equal(t.stops.some((s) => s.id === "planstop1102"), false);
   assert.ok(t.stops.length > 0 && t.stops.every((s) => !s.deleted));
   assert.equal(t.expenses.some((e) => e.id === "seedexp004"), false);
   assert.deepEqual(t.payments.map((p) => p.id), ["pay0000001"]);
   const live = seed.expenses.filter((e) => e.id !== "seedexp004");
-  const pays = [{ from: "Ajen", to: "Mo", cad: 25 }];
+  const pays = [{ from: "Aron", to: "Mika", cad: 25 }];
   assert.deepEqual(t.owed, money.owedList(NAMES, live, pays, true).map((x) => ({ from: x.from, to: x.to, amount: dollars(x.cents) })));
   assert.deepEqual(t.owed_direct, money.owedList(NAMES, live, pays, false).map((x) => ({ from: x.from, to: x.to, amount: dollars(x.cents) })));
   for (const o of t.owed.concat(t.owed_direct)) assert.match(o.amount, /^\$\d{1,3}(,\d{3})*\.\d{2}$/);
@@ -417,11 +417,11 @@ test("explain_debt: each one's working, both readings, the routing and the lines
 
 test("get_history: newest first, 30 by default, at most 200, with id, when, who, the sentence and can_undo", () => {
   const fake = createFakeBackend({});
-  for (let i = 0; i < 205; i++) ok(fake, "add_stop", { date: "2026-12-12", title: "Stop " + i });
+  for (let i = 0; i < 205; i++) ok(fake, "add_stop", { date: "2037-12-12", title: "Stop " + i });
   const h = ok(fake, "get_history", {});
   assert.deepEqual(Object.keys(h), ["entries"]);
   assert.equal(h.entries.length, 30);
-  assert.deepEqual(h.entries[0], { id: 205, when: fake.tables.Log.at(-1).at, who: "Mo", sentence: "Mo added Stop 204 to Sat Dec 12 (through Claude)", can_undo: true });
+  assert.deepEqual(h.entries[0], { id: 205, when: fake.tables.Log.at(-1).at, who: "Mika", sentence: "Mika added Stop 204 to Sat Dec 12 (through Claude)", can_undo: true });
   assert.equal(ok(fake, "get_history", { limit: 5 }).entries.length, 5);
   assert.equal(ok(fake, "get_history", { limit: 500 }).entries.length, 200);
   assert.equal(ok(fake, "get_history", { limit: 0 }).entries.length, 1);
@@ -431,25 +431,25 @@ test("get_history: newest first, 30 by default, at most 200, with id, when, who,
 
 test("no tool gives out an e-Transfer address or an email; the History entry about one stays, without it", async () => {
   const fake = createFakeBackend({ ...seed, ...plan });
-  await app(fake, "setPerson", { name: "Mo", patch: { etransfer: "mo.pays@example.com" } });
-  await app(fake, "setPerson", { name: "Ajen", patch: { etransfer: "416-555-0123" } }, "Ajen");
-  fake.tables.People[0].email = "mo.real@example.com";
-  const s = ok(fake, "add_stop", { date: "2026-12-12", title: "Pay back", note: "Ajen takes 416-555-0123, or write to someone@example.org" });
+  await app(fake, "setPerson", { name: "Mika", patch: { etransfer: "mika.pays@example.com" } });
+  await app(fake, "setPerson", { name: "Aron", patch: { etransfer: "416-555-0123" } }, "Aron");
+  fake.tables.People[0].email = "mika.real@example.com";
+  const s = ok(fake, "add_stop", { date: "2037-12-12", title: "Pay back", note: "Aron takes 416-555-0123, or write to someone@example.org" });
   assert.equal(s.stop.note.includes("416-555-0123") || s.stop.note.includes("someone@example.org"), false, s.stop.note);
   const seen = [];
   for (const name of ["get_trip", "get_history"]) seen.push(JSON.stringify(call(fake, name, {})));
-  seen.push(JSON.stringify(call(fake, "explain_debt", { from: "Ajen", to: "Mo" })));
+  seen.push(JSON.stringify(call(fake, "explain_debt", { from: "Aron", to: "Mika" })));
   seen.push(JSON.stringify(call(fake, "undo", { log_id: 999 })));
   seen.push(JSON.stringify(fake.mcp(rpc("tools/list"), T)));
   const all = seen.join("");
-  for (const secret of ["mo.pays@example.com", "416-555-0123", "mo.real@example.com", "someone@example.org", "etransfer", "email"]) {
+  for (const secret of ["mika.pays@example.com", "416-555-0123", "mika.real@example.com", "someone@example.org", "etransfer", "email"]) {
     assert.equal(all.includes(secret), false, secret);
   }
   const h = ok(fake, "get_history", {}).entries;
-  assert.ok(h.some((e) => e.sentence === "Mo changed Mo’s e-Transfer address"), "the entry is kept, as a sentence only");
+  assert.ok(h.some((e) => e.sentence === "Mika changed Mika’s e-Transfer address"), "the entry is kept, as a sentence only");
   // A map link with an @ in it is not an email.
   const map = "https://www.google.com/maps/place/Tokyo+Tower/@35.6585,139.7454,17z";
-  assert.equal(ok(fake, "add_stop", { date: "2026-12-12", title: "Tower", place: map }).stop.place, map);
+  assert.equal(ok(fake, "add_stop", { date: "2037-12-12", title: "Tower", place: map }).stop.place, map);
 });
 
 test("the trip key and the token never reach a reply, an error, the Log, History or the Sheet", async () => {
@@ -462,15 +462,15 @@ test("the trip key and the token never reach a reply, an error, the Log, History
   r(fake.mcp(rpc("nope"), T));
   r(fake.mcp({ id: 1 }, T));
   for (const name of ["get_trip", "get_history"]) r(call(fake, name, {}));
-  r(call(fake, "explain_debt", { from: "Mo", to: "Ajen" }));
-  const added = r(call(fake, "add_stop", { date: "2026-12-12", title: "Tea house" }));
-  r(call(fake, "add_stop", { date: "2026-12-12", title: "x", link: "javascript:1" }));
+  r(call(fake, "explain_debt", { from: "Mika", to: "Aron" }));
+  const added = r(call(fake, "add_stop", { date: "2037-12-12", title: "Tea house" }));
+  r(call(fake, "add_stop", { date: "2037-12-12", title: "x", link: "javascript:1" }));
   r(call(fake, "change_stop", { id: body(added).stop.id, note: "n" }));
   r(call(fake, "undo", { log_id: body(added).log_id }));
   r(call(fake, "undo", { log_id: "x" }));
-  r(call(fake, "add_expense", { title: "Tea", amount: 500, currency: "JPY", paid_by: "Mo" }));
-  r(call(fake, "save_stay", { name: "Inn", first_night: "2026-12-14", last_night: "2026-12-14" }));
-  r(call(fake, "set_day", { date: "2026-12-14", city: "Kyoto" }));
+  r(call(fake, "add_expense", { title: "Tea", amount: 500, currency: "JPY", paid_by: "Mika" }));
+  r(call(fake, "save_stay", { name: "Inn", first_night: "2037-12-14", last_night: "2037-12-14" }));
+  r(call(fake, "set_day", { date: "2037-12-14", city: "Kyoto" }));
   r(await fake({ key: "test-key", action: "migrate", args: {} }));
   const all = replies.join("");
   assert.equal(all.includes("test-key"), false);
@@ -479,7 +479,7 @@ test("the trip key and the token never reach a reply, an error, the Log, History
   assert.equal(stored.includes("test-key") || stored.includes("claude-token"), false, "never in the Sheet, the Log or History");
 
   // Typed into a stop by someone, they are stored as typed; the reply hides them.
-  const typed = call(fake, "add_stop", { date: "2026-12-12", title: "claude-token", note: "key test-key" });
+  const typed = call(fake, "add_stop", { date: "2037-12-12", title: "claude-token", note: "key test-key" });
   assert.deepEqual([body(typed).stop.title, body(typed).stop.note], ["(hidden)", "key (hidden)"]);
   assert.ok(fake.tables.Stops.some((s) => s.title === "claude-token"));
 });
@@ -487,7 +487,7 @@ test("the trip key and the token never reach a reply, an error, the Log, History
 test("an action that throws is answered with the plain server sentence, and a throw in the connector with Internal error", () => {
   const fake = createFakeBackend(plan);
   delete fake.tables.Stops; // readTable_("Stops") now throws inside the action
-  const text = refusal(fake, "add_stop", { date: "2026-12-12", title: "x" });
+  const text = refusal(fake, "add_stop", { date: "2037-12-12", title: "x" });
   assert.equal(text, "Something went wrong on our side. Try again.");
   delete fake.tables.People; // the connector itself reads People
   assert.deepEqual(call(fake, "get_trip", {}), { jsonrpc: "2.0", id: 1, error: { code: -32603, message: "Internal error" } });
@@ -505,7 +505,7 @@ test("the connector never logs: no console or Logger in Mcp.js, and setup never 
   try {
     const fake = createFakeBackend(plan);
     call(fake, "get_trip", {});
-    call(fake, "add_stop", { date: "2026-12-12", title: "x" });
+    call(fake, "add_stop", { date: "2037-12-12", title: "x" });
     fake.mcp(rpc("tools/list"), {});
   } finally {
     console.log = origLog;
@@ -519,12 +519,12 @@ test("the connector never logs: no console or Logger in Mcp.js, and setup never 
 
 test("claudeLink needs no actor, says nothing of the token when there is none, and is not a write", async () => {
   const fake = createFakeBackend({});
-  const r = await fake({ key: own(fake, "Mo"), action: "claudeLink" });
+  const r = await fake({ key: own(fake, "Mika"), action: "claudeLink" });
   assert.deepEqual([r.ok, r.data.token, r.rev], [true, "claude-token", 0]);
   assert.equal(fake.tables.Log.length, 0);
   delete fake.props.CLAUDE_TOKEN;
-  const none = await fake({ key: own(fake, "Mo"), action: "claudeLink", args: {} });
-  assert.deepEqual([none.ok, none.error, none.message], [false, "not_found", "The Claude link isn’t set up yet. Ask Mo to run migrate."]);
+  const none = await fake({ key: own(fake, "Mika"), action: "claudeLink", args: {} });
+  assert.deepEqual([none.ok, none.error, none.message], [false, "not_found", "The Claude link isn’t set up yet. Ask Mika to run migrate."]);
   assert.equal("CLAUDE_TOKEN" in fake.props, false, "asking does not make one");
 });
 
@@ -570,8 +570,8 @@ test("R35: an `as` that names no one refuses every write with -32602 and stores 
   const before = JSON.stringify(fake.tables);
   const q = { ...T, as: "nobody" };
   for (const [name, args] of [
-    ["add_expense", { title: "Tea", amount: 500, currency: "JPY", paid_by: "Mo" }],
-    ["add_stop", { date: "2026-12-12", title: "Tea" }],
+    ["add_expense", { title: "Tea", amount: 500, currency: "JPY", paid_by: "Mika" }],
+    ["add_stop", { date: "2037-12-12", title: "Tea" }],
     ["remove_stop", { id: "planstop1101" }],
     ["undo", { log_id: 1 }],
     ["sync_payments", {}],
@@ -584,29 +584,29 @@ test("R35: an `as` that names no one refuses every write with -32602 and stores 
   assert.equal(JSON.stringify(fake.tables), before, "nothing stored");
   assert.ok(ok(fake, "get_trip", {}, q).trip);
   assert.ok(ok(fake, "get_history", {}, q).entries);
-  assert.ok(ok(fake, "explain_debt", { from: "Mo", to: "Ajen" }, q).from);
+  assert.ok(ok(fake, "explain_debt", { from: "Mika", to: "Aron" }, q).from);
   // An empty as is no as: the first person.
-  ok(fake, "add_stop", { date: "2026-12-12", title: "Tea" }, { ...T, as: " " });
-  assert.equal(fake.tables.Log.at(-1).who, "Mo");
+  ok(fake, "add_stop", { date: "2037-12-12", title: "Tea" }, { ...T, as: " " });
+  assert.equal(fake.tables.Log.at(-1).who, "Mika");
 });
 
 test("save_stay with an id changes only the fields given; an empty string clears one", () => {
   const fake = createFakeBackend(plan);
-  const s = ok(fake, "save_stay", { name: "Ryokan", first_night: "2026-12-14", last_night: "2026-12-15", name_jp: "旅館", address_jp: "京都市東山区", note: "late check-in", place: "Gion", link: "https://example.test/r" }).stay;
-  const moved = ok(fake, "save_stay", { id: s.id, last_night: "2026-12-16" }).stay;
-  assert.deepEqual(moved, { ...s, lastNight: "2026-12-16" });
+  const s = ok(fake, "save_stay", { name: "Ryokan", first_night: "2037-12-14", last_night: "2037-12-15", name_jp: "旅館", address_jp: "京都市東山区", note: "late check-in", place: "Gion", link: "https://example.test/r" }).stay;
+  const moved = ok(fake, "save_stay", { id: s.id, last_night: "2037-12-16" }).stay;
+  assert.deepEqual(moved, { ...s, lastNight: "2037-12-16" });
   const row = fake.tables.Stays.find((r) => r.id === s.id);
   assert.deepEqual([row.address_jp, row.note, row.link], ["京都市東山区", "late check-in", "https://example.test/r"]);
   const cleared = ok(fake, "save_stay", { id: s.id, note: "" }).stay;
-  assert.deepEqual([cleared.note, cleared.addressJp, cleared.lastNight], ["", "京都市東山区", "2026-12-16"]);
+  assert.deepEqual([cleared.note, cleared.addressJp, cleared.lastNight], ["", "京都市東山区", "2037-12-16"]);
   assert.equal(fake.tables.Log.at(-1).via, "claude");
 });
 
 test("save_stay takes a stay's booking as text (tk_ref, tk_name, tk_people, tk_room); get_trip gives it, never the pictures", () => {
   const fake = createFakeBackend(plan);
-  const s = ok(fake, "save_stay", { name: "Tsubame-so Guest House", first_night: "2026-12-14", last_night: "2026-12-16" }).stay;
+  const s = ok(fake, "save_stay", { name: "Tsubame-so Guest House", first_night: "2037-12-14", last_night: "2037-12-16" }).stay;
   const b = ok(fake, "save_stay", { id: s.id, tk_ref: "TSB-4827-KQ", tk_name: "M. EXAMPLE", tk_people: "3", tk_room: "Tatami room for 3" }).stay;
-  assert.deepEqual([b.tkRef, b.tkName, b.tkPeople, b.tkRoom, b.lastNight], ["TSB-4827-KQ", "M. EXAMPLE", "3", "Tatami room for 3", "2026-12-16"]);
+  assert.deepEqual([b.tkRef, b.tkName, b.tkPeople, b.tkRoom, b.lastNight], ["TSB-4827-KQ", "M. EXAMPLE", "3", "Tatami room for 3", "2037-12-16"]);
   assert.equal(ok(fake, "save_stay", { id: s.id, note: "x" }).stay.tkRef, "TSB-4827-KQ", "a change without them keeps them");
   assert.equal(ok(fake, "save_stay", { id: s.id, tk_room: "" }).stay.tkRoom, "");
   assert.equal(refusal(fake, "save_stay", { id: s.id, tk_ref: "x".repeat(61) }), "Keep each booking detail under 60 letters.");
@@ -620,7 +620,7 @@ test("save_stay takes a stay's booking as text (tk_ref, tk_name, tk_people, tk_r
 
 test("save_stay takes a photo; a change without it keeps it, an empty string clears it", () => {
   const fake = createFakeBackend(plan);
-  const s = ok(fake, "save_stay", { name: "Inn", first_night: "2026-12-14", last_night: "2026-12-14", photo: "https://example.org/a.jpg" }).stay;
+  const s = ok(fake, "save_stay", { name: "Inn", first_night: "2037-12-14", last_night: "2037-12-14", photo: "https://example.org/a.jpg" }).stay;
   assert.equal(s.photo, "https://example.org/a.jpg");
   assert.equal(ok(fake, "save_stay", { id: s.id, note: "x" }).stay.photo, "https://example.org/a.jpg");
   assert.equal(refusal(fake, "save_stay", { id: s.id, photo: "http://example.org/a.jpg" }), "That photo link has to start with https://.");
@@ -630,14 +630,14 @@ test("save_stay takes a photo; a change without it keeps it, an empty string cle
 test("save_stay: an id that names no stay is refused, a deleted stay is not revived, and without an id the three are needed", () => {
   const fake = createFakeBackend(plan);
   const stays = fake.tables.Stays.length;
-  assert.equal(refusal(fake, "save_stay", { id: "nosuchstay01", name: "x", first_night: "2026-12-14", last_night: "2026-12-14" }), "That stay isn’t there any more.");
+  assert.equal(refusal(fake, "save_stay", { id: "nosuchstay01", name: "x", first_night: "2037-12-14", last_night: "2037-12-14" }), "That stay isn’t there any more.");
   assert.equal(fake.tables.Stays.length, stays, "no stay made with that id");
-  const s = ok(fake, "save_stay", { name: "Inn", first_night: "2026-12-14", last_night: "2026-12-14" }).stay;
+  const s = ok(fake, "save_stay", { name: "Inn", first_night: "2037-12-14", last_night: "2037-12-14" }).stay;
   ok(fake, "remove_stay", { id: s.id });
   assert.equal(refusal(fake, "save_stay", { id: s.id, note: "x" }), "Bring it back first.");
   assert.equal(fake.tables.Stays.find((r) => r.id === s.id).deleted_at !== "", true);
   for (const missing of ["name", "first_night", "last_night"]) {
-    const args = { name: "Inn", first_night: "2026-12-14", last_night: "2026-12-14" };
+    const args = { name: "Inn", first_night: "2037-12-14", last_night: "2037-12-14" };
     delete args[missing];
     assert.equal(badArgs(fake, "save_stay", args), "Invalid params: " + missing + " is missing.");
   }
@@ -645,39 +645,39 @@ test("save_stay: an id that names no stay is refused, a deleted stay is not revi
 
 test("a string argument holding (hidden) is refused, so leaving a field out keeps it, for stops and stays", () => {
   const fake = createFakeBackend(plan);
-  const stop = ok(fake, "add_stop", { date: "2026-12-12", title: "Dinner", note: "confirm with bob@example.com" }).stop;
+  const stop = ok(fake, "add_stop", { date: "2037-12-12", title: "Dinner", note: "confirm with bob@example.com" }).stop;
   assert.equal(stop.note, "confirm with (hidden)");
   const logs = fake.tables.Log.length;
   assert.equal(badArgs(fake, "change_stop", { id: stop.id, note: stop.note + " at 7" }), "Invalid params: note holds (hidden); leave that field out to keep it.");
-  assert.equal(badArgs(fake, "add_expense", { title: "x", amount: 1, currency: "JPY", paid_by: "Mo", split: ["Mo", "(hidden)"] }), "Invalid params: split holds (hidden); leave that field out to keep it.");
-  assert.equal(badArgs(fake, "add_stop", { date: "2026-12-12", title: "(hidden)" }), "Invalid params: title holds (hidden); leave that field out to keep it.");
+  assert.equal(badArgs(fake, "add_expense", { title: "x", amount: 1, currency: "JPY", paid_by: "Mika", split: ["Mika", "(hidden)"] }), "Invalid params: split holds (hidden); leave that field out to keep it.");
+  assert.equal(badArgs(fake, "add_stop", { date: "2037-12-12", title: "(hidden)" }), "Invalid params: title holds (hidden); leave that field out to keep it.");
   assert.equal(fake.tables.Log.length, logs);
   ok(fake, "change_stop", { id: stop.id, time: "19:00" });
   assert.equal(fake.tables.Stops.find((r) => r.id === stop.id).note, "confirm with bob@example.com", "left out, kept");
 
-  const stay = ok(fake, "save_stay", { name: "Inn", first_night: "2026-12-14", last_night: "2026-12-14", note: "keys from ann@example.com" }).stay;
+  const stay = ok(fake, "save_stay", { name: "Inn", first_night: "2037-12-14", last_night: "2037-12-14", note: "keys from ann@example.com" }).stay;
   assert.equal(badArgs(fake, "save_stay", { id: stay.id, note: stay.note }), "Invalid params: note holds (hidden); leave that field out to keep it.");
-  ok(fake, "save_stay", { id: stay.id, last_night: "2026-12-15" });
+  ok(fake, "save_stay", { id: stay.id, last_night: "2037-12-15" });
   assert.equal(fake.tables.Stays.find((r) => r.id === stay.id).note, "keys from ann@example.com", "left out, kept");
 });
 
 test("an e-Transfer address that is an ordinary word hides only a field that is exactly it; a phone or email address is never returned", async () => {
   const fake = createFakeBackend({ ...seed, ...plan });
-  await app(fake, "setPerson", { name: "Mo", patch: { etransfer: "Tokyo" } });
-  await app(fake, "setPerson", { name: "Ajen", patch: { etransfer: "+1 (416) 555-0123" } }, "Ajen");
-  await app(fake, "setPerson", { name: "Trenton", patch: { etransfer: "trent@example.net" } }, "Trenton");
-  const s = ok(fake, "add_stop", { date: "2026-12-12", title: "Tokyo Tower", detail: "Tokyo", note: "Ajen: +1 (416) 555-0123, Trenton: trent@example.net" }).stop;
+  await app(fake, "setPerson", { name: "Mika", patch: { etransfer: "Tokyo" } });
+  await app(fake, "setPerson", { name: "Aron", patch: { etransfer: "+1 (416) 555-0123" } }, "Aron");
+  await app(fake, "setPerson", { name: "Tess", patch: { etransfer: "tess@example.net" } }, "Tess");
+  const s = ok(fake, "add_stop", { date: "2037-12-12", title: "Tokyo Tower", detail: "Tokyo", note: "Aron: +1 (416) 555-0123, Tess: tess@example.net" }).stop;
   assert.equal(s.title, "Tokyo Tower");
   assert.equal(s.detail, "(hidden)", "a field that is exactly the address");
-  assert.equal(s.note, "Ajen: (hidden), Trenton: (hidden)");
+  assert.equal(s.note, "Aron: (hidden), Tess: (hidden)");
   const all = [
     JSON.stringify(call(fake, "get_trip", {})),
     JSON.stringify(call(fake, "get_history", { limit: 200 })),
-    JSON.stringify(call(fake, "explain_debt", { from: "Ajen", to: "Mo" })),
+    JSON.stringify(call(fake, "explain_debt", { from: "Aron", to: "Mika" })),
     JSON.stringify(call(fake, "change_stop", { id: s.id, link: "javascript:+1 (416) 555-0123" })),
-    JSON.stringify(call(fake, "add_expense", { title: "x", amount: 1, currency: "JPY", paid_by: "trent@example.net" })),
+    JSON.stringify(call(fake, "add_expense", { title: "x", amount: 1, currency: "JPY", paid_by: "tess@example.net" })),
   ].join("");
-  assert.equal(all.includes("555-0123") || all.includes("trent@example.net"), false);
+  assert.equal(all.includes("555-0123") || all.includes("tess@example.net"), false);
   assert.ok(all.includes("Tokyo Tower"));
 });
 
@@ -685,16 +685,16 @@ test("an e-Transfer address that is an ordinary word hides only a field that is 
 
 test("save_stay never undoes another phone's edit made while Claude's request is on its way", async () => {
   const fake = createFakeBackend(plan);
-  const s = ok(fake, "save_stay", { name: "Ryokan", first_night: "2026-12-14", last_night: "2026-12-15", note: "orig", address_jp: "京都" }).stay;
+  const s = ok(fake, "save_stay", { name: "Ryokan", first_night: "2037-12-14", last_night: "2037-12-15", note: "orig", address_jp: "京都" }).stay;
   fake.beforeConnectorWrite = (body) => {
     if (body.action !== "saveStay") return;
     fake.beforeConnectorWrite = null;
-    fake({ key: "test-key", actor: "Ajen", action: "saveStay", args: { stay: { id: s.id, name: "Ryokan", firstNight: "2026-12-14", lastNight: "2026-12-15", note: "phone B edit", addressJp: "京都" } } });
+    fake({ key: "test-key", actor: "Aron", action: "saveStay", args: { stay: { id: s.id, name: "Ryokan", firstNight: "2037-12-14", lastNight: "2037-12-15", note: "phone B edit", addressJp: "京都" } } });
   };
-  const moved = ok(fake, "save_stay", { id: s.id, last_night: "2026-12-16" }).stay;
-  assert.deepEqual([moved.note, moved.lastNight, moved.addressJp], ["phone B edit", "2026-12-16", "京都"]);
+  const moved = ok(fake, "save_stay", { id: s.id, last_night: "2037-12-16" }).stay;
+  assert.deepEqual([moved.note, moved.lastNight, moved.addressJp], ["phone B edit", "2037-12-16", "京都"]);
   const loaded = (await app(fake, "load", {})).data.stays.find((x) => x.id === s.id);
-  assert.deepEqual([loaded.note, loaded.lastNight], ["phone B edit", "2026-12-16"]);
+  assert.deepEqual([loaded.note, loaded.lastNight], ["phone B edit", "2037-12-16"]);
   const log = fake.tables.Log.at(-1);
   assert.equal(log.via, "claude");
   const before = JSON.parse(log.before), after = JSON.parse(log.after);
@@ -707,7 +707,7 @@ test("change_stop never undoes another phone's edit made while Claude's request 
   fake.beforeConnectorWrite = (body) => {
     if (body.action !== "updateStop") return;
     fake.beforeConnectorWrite = null;
-    fake({ key: "test-key", actor: "Ajen", action: "updateStop", args: { id: "planstop1203", patch: { note: "phone B edit" } } });
+    fake({ key: "test-key", actor: "Aron", action: "updateStop", args: { id: "planstop1203", patch: { note: "phone B edit" } } });
   };
   const c = ok(fake, "change_stop", { id: "planstop1203", time: "15:00" }).stop;
   assert.deepEqual([c.note, c.time, c.detail], ["phone B edit", "15:00", "Booked for 14:00"]);
@@ -723,7 +723,7 @@ test("M1: a lock held, then free within the wait: the call is tried again and su
   let held = 1;
   const fake = createFakeBackend(plan, { lockFails: () => held-- > 0 });
   const rows = fake.tables.Stops.length;
-  const got = ok(fake, "add_stop", { date: "2026-12-12", title: "Tokyu Hands" });
+  const got = ok(fake, "add_stop", { date: "2037-12-12", title: "Tokyu Hands" });
   assert.equal(got.stop.title, "Tokyu Hands");
   assert.equal(stopsSent(fake), 2, "busy once, then saved");
   assert.equal(fake.tables.Stops.length, rows + 1, "one stop");
@@ -732,7 +732,7 @@ test("M1: a lock held, then free within the wait: the call is tried again and su
 test("M1: a lock held throughout: about 20 seconds of tries, then the busy sentence", () => {
   const fake = createFakeBackend(plan, { lockFails: () => true });
   const rows = fake.tables.Stops.length;
-  const text = refusal(fake, "add_stop", { date: "2026-12-12", title: "Tokyu Hands" });
+  const text = refusal(fake, "add_stop", { date: "2037-12-12", title: "Tokyu Hands" });
   assert.equal(text, "Someone else is saving right now. Try again in a moment.");
   // Each try waits up to 8 s for the lock (the helper's own timeout); a new
   // try starts only while it can still end within 20 s of the first.
@@ -751,13 +751,13 @@ test("M1: ping answers {} after the token check", () => {
 test("M2: add_expense refuses a day that is neither pre nor a trip day; pre and a trip day are stored", () => {
   const fake = createFakeBackend(plan);
   const rows = fake.tables.Expenses.length;
-  const base = { title: "Ramen", amount: 1200, currency: "JPY", paid_by: "Mo" };
-  for (const day of ["2030-01-01", "2026-12-09", "2026-12-21", "tomorrow", ""]) {
+  const base = { title: "Ramen", amount: 1200, currency: "JPY", paid_by: "Mika" };
+  for (const day of ["2030-01-01", "2037-12-09", "2037-12-21", "tomorrow", ""]) {
     assert.match(badArgs(fake, "add_expense", { ...base, day }), /day/, day);
   }
   assert.equal(fake.tables.Expenses.length, rows, "nothing stored");
   assert.equal(ok(fake, "add_expense", { ...base, day: "pre" }).expense.day, "pre");
-  assert.equal(ok(fake, "add_expense", { ...base, day: "2026-12-12" }).expense.day, "2026-12-12");
+  assert.equal(ok(fake, "add_expense", { ...base, day: "2037-12-12" }).expense.day, "2037-12-12");
   assert.equal(fake.tables.Expenses.length, rows + 2);
 });
 
@@ -767,7 +767,7 @@ test("M2: add_expense refuses a day that is neither pre nor a trip day; pre and 
 const PLANNER_ID = "fakePlannerSheet_0123456789abcdefXYZ";
 const PHEAD = ["payment_id", "date_paid", "payer", "description", "category", "vendor", "booking_ref", "amount", "currency", "amount_cad", "cad_is_exact", "split_between", "split_type", "status", "include_in_split", "source", "added_by", "notes"];
 const prow = (o) => PHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
-const PX7 = { payment_id: "X7", date_paid: "2026-12-11", payer: "Mo", description: "Rail pass", category: "transport", vendor: "North Rail", booking_ref: "AB12", amount: 24750, currency: "JPY", amount_cad: 221.52, cad_is_exact: "yes", split_between: "Mo, Ajen, Trenton", split_type: "equal", include_in_split: "yes" };
+const PX7 = { payment_id: "X7", date_paid: "2037-12-11", payer: "Mika", description: "Rail pass", category: "transport", vendor: "North Rail", booking_ref: "AB12", amount: 24750, currency: "JPY", amount_cad: 221.52, cad_is_exact: "yes", split_between: "Mika, Aron, Tess", split_type: "equal", include_in_split: "yes" };
 const PLANNER = [PHEAD, prow(PX7), prow({ ...PX7, payment_id: "P5", split_type: "personal" }), prow({ ...PX7, payment_id: "Z1", include_in_split: "no" })];
 
 test("sync_payments brings the planner's payments in, each credited to who paid, logged as from the planner", () => {
@@ -775,15 +775,15 @@ test("sync_payments brings the planner's payments in, each credited to who paid,
   const tool = fake.mcp(rpc("tools/list"), T).result.tools.find((t) => t.name === "sync_payments");
   assert.equal(tool.description, "Use this to bring in what’s been paid from the planner sheet’s Payments tab: new payments are added and changed ones updated. The change shows in the app’s History and can be undone.");
   assert.deepEqual(tool.inputSchema, { type: "object", properties: {}, additionalProperties: false });
-  const r = ok(fake, "sync_payments", {}, { ...T, as: " ajen " });
+  const r = ok(fake, "sync_payments", {}, { ...T, as: " aron " });
   assert.deepEqual(r, { added: 1, changed: 0, same: 0, removed: 0, not_counted: [], problems: [{ id: "P5", message: "Only payments split equally can be brought in.", row: 3, what: "Rail pass" }], more: false, capped: false });
-  assert.deepEqual(fake.tables.Log.map((l) => [l.who, l.via]), [["Mo", "planner"]]); // credited to who paid, not the person in the link
+  assert.deepEqual(fake.tables.Log.map((l) => [l.who, l.via]), [["Mika", "planner"]]); // credited to who paid, not the person in the link
   assert.deepEqual(ok(fake, "sync_payments", {}), { added: 0, changed: 0, same: 1, removed: 0, not_counted: [], problems: [{ id: "P5", message: "Only payments split equally can be brought in.", row: 3, what: "Rail pass" }], more: false, capped: false });
   const h = ok(fake, "get_history", {});
-  assert.equal(h.entries[0].sentence, "Mo rang up Rail pass $221.52 (from the planner)");
+  assert.equal(h.entries[0].sentence, "Mika rang up Rail pass $221.52 (from the planner)");
   assert.equal(badArgs(fake, "sync_payments", { id: "x" }), "Invalid params: unknown argument id.");
   // R40: the tie to the planner is the backend's own business.
-  const seen = JSON.stringify([call(fake, "get_trip", {}), call(fake, "get_history", { limit: 200 }), call(fake, "add_expense", { title: "Tea", amount: 300, currency: "JPY", paid_by: "Mo" })]);
+  const seen = JSON.stringify([call(fake, "get_trip", {}), call(fake, "get_history", { limit: 200 }), call(fake, "add_expense", { title: "Tea", amount: 300, currency: "JPY", paid_by: "Mika" })]);
   assert.equal(/planner_?[iI]d/.test(seen), false);
   assert.equal(fake.tables.Expenses[0].planner_id, "X7");
 });
@@ -815,7 +815,7 @@ test("sync_payments needs the token and a known `as`; a refusal is the backend's
   const replies = [];
   fake.planner.fails = true;
   replies.push(call(fake, "sync_payments", {}));
-  assert.equal(refusal(fake, "sync_payments", {}), "Couldn’t read the planner sheet. Ask Mo to check its permission.");
+  assert.equal(refusal(fake, "sync_payments", {}), "Couldn’t read the planner sheet. Ask Mika to check its permission.");
   fake.planner.fails = false;
   // A planner cell that holds the id itself is hidden too.
   fake.planner.rows = [PHEAD, prow({ ...PX7, vendor: PLANNER_ID }), prow({ ...PX7, payment_id: "N2", payer: PLANNER_ID })];
@@ -825,7 +825,7 @@ test("sync_payments needs the token and a known `as`; a refusal is the backend's
   assert.ok(text.includes("(hidden)"));
 
   const unlinked = createFakeBackend({ planner: PLANNER });
-  assert.equal(refusal(unlinked, "sync_payments", {}), "No planner sheet is linked yet. Ask Mo to link it.");
+  assert.equal(refusal(unlinked, "sync_payments", {}), "No planner sheet is linked yet. Ask Mika to link it.");
 });
 
 // ---------- Task 16: pictures ----------
@@ -833,22 +833,22 @@ test("sync_payments needs the token and a known `as`; a refusal is the backend's
 test("get_trip says who has a picture, never the picture; undoing one answers without it; no tool sets one", async () => {
   const JPEG = require("./fixtures/picture.json").jpeg;
   const fake = createFakeBackend({ ...seed, ...plan });
-  await app(fake, "setPerson", { name: "Ajen", patch: { photo: JPEG } }, "Ajen");
+  await app(fake, "setPerson", { name: "Aron", patch: { photo: JPEG } }, "Aron");
   const t = ok(fake, "get_trip", {});
   assert.deepEqual(t.people, NAMES);
-  assert.deepEqual(t.has_picture, { Mo: false, Ajen: true, Trenton: false });
+  assert.deepEqual(t.has_picture, { Mika: false, Aron: true, Tess: false });
   const h = ok(fake, "get_history", {}).entries;
-  assert.equal(h[0].sentence, "Ajen set a picture");
-  // The connector always acts as the owner (security): even with as=Ajen it
-  // cannot undo Ajen's picture, and it can undo the owner's.
-  const theirs = call(fake, "undo", { log_id: h[0].id }, { ...T, as: "Ajen" });
-  assert.equal(theirs.result.isError, true, "the connector, acting as Mo, cannot change Ajen's");
+  assert.equal(h[0].sentence, "Aron set a picture");
+  // The connector always acts as the owner (security): even with as=Aron it
+  // cannot undo Aron's picture, and it can undo the owner's.
+  const theirs = call(fake, "undo", { log_id: h[0].id }, { ...T, as: "Aron" });
+  assert.equal(theirs.result.isError, true, "the connector, acting as Mika, cannot change Aron's");
   assert.match(theirs.result.content[0].text, /own picture/);
-  await app(fake, "setPerson", { name: "Mo", patch: { photo: JPEG } });
+  await app(fake, "setPerson", { name: "Mika", patch: { photo: JPEG } });
   const mine = ok(fake, "get_history", {}).entries[0];
-  const u = ok(fake, "undo", { log_id: mine.id }, { ...T, as: "Ajen" });
-  assert.deepEqual(u.person, { name: "Mo", has_picture: false });
-  await app(fake, "setPerson", { name: "Mo", patch: { photo: JPEG } });
+  const u = ok(fake, "undo", { log_id: mine.id }, { ...T, as: "Aron" });
+  assert.deepEqual(u.person, { name: "Mika", has_picture: false });
+  await app(fake, "setPerson", { name: "Mika", patch: { photo: JPEG } });
   const seen = [];
   for (const name of ["get_trip", "get_history"]) seen.push(JSON.stringify(call(fake, name, {})));
   seen.push(JSON.stringify(call(fake, "undo", { log_id: mine.id })));
@@ -865,25 +865,25 @@ test("get_trip says who has a picture, never the picture; undoing one answers wi
 const dec9 = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "dec9.json"), "utf8"));
 
 test("add_expense: the eve is not a day money can be on; Dec 9 is; left out, it is Japan's date", () => {
-  const fake = createFakeBackend(dec9, { clock: () => "2026-12-08T22:00:00.000Z" }); // 17:00 Dec 8 Eastern, 07:00 Dec 9 in Japan
-  assert.equal(badArgs(fake, "add_expense", { title: "Train snack", amount: 9, currency: "CAD", paid_by: "Mo", day: "2026-12-08" }), "Invalid params: day has to be pre or one of the trip’s days, as YYYY-MM-DD.");
-  assert.equal(ok(fake, "add_expense", { title: "Shuttle tip", amount: 5, currency: "CAD", paid_by: "Mo", day: "2026-12-09" }).expense.day, "2026-12-09");
-  assert.equal(ok(fake, "add_expense", { title: "Train snack", amount: 9, currency: "CAD", paid_by: "Mo", day: "pre" }).expense.day, "pre");
-  assert.equal(ok(fake, "add_expense", { title: "Coffee", amount: 4, currency: "CAD", paid_by: "Mo" }).expense.day, "2026-12-09", "Japan's date, not the eve's");
+  const fake = createFakeBackend(dec9, { clock: () => "2037-12-08T22:00:00.000Z" }); // 17:00 Dec 8 Eastern, 07:00 Dec 9 in Japan
+  assert.equal(badArgs(fake, "add_expense", { title: "Train snack", amount: 9, currency: "CAD", paid_by: "Mika", day: "2037-12-08" }), "Invalid params: day has to be pre or one of the trip’s days, as YYYY-MM-DD.");
+  assert.equal(ok(fake, "add_expense", { title: "Shuttle tip", amount: 5, currency: "CAD", paid_by: "Mika", day: "2037-12-09" }).expense.day, "2037-12-09");
+  assert.equal(ok(fake, "add_expense", { title: "Train snack", amount: 9, currency: "CAD", paid_by: "Mika", day: "pre" }).expense.day, "pre");
+  assert.equal(ok(fake, "add_expense", { title: "Coffee", amount: 4, currency: "CAD", paid_by: "Mika" }).expense.day, "2037-12-09", "Japan's date, not the eve's");
   const tool = fake.mcp(rpc("tools/list"), T).result.tools.find((t) => t.name === "add_expense");
   assert.match(tool.inputSchema.properties.day.description, /Left out, it is today’s date in Japan\./);
 });
 
 test("set_day through the connector on a day with a tz leaves tz and kind alone, and an eve stop can be added", () => {
   const fake = createFakeBackend(dec9);
-  const row = () => fake.tables.Days.find((r) => r.date === "2026-12-09");
+  const row = () => fake.tables.Days.find((r) => r.date === "2037-12-09");
   const was = { ...row() };
-  ok(fake, "set_day", { date: "2026-12-09", title: "Out by air" });
+  ok(fake, "set_day", { date: "2037-12-09", title: "Out by air" });
   assert.deepEqual([row().tz, row().kind, row().title], ["America/New_York", "", "Out by air"]);
   const entry = ok(fake, "get_history", {}).entries[0];
   assert.match(entry.sentence, /Wed Dec 9/);
   ok(fake, "undo", { log_id: entry.id });
   assert.deepEqual(row(), was);
-  const s = ok(fake, "add_stop", { date: "2026-12-08", time: "19:00", title: "Dinner by the station" });
-  assert.equal(s.stop.date, "2026-12-08", "a stop may be dated on the eve");
+  const s = ok(fake, "add_stop", { date: "2037-12-08", time: "19:00", title: "Dinner by the station" });
+  assert.equal(s.stop.date, "2037-12-08", "a stop may be dated on the eve");
 });

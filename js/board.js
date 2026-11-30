@@ -9,7 +9,7 @@
 //   a clock: { small: "東京 Tokyo · Sat", big: "08:20", home }
 //   say: { l1: "Japan is", l2: "14 h ahead" } before the trip, else null
 // - on the trip: first is here (the Days clock's zone, js/plan.js tripNow),
-//   second is home; no line beside them (Mo, 2026-11-30: the key takes its room).
+//   second is home; no line beside them (the owner, 2026-11-30: the key takes its room).
 // - before the trip: first is home, second the trip's zone; say "Japan is"
 //   "14 h ahead" (half hours "9.5 h").
 // - null: not ready, no trip, the trip over, or here at home's offset (the

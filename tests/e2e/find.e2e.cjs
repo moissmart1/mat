@@ -8,12 +8,12 @@ const { WITH_PLAN, makeBackend, open, until, atRest, text, expectText, NOON12 } 
 
 const SEED = {
   ...WITH_PLAN,
-  daysBefore: [{ date: "2026-12-09", kind: "eve" }],
+  daysBefore: [{ date: "2037-12-09", kind: "eve" }],
   stops: [
     ...WITH_PLAN.stops,
-    { id: "findstop1401", date: "2026-12-14", time: "10:30", title: "Lantern workshop", place: "Niseko village hall", detail: "Bring gloves" },
-    { id: "findstop1501", date: "2026-12-15", time: "15:00", title: "Lantern workshop", place: "Otaru canal", signJp: "ランタン教室" },
-    { id: "findstopeve01", date: "2026-12-09", time: "21:00", title: "Night bus to Tokyo", place: "Shinjuku bus terminal" },
+    { id: "findstop1401", date: "2037-12-14", time: "10:30", title: "Lantern workshop", place: "Niseko village hall", detail: "Bring gloves" },
+    { id: "findstop1501", date: "2037-12-15", time: "15:00", title: "Lantern workshop", place: "Otaru canal", signJp: "ランタン教室" },
+    { id: "findstopeve01", date: "2037-12-09", time: "21:00", title: "Night bus to Tokyo", place: "Shinjuku bus terminal" },
   ],
 };
 
@@ -56,9 +56,9 @@ module.exports = [
       await atRest(page, "#allDays", { open: false, message: "the list closes" });
       await expectText(page, "#dayCount", /^Day 6 of 11/);
       await until(() => page.evaluate(() => {
-        const r = document.querySelector('#rail .pg[data-date="2026-12-15"] .r[data-id="findstop1501"]');
+        const r = document.querySelector('#rail .pg[data-date="2037-12-15"] .r[data-id="findstop1501"]');
         const rail = document.getElementById("rail").getBoundingClientRect();
-        const pg = document.querySelector('#rail .pg[data-date="2026-12-15"]').getBoundingClientRect();
+        const pg = document.querySelector('#rail .pg[data-date="2037-12-15"]').getBoundingClientRect();
         return r && r.classList.contains("is-open") && Math.abs(pg.left + pg.width / 2 - (rail.left + rail.width / 2)) < 2;
       }), "Dec 15 is in view with the stop open");
       assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .r.is-open").length), 1, "one stop open on the rail");

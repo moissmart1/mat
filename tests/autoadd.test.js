@@ -7,20 +7,20 @@ import assert from "node:assert/strict";
 import { listPlan, byHand, noticeText, tieOf, tidKey, firstId, readSkip, writeSkip, SKIP_MAX } from "../js/autoadd.js";
 import { createApi, API_TIMEOUT_MS } from "../js/api.js";
 
-const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
+const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
 const STOPS = [
-  { id: "s-aq", date: "2026-12-15", time: "13:00", title: "Sakuragawa Aquarium" },
-  { id: "s-mu", date: "2026-12-11", time: "10:00", title: "Aonami Museum" },
-  { id: "s-tr", date: "2026-12-12", time: "09:00", title: "Kitamine train" },
+  { id: "s-aq", date: "2037-12-15", time: "13:00", title: "Sakuragawa Aquarium" },
+  { id: "s-mu", date: "2037-12-11", time: "10:00", title: "Aonami Museum" },
+  { id: "s-tr", date: "2037-12-12", time: "09:00", title: "Kitamine train" },
 ];
 const R = (o) => ({ status: "active", traveler: "ALL", type: "activity", start_time: "", ...o });
 const ROWS = [
-  R({ ticket_id: "T001", start_date: "2026-12-15", start_time: "13:00", title: "Aquarium" }),
-  R({ ticket_id: "T002", start_date: "2026-12-11", start_time: "10:00", title: "Museum" }),
-  R({ ticket_id: "T003", start_date: "2026-12-12", start_time: "09:00", title: "Train", traveler: "B" }),
-  R({ ticket_id: "T004", start_date: "2026-12-12", status: "cancelled" }),
-  R({ ticket_id: "T005", start_date: "2026-11-30", title: "Before the trip" }),
-  R({ ticket_id: "T006", start_date: "2026-12-15", title: "No file" }),
+  R({ ticket_id: "T001", start_date: "2037-12-15", start_time: "13:00", title: "Aquarium" }),
+  R({ ticket_id: "T002", start_date: "2037-12-11", start_time: "10:00", title: "Museum" }),
+  R({ ticket_id: "T003", start_date: "2037-12-12", start_time: "09:00", title: "Train", traveler: "B" }),
+  R({ ticket_id: "T004", start_date: "2037-12-12", status: "cancelled" }),
+  R({ ticket_id: "T005", start_date: "2037-11-30", title: "Before the trip" }),
+  R({ ticket_id: "T006", start_date: "2037-12-15", title: "No file" }),
 ];
 const F = (n, name, print, mime = "image/png") => ({ h: String(n).repeat(32).slice(0, 32), name, mime, size: 300, print, at: "" });
 const FILES = [
@@ -156,13 +156,13 @@ test("a tie on a picture the owner did not add is not trusted (fix round 1, I1):
 
 const LL = (o) => R({ type: "lodging", ...o });
 test("listPlan: a lodging line is never counted outside the trip's days; a changed line carries its stay. byHand looks at the stay", () => {
-  const rows = [LL({ ticket_id: "T030", start_date: "2026-12-08", title: "Lakeside Airport Inn" }), R({ ticket_id: "T031", start_date: "2026-12-05", title: "Before" })];
+  const rows = [LL({ ticket_id: "T030", start_date: "2037-12-08", title: "Lakeside Airport Inn" }), R({ ticket_id: "T031", start_date: "2037-12-05", title: "Before" })];
   const files = [{ name: "T030 airport-inn.pdf", mime: "application/pdf", h: "h1", print: "aaaa" }, { name: "T031 x.png", mime: "image/png", h: "h2", print: "bbbb" }];
-  const plan = listPlan({ rows, files, state: { days: DAYS, people: [{ name: "Mo" }], tickets: [] } });
+  const plan = listPlan({ rows, files, state: { days: DAYS, people: [{ name: "Mika" }], tickets: [] } });
   assert.deepEqual(plan.fresh.map((f) => f.tid), ["T030"]);
   assert.equal(plan.quiet.outside, 1);
-  const tickets = [{ id: "k1", stop: "", stay: "y-tsb", who: "", from: "T014:aaaa", by: "Mo" }];
-  const changed = listPlan({ rows: [LL({ ticket_id: "T014", start_date: "2026-12-10" })], files: [{ name: "T014 new.pdf", mime: "application/pdf", h: "h3", print: "cccc" }], state: { days: DAYS, people: [{ name: "Mo" }], tickets } });
+  const tickets = [{ id: "k1", stop: "", stay: "y-tsb", who: "", from: "T014:aaaa", by: "Mika" }];
+  const changed = listPlan({ rows: [LL({ ticket_id: "T014", start_date: "2037-12-10" })], files: [{ name: "T014 new.pdf", mime: "application/pdf", h: "h3", print: "cccc" }], state: { days: DAYS, people: [{ name: "Mika" }], tickets } });
   assert.equal(changed.changed[0].stay, "y-tsb");
   const hand = byHand([{ stay: "y-tsb", who: "" }, { stay: "y-riv", who: "" }, { newStay: { name: "x" }, who: "" }], [{ id: "h", stop: "", stay: "y-tsb", who: "" }]);
   assert.deepEqual(hand.out.map((i) => i.stay), ["y-tsb"]);
@@ -174,12 +174,12 @@ test("listPlan: a lodging line is never counted outside the trip's days; a chang
 // Issue 124: the evening before the first day (前夜, Days.kind "eve", kept in
 // state.eves by the store) takes tickets as a day does.
 test("listPlan: a line dated on the eve is offered like any day's; a date before the eve is still outside", () => {
-  const EVES = [{ date: "2026-12-09", kind: "eve" }];
-  const STOPS_EVE = STOPS.concat([{ id: "s-bus", date: "2026-12-09", time: "21:00", title: "Night bus" }]);
+  const EVES = [{ date: "2037-12-09", kind: "eve" }];
+  const STOPS_EVE = STOPS.concat([{ id: "s-bus", date: "2037-12-09", time: "21:00", title: "Night bus" }]);
   const rows = [
-    R({ ticket_id: "T020", start_date: "2026-12-09", start_time: "21:00", title: "Night bus" }),
-    R({ ticket_id: "T021", start_date: "2026-12-08", title: "Two nights before" }),
-    R({ ticket_id: "T022", start_date: "2026-12-09", title: "Eve, no file yet" }),
+    R({ ticket_id: "T020", start_date: "2037-12-09", start_time: "21:00", title: "Night bus" }),
+    R({ ticket_id: "T021", start_date: "2037-12-08", title: "Two nights before" }),
+    R({ ticket_id: "T022", start_date: "2037-12-09", title: "Eve, no file yet" }),
   ];
   const files = [F(1, "T020 bus.pdf", "aaaaaaaaaaa1", "application/pdf"), F(2, "T021 early.png", "bbbbbbbbbbb2")];
   const st = { days: DAYS, eves: EVES, stops: STOPS_EVE, people: [{ name: "A" }], tickets: [] };
@@ -193,7 +193,7 @@ test("listPlan: a line dated on the eve is offered like any day's; a date before
 });
 
 test("changed (issue 125): a line whose pictures are on several stops lists every place, for the same person, with the seat that was there", () => {
-  const rows = [R({ ticket_id: "T003", start_date: "2026-12-12", start_time: "09:00", title: "Train", traveler: "B" })];
+  const rows = [R({ ticket_id: "T003", start_date: "2037-12-12", start_time: "09:00", title: "Train", traveler: "B" })];
   const tickets = [tk("a", "s-tr", "T003:ccccccccccc3", { who: "B", seat: "1A" }), tk("b", "s-aq", "T003:ccccccccccc3", { who: "B", seat: "2B" }), tk("c", "s-aq", "T003:ccccccccccc3", { who: "B", seat: "2B", page: 2 })];
   const p = listPlan({ rows, files: [F(3, "T003 B train.jpg", "newnewnewnew")], state: state(tickets) });
   assert.equal(p.changed.length, 1);
@@ -204,10 +204,10 @@ test("changed (issue 125): a line whose pictures are on several stops lists ever
 // ---------- the key page of a connection's file (issue 125 follow-up) ----------
 
 const FSTOPS = [
-  { id: "s-f1", date: "2026-12-10", time: "10:00", title: "QX101 Alpha → Bravo" },
-  { id: "s-f2", date: "2026-12-10", time: "12:20", title: "QX202 Bravo → Charlie" },
+  { id: "s-f1", date: "2037-12-10", time: "10:00", title: "QX101 Alpha → Bravo" },
+  { id: "s-f2", date: "2037-12-10", time: "12:20", title: "QX202 Bravo → Charlie" },
 ];
-const conn2 = R({ ticket_id: "T010", type: "flight", start_date: "2026-12-10", start_time: "10:00", end_date: "2026-12-11", title: "QX101 + QX202 Alpha → Bravo → Charlie", traveler: "ALL" });
+const conn2 = R({ ticket_id: "T010", type: "flight", start_date: "2037-12-10", start_time: "10:00", end_date: "2037-12-11", title: "QX101 + QX202 Alpha → Bravo → Charlie", traveler: "ALL" });
 const kstate = (tickets) => ({ days: DAYS, stops: FSTOPS, people: [{ name: "A" }, { name: "B" }], tickets });
 const whole = (n, o = {}) => Array.from({ length: n }, (_, i) => tk("w" + i + (o.stop || ""), "s-f1", "T010:ccccccccccc3", { page: i + 1, ...o }));
 
@@ -232,7 +232,7 @@ test("key page: each person's own whole file gets the same, for that person, on 
 test("key page: a file already first-page-only on the trip is nothing to do; a one-leg line with its whole file is left alone", () => {
   const first = [tk("a", "s-f1", "T010:ccccccccccc3", { page: 1 }), tk("b", "s-f2", "T010:ccccccccccc3", { page: 1 })];
   assert.deepEqual(listPlan({ rows: [conn2], files: [F(3, "T010 eticket.pdf", "ccccccccccc3", "application/pdf")], state: kstate(first) }).changed, []);
-  const one = R({ ticket_id: "T010", type: "flight", start_date: "2026-12-10", title: "QX101 Alpha → Bravo" });
+  const one = R({ ticket_id: "T010", type: "flight", start_date: "2037-12-10", title: "QX101 Alpha → Bravo" });
   assert.deepEqual(listPlan({ rows: [one], files: [F(3, "T010 eticket.pdf", "ccccccccccc3", "application/pdf")], state: kstate(whole(8)) }).changed, []);
 });
 

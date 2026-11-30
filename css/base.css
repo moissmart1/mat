@@ -30,7 +30,7 @@
 }
 html,body{height:100%;margin:0}
 /* A Home Screen app on an iPhone: "100%" of the page comes out short by the
-   top inset (793 of 852 on Mo's phone, measured 2026-11-17), so the app ended
+   top inset (793 of 852 on the owner's phone, measured 2026-11-17), so the app ended
    early and the bottom bar floated above a dead band. The large viewport
    height is the whole screen there. max(): on a phone without the fault the
    two are equal, so nothing can overshoot. The first line is for a phone that

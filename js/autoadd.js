@@ -19,7 +19,7 @@
 //     tied to a line, lines outside the trip's days and eves, left out before).
 //   skip: Set of ties left out on this phone before, and "keep:<tie>" for
 //   pictures kept when asked.
-// - byHand(items, tickets) -> { keep, out }: Mo's rule (2026-11-19): a stop
+// - byHand(items, tickets) -> { keep, out }: the owner's rule (2026-11-19): a stop
 //   someone filled by hand (a picture there with no tie, for the same person
 //   or for everyone) gets nothing from the list.
 // - noticeText(n) -> the notice's words.

@@ -133,7 +133,7 @@ module.exports = [
   {
     name: "an eve stop (Dec 8, New York) copies with its zone",
     async run({ page }) {
-      await ready(page, { seed: TWELVE, id: "dec9stop0801", tickets: 12, nowMs: Date.parse("2026-12-08T12:00:00-05:00") });
+      await ready(page, { seed: TWELVE, id: "dec9stop0801", tickets: 12, nowMs: Date.parse("2037-12-08T12:00:00-05:00") });
       await page.click('.r[data-id="dec9stop0801"] .r-msg');
       await until(() => page.evaluate(() => !!document.querySelector(".r-memo")), "the note");
       const copied = await page.evaluate(() => navigator.clipboard.readText());

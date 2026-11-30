@@ -11,13 +11,13 @@
 // plannerId: PLANNER_ID in Script Properties; paymentProblems: { at, list, more }, kept as PAYMENT_PROBLEMS; todoProblems: the same, kept as TODO_PROBLEMS; missingColumns: ["Tab.column", ...]
 // an older Sheet lacks until migrate (ensureColumns_) adds them; missingTabs:
 // ["Tab", ...] an older Sheet lacks altogether until migrate adds them;
-// trip: { key: value } patches to the Trip tab (start: "2026-12-09"); daysBefore:
+// trip: { key: value } patches to the Trip tab (start: "2037-12-09"); daysBefore:
 // Days rows in the Sheet's column names put above the seeded days, in order
 // (the 12-day trip of tests/fixtures/dec9.json);
 // plannerTabs: { "Book Now": rows, "Change Log": rows } the planner's other
 // tabs, as Sheets hands them back from A1 (a tab left out is not there).
 // stops and stays are arrays in API shape (deleted: true marks
-// one deleted), each logged as added by Mo; days is a per-date patch in the
+// one deleted), each logged as added by Mika; days is a per-date patch in the
 // Sheet's own column names.
 // The returned function takes a request body and resolves to the envelope.
 // Options: clock (() => ISO string); test-only: lockFails (() => boolean;
@@ -602,7 +602,7 @@ function seedWorld(P, prim, tables, props, seed, now) {
       prim.appendObj_(tab, row);
       const saved = fromRow(lastRow(tab));
       const live = { ...saved, deleted: false };
-      const base = { at, who: "Mo", kind, ref: saved.id };
+      const base = { at, who: "Mika", kind, ref: saved.id };
       events.push({ ...base, action: "add", summary: P.summarize("add", kind, null, live), before: null, after: live });
       if (saved.deleted) events.push({ ...base, action: "delete", summary: P.summarize("delete", kind, live, saved), before: live, after: saved });
     }

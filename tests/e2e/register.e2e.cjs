@@ -76,9 +76,9 @@ module.exports = [
       await expectText(page, "#xDay", "Sat 12");
       await expectText(page, "#xAmt", "$0");
       await expectText(page, "#kCur", "$ → ¥");
-      assert.equal(await isOn(page, seal("xPayer", "Mo")), true, "Mo paid");
-      assert.equal(await isOn(page, seal("xPayer", "Ajen")), false);
-      for (const n of ["Mo", "Ajen", "Trenton"]) assert.equal(await isOn(page, seal("xSplit", n)), true, n + " shares");
+      assert.equal(await isOn(page, seal("xPayer", "Mika")), true, "Mika paid");
+      assert.equal(await isOn(page, seal("xPayer", "Aron")), false);
+      for (const n of ["Mika", "Aron", "Tess"]) assert.equal(await isOn(page, seal("xSplit", n)), true, n + " shares");
       assert.equal(await disabled(page, "#kGo"), true);
       assert.deepEqual(
         await page.$$eval("#xQuick .chip", (els) => els.map((e) => e.dataset.q)),
@@ -105,13 +105,13 @@ module.exports = [
       });
       assert.equal(printed, true, "the new line prints (class print) as soon as it is rung up");
       const row = await waitRow(page, "Dinner");
-      assert.equal(row.day, "2026-12-12");
+      assert.equal(row.day, "2037-12-12");
       assert.equal(row.amt, "¥14,500");
       assert.equal(await isOpen(page), true, "the register stays open");
       await expectText(page, "#xAmt", "$0");
       await expectText(page, "#kCur", "$ → ¥");
       assert.equal(await page.inputValue("#xWhat"), "");
-      assert.equal(await isOn(page, seal("xPayer", "Mo")), true, "Mo is still the payer");
+      assert.equal(await isOn(page, seal("xPayer", "Mika")), true, "Mika is still the payer");
       await expectText(page, "#xDay", "Sat 12");
       const stored = await until(() => savedTitled(backend, "Dinner")[0], "the backend has Dinner");
       assert.equal(stored.kind, "food");
@@ -346,8 +346,8 @@ module.exports = [
       await expectText(page, "#xDay", "Thu 10");
       await ringUp(page, { title: "Locker", seq: "7 0" });
       const row = await waitRow(page, "Locker");
-      assert.equal(row.day, "2026-12-10");
-      assert.equal((await until(() => savedTitled(backend, "Locker")[0], "Locker saved")).day, "2026-12-10");
+      assert.equal(row.day, "2037-12-10");
+      assert.equal((await until(() => savedTitled(backend, "Locker")[0], "Locker saved")).day, "2037-12-10");
       await expectText(page, "#xDay", "Thu 10", undefined);
       await page.click("#dPrev");
       await expectText(page, "#xDay", "Before");
@@ -363,22 +363,22 @@ module.exports = [
       await ringOpen(page);
       await keys(page, "3 0 0 0");
       assert.ok((await text(page, "#xConv")).includes("÷3"));
-      await page.click(seal("xSplit", "Ajen"));
+      await page.click(seal("xSplit", "Aron"));
       await until(async () => (await text(page, "#xConv")).includes("÷2"), "÷2");
-      assert.equal(await isOn(page, seal("xSplit", "Ajen")), false);
-      await page.click(seal("xSplit", "Trenton"));
+      assert.equal(await isOn(page, seal("xSplit", "Aron")), false);
+      await page.click(seal("xSplit", "Tess"));
       await until(async () => (await text(page, "#xConv")).includes("÷1"), "÷1");
-      await page.click(seal("xSplit", "Mo"));
-      assert.equal(await isOn(page, seal("xSplit", "Mo")), true, "the last seal cannot be turned off");
-      await page.click(seal("xSplit", "Ajen"));
+      await page.click(seal("xSplit", "Mika"));
+      assert.equal(await isOn(page, seal("xSplit", "Mika")), true, "the last seal cannot be turned off");
+      await page.click(seal("xSplit", "Aron"));
       await until(async () => (await text(page, "#xConv")).includes("÷2"), "back to ÷2");
 
       // A person who is out of the split has no row in the panel.
       await page.click("#xUneven");
       await until(() => visible(page, "#un"), "#un opens");
-      assert.deepEqual(await page.$$eval("#un .un-row", (els) => els.map((e) => e.dataset.p)), ["Mo", "Ajen"]);
-      await page.click(seal("xSplit", "Trenton"));
-      await until(async () => (await page.locator("#un .un-row").count()) === 3, "Trenton's row comes back");
+      assert.deepEqual(await page.$$eval("#un .un-row", (els) => els.map((e) => e.dataset.p)), ["Mika", "Aron"]);
+      await page.click(seal("xSplit", "Tess"));
+      await until(async () => (await page.locator("#un .un-row").count()) === 3, "Tess's row comes back");
     },
   },
   {
@@ -395,17 +395,17 @@ module.exports = [
 
       // Cannot go below 1: the minus is disabled, and even a click that gets
       // through to the handler leaves 1.
-      const minus = page.locator('#un .un-row[data-p="Mo"] .un-minus');
+      const minus = page.locator('#un .un-row[data-p="Mika"] .un-minus');
       assert.equal(await minus.evaluate((b) => b.disabled), true);
       await minus.evaluate((b) => {
         b.disabled = false;
         b.click();
       });
-      await expectText(page, '#un .un-row[data-p="Mo"] .un-val', "1");
+      await expectText(page, '#un .un-row[data-p="Mika"] .un-val', "1");
       assert.equal(await minus.evaluate((b) => b.disabled), true, "drawn disabled again");
 
-      await page.click('#un .un-row[data-p="Mo"] .un-plus');
-      for (const n of ["Ajen", "Trenton"]) {
+      await page.click('#un .un-row[data-p="Mika"] .un-plus');
+      for (const n of ["Aron", "Tess"]) {
         await page.click('#un .un-row[data-p="' + n + '"] .un-plus');
         await page.click('#un .un-row[data-p="' + n + '"] .un-plus');
       }
@@ -435,9 +435,9 @@ module.exports = [
       await keys(page, "9 9 0 0");
       await page.click("#xUneven");
       await until(() => visible(page, "#un"), "#un opens");
-      const plus = page.locator('#un .un-row[data-p="Ajen"] .un-plus');
+      const plus = page.locator('#un .un-row[data-p="Aron"] .un-plus');
       for (let i = 0; i < 100; i++) await plus.evaluate((b) => b.click());
-      await expectText(page, '#un .un-row[data-p="Ajen"] .un-val', "99");
+      await expectText(page, '#un .un-row[data-p="Aron"] .un-val', "99");
       assert.equal(await plus.evaluate((b) => b.disabled), true);
     },
   },
@@ -452,11 +452,11 @@ module.exports = [
       await page.click('#unMode [data-mode="exact"]');
       assert.deepEqual(await page.$$eval("#un .un-val", (els) => els.map((e) => e.tagName)), ["INPUT", "INPUT", "INPUT"]);
       assert.deepEqual(await page.$$eval("#un .un-val", (els) => els.map((e) => e.inputMode)), ["decimal", "decimal", "decimal"]);
-      await page.fill('#un .un-row[data-p="Mo"] .un-val', "50");
-      await page.fill('#un .un-row[data-p="Ajen"] .un-val', "20");
+      await page.fill('#un .un-row[data-p="Mika"] .un-val', "50");
+      await page.fill('#un .un-row[data-p="Aron"] .un-val', "20");
       await expectText(page, "#unLeft", "$10.00 left to assign");
       await waitGo(page, false);
-      await page.fill('#un .un-row[data-p="Trenton"] .un-val', "10");
+      await page.fill('#un .un-row[data-p="Tess"] .un-val', "10");
       await expectText(page, "#unLeft", "");
       await waitGo(page, true);
       await expectText(page, "#unDone", "Set split");
@@ -478,9 +478,9 @@ module.exports = [
       await page.fill("#xWhat", "Hotel bar");
       await page.click("#xUneven");
       await page.click('#unMode [data-mode="exact"]');
-      await page.fill('#un .un-row[data-p="Mo"] .un-val', "50");
-      await page.fill('#un .un-row[data-p="Ajen"] .un-val', "20");
-      await page.fill('#un .un-row[data-p="Trenton"] .un-val', "10");
+      await page.fill('#un .un-row[data-p="Mika"] .un-val', "50");
+      await page.fill('#un .un-row[data-p="Aron"] .un-val', "20");
+      await page.fill('#un .un-row[data-p="Tess"] .un-val', "10");
       await waitGo(page, true);
 
       // Changing the amount brings the gap back, with the panel closed or not.
@@ -494,22 +494,22 @@ module.exports = [
       await until(() => visible(page, "#unLeft"), "the panel reopens on what is left");
       await expectText(page, "#unLeft", "$10.00 left to assign");
       await waitGo(page, false);
-      await page.fill('#un .un-row[data-p="Trenton"] .un-val', "20");
+      await page.fill('#un .un-row[data-p="Tess"] .un-val', "20");
       await expectText(page, "#unLeft", "");
       await waitGo(page, true);
 
       // Turning someone off with the panel closed reopens it on the gap.
       await page.click("#unDone");
       await until(async () => !(await visible(page, "#un")), "#un closes");
-      await page.click(seal("xSplit", "Trenton"));
+      await page.click(seal("xSplit", "Tess"));
       await until(() => visible(page, "#unLeft"), "the panel reopens after a seal is turned off");
       await expectText(page, "#unLeft", "$20.00 left to assign");
       await waitGo(page, false);
-      await page.fill('#un .un-row[data-p="Ajen"] .un-val', "40");
+      await page.fill('#un .un-row[data-p="Aron"] .un-val', "40");
       await waitGo(page, true);
       await page.click("#kGo");
       const h = await until(() => savedTitled(backend, "Hotel bar")[0], "saved");
-      assert.deepEqual([h.amount, h.split, h.splitVals], [90, ["Mo", "Ajen"], [50, 40]]);
+      assert.deepEqual([h.amount, h.split, h.splitVals], [90, ["Mika", "Aron"], [50, 40]]);
     },
   },
   {
@@ -522,11 +522,11 @@ module.exports = [
       await page.click("#xUneven");
       await page.click('#unMode [data-mode="exact"]');
       assert.equal(await page.locator("#un .un-val").first().evaluate((e) => e.inputMode), "numeric");
-      await page.fill('#un .un-row[data-p="Mo"] .un-val', "5000.5");
-      assert.equal(await page.inputValue('#un .un-row[data-p="Mo"] .un-val'), "50005", "no point in yen");
-      await page.fill('#un .un-row[data-p="Mo"] .un-val', "5000");
-      await page.fill('#un .un-row[data-p="Ajen"] .un-val', "2000");
-      await page.fill('#un .un-row[data-p="Trenton"] .un-val', "1000");
+      await page.fill('#un .un-row[data-p="Mika"] .un-val', "5000.5");
+      assert.equal(await page.inputValue('#un .un-row[data-p="Mika"] .un-val'), "50005", "no point in yen");
+      await page.fill('#un .un-row[data-p="Mika"] .un-val', "5000");
+      await page.fill('#un .un-row[data-p="Aron"] .un-val', "2000");
+      await page.fill('#un .un-row[data-p="Tess"] .un-val', "1000");
       await expectText(page, "#unLeft", "");
       await waitGo(page, true);
       await page.click("#kGo");
@@ -539,13 +539,13 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await ringOpen(page);
-      const box = await page.locator(seal("xSplit", "Ajen")).boundingBox();
+      const box = await page.locator(seal("xSplit", "Aron")).boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await advance(page, backend, 500);
       await page.mouse.up();
       await until(() => visible(page, "#un"), "#un opens after a 500 ms hold");
-      assert.equal(await isOn(page, seal("xSplit", "Ajen")), true, "the hold did not turn Ajen off");
+      assert.equal(await isOn(page, seal("xSplit", "Aron")), true, "the hold did not turn Aron off");
     },
   },
   {
@@ -561,9 +561,9 @@ module.exports = [
       await expectText(page, "#xAmt", "¥14,500");
       await expectText(page, "#kCur", "¥ → $");
       await expectText(page, "#xDay", "Fri 11");
-      assert.equal(await isOn(page, seal("xPayer", "Trenton")), true);
-      assert.equal(await isOn(page, seal("xPayer", "Mo")), false);
-      for (const n of ["Mo", "Ajen", "Trenton"]) assert.equal(await isOn(page, seal("xSplit", n)), true);
+      assert.equal(await isOn(page, seal("xPayer", "Tess")), true);
+      assert.equal(await isOn(page, seal("xPayer", "Mika")), false);
+      for (const n of ["Mika", "Aron", "Tess"]) assert.equal(await isOn(page, seal("xSplit", n)), true);
 
       await keys(page, "del del del del del 1 5 0 0 0");
       await expectText(page, "#xAmt", "¥15,000");
@@ -582,7 +582,7 @@ module.exports = [
       await expectText(page, "#xAmt", "$0");
       assert.equal(await page.inputValue("#xWhat"), "");
       await expectText(page, "#xDay", "Sat 12");
-      assert.equal(await isOn(page, seal("xPayer", "Mo")), true);
+      assert.equal(await isOn(page, seal("xPayer", "Mika")), true);
     },
   },
   {
@@ -590,8 +590,8 @@ module.exports = [
     async run({ page }) {
       const seed = JSON.parse(JSON.stringify(SEED));
       seed.expenses.push({
-        id: "seedexp011", day: "2026-12-11", title: "Izakaya", amount: 9000, currency: "JPY", rate: 111, paidBy: "Ajen",
-        split: ["Trenton", "Mo", "Ajen"], splitMode: "parts", splitVals: [1, 2, 3], note: "", kind: "", addedBy: "Ajen", deleted: false,
+        id: "seedexp011", day: "2037-12-11", title: "Izakaya", amount: 9000, currency: "JPY", rate: 111, paidBy: "Aron",
+        split: ["Tess", "Mika", "Aron"], splitMode: "parts", splitVals: [1, 2, 3], note: "", kind: "", addedBy: "Aron", deleted: false,
       });
       const backend = await open(page, { seed, nowMs: NOON12 });
       await waitRows(page, 9);
@@ -607,7 +607,7 @@ module.exports = [
       assert.equal(sent.length, 1);
       assert.deepEqual(sent[0].args.patch, { amount: 12000 }, "only the amount is sent");
       const e = saved(backend).find((x) => x.id === "seedexp011");
-      assert.deepEqual([e.amount, e.split, e.splitMode, e.splitVals], [12000, ["Trenton", "Mo", "Ajen"], "parts", [1, 2, 3]]);
+      assert.deepEqual([e.amount, e.split, e.splitMode, e.splitVals], [12000, ["Tess", "Mika", "Aron"], "parts", [1, 2, 3]]);
       const log = backend.fake.primitives.readTable_("Log");
       assert.equal(log[log.length - 1].summary, "changed Izakaya ¥9,000 → ¥12,000");
     },
@@ -616,7 +616,7 @@ module.exports = [
     name: "an empty day's button opens the register on that day; Done closes it",
     async run({ page }) {
       await ready(page);
-      await page.click('[data-addday="2026-12-12"]');
+      await page.click('[data-addday="2037-12-12"]');
       await waitOpen(page);
       await expectText(page, "#xDay", "Sat 12");
       assert.ok(await page.evaluate(() => document.getElementById("phone").classList.contains("reg-open")));
@@ -719,7 +719,7 @@ module.exports.push({
 });
 
 // ---- "Yen or dollars?" (issue #90, look A, $500) ----
-// The plan fixture at 20:40 on Sat Dec 12 in Japan, on Ajen's phone. Ring it
+// The plan fixture at 20:40 on Sat Dec 12 in Japan, on Aron's phone. Ring it
 // up on whole dollars of $500 or more on a day in Japan asks once first.
 // Pictures only when MAT_TAB_SHOTS names a folder.
 
@@ -727,7 +727,7 @@ const fs = require("node:fs");
 const { WITH_PLAN, makeBackend } = require("./helpers.cjs");
 
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
-const AT = Date.parse("2026-12-12T20:40:00+09:00");
+const AT = Date.parse("2037-12-12T20:40:00+09:00");
 const DEC9 = JSON.parse(fs.readFileSync(require("node:path").join(__dirname, "..", "fixtures", "dec9.json"), "utf8"));
 const et = (iso) => Date.parse(iso + ":00-05:00");
 
@@ -741,7 +741,7 @@ async function shot(page, name) {
 }
 
 async function askReady(page, opts = {}) {
-  const backend = await open(page, { seed: WITH_PLAN, nowMs: AT, own: "Ajen", ...opts });
+  const backend = await open(page, { seed: WITH_PLAN, nowMs: AT, own: "Aron", ...opts });
   await waitRows(page, opts.rows || 8);
   return backend;
 }
@@ -818,7 +818,7 @@ module.exports.push(
       const row = await waitRow(page, "Dinner");
       assert.equal(row.amt, "¥12,000");
       const d = await until(() => savedTitled(backend, "Dinner")[0], "Dinner saved");
-      assert.deepEqual([d.amount, d.currency, d.rate, d.paidBy, d.day, d.kind, d.splitMode], [12000, "JPY", 111, "Ajen", "2026-12-12", "food", "equal"]);
+      assert.deepEqual([d.amount, d.currency, d.rate, d.paidBy, d.day, d.kind, d.splitMode], [12000, "JPY", 111, "Aron", "2037-12-12", "food", "equal"]);
       assert.equal(adds(backend).length, 1);
       await expectText(page, "#ubarT", "Rang up Dinner ¥12,000.");
       assert.ok(await visible(page, "#ubarU"), "Undo is offered");
@@ -996,14 +996,14 @@ module.exports.push(
     name: "Dec 9 never asks",
     timezoneId: "America/New_York",
     async run({ page }) {
-      const backend = await open(page, { seed: { ...SEED, ...DEC9 }, nowMs: et("2026-12-09T11:45"), own: "Ajen" });
+      const backend = await open(page, { seed: { ...SEED, ...DEC9 }, nowMs: et("2037-12-09T11:45"), own: "Aron" });
       await ringOpen(page);
       await expectText(page, "#xDay", "Wed 9");
       await ringUp(page, { title: "Lakeport parking", seq: "1 2 0 0 0" });
       await waitRow(page, "Lakeport parking");
       await noAsk(page);
       const s = await until(() => savedTitled(backend, "Lakeport parking")[0], "saved");
-      assert.deepEqual([s.day, s.currency, s.amount], ["2026-12-09", "CAD", 12000]);
+      assert.deepEqual([s.day, s.currency, s.amount], ["2037-12-09", "CAD", 12000]);
       // Dec 10 on the same trip is in Japan: it asks.
       await page.click("#dNext");
       await expectText(page, "#xDay", "Thu 10");
@@ -1020,9 +1020,9 @@ module.exports.push(
       await keys(page, "1 2 0 0 0");
       await page.click("#xUneven");
       await page.click('#unMode [data-mode="exact"]');
-      await page.fill('#un .un-row[data-p="Mo"] .un-val', "6000");
-      await page.fill('#un .un-row[data-p="Ajen"] .un-val', "4000");
-      await page.fill('#un .un-row[data-p="Trenton"] .un-val', "2000");
+      await page.fill('#un .un-row[data-p="Mika"] .un-val', "6000");
+      await page.fill('#un .un-row[data-p="Aron"] .un-val', "4000");
+      await page.fill('#un .un-row[data-p="Tess"] .un-val', "2000");
       await expectText(page, "#unLeft", "");
       await page.click("#unDone");
       await until(async () => !(await visible(page, "#un")), "#un closes");
@@ -1033,7 +1033,7 @@ module.exports.push(
       await page.click("#askYen");
       await waitRow(page, "Dinner");
       const d = await until(() => savedTitled(backend, "Dinner")[0], "saved");
-      assert.deepEqual([d.amount, d.currency, d.splitMode, d.split, d.splitVals], [12000, "JPY", "exact", ["Mo", "Ajen", "Trenton"], [6000, 4000, 2000]]);
+      assert.deepEqual([d.amount, d.currency, d.splitMode, d.split, d.splitVals], [12000, "JPY", "exact", ["Mika", "Aron", "Tess"], [6000, 4000, 2000]]);
     },
   },
   {
@@ -1041,8 +1041,8 @@ module.exports.push(
     async run({ page }) {
       const seed = JSON.parse(JSON.stringify(WITH_PLAN));
       seed.expenses.push({
-        id: "seedexp012", day: "2026-12-12", title: "Torihana", amount: 650, currency: "CAD", rate: 111, paidBy: "Ajen",
-        split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "food", addedBy: "Ajen", deleted: false,
+        id: "seedexp012", day: "2037-12-12", title: "Torihana", amount: 650, currency: "CAD", rate: 111, paidBy: "Aron",
+        split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "food", addedBy: "Aron", deleted: false,
       });
       const backend = await askReady(page, { seed, rows: 9 });
       const patches = () => backend.requests.filter((r) => r.action === "updateExpense").map((r) => r.args.patch);
@@ -1051,11 +1051,11 @@ module.exports.push(
       await page.evaluate(() => globalThis.__matTest.register.edit("seedexp012"));
       await waitOpen(page);
       await expectText(page, "#xAmt", "$650");
-      await page.click(seal("xPayer", "Mo"));
+      await page.click(seal("xPayer", "Mika"));
       await page.click("#kGo");
       await waitClosed(page);
       await idle(page);
-      assert.deepEqual(patches(), [{ paidBy: "Mo" }]);
+      assert.deepEqual(patches(), [{ paidBy: "Mika" }]);
 
       // The amount changed: it asks, and says Save.
       await page.evaluate(() => globalThis.__matTest.register.edit("seedexp012"));
@@ -1075,7 +1075,7 @@ module.exports.push(
       await idle(page);
       assert.deepEqual(patches()[1], { amount: 12000, currency: "JPY" }, "the currency and the amount both in the patch");
       const e = saved(backend).find((x) => x.id === "seedexp012");
-      assert.deepEqual([e.amount, e.currency, e.rate, e.paidBy], [12000, "JPY", 111, "Mo"]);
+      assert.deepEqual([e.amount, e.currency, e.rate, e.paidBy], [12000, "JPY", 111, "Mika"]);
       await expectText(page, '.rc-row[data-id="seedexp012"] .rc-amt', "¥12,000");
       // The next opening is a new entry, in dollars.
       await ringOpen(page);
@@ -1341,13 +1341,13 @@ module.exports.push(
       await page.click("#kGo");
       await waitAsk(page);
       // Sat Dec 12's own "Ring up" on the receipt, above the register.
-      await page.click('[data-addday="2026-12-12"]');
+      await page.click('[data-addday="2037-12-12"]');
       await expectText(page, "#xDay", "Fri 11");
       assert.equal(await asking(page), true, "still asking");
       await advance(page, backend, 400);
       await page.click("#askYen");
       const d = await until(() => savedTitled(backend, "Dinner")[0], "saved");
-      assert.deepEqual([d.day, d.currency], ["2026-12-11", "JPY"]);
+      assert.deepEqual([d.day, d.currency], ["2037-12-11", "JPY"]);
     },
   },
   {
@@ -1376,8 +1376,8 @@ module.exports.push(
     async run({ page }) {
       const seed = JSON.parse(JSON.stringify(WITH_PLAN));
       seed.expenses.push({
-        id: "seedexp012", day: "2026-12-12", title: "Torihana", amount: 650, currency: "CAD", rate: 111, paidBy: "Ajen",
-        split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "food", addedBy: "Ajen", deleted: false,
+        id: "seedexp012", day: "2037-12-12", title: "Torihana", amount: 650, currency: "CAD", rate: 111, paidBy: "Aron",
+        split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "food", addedBy: "Aron", deleted: false,
       });
       const backend = await askReady(page, { seed, rows: 9 });
       await page.evaluate(() => globalThis.__matTest.register.edit("seedexp012"));

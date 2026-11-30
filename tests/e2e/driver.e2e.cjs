@@ -34,7 +34,7 @@ async function ready(page, opts = {}) {
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
   return backend;
 }
-async function openCard(page, date = "2026-12-12") {
+async function openCard(page, date = "2037-12-12") {
   await page.dispatchEvent(tk(date) + " .tk-stay", "click");
   await atRest(page, "#stay", { message: "the hotel card opens" });
 }
@@ -183,7 +183,7 @@ module.exports = [
       await ready(page);
       await page.click("#pager .sq:nth-child(4)");
       await railOn(page, 4);
-      await openCard(page, "2026-12-13");
+      await openCard(page, "2037-12-13");
       assert.equal(await page.evaluate(() => document.querySelectorAll("#stay .drv").length), 0);
     },
   },

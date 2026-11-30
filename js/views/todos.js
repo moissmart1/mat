@@ -44,7 +44,7 @@
 // outline, their name under it, "Yours" on their own phone, 全 and "All of
 // us" for everyone); whoever tapped I'll do it is stamped in red as before.
 // When the two are different people both seals stand on the counterfoil and
-// the slip gains a line ("Waiting on Ajen · Trenton’s doing it"). The band
+// the slip gains a line ("Waiting on Aron · Tess’s doing it"). The band
 // counts the items that are yours beside the open ones. No Who column, or a
 // blank one: the pad is exactly as before.
 //
@@ -259,7 +259,7 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     // Someone other than the one it waits on is doing it: the slip says both.
     const line = waitLine(t, me, people);
     if (line) {
-      // "Waiting on <b>you</b> · Trenton’s doing it": the ones waited on in heavier print.
+      // "Waiting on <b>you</b> · Tess’s doing it": the ones waited on in heavier print.
       const on = waitWords(w, me);
       const said = el("span", "bw-on", "Waiting on ");
       said.append(el("b", "", on), line.slice(("Waiting on " + on).length));

@@ -80,7 +80,7 @@ module.exports = [
       await page.keyboard.type("ramen");
       await waitRows(page, 1);
       await expectText(page, "#rcFindN", "Showing 1 of 8 items");
-      const env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "addExpense", args: { expense: { id: "findexp00001", title: "Ramen supper", amount: 800, currency: "JPY", rate: 111, paidBy: "Ajen", split: ["Mo", "Ajen"], splitMode: "equal", splitVals: [], day: "2026-12-12", note: "", kind: "" } } });
+      const env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "addExpense", args: { expense: { id: "findexp00001", title: "Ramen supper", amount: 800, currency: "JPY", rate: 111, paidBy: "Aron", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], day: "2037-12-12", note: "", kind: "" } } });
       assert.ok(env.ok, JSON.stringify(env));
       await page.evaluate(() => globalThis.__matTest.store.refresh());
       await expectText(page, "#rcFindN", "Showing 2 of 9 items");

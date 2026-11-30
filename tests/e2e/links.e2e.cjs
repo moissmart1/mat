@@ -17,11 +17,11 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(SHOTS, name + ".png") });
 }
 
-// A backend on which everyone has a link and Ajen has opened his.
+// A backend on which everyone has a link and Aron has opened his.
 async function linked() {
   const backend = makeBackend(WITH_PLAN, { now: NOON12 });
-  for (const n of ["Mo", "Ajen", "Trenton"]) ownKey(backend, n);
-  await backend.fake({ key: ownKey(backend, "Ajen"), action: "load", args: {} });
+  for (const n of ["Mika", "Aron", "Tess"]) ownKey(backend, n);
+  await backend.fake({ key: ownKey(backend, "Aron"), action: "load", args: {} });
   backend.requests.length = 0;
   return backend;
 }
@@ -46,7 +46,7 @@ async function owner(page, { backend, share = "ok" } = {}) {
       };
     }
   }, share);
-  await open(page, { seed: WITH_PLAN, backend: be, own: "Mo", tab: "days" });
+  await open(page, { seed: WITH_PLAN, backend: be, own: "Mika", tab: "days" });
   await ready(page);
   return be;
 }
@@ -108,16 +108,16 @@ const everything = (page, ownersKey) => page.evaluate(async (mine) => {
   out.push(JSON.stringify(globalThis.__matTest.store.state));
   return out.join("\n").split(mine).join("(the owner's)");
 }, ownersKey);
-const noKey = async (page, be, label) => assert.equal(/[0-9a-f]{64}/.test(await everything(page, ownKey(be, "Mo"))), false, label);
+const noKey = async (page, be, label) => assert.equal(/[0-9a-f]{64}/.test(await everything(page, ownKey(be, "Mika"))), false, label);
 
 const cases = [];
 
-for (const who of ["Ajen", null]) {
+for (const who of ["Aron", null]) {
   cases.push({
-    name: (who ? "a friend's phone" : "the shared link, even as Mo") + ": no Links row, no Links sheet in the page",
+    name: (who ? "a friend's phone" : "the shared link, even as Mika") + ": no Links row, no Links sheet in the page",
     async run({ page }) {
       const be = await linked();
-      await open(page, { seed: WITH_PLAN, backend: be, tab: "days", ...(who ? { own: who } : { key: "test-key", me: "Mo" }) });
+      await open(page, { seed: WITH_PLAN, backend: be, tab: "days", ...(who ? { own: who } : { key: "test-key", me: "Mika" }) });
       await ready(page);
       await page.click("#youBtn");
       await atRest(page, "#you");
@@ -153,14 +153,14 @@ cases.push({
     await openSheet(page);
     assert.equal(await page.evaluate(() => document.activeElement.id), "lkDone");
     assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("links-open")), true);
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#links .lk-row")].map((r) => r.dataset.name)), ["Mo", "Ajen", "Trenton"]);
-    assert.deepEqual(await buttons(page, "Mo"), []);
-    assert.deepEqual(await buttons(page, "Ajen"), ["New link", "Cancel"]);
-    assert.deepEqual(await buttons(page, "Trenton"), ["New link", "Cancel"]);
-    assert.match(await rowText(page, "Mo"), /MoYours\. This phone is on it\.Changed from the script editor only\./);
-    assert.match(await rowText(page, "Ajen"), /Made Dec 12 · opened Dec 12/);
-    assert.match(await rowText(page, "Trenton"), /Made Dec 12 · not opened yet/);
-    assert.equal(await visible(page, rowSel("Trenton") + " .lk-mk.is-wait"), true);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#links .lk-row")].map((r) => r.dataset.name)), ["Mika", "Aron", "Tess"]);
+    assert.deepEqual(await buttons(page, "Mika"), []);
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    assert.deepEqual(await buttons(page, "Tess"), ["New link", "Cancel"]);
+    assert.match(await rowText(page, "Mika"), /MikaYours\. This phone is on it\.Changed from the script editor only\./);
+    assert.match(await rowText(page, "Aron"), /Made Dec 12 · opened Dec 12/);
+    assert.match(await rowText(page, "Tess"), /Made Dec 12 · not opened yet/);
+    assert.equal(await visible(page, rowSel("Tess") + " .lk-mk.is-wait"), true);
     await shot(page, "list");
     await noKey(page, be, "the list holds no hash and no key");
     await page.keyboard.press("Escape");
@@ -198,25 +198,25 @@ cases.push({
     const be = await owner(page);
     await openSheet(page);
     const before = be.requests.length;
-    await tap(page, "Ajen", "New link");
-    assert.match(await rowText(page, "Ajen"), /Give Ajen a new link\? The one they have stops working at once\.Keep itNew link/);
+    await tap(page, "Aron", "New link");
+    assert.match(await rowText(page, "Aron"), /Give Aron a new link\? The one they have stops working at once\.Keep itNew link/);
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Keep it", "focus stands on the answer that changes nothing");
     await shot(page, "ask1");
-    await tap(page, "Ajen", "Keep it");
-    assert.deepEqual(await buttons(page, "Ajen"), ["New link", "Cancel"]);
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
-    assert.match(await rowText(page, "Ajen"), /Ajen’s phone will sign out until they open the new one\. Make it now\?Not nowMake it/);
-    await tap(page, "Ajen", "Not now");
-    assert.deepEqual(await buttons(page, "Ajen"), ["New link", "Cancel"]);
-    await tap(page, "Ajen", "Cancel");
-    assert.match(await rowText(page, "Ajen"), /Cancel Ajen’s link\? Their phone signs out\.Keep itCancel link/);
-    await tap(page, "Ajen", "Keep it");
-    await tap(page, "Ajen", "Cancel");
-    await tap(page, "Ajen", "Cancel link");
-    assert.match(await rowText(page, "Ajen"), /Ajen will have no way in until you make a new link\. Cancel it now\?Not nowCancel it/);
-    await tap(page, "Ajen", "Not now");
-    assert.deepEqual(await buttons(page, "Ajen"), ["New link", "Cancel"]);
+    await tap(page, "Aron", "Keep it");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
+    assert.match(await rowText(page, "Aron"), /Aron’s phone will sign out until they open the new one\. Make it now\?Not nowMake it/);
+    await tap(page, "Aron", "Not now");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    await tap(page, "Aron", "Cancel");
+    assert.match(await rowText(page, "Aron"), /Cancel Aron’s link\? Their phone signs out\.Keep itCancel link/);
+    await tap(page, "Aron", "Keep it");
+    await tap(page, "Aron", "Cancel");
+    await tap(page, "Aron", "Cancel link");
+    assert.match(await rowText(page, "Aron"), /Aron will have no way in until you make a new link\. Cancel it now\?Not nowCancel it/);
+    await tap(page, "Aron", "Not now");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
     assert.deepEqual(be.requests.slice(before).filter((r) => /Link$/.test(r.action)), []);
   },
 });
@@ -226,19 +226,19 @@ cases.push({
   async run({ page }) {
     const be = await owner(page);
     await openSheet(page);
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
     await page.clock.fastForward(600);
     await page.evaluate((s) => {
       const b = [...document.querySelectorAll(s + " button")].find((x) => x.textContent === "Make it");
       b.click();
       b.click();
-    }, rowSel("Ajen"));
+    }, rowSel("Aron"));
     await shows(page, "made");
     const reqs = sent(be, "setLink");
     assert.equal(reqs.length, 1);
     assert.deepEqual(Object.keys(reqs[0].args).sort(), ["hash", "name", "was"]);
-    assert.equal(reqs[0].key, ownKey(be, "Mo"));
+    assert.equal(reqs[0].key, ownKey(be, "Mika"));
     assert.equal(be.fake.tables.Log.filter((r) => r.kind === "link").length, 1);
   },
 });
@@ -256,10 +256,10 @@ cases.push({
       if (b.action === "setLink") await held;
       return env;
     };
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "Make it");
-    await expectText(page, rowSel("Ajen") + " .lk-acts", "Changing…");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "Make it");
+    await expectText(page, rowSel("Aron") + " .lk-acts", "Changing…");
     assert.equal(await page.evaluate(() => [...document.querySelectorAll("#links button")].every((b) => b.disabled)), true);
     await page.keyboard.press("Escape");
     await page.locator("#lkScrim").click({ position: { x: 20, y: 20 } });
@@ -281,28 +281,28 @@ cases.push({
       if (b.action === "setLink" && lose) throw new Error("network");
       return env;
     };
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "Make it");
-    await until(async () => /No answer\. Ajen’s old link may already be off\./.test(await rowText(page, "Ajen")), "unsure");
-    assert.equal(await page.evaluate((s) => [...document.querySelectorAll(s + " button")].every((b) => b.disabled), rowSel("Trenton")), true);
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "Make it");
+    await until(async () => /No answer\. Aron’s old link may already be off\./.test(await rowText(page, "Aron")), "unsure");
+    assert.equal(await page.evaluate((s) => [...document.querySelectorAll(s + " button")].every((b) => b.disabled), rowSel("Tess")), true);
     await noKey(page, be, "the key it holds is nowhere on the phone");
     await page.keyboard.press("Escape");
-    assert.match(await rowText(page, "Ajen"), /No answer yet\. Close anyway\? Ajen may have no working link until you make another\.StayClose/);
+    assert.match(await rowText(page, "Aron"), /No answer yet\. Close anyway\? Aron may have no working link until you make another\.StayClose/);
     await shot(page, "unsure-close");
-    await tap(page, "Ajen", "Stay");
+    await tap(page, "Aron", "Stay");
     // A busy lock says nothing about the try before: the key stays.
     const busyOnce = be.handle;
     be.handle = async (b) => (b.action === "setLink" ? { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." } : busyOnce(b));
-    await tap(page, "Ajen", "Try again");
+    await tap(page, "Aron", "Try again");
     await until(async () => {
       await page.clock.fastForward(400);
       return (await text(page, "#lkSay")) === "Someone else is saving right now. Try again in a moment.";
     }, "busy is said");
-    assert.match(await rowText(page, "Ajen"), /No answer\. Ajen’s old link may already be off\./);
+    assert.match(await rowText(page, "Aron"), /No answer\. Aron’s old link may already be off\./);
     be.handle = busyOnce;
     lose = false;
-    await tap(page, "Ajen", "Try again");
+    await tap(page, "Aron", "Try again");
     await shows(page, "made");
     const [a, b] = sent(be, "setLink");
     assert.deepEqual(a.args, b.args);
@@ -311,7 +311,7 @@ cases.push({
     await page.click("#lkCopy");
     await expectText(page, "#lkSay", "Copied. It stays on the clipboard until you copy something else.");
     const link = await page.evaluate(() => __copied[0].split("\n")[1]);
-    assert.equal((await be.fake({ key: link.split("#k=")[1], action: "load", args: {} })).data.me, "Ajen");
+    assert.equal((await be.fake({ key: link.split("#k=")[1], action: "load", args: {} })).data.me, "Aron");
   },
 });
 
@@ -325,18 +325,18 @@ cases.push({
       if (b.action === "setLink") throw new Error("network");
       return handle(b);
     };
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "Make it");
-    await until(async () => /No answer/.test(await rowText(page, "Ajen")), "unsure");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "Make it");
+    await until(async () => /No answer/.test(await rowText(page, "Aron")), "unsure");
     be.handle = handle;
-    await tap(page, "Ajen", "Leave it");
+    await tap(page, "Aron", "Leave it");
     await shows(page, "list");
-    assert.match(await rowText(page, "Ajen"), /opened Dec 12/);
+    assert.match(await rowText(page, "Aron"), /opened Dec 12/);
     // The next one for someone else is that person's, not the one left.
-    await toMade(page, "Trenton");
-    assert.equal(sent(be, "setLink").at(-1).args.name, "Trenton");
-    assert.equal((await be.fake({ key: ownKey(be, "Ajen"), action: "rev" })).ok, true, "Ajen's link was never touched");
+    await toMade(page, "Tess");
+    assert.equal(sent(be, "setLink").at(-1).args.name, "Tess");
+    assert.equal((await be.fake({ key: ownKey(be, "Aron"), action: "rev" })).ok, true, "Aron's link was never touched");
   },
 });
 
@@ -346,19 +346,19 @@ cases.push({
     const be = await owner(page);
     await openSheet(page);
     be.fake.world.newLinkForPerson2();
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "Make it");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "Make it");
     await expectText(page, "#lkSay", "That link was changed somewhere else just now. Look again.");
     await shows(page, "list");
     assert.equal(sent(be, "links").length, 2);
     // Any other refusal: said as it is, the row as before.
     be.fake.props.LINK_CHANGES = JSON.stringify(Array(12).fill(new Date(be.now).toISOString()));
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "New link");
-    await tap(page, "Ajen", "Make it");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "New link");
+    await tap(page, "Aron", "Make it");
     await expectText(page, "#lkSay", "That’s enough link changes for one day. Use the script editor for more.");
-    assert.deepEqual(await buttons(page, "Ajen"), ["New link", "Cancel"]);
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
   },
 });
 
@@ -370,9 +370,9 @@ cases.push({
     const length = await page.evaluate(() => history.length);
     const keysBefore = await page.evaluate(() => Object.keys(localStorage).sort());
     await openSheet(page);
-    await toMade(page, "Ajen");
-    assert.match(await text(page, ".lk-lead"), /^Ajen has a new link\. The old one stopped working at 13:20\.$/);
-    assert.match(await text(page, ".lk-tk"), /乗車証Own linkJapan 2026AjenMade Dec 12 · 13:20再発行The link ends…[0-9a-f]{4}$/);
+    await toMade(page, "Aron");
+    assert.match(await text(page, ".lk-lead"), /^Aron has a new link\. The old one stopped working at 13:20\.$/);
+    assert.match(await text(page, ".lk-tk"), /乗車証Own linkJapan 2037AronMade Dec 12 · 13:20再発行The link ends…[0-9a-f]{4}$/);
     await shot(page, "made");
     await noKey(page, be, "made: nowhere");
     assert.equal(await page.evaluate(() => history.length), length);
@@ -402,7 +402,7 @@ cases.push({
       ["a cache", async (k) => (await caches.open("plant")).put("/plant", new Response(k, { headers: { "content-type": "text/plain" } })), () => caches.delete("plant")],
     ]) {
       await page.evaluate(put, planted);
-      assert.equal((await everything(page, ownKey(be, "Mo"))).includes(planted), true, label + " is looked in");
+      assert.equal((await everything(page, ownKey(be, "Mika"))).includes(planted), true, label + " is looked in");
       await page.evaluate(take);
     }
     // No request carried it.
@@ -410,14 +410,14 @@ cases.push({
     assert.equal(JSON.stringify(be.fake.tables).includes(m[2]), false);
     const other = await ctx.newPhone();
     await open(other, { seed: WITH_PLAN, backend: be, key: null, me: null, hash: "#k=" + m[2], tab: "days" });
-    await until(() => other.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Ajen"), "it opens as Ajen");
+    await until(() => other.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Aron"), "it opens as Aron");
     // Handed over: Done closes at once; opening again has no way back to that link.
     await page.click("#lkDone");
     await atRest(page, "#links", { open: false });
     assert.equal(await page.evaluate(() => document.querySelectorAll(".lk-tk").length), 0);
     await openSheet(page);
     assert.equal(await page.evaluate(() => document.querySelectorAll(".lk-tk, #lkSend, #lkCopy").length), 0);
-    assert.match(await rowText(page, "Ajen"), /Made Dec 12 · opened Dec 12/);
+    assert.match(await rowText(page, "Aron"), /Made Dec 12 · opened Dec 12/);
     await noKey(page, be, "closed: nowhere");
   },
 });
@@ -427,13 +427,13 @@ cases.push({
   async run(ctx) {
     await owner(ctx.page, { share: null });
     await openSheet(ctx.page);
-    await toMade(ctx.page, "Ajen");
+    await toMade(ctx.page, "Aron");
     assert.equal(await ctx.page.evaluate(() => !!document.getElementById("lkSend")), false);
     assert.equal(await visible(ctx.page, "#lkCopy"), true);
     const other = await ctx.newPhone();
     await owner(other, { share: "closed" });
     await openSheet(other);
-    await toMade(other, "Ajen");
+    await toMade(other, "Aron");
     await other.click("#lkSend");
     await until(() => other.evaluate(() => __shared.length === 1), "asked to share");
     await other.click("#lkDone");
@@ -447,7 +447,7 @@ cases.push({
   async run({ page }) {
     await owner(page);
     await openSheet(page);
-    await toMade(page, "Ajen");
+    await toMade(page, "Aron");
     await page.evaluate(() => {
       globalThis.__fields = 0;
       navigator.clipboard.writeText = () => Promise.reject(new Error("no"));
@@ -468,12 +468,12 @@ cases.push({
   async run({ page }) {
     const be = await owner(page);
     await openSheet(page);
-    await toMade(page, "Ajen");
+    await toMade(page, "Aron");
     const tail = await text(page, ".lk-end .lk-dot");
     for (const go of [() => page.click("#lkDone"), () => page.keyboard.press("Escape"), () => page.locator("#lkScrim").click({ position: { x: 20, y: 20 } })]) {
       await go();
       await until(() => visible(page, "#lkClose"), "it asks");
-      assert.equal(await text(page, "#lkClose .lk-q"), "Not handed over yet. Close anyway? Ajen has no working link until you make another.");
+      assert.equal(await text(page, "#lkClose .lk-q"), "Not handed over yet. Close anyway? Aron has no working link until you make another.");
       await page.locator("#lkClose button", { hasText: "Stay" }).click();
       assert.equal(await visible(page, "#lkCopy"), true);
       assert.equal(await text(page, ".lk-end .lk-dot"), tail);
@@ -485,7 +485,7 @@ cases.push({
     assert.equal(await page.evaluate(() => document.querySelectorAll(".lk-tk").length), 0);
     await noKey(page, be, "closed: nowhere");
     await openSheet(page);
-    assert.match(await rowText(page, "Ajen"), /not opened yet/);
+    assert.match(await rowText(page, "Aron"), /not opened yet/);
   },
 });
 
@@ -495,7 +495,7 @@ cases.push({
     const { page } = ctx;
     const be = await owner(page);
     await openSheet(page);
-    await toMade(page, "Ajen");
+    await toMade(page, "Aron");
     // Off to Messages and back: it is still there.
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await advance(page, be, 9 * 60000);
@@ -503,12 +503,12 @@ cases.push({
     await advance(page, be, 61000);
     await shows(page, "list");
     assert.equal(await page.evaluate(() => document.querySelectorAll(".lk-tk, #lkSend, #lkCopy").length), 0);
-    await toMade(page, "Ajen");
+    await toMade(page, "Aron");
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
     await atRest(page, "#links", { open: false });
     assert.equal(await page.evaluate(() => document.querySelectorAll(".lk-tk, #lkSend, #lkCopy").length), 0);
     await openSheet(page);
-    await toMade(page, "Trenton");
+    await toMade(page, "Tess");
     be.fake.world.cancelLinkForPerson1();
     await page.evaluate(() => globalThis.__matTest.store.checkRev());
     await until(() => visible(page, "#gate"), "the no-key screen");
@@ -524,23 +524,23 @@ cases.push({
     const { page } = ctx;
     const be = await owner(page);
     const friend = await ctx.newPhone();
-    await open(friend, { seed: WITH_PLAN, backend: be, own: "Ajen", tab: "days" });
+    await open(friend, { seed: WITH_PLAN, backend: be, own: "Aron", tab: "days" });
     await ready(friend);
     await friend.evaluate(() => {
       const api = globalThis.MAT_FAKE_API;
       globalThis.MAT_FAKE_API = async () => { throw new Error("No signal"); };
       globalThis.__back = () => (globalThis.MAT_FAKE_API = api);
       const s = globalThis.__matTest.store;
-      s.addExpense({ day: "2026-12-12", title: "Kept taxi", amount: 3000, currency: "JPY", paidBy: "Ajen", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+      s.addExpense({ day: "2037-12-12", title: "Kept taxi", amount: 3000, currency: "JPY", paidBy: "Aron", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "" });
       return s.idle();
     });
     await openSheet(page);
-    await tap(page, "Ajen", "Cancel");
-    await tap(page, "Ajen", "Cancel link");
-    await tap(page, "Ajen", "Cancel it");
-    await until(async () => /No link/.test(await rowText(page, "Ajen")), "No link");
-    assert.equal(await text(page, rowSel("Ajen") + " .lk-mk.is-void"), "無効");
-    assert.deepEqual(await buttons(page, "Ajen"), ["New link"]);
+    await tap(page, "Aron", "Cancel");
+    await tap(page, "Aron", "Cancel link");
+    await tap(page, "Aron", "Cancel it");
+    await until(async () => /No link/.test(await rowText(page, "Aron")), "No link");
+    assert.equal(await text(page, rowSel("Aron") + " .lk-mk.is-void"), "無効");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link"]);
     await shot(page, "cancelled");
     await friend.evaluate(() => {
       globalThis.__back();
@@ -551,12 +551,12 @@ cases.push({
     assert.deepEqual(await friend.evaluate(() => JSON.parse(localStorage.getItem("mat.queue")).map((q) => q.expense.title)), ["Kept taxi"]);
     assert.equal(be.fake.tables.Expenses.some((e) => e.title === "Kept taxi"), false);
     // A first link for someone with none says nothing of an old one.
-    await tap(page, "Ajen", "New link");
-    assert.equal(/The one they have/.test(await rowText(page, "Ajen")), false);
+    await tap(page, "Aron", "New link");
+    assert.equal(/The one they have/.test(await rowText(page, "Aron")), false);
     await page.keyboard.press("Escape");
     await atRest(page, "#links", { open: false });
     await openSheet(page);
-    assert.equal(await visible(page, rowSel("Ajen") + " .lk-mk"), false, "opened again: no stamp for no link");
+    assert.equal(await visible(page, rowSel("Aron") + " .lk-mk"), false, "opened again: no stamp for no link");
     await page.click("#lkDone");
     await atRest(page, "#links", { open: false });
     // History says who and what, with no undo.
@@ -564,8 +564,8 @@ cases.push({
     await atRest(page, "#you");
     await page.click("#setHist");
     await atRest(page, "#hist");
-    await until(() => page.evaluate(() => document.getElementById("hist").textContent.includes("Mo cancelled Ajen’s link")), "the History line");
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#hist .tp-row")].filter((r) => r.textContent.includes("cancelled Ajen’s link")).map((r) => r.querySelectorAll("button").length)), [0], "no Undo on it");
+    await until(() => page.evaluate(() => document.getElementById("hist").textContent.includes("Mika cancelled Aron’s link")), "the History line");
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#hist .tp-row")].filter((r) => r.textContent.includes("cancelled Aron’s link")).map((r) => r.querySelectorAll("button").length)), [0], "no Undo on it");
   },
 });
 
@@ -574,11 +574,11 @@ cases.push({
   async run({ page }) {
     const be = await owner(page);
     await page.goto("about:blank");
-    await page.goto(ORIGIN + "/#k=" + ownKey(be, "Ajen"));
+    await page.goto(ORIGIN + "/#k=" + ownKey(be, "Aron"));
     await ready(page);
-    await expectText(page, "#ubarT", "That is Ajen’s link. This phone stays on yours. To change it: You → Forget this phone.");
-    assert.equal(await page.evaluate(() => localStorage.getItem("mat.key")), ownKey(be, "Mo"));
-    assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.me), "Mo");
+    await expectText(page, "#ubarT", "That is Aron’s link. This phone stays on yours. To change it: You → Forget this phone.");
+    assert.equal(await page.evaluate(() => localStorage.getItem("mat.key")), ownKey(be, "Mika"));
+    assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.me), "Mika");
     assert.equal(await page.evaluate(() => location.hash), "", "the address was cleaned");
   },
 });
@@ -626,11 +626,11 @@ for (const [w, big] of [[320, false], [320, true], [390, false], [390, true]]) {
         await shot(page, label + "-" + w + (big ? "-big" : ""));
       };
       await look("list");
-      await tap(page, "Ajen", "New link");
+      await tap(page, "Aron", "New link");
       await look("ask1");
-      await tap(page, "Ajen", "New link");
+      await tap(page, "Aron", "New link");
       await look("ask2");
-      await tap(page, "Ajen", "Make it");
+      await tap(page, "Aron", "Make it");
       await shows(page, "made");
       await look("made");
       await page.click("#lkDone");
@@ -639,10 +639,10 @@ for (const [w, big] of [[320, false], [320, true], [390, false], [390, true]]) {
       await page.locator("#lkClose button", { hasText: "Close" }).click();
       await atRest(page, "#links", { open: false });
       await openSheet(page);
-      await tap(page, "Ajen", "Cancel");
-      await tap(page, "Ajen", "Cancel link");
-      await tap(page, "Ajen", "Cancel it");
-      await until(async () => /No link/.test(await rowText(page, "Ajen")), "No link");
+      await tap(page, "Aron", "Cancel");
+      await tap(page, "Aron", "Cancel link");
+      await tap(page, "Aron", "Cancel it");
+      await until(async () => /No link/.test(await rowText(page, "Aron")), "No link");
       await look("cancelled");
     },
   });
@@ -655,7 +655,7 @@ cases.push({
   async run({ page }) {
     await owner(page);
     await openSheet(page);
-    await toMade(page, "Ajen");
+    await toMade(page, "Aron");
     const over = await page.evaluate(() => {
       const r = document.getElementById("ticketsBtn").getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

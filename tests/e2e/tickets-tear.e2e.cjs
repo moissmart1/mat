@@ -10,7 +10,7 @@ const { png } = require("./pictures.cjs");
 
 const KEY = "test-key";
 const SKY = "planstop1203"; // 14:00, the next stop
-const row = '#rail .pg[data-date="2026-12-12"] .r[data-id="' + SKY + '"]';
+const row = '#rail .pg[data-date="2037-12-12"] .r[data-id="' + SKY + '"]';
 
 module.exports = [
   {
@@ -18,8 +18,8 @@ module.exports = [
     async run({ page }) {
       const backend = makeBackend(WITH_PLAN, { now: NOON12 });
       let n = 0;
-      for (const who of ["Mo", "Ajen", "Trenton"]) {
-        const r = await backend.fake({ key: KEY, actor: "Ajen", action: "addTicket", args: { ticket: { id: "tkr" + String(++n).padStart(9, "0"), stop: SKY, who, seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 11 * n) } } });
+      for (const who of ["Mika", "Aron", "Tess"]) {
+        const r = await backend.fake({ key: KEY, actor: "Aron", action: "addTicket", args: { ticket: { id: "tkr" + String(++n).padStart(9, "0"), stop: SKY, who, seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 11 * n) } } });
         assert.equal(r.ok, true, r.message);
       }
       // The pictures are held until the test lets them through.

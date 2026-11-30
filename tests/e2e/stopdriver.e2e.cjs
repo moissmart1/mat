@@ -21,10 +21,10 @@ async function shot(page, name, at = null) {
   await page.screenshot({ path: SHOTS + "/" + name + ".png" });
 }
 
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const DINNER = "planstop1204";
 const SKY = "planstop1203";
-const AT_1840 = Date.parse("2026-12-12T18:40:00+09:00");
+const AT_1840 = Date.parse("2037-12-12T18:40:00+09:00");
 const NAME = "炭火焼鳥 鳥花 湖畔店";
 const ADDRESS = "架空県湖畔郡湖畔町9-9-9 みどりビル3階";
 const LONG = "架空県湖畔郡湖畔町大字湖畔字みずうみ通り 1234番地の5 レイクポート湖畔センタービルディング 西館 12階 1201号室 鳥花湖畔店";
@@ -219,13 +219,13 @@ module.exports = [
       const backend = await ready(page, { seed: seedWith() });
       await openRow(page);
       assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .dst").length), 0);
-      const env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "updateStop", args: { id: DINNER, patch: BOTH } });
+      const env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "updateStop", args: { id: DINNER, patch: BOTH } });
       assert.equal(env.ok, true, JSON.stringify(env));
       await advance(page, backend, 20000);
       await expectText(page, row(DINNER) + " .dst-n", NAME);
       assert.equal(await rowOpen(page, DINNER), true, "the stop stays open");
       // And dropped again without closing it.
-      await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "updateStop", args: { id: DINNER, patch: { nameJp: "", addressJp: "" } } });
+      await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "updateStop", args: { id: DINNER, patch: { nameJp: "", addressJp: "" } } });
       await advance(page, backend, 20000);
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .dst").length === 0), "the block goes");
       assert.equal(await rowOpen(page, DINNER), true);
@@ -236,12 +236,12 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await openDriver(page);
-      let env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "updateStop", args: { id: DINNER, patch: { addressJp: "架空県湖畔郡湖畔町1-2-3" } } });
+      let env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "updateStop", args: { id: DINNER, patch: { addressJp: "架空県湖畔郡湖畔町1-2-3" } } });
       assert.equal(env.ok, true, JSON.stringify(env));
       await advance(page, backend, 20000);
       await expectText(page, "#driver .dc-ad", "架空県湖畔郡湖畔町1-2-3");
       assert.equal(await isOpen(page, "driver"), true);
-      env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "updateStop", args: { id: DINNER, patch: { nameJp: "", addressJp: "" } } });
+      env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "updateStop", args: { id: DINNER, patch: { nameJp: "", addressJp: "" } } });
       assert.equal(env.ok, true, JSON.stringify(env));
       await advance(page, backend, 20000);
       await atRest(page, "#driver", { open: false, message: "it closes when the Japanese is gone" });
@@ -254,7 +254,7 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await openDriver(page);
-      const env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "deleteStop", args: { id: DINNER } });
+      const env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "deleteStop", args: { id: DINNER } });
       assert.equal(env.ok, true, JSON.stringify(env));
       await advance(page, backend, 20000);
       await atRest(page, "#driver", { open: false, message: "it closes when the stop is gone" });
@@ -311,7 +311,7 @@ module.exports = [
       await atRest(page, "#stop");
       await page.fill("#stAddrJp", ADDRESS);
       await page.click("#stSave");
-      await expectText(page, "#stMsg", "The trip sheet needs updating first. Ask Mo to run migrate.");
+      await expectText(page, "#stMsg", "The trip sheet needs updating first. Ask Mika to run migrate.");
       assert.equal(await isOpen(page, "stop"), true);
       assert.equal(await page.evaluate(() => document.getElementById("stAddrJp").value), ADDRESS);
       assert.equal(old.fake.tables.Stops.find((r) => r.id === DINNER).address_jp, undefined, "nothing written");
@@ -354,7 +354,7 @@ module.exports = [
     async run({ page }) {
       await open(page, { seed: seedWith({}, { addressJp: ADDRESS }), tab: "days" });
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
-      await page.dispatchEvent('#rail .pg[data-date="2026-12-12"] .tk-stay', "click");
+      await page.dispatchEvent('#rail .pg[data-date="2037-12-12"] .tk-stay', "click");
       await atRest(page, "#stay", { message: "the hotel card opens" });
       await page.evaluate(() => document.querySelector("#stay .drv").scrollIntoView({ block: "center" }));
       await page.click("#stay .drv");

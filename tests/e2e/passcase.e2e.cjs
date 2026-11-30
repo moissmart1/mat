@@ -27,12 +27,12 @@ const PLANNER_ID = "fakePlannerSheet_passcase";
 const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
 const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
 const ITEMS = [
-  { "#": 1, Item: "Made-up snow park bus", "Book by": "2026-12-14", Status: "Not booked" },
-  { "#": 2, Item: "Made-up tea class seats", "Book by": "2026-12-15", Status: "Pending" },
-  { "#": 3, Item: "Made-up pocket wifi", "Book by": "2026-11-10", Status: "Booked" },
+  { "#": 1, Item: "Made-up snow park bus", "Book by": "2037-12-14", Status: "Not booked" },
+  { "#": 2, Item: "Made-up tea class seats", "Book by": "2037-12-15", Status: "Pending" },
+  { "#": 3, Item: "Made-up pocket wifi", "Book by": "2037-11-10", Status: "Booked" },
 ];
 // Two minutes to midnight before the first day (Thu Dec 10) in Japan.
-const EVE = Date.parse("2026-12-09T23:58:00+09:00");
+const EVE = Date.parse("2037-12-09T23:58:00+09:00");
 
 const FIVE = ["days", "tickets", "ring", "money", "youBtn"];
 
@@ -42,8 +42,8 @@ const tid = () => "tkp" + String(++n).padStart(9, "0");
 function seed({ items = ITEMS, stops = true } = {}) {
   const s = JSON.parse(JSON.stringify(WITH_PLAN));
   if (stops) {
-    s.stops.push({ id: TEA, date: "2026-12-12", time: "17:00", title: "Tea ceremony" });
-    s.stops.push({ id: EXPRESS, date: "2026-12-13", time: "10:08", title: "Limited express to Nara", detail: "Platform 4" });
+    s.stops.push({ id: TEA, date: "2037-12-12", time: "17:00", title: "Tea ceremony" });
+    s.stops.push({ id: EXPRESS, date: "2037-12-13", time: "10:08", title: "Limited express to Nara", detail: "Platform 4" });
   }
   if (items) {
     s.plannerId = PLANNER_ID;
@@ -56,8 +56,8 @@ function seed({ items = ITEMS, stops = true } = {}) {
 // The picture on the tea ceremony is refused when this phone asks for it, so it stays "needs signal once".
 async function caseBackend({ nowMs = NOON12, items = ITEMS, tickets = true } = {}) {
   const backend = makeBackend(seed({ items }), { now: nowMs - 300000 });
-  const as = (action, args, actor = "Ajen") => backend.fake({ key: KEY, actor, action, args });
-  if (items) assert.equal((await as("syncTodos", {}, "Mo")).ok, true);
+  const as = (action, args, actor = "Aron") => backend.fake({ key: KEY, actor, action, args });
+  if (items) assert.equal((await as("syncTodos", {}, "Mika")).ok, true);
   let tea = null;
   if (tickets) {
     const add = async (stop, who, seat, page, data, w = 300, h = 300) => {
@@ -65,16 +65,16 @@ async function caseBackend({ nowMs = NOON12, items = ITEMS, tickets = true } = {
       assert.equal(r.ok, true, r.message);
       return r.data.ticket;
     };
-    await as("updateStop", { id: SENSO, patch: { tkRef: "TEST-1100", tkName: "MO" } });
+    await as("updateStop", { id: SENSO, patch: { tkRef: "TEST-1100", tkName: "MIKA" } });
     await add(MEIJI, "", "", 1, png(300, 300, 51));
     await add(LUNCH, "", "", 1, png(300, 424, 61), 300, 424);
     await add(LUNCH, "", "", 2, png(300, 424, 62), 300, 424);
-    await as("updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MO", tkPeople: "3 adults", tkSeat: "Car 7 · 10A–C" } });
-    await add(SKY, "Mo", "Car 7 · 10A", 1, png(300, 300, 11));
-    await add(SKY, "Ajen", "Car 7 · 10B", 1, png(300, 300, 23));
-    await add(SKY, "Trenton", "Car 7 · 10C", 1, png(300, 300, 37));
+    await as("updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MIKA", tkPeople: "3 adults", tkSeat: "Car 7 · 10A–C" } });
+    await add(SKY, "Mika", "Car 7 · 10A", 1, png(300, 300, 11));
+    await add(SKY, "Aron", "Car 7 · 10B", 1, png(300, 300, 23));
+    await add(SKY, "Tess", "Car 7 · 10C", 1, png(300, 300, 37));
     tea = (await add(TEA, "", "", 1, png(300, 300, 71))).id;
-    await as("updateStop", { id: DINNER, patch: { tkRef: "TEST-0412", tkName: "MO", tkPeople: "3" } });
+    await as("updateStop", { id: DINNER, patch: { tkRef: "TEST-0412", tkName: "MIKA", tkPeople: "3" } });
     await add(EXPRESS, "", "", 1, png(300, 300, 81));
   }
   backend.now = nowMs;
@@ -185,7 +185,7 @@ cases.push({
     await expectText(page, "#pcWin .pc-lv", "こんどLeave by 13:30 · in 10 min");
     await expectText(page, "#pcWin .pc-st", "券3 codes · on this phone");
     await expectText(page, "#pcWin .num", "D 03");
-    // Mo's own code (whose, issue #83): his seat.
+    // Mika's own code (whose, issue #83): his seat.
     await expectText(page, "#pcShow", "切符Show ticketYours · Car 7 · 10A");
     // The first picture (this phone's person's) small in the window.
     await until(() => page.evaluate(() => {
@@ -321,12 +321,12 @@ cases.push({
   name: "#99 after the last day: no Before slip on the Tickets tab though two are still open; on the last day it is there",
   async run(ctx) {
     const { page } = ctx;
-    await ready(page, { nowMs: Date.parse("2026-12-21T10:00:00+09:00"), tickets: false });
+    await ready(page, { nowMs: Date.parse("2037-12-21T10:00:00+09:00"), tickets: false });
     await goTickets(page);
     await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case")), "the case draws");
     assert.equal(await visible(page, "#pcSlip"), false, "no 予約票 slip after the trip");
     const last = await ctx.newPhone();
-    await ready(last, { nowMs: Date.parse("2026-12-20T10:00:00+09:00"), tickets: false });
+    await ready(last, { nowMs: Date.parse("2037-12-20T10:00:00+09:00"), tickets: false });
     await goTickets(last);
     await until(() => visible(last, "#pcSlip"), "the slip on the last day");
     await expectText(last, "#pcSlip", "予約票2 still to bookOpen");
@@ -371,7 +371,7 @@ cases.push({
       await page.dispatchEvent('#bwOpen .bw-r[data-id="' + id + '"] .bw-b', "click");
       await page.waitForTimeout(260);
       await page.dispatchEvent('#bwOpen .bw-r[data-id="' + id + '"] .bw-tick', "click");
-      await until(() => backend.fake.tables.Todos.find((r) => r.id === id).ticked_by === "Mo", "ticked " + id);
+      await until(() => backend.fake.tables.Todos.find((r) => r.id === id).ticked_by === "Mika", "ticked " + id);
       await advance(page, backend, 1700);
     }
     await until(async () => !(await visible(page, "#pcSlip")), "the slip goes once nothing is left to tick");
@@ -596,17 +596,17 @@ cases.push({
   },
 });
 
-// ---------- issue #125 (Mo's pick A): a ticket with no picture says what to open ----------
+// ---------- issue #125 (the owner's pick A): a ticket with no picture says what to open ----------
 
-// Sky is a flight whose boarding pass is in the airline's app (under Mo's name, with a
+// Sky is a flight whose boarding pass is in the airline's app (under Mika's name, with a
 // reference), the tea ceremony a ticket collected at the counter, dinner a ticket not come
 // yet with no reference but a booking (the name alone). No picture anywhere.
 async function laterBackend() {
   const backend = await caseBackend({ tickets: false });
   const put = async (id, patch) => assert.equal((await backend.call("updateStop", { id, patch })).ok, true);
-  await put(SKY, { title: "Flight ZZ 204 to Sapporo", detail: "Terminal 2, gate 61", tkRef: "TEST-Q7RM", tkName: "MO K", tkLater: "boarding" });
+  await put(SKY, { title: "Flight ZZ 204 to Sapporo", detail: "Terminal 2, gate 61", tkRef: "TEST-Q7RM", tkName: "MIKA K", tkLater: "boarding" });
   await put(TEA, { tkRef: "TEST-TEA7", tkLater: "pickup" });
-  await put(DINNER, { tkName: "MO", tkLater: "later" });
+  await put(DINNER, { tkName: "MIKA", tkLater: "later" });
   backend.requests.length = 0;
   return backend;
 }
@@ -657,7 +657,7 @@ cases.push({
     assert.equal(await stubTitle(page), "Flight ZZ 204 to Sapporo");
     await expectText(page, "#tix .stub-k", "搭乗券Boarding pass14:00");
     await expectText(page, "#tix .stub-else", "航空会社アプリOpen the airline’s appYour boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.");
-    await expectText(page, "#tix .stub-ref", "予約番号 Booking ref, to check in · name MO KTEST-Q7RMCopy");
+    await expectText(page, "#tix .stub-ref", "予約番号 Booking ref, to check in · name MIKA KTEST-Q7RMCopy");
     await expectText(page, "#tix .stub-add", "＋ Add a screenshot of it, so it’s here too");
     await expectText(page, "#tix .stub-foot", "文字Text only, always on this phone.当日限り有効");
     assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("#tix .stub-code, #tix img").length, !!document.querySelector("#tix .oa-x")]), [0, false], "no picture, and no screen kept on");

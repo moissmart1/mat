@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TIPS, KEY, MAX_SHOWN, parseKept, due, shown, finish } from "../js/tips.js";
 
-test("the four tags and their words (the draft wordings, Mo's pick B, 2026-11-30)", () => {
+test("the four tags and their words (the draft wordings, the owner's pick B, 2026-11-30)", () => {
   assert.deepEqual(Object.keys(TIPS), ["squares", "nosignal", "findStop", "findItem"]);
   assert.equal(TIPS.squares.text, "Tap a square to jump to that day.");
   assert.equal(TIPS.nosignal.text, "No signal is fine. Everything is on this phone, and what you add is sent when it’s back.");

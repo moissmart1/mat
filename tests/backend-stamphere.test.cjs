@@ -19,15 +19,15 @@ function book(seed = {}) {
   const at = { now: IN_D1 };
   const fake = createFakeBackend(seed, { clock: () => at.now });
   for (const d of DEFS) fake.tables.StampDefs.push({ ...d });
-  const call = (action, args = {}, actor = "Mo", extra = {}) => fake({ key: KEY, actor, action, args, ...extra });
+  const call = (action, args = {}, actor = "Mika", extra = {}) => fake({ key: KEY, actor, action, args, ...extra });
   call.fake = fake;
   return call;
 }
 
 test("Stamps has a here column, and a stamp reads here: true only for yes", () => {
   assert.ok(P.TABS.Stamps.includes("here"));
-  assert.equal(P.stampFromRow({ def: "d1", who: "Mo", at: IN_D1, seed: 3, here: "yes" }).here, true);
-  for (const v of ["", "no", undefined, "YES "]) assert.equal("here" in P.stampFromRow({ def: "d1", who: "Mo", at: IN_D1, seed: 3, here: v }), false, String(v));
+  assert.equal(P.stampFromRow({ def: "d1", who: "Mika", at: IN_D1, seed: 3, here: "yes" }).here, true);
+  for (const v of ["", "no", undefined, "YES "]) assert.equal("here" in P.stampFromRow({ def: "d1", who: "Mika", at: IN_D1, seed: 3, here: v }), false, String(v));
 });
 
 test("a press with here: true keeps yes, and load says so; without it, nothing", async () => {
@@ -36,16 +36,16 @@ test("a press with here: true keeps yes, and load says so; without it, nothing",
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.data.stamp.here, true);
   assert.equal(call.fake.tables.Stamps[0].here, "yes");
-  const b = await call("pressStamp", { def: "d1", at: IN_D1 }, "Ajen");
+  const b = await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron");
   assert.equal("here" in b.data.stamp, false);
   assert.equal(call.fake.tables.Stamps[1].here, "");
   const stamps = (await call("load")).data.stamps;
-  assert.deepEqual(stamps.map((s) => [s.who, s.here === true]), [["Mo", true], ["Ajen", false]]);
+  assert.deepEqual(stamps.map((s) => [s.who, s.here === true]), [["Mika", true], ["Aron", false]]);
 });
 
 test("here that is not true is ignored, never refused; History and its snapshots say nothing of it", async () => {
   const call = book();
-  for (const [who, here] of [["Mo", "yes"], ["Ajen", 1], ["Trenton", { lat: 35 }]]) {
+  for (const [who, here] of [["Mika", "yes"], ["Aron", 1], ["Tess", { lat: 35 }]]) {
     const r = await call("pressStamp", { def: "d1", at: IN_D1, here }, who);
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal("here" in r.data.stamp, false);

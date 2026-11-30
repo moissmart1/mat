@@ -1,6 +1,6 @@
 // The real ticket on a stop, shown: the 券 box and 切符 Show ticket on the day
 // ticket, and the stub torn off and held up (js/views/stub.js), at the four
-// sizes Mo uses (a phone 393 x 852, a small phone 320 x 568, a phone sideways
+// sizes the owner uses (a phone 393 x 852, a small phone 320 x 568, a phone sideways
 // 844 x 390, a computer 1440 x 900). The plan is tests/fixtures/plan.json;
 // it is 13:20 on Dec 12 in Japan. Every picture is drawn by the test
 // (tests/e2e/pictures.cjs); nothing in them is real.
@@ -11,12 +11,12 @@ const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, expectText }
 const { png } = require("./pictures.cjs");
 
 const SHOTS = require("./shots.cjs")("tickets");
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const SKY = "planstop1203"; // 14:00, the next stop: three per-person codes
 const MEIJI = "planstop1201"; // 09:00: one code for all three
 const LUNCH = "planstop1202"; // 12:30: a PDF's two pages
 const DINNER = "planstop1204"; // 19:00: a number alone: a booking (version 50), its slip, never a stub
-const NOON12 = Date.parse("2026-12-12T13:20:00+09:00");
+const NOON12 = Date.parse("2037-12-12T13:20:00+09:00");
 const KEY = "test-key";
 const JPEG = require("../fixtures/picture.json").jpeg;
 
@@ -29,7 +29,7 @@ const SIZES = [
 
 let n = 0;
 const tid = () => "tkt" + String(++n).padStart(9, "0");
-const as = (backend, action, args, actor = "Ajen") => backend.fake({ key: KEY, actor, action, args });
+const as = (backend, action, args, actor = "Aron") => backend.fake({ key: KEY, actor, action, args });
 
 // A backend with the four kinds of ticket on Dec 12, added from "another phone".
 async function ticketed() {
@@ -39,16 +39,16 @@ async function ticketed() {
     assert.equal(r.ok, true, r.message);
     return r.data.ticket;
   };
-  await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MO", tkPeople: "3 adults" } });
-  await add(SKY, "Mo", "Car 7 · 10A", 1, png(300, 300, 11));
-  await add(SKY, "Ajen", "Car 7 · 10B", 1, png(300, 300, 23));
-  await add(SKY, "Trenton", "Car 7 · 10C", 1, png(300, 300, 37));
-  await as(backend, "updateStop", { id: MEIJI, patch: { tkRef: "TEST-1101", tkName: "AJEN", tkPeople: "3", tkSeat: "Group 4" } });
+  await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MIKA", tkPeople: "3 adults" } });
+  await add(SKY, "Mika", "Car 7 · 10A", 1, png(300, 300, 11));
+  await add(SKY, "Aron", "Car 7 · 10B", 1, png(300, 300, 23));
+  await add(SKY, "Tess", "Car 7 · 10C", 1, png(300, 300, 37));
+  await as(backend, "updateStop", { id: MEIJI, patch: { tkRef: "TEST-1101", tkName: "ARON", tkPeople: "3", tkSeat: "Group 4" } });
   await add(MEIJI, "", "", 1, png(300, 300, 51));
-  await as(backend, "updateStop", { id: LUNCH, patch: { tkRef: "TEST-1230", tkName: "TRENTON" } });
+  await as(backend, "updateStop", { id: LUNCH, patch: { tkRef: "TEST-1230", tkName: "TESS" } });
   await add(LUNCH, "", "", 1, png(300, 424, 61), "image/png", 300, 424);
   await add(LUNCH, "", "", 2, png(300, 424, 62), "image/png", 300, 424);
-  await as(backend, "updateStop", { id: DINNER, patch: { tkRef: "0412", tkName: "MO", tkPeople: "3" } });
+  await as(backend, "updateStop", { id: DINNER, patch: { tkRef: "0412", tkName: "MIKA", tkPeople: "3" } });
   return backend;
 }
 
@@ -134,12 +134,12 @@ for (const size of SIZES) {
     ...base,
     async run({ page }) {
       const backend = await ticketed();
-      // Mo has chosen a picture; Ajen and Trenton have not.
-      backend.fake.primitives.updateWhere_("People", "name", "Mo", { photo: JPEG });
-      await ready(page, { backend, me: "Ajen" });
+      // Mika has chosen a picture; Aron and Tess have not.
+      backend.fake.primitives.updateWhere_("People", "name", "Mika", { photo: JPEG });
+      await ready(page, { backend, me: "Aron" });
       await allKept(page);
-      // Ajen's own code (whose, issue #83): his seat, then 1 of 3 on the key.
-      await expectText(page, row(SKY) + " .tk-mark", "券 AJYours · Car 7 · 10B");
+      // Aron's own code (whose, issue #83): his seat, then 1 of 3 on the key.
+      await expectText(page, row(SKY) + " .tk-mark", "券 ARYours · Car 7 · 10B");
       await openRow(page, SKY);
       await expectText(page, row(SKY) + " .r-tk", "切符Show ticketYours · 1 of 3");
       // The booking link stays, beside it, quieter.
@@ -147,20 +147,20 @@ for (const size of SIZES) {
       await shot(page, "day-" + size.tag);
       await showTicket(page, SKY);
       assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("stub-open")), true);
-      // Opens on this phone's person (Ajen), then the others in trip order.
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#tix .pp-pg")].map((p) => p.dataset.who)), ["Ajen", "Mo", "Trenton"]);
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#tix .who3 button")].map((b) => b.textContent)), ["AYou", "Mo", "TTrenton"]);
-      // Mo's seal is his picture; the others keep their letter.
+      // Opens on this phone's person (Aron), then the others in trip order.
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#tix .pp-pg")].map((p) => p.dataset.who)), ["Aron", "Mika", "Tess"]);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#tix .who3 button")].map((b) => b.textContent)), ["AYou", "Mika", "TTess"]);
+      // Mika's seal is his picture; the others keep their letter.
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#tix .who3 .seal")].map((s) => [s.classList.contains("has-pic"), !!s.querySelector("img"), s.classList.contains("is-on")])), [[false, false, true], [true, true, false], [false, false, false]]);
-      // A picture arriving while the stub is open redraws the seal (Ajen's, from another phone).
-      backend.fake.primitives.updateWhere_("People", "name", "Ajen", { photo: JPEG });
+      // A picture arriving while the stub is open redraws the seal (Aron's, from another phone).
+      backend.fake.primitives.updateWhere_("People", "name", "Aron", { photo: JPEG });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(() => page.evaluate(() => !!document.querySelector("#tix .who3 button:nth-child(1) .seal img")), "Ajen's picture redraws his seal");
+      await until(() => page.evaluate(() => !!document.querySelector("#tix .who3 button:nth-child(1) .seal img")), "Aron's picture redraws his seal");
       assert.equal(await page.evaluate(() => document.querySelector("#tix .who3 button:nth-child(1) .seal").classList.contains("is-on")), true);
       assert.equal(await text(page, "#tix .who3 button:nth-child(1)"), "You");
       if (size.tag === "393" || size.tag === "320") await shotTo(page, "switch" + (size.tag === "320" ? "-320" : ""));
-      await expectText(page, "#tix .pp-pg .stub-who", "AJENあなたの券 Your codeCar 7 · 10B");
-      await expectText(page, "#tix .facts", /予約番号Booking refTEST-3001.*名義Name on bookingMO.*人数People3 adults.*座席SeatCar 7 · 10B/);
+      await expectText(page, "#tix .pp-pg .stub-who", "ARONあなたの券 Your codeCar 7 · 10B");
+      await expectText(page, "#tix .facts", /予約番号Booking refTEST-3001.*名義Name on bookingMIKA.*人数People3 adults.*座席SeatCar 7 · 10B/);
       await expectText(page, "#tix .kept", "保存済On this phone. Works with no signal.");
       await expectText(page, "#tix .oa-top span", "切取 Torn off · Sat Dec 12");
       // The code on pure white, at least 280 px on a 393 phone.
@@ -173,15 +173,15 @@ for (const size of SIZES) {
       if (size.tag === "393") assert.ok(code.w >= 280, "the code is " + code.w + " px");
       await noSideways(page);
       await shot(page, "stub-3codes-" + size.tag);
-      // The third seal: Trenton's page, and his seat in the facts.
+      // The third seal: Tess's page, and his seat in the facts.
       await page.click("#tix .who3 button:nth-child(3)");
       await until(async () => /10C/.test(await text(page, "#tix .facts")), "the facts follow the seal");
       await until(() => page.evaluate(() => {
         const pp = document.querySelector("#tix .pp");
         return Math.abs(pp.scrollLeft - 2 * pp.clientWidth) < 2;
-      }), "the pages slide to Trenton's");
+      }), "the pages slide to Tess's");
       assert.equal(await page.evaluate(() => document.querySelector("#tix .who3 button:nth-child(3) .seal").classList.contains("is-on")), true);
-      await shot(page, "stub-3codes-trenton-" + size.tag);
+      await shot(page, "stub-3codes-tess-" + size.tag);
       await closeStub(page);
       assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("stub-open")), false);
       // Focus is back on Show ticket.
@@ -253,7 +253,7 @@ for (const size of SIZES) {
       await page.dispatchEvent(row(DINNER) + " .r-bk", "click");
       await atRest(page, "#bks", { message: "the booking sheet opens" });
       assert.equal(await page.evaluate(() => document.getElementById("tix").hidden), true, "no stub");
-      await expectText(page, "#bks .bks-say", "MO の名前で、19:00に予約しています。We have a booking for 3 at 19:00 under MO.");
+      await expectText(page, "#bks .bks-say", "MIKA の名前で、19:00に予約しています。We have a booking for 3 at 19:00 under MIKA.");
       await expectText(page, "#bks .bks-kept", "文字Text only, always on this phone.");
       await noSideways(page);
       await shot(page, "booking-ref-" + size.tag);
@@ -356,11 +356,11 @@ cases.push({
     await ready(page, { backend });
     await allKept(page);
     await showTicket(page, SKY);
-    const t = backend.fake.tables.Tickets.find((x) => x.who === "Trenton");
-    await as(backend, "removeTicket", { id: t.id }, "Mo");
+    const t = backend.fake.tables.Tickets.find((x) => x.who === "Tess");
+    await as(backend, "removeTicket", { id: t.id }, "Mika");
     await advance(page, backend, 21000);
     await until(() => page.evaluate(() => document.querySelectorAll("#tix .pp-pg").length === 2), "the stub shows two codes");
-    await expectText(page, row(SKY) + " .tk-mark", "券 MOYours · Car 7 · 10A");
+    await expectText(page, row(SKY) + " .tk-mark", "券 MIYours · Car 7 · 10A");
   },
 });
 
@@ -421,10 +421,10 @@ cases.push({
   name: "version 28: a refused key takes every ticket picture off the phone",
   async run({ page }) {
     const backend = await ticketed();
-    await ready(page, { backend, own: "Ajen" });
+    await ready(page, { backend, own: "Aron" });
     await allKept(page);
     assert.equal(await keptIds(page), 6);
-    backend.fake.world.cancelLinkForPerson2(); // Ajen
+    backend.fake.world.cancelLinkForPerson2(); // Aron
     await page.evaluate(() => globalThis.__matTest.store.checkRev());
     await until(() => page.evaluate(() => { const g = document.getElementById("gate"); return !!g && !g.hidden; }), "the no-key screen shows");
     await until(async () => (await keptIds(page)) === 0, "no picture is left on the phone");
@@ -439,7 +439,7 @@ cases.push({
   name: "version 28: Forget this phone takes every ticket picture off, with the stub up",
   async run({ page }) {
     const backend = await ticketed();
-    await ready(page, { backend, own: "Mo" });
+    await ready(page, { backend, own: "Mika" });
     await allKept(page);
     await showTicket(page, SKY);
     await page.keyboard.press("Escape");

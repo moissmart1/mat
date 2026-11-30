@@ -90,7 +90,7 @@ const lineName = (row) => (row ? str(row.title) || str(row.provider) : "");
 // The likely way: the first choice of a file's card, else Leave it out; a
 // changed or cancelled line's first act that does not take pictures off by
 // itself. A "which stop is it for?" question, whose stops are only a guess,
-// starts with no dot ("none", Mo's call in fix round 1): until it is
+// starts with no dot ("none", the owner's call in fix round 1): until it is
 // answered its ticket is not added, and the key says how many are left.
 export const GUESS = ["close", "ref", "several", "split", "norow"];
 export function defaultPick(card) {
@@ -290,7 +290,7 @@ export function extrasOf(base, result, picks = new Map()) {
 // What Add remembers on this phone: the items of the cells tapped out, the
 // file questions tapped to Leave it out, the list questions tapped to keep.
 // A dot that was filled when the slip opened is never remembered (fix round
-// 1, Mo's call): only what he chose himself.
+// 1, the owner's call): only what he chose himself.
 export function skipsOf({ base, picks = new Map(), outs = new Set(), extras = [] }) {
   const items = (base.items || []).filter((it) => outs.has(placeKey(it))).map((it) => it.key);
   const cards = [];

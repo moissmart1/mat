@@ -3,21 +3,21 @@ import assert from "node:assert/strict";
 import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
-const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
-const EVES = [{ date: "2026-12-09", kind: "eve" }];
-const NOW = Date.parse("2026-12-05T10:00:00+09:00");
+const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
+const EVES = [{ date: "2037-12-09", kind: "eve" }];
+const NOW = Date.parse("2037-12-05T10:00:00+09:00");
 const AT = (date, time = "10:00") => Date.parse(date + "T" + time + ":00+09:00");
 const full = (id, first, last, more = {}) => ({ id, name: "Stay " + id, nameJp: "宿", addressJp: "住所", tkRef: "R1", firstNight: first, lastNight: last, ...more });
 // Stays that cover every night from Dec 9 to Dec 19: nothing to report from the stays.
-const COVER = [full("sA", "2026-12-09", "2026-12-14"), full("sB", "2026-12-15", "2026-12-19")];
+const COVER = [full("sA", "2037-12-09", "2037-12-14"), full("sB", "2037-12-15", "2037-12-19")];
 const T = (id, where, extra = {}) => ({ id, ...where, who: "", page: 1, mime: "image/png", ...extra });
 const st = (more = {}) => ({
   status: "ready",
   ticketsReady: true,
   personal: true,
-  me: "Mo",
-  people: [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }],
-  trip: { start: "2026-12-10", tz: "Asia/Tokyo" },
+  me: "Mika",
+  people: [{ name: "Mika" }, { name: "Aron" }, { name: "Tess" }],
+  trip: { start: "2037-12-10", tz: "Asia/Tokyo" },
   eves: EVES,
   days: DAYS,
   stops: [],
@@ -26,12 +26,12 @@ const st = (more = {}) => ({
   ...more,
 });
 const ids = (s, now = NOW) => missing(s, now).map((l) => l.id);
-const stop = (id, more = {}) => ({ id, date: "2026-12-12", time: "10:00", title: "Stop " + id, place: "Somewhere", ...more });
+const stop = (id, more = {}) => ({ id, date: "2037-12-12", time: "10:00", title: "Stop " + id, place: "Somewhere", ...more });
 
 test("not the owner: ownerOf is false on a friend's link, on the shared link, with nobody chosen", () => {
   assert.equal(ownerOf(st()), true);
-  assert.equal(ownerOf(st({ me: "mo " })), true, "names match as the backend matches them");
-  assert.equal(ownerOf(st({ me: "Ajen" })), false);
+  assert.equal(ownerOf(st({ me: "mika " })), true, "names match as the backend matches them");
+  assert.equal(ownerOf(st({ me: "Aron" })), false);
   assert.equal(ownerOf(st({ personal: false })), false);
   assert.equal(ownerOf(st({ me: null })), false);
   assert.equal(ownerOf(st({ people: [] })), false);
@@ -39,34 +39,34 @@ test("not the owner: ownerOf is false on a friend's link, on the shared link, wi
 });
 
 test("a night with no stay is one line; a run of nights is one line dated its first night", () => {
-  const one = missing(st({ stays: [full("sA", "2026-12-09", "2026-12-12"), full("sB", "2026-12-14", "2026-12-19")] }), NOW);
-  assert.deepEqual(one.map((l) => [l.id, l.date, l.title]), [["night:2026-12-13", "2026-12-13", "No stay for this night"]]);
+  const one = missing(st({ stays: [full("sA", "2037-12-09", "2037-12-12"), full("sB", "2037-12-14", "2037-12-19")] }), NOW);
+  assert.deepEqual(one.map((l) => [l.id, l.date, l.title]), [["night:2037-12-13", "2037-12-13", "No stay for this night"]]);
   assert.equal(one[0].label, "宿泊 Stay");
-  assert.deepEqual(one[0].open, { type: "day", date: "2026-12-13" });
-  const run = missing(st({ stays: [full("sA", "2026-12-09", "2026-12-11"), full("sB", "2026-12-15", "2026-12-19")] }), NOW);
-  assert.deepEqual(run.map((l) => [l.id, l.title]), [["night:2026-12-12", "No stay for 3 nights"]]);
-  const two = missing(st({ stays: [full("sA", "2026-12-10", "2026-12-11"), full("sB", "2026-12-13", "2026-12-14"), full("sC", "2026-12-16", "2026-12-19")] }), NOW);
-  assert.deepEqual(two.map((l) => l.id), ["night:2026-12-09", "night:2026-12-12", "night:2026-12-15"]);
+  assert.deepEqual(one[0].open, { type: "day", date: "2037-12-13" });
+  const run = missing(st({ stays: [full("sA", "2037-12-09", "2037-12-11"), full("sB", "2037-12-15", "2037-12-19")] }), NOW);
+  assert.deepEqual(run.map((l) => [l.id, l.title]), [["night:2037-12-12", "No stay for 3 nights"]]);
+  const two = missing(st({ stays: [full("sA", "2037-12-10", "2037-12-11"), full("sB", "2037-12-13", "2037-12-14"), full("sC", "2037-12-16", "2037-12-19")] }), NOW);
+  assert.deepEqual(two.map((l) => l.id), ["night:2037-12-09", "night:2037-12-12", "night:2037-12-15"]);
 });
 
 test("the reason names the stays either side: Between, After, Before, No stays yet", () => {
   const why = (stays) => missing(st({ stays }), NOW).filter((l) => l.kind === "night").map((l) => l.why);
-  assert.deepEqual(why([full("sA", "2026-12-09", "2026-12-12", { name: "Asakusa hotel" }), full("sB", "2026-12-14", "2026-12-19", { name: "Niseko lodge" })]), ["Between Asakusa hotel and Niseko lodge"]);
-  assert.deepEqual(why([full("sA", "2026-12-09", "2026-12-12", { name: "Asakusa hotel" })]), ["After Asakusa hotel"]);
-  assert.deepEqual(why([full("sB", "2026-12-14", "2026-12-19", { name: "Niseko lodge" })]), ["Before Niseko lodge"]);
+  assert.deepEqual(why([full("sA", "2037-12-09", "2037-12-12", { name: "Asakusa hotel" }), full("sB", "2037-12-14", "2037-12-19", { name: "Niseko lodge" })]), ["Between Asakusa hotel and Niseko lodge"]);
+  assert.deepEqual(why([full("sA", "2037-12-09", "2037-12-12", { name: "Asakusa hotel" })]), ["After Asakusa hotel"]);
+  assert.deepEqual(why([full("sB", "2037-12-14", "2037-12-19", { name: "Niseko lodge" })]), ["Before Niseko lodge"]);
   assert.deepEqual(why([]), ["No stays yet"]);
-  assert.deepEqual(why([full("sA", "2026-12-09", "2026-12-12", { name: "", nameJp: "浅草" }), full("sB", "2026-12-14", "2026-12-19")]), ["Between 浅草 and Stay sB"]);
+  assert.deepEqual(why([full("sA", "2037-12-09", "2037-12-12", { name: "", nameJp: "浅草" }), full("sB", "2037-12-14", "2037-12-19")]), ["Between 浅草 and Stay sB"]);
 });
 
 test("eve rows count as nights; the last day has no night", () => {
-  assert.deepEqual(ids(st({ stays: [full("sA", "2026-12-10", "2026-12-19")] })), ["night:2026-12-09"], "the eve's night");
-  assert.deepEqual(ids(st({ stays: [full("sA", "2026-12-09", "2026-12-18")] })), ["night:2026-12-19"], "the night before the last day");
-  assert.deepEqual(ids(st({ stays: [full("sA", "2026-12-09", "2026-12-19")] })), [], "Dec 20 has no night");
-  assert.deepEqual(ids(st({ eves: [], stays: [full("sA", "2026-12-10", "2026-12-19")] })), []);
+  assert.deepEqual(ids(st({ stays: [full("sA", "2037-12-10", "2037-12-19")] })), ["night:2037-12-09"], "the eve's night");
+  assert.deepEqual(ids(st({ stays: [full("sA", "2037-12-09", "2037-12-18")] })), ["night:2037-12-19"], "the night before the last day");
+  assert.deepEqual(ids(st({ stays: [full("sA", "2037-12-09", "2037-12-19")] })), [], "Dec 20 has no night");
+  assert.deepEqual(ids(st({ eves: [], stays: [full("sA", "2037-12-10", "2037-12-19")] })), []);
 });
 
 test("a stay with a Japanese name or an address is not missing either", () => {
-  const stays = (extra) => [full("sA", "2026-12-09", "2026-12-14", extra), COVER[1]];
+  const stays = (extra) => [full("sA", "2037-12-09", "2037-12-14", extra), COVER[1]];
   const jp = (extra) => ids(st({ stays: stays(extra) })).filter((i) => i.startsWith("stay-jp"));
   assert.deepEqual(jp({ nameJp: "", addressJp: "" }), ["stay-jp:sA"]);
   assert.deepEqual(jp({ nameJp: "  ", addressJp: undefined }), ["stay-jp:sA"]);
@@ -76,18 +76,18 @@ test("a stay with a Japanese name or an address is not missing either", () => {
   assert.equal(line.title, "Asakusa hotel, 6 nights");
   assert.equal(line.why, "No Japanese name or address: nothing to show a driver");
   assert.deepEqual(line.open, { type: "stay", id: "sA" });
-  assert.equal(line.date, "2026-12-09");
+  assert.equal(line.date, "2037-12-09");
 });
 
 test("a stay with a booking ref, or a picture, has its booking; a link alone does not", () => {
-  const book = (extra, more = {}) => ids(st({ stays: [full("sA", "2026-12-09", "2026-12-14", { tkRef: "", ...extra }), COVER[1]], ...more })).filter((i) => i.startsWith("stay-booking"));
+  const book = (extra, more = {}) => ids(st({ stays: [full("sA", "2037-12-09", "2037-12-14", { tkRef: "", ...extra }), COVER[1]], ...more })).filter((i) => i.startsWith("stay-booking"));
   assert.deepEqual(book({}), ["stay-booking:sA"]);
   assert.deepEqual(book({ link: "https://example.test/b" }), ["stay-booking:sA"], "a link alone is no use with no signal");
   assert.deepEqual(book({ tkRef: "ABC123" }), []);
   assert.deepEqual(book({}, { tickets: [T("p1", { stay: "sA" })] }), []);
   assert.deepEqual(book({}, { tickets: [T("p1", { stay: "sA" }, { gone: true })] }), ["stay-booking:sA"]);
   assert.deepEqual(book({}, { tickets: [T("p1", { stay: "sA" })], ticketsReady: false }), ["stay-booking:sA"], "before migrate pictures count as none");
-  const line = missing(st({ stays: [full("sA", "2026-12-09", "2026-12-10", { tkRef: "" }), full("sB", "2026-12-11", "2026-12-19")] }), NOW)[0];
+  const line = missing(st({ stays: [full("sA", "2037-12-09", "2037-12-10", { tkRef: "" }), full("sB", "2037-12-11", "2037-12-19")] }), NOW)[0];
   assert.equal(line.title, "Stay sA, 2 nights");
   assert.equal(line.why, "No booking number or page");
   assert.deepEqual(line.open, { type: "stay-edit", id: "sA" });
@@ -111,13 +111,13 @@ test("a fixed-time stop with no picture and no facts is missing a ticket; a refe
 test("codes for some: names the holders and the others in trip order; a picture for everyone clears it", () => {
   const s = (tickets, people) => st({ stops: [stop("c1")], tickets, ...(people ? { people } : {}) });
   const why = (state) => missing(state, NOW).filter((l) => l.kind === "codes").map((l) => l.why);
-  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mo" })])), ["A code for Mo, none for Ajen and Trenton"]);
-  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Trenton" }), T("b", { stop: "c1" }, { who: "Mo" })])), ["Codes for Mo and Trenton, none for Ajen"]);
-  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mo" }), T("b", { stop: "c1" }, { who: "Ajen" })], [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }, { name: "Kenji" }])), ["Codes for Mo and Ajen, none for Trenton and Kenji"]);
-  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mo" }), T("b", { stop: "c1" }, { who: "Ajen" }), T("c", { stop: "c1" }, { who: "trenton" })])), [], "all three hold one (any case)");
-  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mo" }), T("b", { stop: "c1" }, { who: "" })])), [], "one for everyone");
+  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mika" })])), ["A code for Mika, none for Aron and Tess"]);
+  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Tess" }), T("b", { stop: "c1" }, { who: "Mika" })])), ["Codes for Mika and Tess, none for Aron"]);
+  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mika" }), T("b", { stop: "c1" }, { who: "Aron" })], [{ name: "Mika" }, { name: "Aron" }, { name: "Tess" }, { name: "Kenji" }])), ["Codes for Mika and Aron, none for Tess and Kenji"]);
+  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mika" }), T("b", { stop: "c1" }, { who: "Aron" }), T("c", { stop: "c1" }, { who: "tess" })])), [], "all three hold one (any case)");
+  assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "Mika" }), T("b", { stop: "c1" }, { who: "" })])), [], "one for everyone");
   assert.deepEqual(why(s([T("a", { stop: "c1" }, { who: "" })])), [], "a plain picture is not per person");
-  assert.equal(missing(s([T("a", { stop: "c1" }, { who: "Mo" })]), NOW).find((l) => l.kind === "codes").label, "券 Ticket");
+  assert.equal(missing(s([T("a", { stop: "c1" }, { who: "Mika" })]), NOW).find((l) => l.kind === "codes").label, "券 Ticket");
 });
 
 test("a stop with a place, a Maps link as its place, or a position has its place", () => {
@@ -136,49 +136,49 @@ test("a stop with a place, a Maps link as its place, or a position has its place
 });
 
 test("nothing dated before today counts; a stay that began before today is dated today", () => {
-  const stays = [full("sA", "2026-12-09", "2026-12-14", { nameJp: "", addressJp: "" }), full("sB", "2026-12-15", "2026-12-19")];
-  const base = (more) => st({ stays, stops: [stop("old", { date: "2026-12-11", place: "", fixed: true, tkRef: "R" }), stop("new", { date: "2026-12-13", place: "", fixed: true, tkRef: "R" })], ...more });
+  const stays = [full("sA", "2037-12-09", "2037-12-14", { nameJp: "", addressJp: "" }), full("sB", "2037-12-15", "2037-12-19")];
+  const base = (more) => st({ stays, stops: [stop("old", { date: "2037-12-11", place: "", fixed: true, tkRef: "R" }), stop("new", { date: "2037-12-13", place: "", fixed: true, tkRef: "R" })], ...more });
   assert.deepEqual(ids(base(), NOW), ["stay-jp:sA", "place:old", "place:new"], "before the trip: all of it");
-  const mid = AT("2026-12-12");
-  assert.deepEqual(missing(base(), mid).map((l) => [l.id, l.date]), [["stay-jp:sA", "2026-12-12"], ["place:new", "2026-12-13"]]);
-  assert.deepEqual(ids(base(), AT("2026-12-15")), [], "the stay's last night has passed");
-  assert.deepEqual(ids(base(), AT("2026-12-14")), ["stay-jp:sA"], "its last night is tonight");
+  const mid = AT("2037-12-12");
+  assert.deepEqual(missing(base(), mid).map((l) => [l.id, l.date]), [["stay-jp:sA", "2037-12-12"], ["place:new", "2037-12-13"]]);
+  assert.deepEqual(ids(base(), AT("2037-12-15")), [], "the stay's last night has passed");
+  assert.deepEqual(ids(base(), AT("2037-12-14")), ["stay-jp:sA"], "its last night is tonight");
   // Nights: only from today on.
-  const gap = st({ stays: [full("sA", "2026-12-09", "2026-12-10"), full("sB", "2026-12-15", "2026-12-19")] });
-  assert.deepEqual(ids(gap, AT("2026-12-13")), ["night:2026-12-13"]);
-  assert.deepEqual(ids(gap, AT("2026-12-21")), [], "after the trip nothing is ahead");
+  const gap = st({ stays: [full("sA", "2037-12-09", "2037-12-10"), full("sB", "2037-12-15", "2037-12-19")] });
+  assert.deepEqual(ids(gap, AT("2037-12-13")), ["night:2037-12-13"]);
+  assert.deepEqual(ids(gap, AT("2037-12-21")), [], "after the trip nothing is ahead");
 });
 
 test("deleted stops and stays, and stops off the plan, give nothing", () => {
   const s = st({
-    stays: [...COVER, full("dead", "2026-12-12", "2026-12-13", { deleted: true, nameJp: "", addressJp: "", tkRef: "" })],
-    stops: [stop("d1", { deleted: true, place: "", fixed: true, tkRef: "R" }), null, { id: "", date: "2026-12-12" }, { date: "2026-12-12", title: "No id" }, stop("ok1")],
+    stays: [...COVER, full("dead", "2037-12-12", "2037-12-13", { deleted: true, nameJp: "", addressJp: "", tkRef: "" })],
+    stops: [stop("d1", { deleted: true, place: "", fixed: true, tkRef: "R" }), null, { id: "", date: "2037-12-12" }, { date: "2037-12-12", title: "No id" }, stop("ok1")],
   });
   assert.deepEqual(ids(s), []);
-  const gone = st({ stays: [full("sA", "2026-12-09", "2026-12-19", { deleted: true })] });
+  const gone = st({ stays: [full("sA", "2037-12-09", "2037-12-19", { deleted: true })] });
   assert.equal(missing(gone, NOW).filter((l) => l.kind === "night").length, 1, "a deleted stay covers no night");
 });
 
 test("order: by date, stays first, then stops by time, untimed last", () => {
   const s = st({
-    stays: [full("sA", "2026-12-09", "2026-12-12", { nameJp: "", addressJp: "", tkRef: "" }), full("sB", "2026-12-14", "2026-12-19")],
+    stays: [full("sA", "2037-12-09", "2037-12-12", { nameJp: "", addressJp: "", tkRef: "" }), full("sB", "2037-12-14", "2037-12-19")],
     stops: [
-      stop("z", { date: "2026-12-12", time: "", title: "Untimed", place: "", fixed: true, tkRef: "R" }),
-      stop("y", { date: "2026-12-12", time: "15:00", title: "Late", place: "", fixed: true, tkRef: "R" }),
-      stop("x", { date: "2026-12-12", time: "09:00", title: "Early", place: "", fixed: true, tkRef: "R" }),
-      stop("w", { date: "2026-12-10", time: "09:00", title: "First day", place: "", fixed: true, tkRef: "R" }),
-      stop("v", { date: "2026-12-12", time: "09:00", title: "Another early", place: "", fixed: true, tkRef: "R" }),
+      stop("z", { date: "2037-12-12", time: "", title: "Untimed", place: "", fixed: true, tkRef: "R" }),
+      stop("y", { date: "2037-12-12", time: "15:00", title: "Late", place: "", fixed: true, tkRef: "R" }),
+      stop("x", { date: "2037-12-12", time: "09:00", title: "Early", place: "", fixed: true, tkRef: "R" }),
+      stop("w", { date: "2037-12-10", time: "09:00", title: "First day", place: "", fixed: true, tkRef: "R" }),
+      stop("v", { date: "2037-12-12", time: "09:00", title: "Another early", place: "", fixed: true, tkRef: "R" }),
     ],
   });
-  assert.deepEqual(ids(s), ["stay-jp:sA", "stay-booking:sA", "place:w", "place:v", "place:x", "place:y", "place:z", "night:2026-12-13"]);
+  assert.deepEqual(ids(s), ["stay-jp:sA", "stay-booking:sA", "place:w", "place:v", "place:x", "place:y", "place:z", "night:2037-12-13"]);
 });
 
 test("one stop can give two lines; ids are stable", () => {
   const s = st({ stops: [stop("two", { fixed: true, place: "" })] });
   assert.deepEqual(ids(s), ["ticket:two", "place:two"], "kind order 4 then 6");
-  const again = ids(st({ stops: [stop("two", { fixed: true, place: "", title: "Renamed" })] }), AT("2026-12-06"));
+  const again = ids(st({ stops: [stop("two", { fixed: true, place: "", title: "Renamed" })] }), AT("2037-12-06"));
   assert.deepEqual(again, ["ticket:two", "place:two"], "a rename and a later day keep the ids");
-  assert.deepEqual(ids(st({ stays: [full("sA", "2026-12-09", "2026-12-12"), full("sB", "2026-12-14", "2026-12-19")] })), ["night:2026-12-13"]);
+  assert.deepEqual(ids(st({ stays: [full("sA", "2037-12-09", "2037-12-12"), full("sB", "2037-12-14", "2037-12-19")] })), ["night:2037-12-13"]);
 });
 
 test("a state with nothing loaded gives nothing and does not throw", () => {
@@ -189,48 +189,48 @@ test("a state with nothing loaded gives nothing and does not throw", () => {
 
 // ---------- the roll call (issue 96) ----------
 
-const R = (name, more = {}) => ({ name, opened: "2026-11-25", ready: null, said: "", linkDay: "2026-11-22", ...more });
+const R = (name, more = {}) => ({ name, opened: "2037-11-25", ready: null, said: "", linkDay: "2037-11-22", ...more });
 
-const ST = (day) => ({ who: "x", seed: 7, at: "2026-11-28T14:00:00.000Z", day });
+const ST = (day) => ({ who: "x", seed: 7, at: "2037-11-28T14:00:00.000Z", day });
 
 test("the row states, with the book's first stamp", () => {
   const words = (r) => r.lines.map((l) => (l.not ? "!" : "") + l.text);
   // The owner (this phone): his stamp if he has pressed it, else the empty ring; the ready box from this phone's own answer now.
-  const me = rollRow(R("Mo", { ready: false, said: "2026-11-24" }), { owner: true, ownReady: true, stamp: ST("2026-11-28") });
+  const me = rollRow(R("Mika", { ready: false, said: "2037-11-24" }), { owner: true, ownReady: true, stamp: ST("2037-11-28") });
   assert.deepEqual([words(me), me.stamped, me.stampedLabel, me.ready, me.readyLabel], [["This phone"], "11.28", "Stamped Nov 28", "ok", "Ready"]);
-  const bare = rollRow(R("Mo"), { owner: true });
+  const bare = rollRow(R("Mika"), { owner: true });
   assert.deepEqual([words(bare), bare.stamped, bare.stampedLabel], [["This phone"], "", "No stamp yet"]);
-  assert.deepEqual([rollRow(R("Mo"), { owner: true, ownReady: false }).ready, rollRow(R("Mo"), { owner: true, ownReady: false }).readyLabel], ["no", "Not ready"]);
-  assert.deepEqual([rollRow(R("Mo"), { owner: true }).ready, rollRow(R("Mo"), { owner: true }).readyLabel], ["no", "Nothing said yet"]);
+  assert.deepEqual([rollRow(R("Mika"), { owner: true, ownReady: false }).ready, rollRow(R("Mika"), { owner: true, ownReady: false }).readyLabel], ["no", "Not ready"]);
+  assert.deepEqual([rollRow(R("Mika"), { owner: true }).ready, rollRow(R("Mika"), { owner: true }).readyLabel], ["no", "Nothing said yet"]);
   // Not opened, no stamp, with a link: as before.
-  const shut = rollRow(R("Trenton", { opened: "" }));
+  const shut = rollRow(R("Tess", { opened: "" }));
   assert.deepEqual([words(shut), shut.stamped, shut.stampedLabel, shut.ready, shut.readyLabel], [["!Not opened yet", "Link made Nov 22"], "", "No stamp yet", "no", "Nothing said yet"]);
   // Not opened, no link.
-  const none = rollRow(R("Trenton", { opened: "", linkDay: "" }));
+  const none = rollRow(R("Tess", { opened: "", linkDay: "" }));
   assert.deepEqual([words(none), none.stamped, none.ready], [["!No link yet"], "", "no"]);
   // Opened, no stamp: the missing stamp first, then what the phone said.
-  assert.deepEqual(words(rollRow(R("Ajen"))), ["!No stamp yet", "Opened Nov 25"]);
-  assert.deepEqual(words(rollRow(R("Ajen", { ready: true, said: "2026-11-26" }))), ["!No stamp yet", "Opened Nov 25 · ready for no signal"]);
-  assert.deepEqual(words(rollRow(R("Ajen", { ready: false, said: "2026-11-26" }))), ["!No stamp yet", "Opened Nov 25 · phone not ready"]);
-  const open = rollRow(R("Ajen", { ready: true }));
+  assert.deepEqual(words(rollRow(R("Aron"))), ["!No stamp yet", "Opened Nov 25"]);
+  assert.deepEqual(words(rollRow(R("Aron", { ready: true, said: "2037-11-26" }))), ["!No stamp yet", "Opened Nov 25 · ready for no signal"]);
+  assert.deepEqual(words(rollRow(R("Aron", { ready: false, said: "2037-11-26" }))), ["!No stamp yet", "Opened Nov 25 · phone not ready"]);
+  const open = rollRow(R("Aron", { ready: true }));
   assert.deepEqual([open.stamped, open.stampedLabel, open.ready, open.readyLabel], ["", "No stamp yet", "ok", "Ready"]);
   // Stamped: ready, not ready, nothing said.
-  const yes = rollRow(R("Ajen", { ready: true, said: "2026-11-26" }), { stamp: ST("2026-11-28") });
+  const yes = rollRow(R("Aron", { ready: true, said: "2037-11-26" }), { stamp: ST("2037-11-28") });
   assert.deepEqual([words(yes), yes.stamped, yes.stampedLabel, yes.ready, yes.readyLabel], [["Stamped Nov 28 · ready for no signal"], "11.28", "Stamped Nov 28", "ok", "Ready"]);
-  const no = rollRow(R("Ajen", { ready: false, said: "2026-11-27" }), { stamp: ST("2026-11-28") });
+  const no = rollRow(R("Aron", { ready: false, said: "2037-11-27" }), { stamp: ST("2037-11-28") });
   assert.deepEqual([words(no), no.ready, no.readyLabel], [["Stamped Nov 28", "!Phone not ready yet, said Nov 27"], "no", "Not ready"]);
-  assert.deepEqual(words(rollRow(R("Ajen", { ready: false }), { stamp: ST("2026-11-28") })), ["Stamped Nov 28", "!Phone not ready yet"]);
-  const quiet = rollRow(R("Ajen"), { stamp: ST("2026-11-28") });
+  assert.deepEqual(words(rollRow(R("Aron", { ready: false }), { stamp: ST("2037-11-28") })), ["Stamped Nov 28", "!Phone not ready yet"]);
+  const quiet = rollRow(R("Aron"), { stamp: ST("2037-11-28") });
   assert.deepEqual([words(quiet), quiet.ready, quiet.readyLabel], [["Stamped Nov 28", "Nothing said about no signal yet"], "no", "Nothing said yet"]);
   // Stamped but the roll has no opened day for them: stamped wins.
-  assert.deepEqual(words(rollRow(R("Ajen", { opened: "", ready: true }), { stamp: ST("2026-11-28") })), ["Stamped Nov 28 · ready for no signal"]);
+  assert.deepEqual(words(rollRow(R("Aron", { opened: "", ready: true }), { stamp: ST("2037-11-28") })), ["Stamped Nov 28 · ready for no signal"]);
   // A stamp with no usable day shows nobody stamped.
-  assert.equal(rollRow(R("Ajen"), { stamp: { ...ST("soon") } }).stamped, "");
+  assert.equal(rollRow(R("Aron"), { stamp: { ...ST("soon") } }).stamped, "");
   // A book with no issue row: nobody is shown stamped, and the words are as they were.
-  const old = rollRow(R("Ajen", { ready: false, said: "2026-11-26" }), { book: false });
+  const old = rollRow(R("Aron", { ready: false, said: "2037-11-26" }), { book: false });
   assert.deepEqual([words(old), old.stamped, old.stampedLabel], [["!Not ready yet, said Nov 26"], "", "No stamp yet"]);
-  assert.deepEqual(words(rollRow(R("Ajen"), { book: false })), ["Opened Nov 25", "Nothing said about no signal yet"]);
-  assert.deepEqual(words(rollRow(R("Ajen", { ready: true, said: "2026-11-26" }), { book: false })), ["Ready for no signal, said Nov 26"]);
+  assert.deepEqual(words(rollRow(R("Aron"), { book: false })), ["Opened Nov 25", "Nothing said about no signal yet"]);
+  assert.deepEqual(words(rollRow(R("Aron", { ready: true, said: "2037-11-26" }), { book: false })), ["Ready for no signal, said Nov 26"]);
 });
 
 test("rollStamps: who has pressed the book's first stamp, and the day it was pressed", () => {
@@ -238,22 +238,22 @@ test("rollStamps: who has pressed the book's first stamp, and the day it was pre
   const D1 = { id: "d1", date: "2030-01-05", name_ja: "一", name_en: "One", motif: "lamp", ink: "ai", shape: "round" };
   const press = (who, def, at, extra = {}) => ({ def, who, at, seed: 5, ...extra });
   const s = { trip: { tz: "Asia/Tokyo", start: "2030-01-05" }, stampDefs: [D1, ISS], stamps: [
-    press("Ajen", "iss", "2030-01-02T15:00:00.000Z"),
-    press("Trenton", "iss", "2030-01-04T15:00:00.000Z"),
-    press("Mo", "iss", "2030-01-02T15:00:00.000Z", { gone: true }),
-    press("Ajen", "d1", "2030-01-05T01:00:00.000Z"),
+    press("Aron", "iss", "2030-01-02T15:00:00.000Z"),
+    press("Tess", "iss", "2030-01-04T15:00:00.000Z"),
+    press("Mika", "iss", "2030-01-02T15:00:00.000Z", { gone: true }),
+    press("Aron", "d1", "2030-01-05T01:00:00.000Z"),
   ] };
   const got = rollStamps(s);
-  assert.deepEqual([...got.keys()], ["Ajen", "Trenton"], "a day stamp and a lifted one are not stamp zero");
+  assert.deepEqual([...got.keys()], ["Aron", "Tess"], "a day stamp and a lifted one are not stamp zero");
   // Jan 2 10:00 in Toronto: the trip has not begun, so Toronto's day. Jan 5 00:00 in Japan: it has, so Japan's day.
-  assert.equal(got.get("Ajen").day, "2030-01-02");
-  assert.equal(got.get("Trenton").day, "2030-01-05");
-  assert.equal(got.get("Ajen").seed, 5);
+  assert.equal(got.get("Aron").day, "2030-01-02");
+  assert.equal(got.get("Tess").day, "2030-01-05");
+  assert.equal(got.get("Aron").seed, 5);
   assert.equal(rollStamps({ ...s, stampDefs: [D1] }).size, 0, "no issue row: nobody");
   assert.equal(rollStamps({ stamps: s.stamps }).size, 0);
   assert.equal(rollStamps(null).size, 0);
   // The day either side of the trip's first day, in Toronto's evening before it.
-  const t = (at) => rollStamps({ ...s, stamps: [press("Ajen", "iss", at)] }).get("Ajen").day;
+  const t = (at) => rollStamps({ ...s, stamps: [press("Aron", "iss", at)] }).get("Aron").day;
   assert.equal(t("2030-01-04T14:59:00.000Z"), "2030-01-04", "Jan 4 23:59 in Japan: Toronto's Jan 4");
   assert.equal(t("2030-01-04T15:00:00.000Z"), "2030-01-05", "Jan 5 00:00 in Japan: Japan's Jan 5");
 });
@@ -263,32 +263,32 @@ test("the roll call's note", () => {
 });
 
 test("dates from the date string alone: Nov 25 and 11.25", () => {
-  assert.equal(shortDay("2026-11-25"), "Nov 25");
-  assert.equal(shortDay("2026-12-01"), "Dec 1");
-  assert.equal(shortDay("2027-01-09"), "Jan 9");
-  assert.equal(stampDay("2026-11-05"), "11.05");
+  assert.equal(shortDay("2037-11-25"), "Nov 25");
+  assert.equal(shortDay("2037-12-01"), "Dec 1");
+  assert.equal(shortDay("2038-01-09"), "Jan 9");
+  assert.equal(stampDay("2037-11-05"), "11.05");
   assert.equal(shortDay(""), "");
   assert.equal(stampDay("soon"), "");
 });
 
-// ---- Mo's 2026-11-28 ruling: four false alarms gone (made-up data) ----
+// ---- the owner's 2026-11-28 ruling: four false alarms gone (made-up data) ----
 const ZONED = (eves, days) => ({ eves, days });
-const abroad = [{ date: "2026-12-08", tz: "America/Toronto" }, { date: "2026-12-09", tz: "America/New_York" }];
+const abroad = [{ date: "2037-12-08", tz: "America/Toronto" }, { date: "2037-12-09", tz: "America/New_York" }];
 
 test("a stay whose first night is outside Japan needs no Japanese; one in Japan still does", () => {
-  const away = { id: "sX", name: "Airport Inn", tkRef: "R", firstNight: "2026-12-08", lastNight: "2026-12-08" };
-  const mk = (stay) => st({ ...ZONED(abroad, DAYS), stays: [stay, full("sB", "2026-12-09", "2026-12-19")] });
+  const away = { id: "sX", name: "Airport Inn", tkRef: "R", firstNight: "2037-12-08", lastNight: "2037-12-08" };
+  const mk = (stay) => st({ ...ZONED(abroad, DAYS), stays: [stay, full("sB", "2037-12-09", "2037-12-19")] });
   assert.deepEqual(ids(mk(away)).filter((i) => i.startsWith("stay-jp")), []);
-  assert.deepEqual(ids(mk({ ...away, firstNight: "2026-12-11", lastNight: "2026-12-12" })).filter((i) => i.startsWith("stay-jp")), ["stay-jp:sX"]);
+  assert.deepEqual(ids(mk({ ...away, firstNight: "2037-12-11", lastNight: "2037-12-12" })).filter((i) => i.startsWith("stay-jp")), ["stay-jp:sX"]);
 });
 
 test("a night on a long-haul flight needs no stay; same-offset neighbours still do", () => {
-  const eves = [{ date: "2026-12-08", tz: "America/Toronto" }, { date: "2026-12-09", tz: "America/New_York" }];
-  const stays = [full("sA", "2026-12-10", "2026-12-19")];
+  const eves = [{ date: "2037-12-08", tz: "America/Toronto" }, { date: "2037-12-09", tz: "America/New_York" }];
+  const stays = [full("sA", "2037-12-10", "2037-12-19")];
   const nights = (e) => ids(st({ eves: e, stays })).filter((i) => i.startsWith("night"));
-  assert.deepEqual(nights(eves), ["night:2026-12-08"], "Dec 9 flies to Japan; Dec 8 to Dec 9 is the same offset");
-  const home = [{ date: "2026-12-08", tz: "America/Toronto" }, { date: "2026-12-09", tz: "America/New_York" }, { date: "2026-12-10" }];
-  assert.deepEqual(nights(home).includes("night:2026-12-09"), false);
+  assert.deepEqual(nights(eves), ["night:2037-12-08"], "Dec 9 flies to Japan; Dec 8 to Dec 9 is the same offset");
+  const home = [{ date: "2037-12-08", tz: "America/Toronto" }, { date: "2037-12-09", tz: "America/New_York" }, { date: "2037-12-10" }];
+  assert.deepEqual(nights(home).includes("night:2037-12-09"), false);
 });
 
 test("a free ride or entry needs no ticket; a paid fixed stop still does", () => {

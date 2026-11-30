@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("../backend/Pure.js");
-const NAMES = ["Mo", "Ajen", "Trenton"];
-const good = { id: "a1b2c3d4e5", day: "2026-12-11", title: "Ramen", amount: 4200, currency: "JPY", paidBy: "Mo", split: NAMES };
+const NAMES = ["Mika", "Aron", "Tess"];
+const good = { id: "a1b2c3d4e5", day: "2037-12-11", title: "Ramen", amount: 4200, currency: "JPY", paidBy: "Mika", split: NAMES };
 
 test("cells that look like formulas are neutralised", () => {
   assert.equal(P.sanitizeCell("=1+1"), "'=1+1");
@@ -24,8 +24,8 @@ test("a good expense passes, yen is whole, and the defaults are filled", () => {
 test("bad expenses are refused with a message", () => {
   for (const bad of [
     { title: "" }, { title: "x".repeat(81) }, { amount: 0 }, { amount: -5 }, { amount: 10000001 },
-    { amount: NaN }, { currency: "USD" }, { paidBy: "Nobody" }, { split: [] }, { split: ["Mo", "Nobody"] },
-    { split: ["Mo", "Mo"] }, { day: "tomorrow" }, { id: "short" }, { id: "has spaces in it" }, { id: "-abc12345" }, { id: "_abc12345" },
+    { amount: NaN }, { currency: "USD" }, { paidBy: "Nobody" }, { split: [] }, { split: ["Mika", "Nobody"] },
+    { split: ["Mika", "Mika"] }, { day: "tomorrow" }, { id: "short" }, { id: "has spaces in it" }, { id: "-abc12345" }, { id: "_abc12345" },
     { note: "x".repeat(201) }, { kind: "misc" }, { splitMode: "percent" },
     { splitMode: "parts", splitVals: [2, 3] }, { splitMode: "parts", splitVals: [2, 0, 3] },
     { splitMode: "parts", splitVals: [2, 1.5, 3] }, { splitMode: "parts", splitVals: [2, 100, 3] },
@@ -60,16 +60,16 @@ test("exact splits are rounded, each at least one unit, and must sum exactly", (
 });
 
 test("a day must be a real calendar date", () => {
-  for (const day of ["2026-13-45", "2026-02-30", "2026-00-10", "2026-04-31", "2026-12-00", "2027-02-29"]) {
+  for (const day of ["2037-13-45", "2037-02-30", "2037-00-10", "2037-04-31", "2037-12-00", "2038-02-29"]) {
     assert.equal(P.validateExpense({ ...good, day }, NAMES).ok, false, day);
   }
-  for (const day of ["2026-12-31", "2028-02-29", "pre"]) {
+  for (const day of ["2037-12-31", "2028-02-29", "pre"]) {
     assert.equal(P.validateExpense({ ...good, day }, NAMES).ok, true, day);
   }
 });
 
 test("an expense value carries exactly the client-settable fields, trimmed", () => {
-  const r = P.validateExpense({ ...good, title: "  Ramen ", note: " n ", rate: 99, addedBy: "Ajen", addedAt: "t", deleted: true }, NAMES);
+  const r = P.validateExpense({ ...good, title: "  Ramen ", note: " n ", rate: 99, addedBy: "Aron", addedAt: "t", deleted: true }, NAMES);
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r.value).sort(), ["amount", "currency", "day", "id", "kind", "note", "paidBy", "split", "splitMode", "splitVals", "title"]);
   assert.equal(r.value.title, "Ramen");
@@ -77,7 +77,7 @@ test("an expense value carries exactly the client-settable fields, trimmed", () 
 });
 
 test("odd input is refused with a message, never thrown", () => {
-  for (const bad of [null, undefined, "text", 5, [], { ...good, split: "Mo" }, { ...good, title: 5 }, { ...good, paidBy: ["Mo"] }, { ...good, amount: "4200" }, { ...good, note: 7 }]) {
+  for (const bad of [null, undefined, "text", 5, [], { ...good, split: "Mika" }, { ...good, title: 5 }, { ...good, paidBy: ["Mika"] }, { ...good, amount: "4200" }, { ...good, note: 7 }]) {
     let r;
     assert.doesNotThrow(() => { r = P.validateExpense(bad, NAMES); }, JSON.stringify(bad));
     assert.equal(r.ok, false, JSON.stringify(bad));
@@ -87,16 +87,16 @@ test("odd input is refused with a message, never thrown", () => {
 });
 
 test("payments need two different known people and a sane amount", () => {
-  const pay = { id: "p1p2p3p4p5", from: "Ajen", to: "Mo", cad: 250.304, seed: 7, rot: -4.2 };
+  const pay = { id: "p1p2p3p4p5", from: "Aron", to: "Mika", cad: 250.304, seed: 7, rot: -4.2 };
   assert.equal(P.validatePayment(pay, NAMES).value.cad, 250.3);
-  assert.equal(P.validatePayment({ ...pay, to: "Ajen" }, NAMES).ok, false);
+  assert.equal(P.validatePayment({ ...pay, to: "Aron" }, NAMES).ok, false);
   assert.equal(P.validatePayment({ ...pay, cad: 0 }, NAMES).ok, false);
   assert.equal(P.validatePayment({ ...pay, cad: 100001 }, NAMES).ok, false);
 });
 
 test("a payment carries seed and rot, and refuses missing or odd ones", () => {
-  const pay = { id: "p1p2p3p4p5", from: "Ajen", to: "Mo", cad: 250.304, seed: 7, rot: -4.2 };
-  assert.deepEqual(P.validatePayment(pay, NAMES).value, { id: "p1p2p3p4p5", from: "Ajen", to: "Mo", cad: 250.3, seed: 7, rot: -4.2 });
+  const pay = { id: "p1p2p3p4p5", from: "Aron", to: "Mika", cad: 250.304, seed: 7, rot: -4.2 };
+  assert.deepEqual(P.validatePayment(pay, NAMES).value, { id: "p1p2p3p4p5", from: "Aron", to: "Mika", cad: 250.3, seed: 7, rot: -4.2 });
   const { seed, ...noSeed } = pay;
   const { rot, ...noRot } = pay;
   for (const bad of [noSeed, noRot, { ...pay, seed: 0 }, { ...pay, seed: 1.5 }, { ...pay, seed: "7" }, { ...pay, rot: NaN }, { ...pay, rot: Infinity }, { ...pay, rot: "1" }, null, "x", { ...pay, id: "short" }, { ...pay, id: "-abc12345" }, { ...pay, id: "_abc12345" }, { ...pay, from: "Nobody" }]) {
@@ -108,7 +108,7 @@ test("a payment carries seed and rot, and refuses missing or odd ones", () => {
 });
 
 test("a person can change only their e-Transfer address and Simplify", () => {
-  assert.deepEqual(P.validatePersonPatch({ etransfer: "  mo@example.com ", simplify: false }).value, { etransfer: "mo@example.com", simplify: false });
+  assert.deepEqual(P.validatePersonPatch({ etransfer: "  mika@example.com ", simplify: false }).value, { etransfer: "mika@example.com", simplify: false });
   assert.equal(P.validatePersonPatch({ etransfer: "x".repeat(81) }).ok, false);
   assert.equal(P.validatePersonPatch({ simplify: "no" }).ok, false);
   assert.equal(P.validatePersonPatch({ initials: "XX" }).ok, false);
@@ -117,17 +117,17 @@ test("a person can change only their e-Transfer address and Simplify", () => {
 
 test("rows round-trip between sheet and API shapes", () => {
   const h = P.TABS.Expenses;
-  const row = P.objToRow(h, { id: "x", title: "=evil", split: "Mo,Ajen", deleted_at: "" });
+  const row = P.objToRow(h, { id: "x", title: "=evil", split: "Mika,Aron", deleted_at: "" });
   assert.equal(row[h.indexOf("title")], "'=evil");
-  const e = P.expenseFromRow({ id: "x", day: "pre", title: "T", amount: 80, currency: "CAD", rate: 111, paid_by: "Mo", split: "Mo,Ajen", split_mode: "parts", split_vals: "1,3", note: "n", kind: "food", added_by: "Mo", added_at: "t", deleted_at: "" });
-  assert.deepEqual(e.split, ["Mo", "Ajen"]);
+  const e = P.expenseFromRow({ id: "x", day: "pre", title: "T", amount: 80, currency: "CAD", rate: 111, paid_by: "Mika", split: "Mika,Aron", split_mode: "parts", split_vals: "1,3", note: "n", kind: "food", added_by: "Mika", added_at: "t", deleted_at: "" });
+  assert.deepEqual(e.split, ["Mika", "Aron"]);
   assert.deepEqual(e.splitVals, [1, 3]);
-  assert.equal(e.paidBy, "Mo");
+  assert.equal(e.paidBy, "Mika");
   assert.equal(e.deleted, false);
-  assert.equal(P.expenseFromRow({ id: "y", split: "Mo", split_mode: "", split_vals: "" }).splitMode, "equal");
-  const who = P.personFromRow({ name: "Mo", initials: "MO", order: 1, etransfer: "mo@example.com", simplify: false, email: "private@example.com" });
-  assert.deepEqual(who, { name: "Mo", initials: "MO", etransfer: "mo@example.com", simplify: false, photo: "" });
-  assert.equal(P.personFromRow({ name: "Ajen", initials: "AJ", simplify: "" }).simplify, true);
+  assert.equal(P.expenseFromRow({ id: "y", split: "Mika", split_mode: "", split_vals: "" }).splitMode, "equal");
+  const who = P.personFromRow({ name: "Mika", initials: "MI", order: 1, etransfer: "mika@example.com", simplify: false, email: "private@example.com" });
+  assert.deepEqual(who, { name: "Mika", initials: "MI", etransfer: "mika@example.com", simplify: false, photo: "" });
+  assert.equal(P.personFromRow({ name: "Aron", initials: "AR", simplify: "" }).simplify, true);
 });
 
 // ---- Task 16: a picture in each person's seal ----
@@ -172,46 +172,46 @@ test("the People row keeps the picture, after email, as text", () => {
   const h = P.TABS.People;
   assert.equal(h.indexOf("photo"), h.indexOf("email") + 1);
   assert.equal(P.isTextColumn("People", "photo"), true);
-  const row = P.objToRow(h, { name: "Mo", initials: "MO", order: 1, etransfer: "", simplify: true, email: "", photo: JPEG });
+  const row = P.objToRow(h, { name: "Mika", initials: "MI", order: 1, etransfer: "", simplify: true, email: "", photo: JPEG });
   const back = P.personFromRow(P.rowToObj(h, row));
   assert.equal(back.photo, JPEG);
-  assert.equal(P.personFromRow({ name: "Ajen", initials: "AJ" }).photo, "", "an older row with no photo cell has none");
+  assert.equal(P.personFromRow({ name: "Aron", initials: "AR" }).photo, "", "an older row with no photo cell has none");
 });
 
 test("rows coped with as Sheets really hands them back", () => {
-  const e = P.expenseFromRow({ id: "x", day: new Date(Date.UTC(2026, 11, 11, 12)), title: "T", amount: "80.5", currency: "CAD", rate: "111", paid_by: "Mo", split: "Mo", split_mode: "parts", split_vals: 3, note: "", kind: "", added_by: "Mo", added_at: new Date(Date.UTC(2026, 11, 11, 3, 4, 5)), deleted_at: new Date(Date.UTC(2026, 11, 12)) });
+  const e = P.expenseFromRow({ id: "x", day: new Date(Date.UTC(2037, 11, 11, 12)), title: "T", amount: "80.5", currency: "CAD", rate: "111", paid_by: "Mika", split: "Mika", split_mode: "parts", split_vals: 3, note: "", kind: "", added_by: "Mika", added_at: new Date(Date.UTC(2037, 11, 11, 3, 4, 5)), deleted_at: new Date(Date.UTC(2037, 11, 12)) });
   assert.deepEqual(e.splitVals, [3]);
   assert.equal(e.amount, 80.5);
   assert.equal(e.rate, 111);
-  assert.equal(e.day, "2026-12-11");
-  assert.equal(e.addedAt, "2026-12-11T03:04:05.000Z");
+  assert.equal(e.day, "2037-12-11");
+  assert.equal(e.addedAt, "2037-12-11T03:04:05.000Z");
   assert.equal(e.deleted, true);
   assert.equal(P.personFromRow({ name: "A", simplify: "FALSE" }).simplify, false);
   assert.equal(P.personFromRow({ name: "A", simplify: "TRUE" }).simplify, true);
   assert.equal(P.personFromRow({ name: "A", simplify: true }).simplify, true);
-  const p = P.paymentFromRow({ id: "p", from: "Ajen", to: "Mo", cad: "250.3", stamped_by: "Ajen", stamped_at: new Date(Date.UTC(2026, 11, 13)), seed: "7", rot: "-4.2", removed_at: "" });
-  assert.deepEqual(p, { id: "p", from: "Ajen", to: "Mo", cad: 250.3, stampedBy: "Ajen", stampedAt: "2026-12-13T00:00:00.000Z", seed: 7, rot: -4.2, removed: false });
-  assert.equal(P.paymentFromRow({ id: "q", removed_at: "2026-12-14T00:00:00.000Z" }).removed, true);
+  const p = P.paymentFromRow({ id: "p", from: "Aron", to: "Mika", cad: "250.3", stamped_by: "Aron", stamped_at: new Date(Date.UTC(2037, 11, 13)), seed: "7", rot: "-4.2", removed_at: "" });
+  assert.deepEqual(p, { id: "p", from: "Aron", to: "Mika", cad: 250.3, stampedBy: "Aron", stampedAt: "2037-12-13T00:00:00.000Z", seed: 7, rot: -4.2, removed: false });
+  assert.equal(P.paymentFromRow({ id: "q", removed_at: "2037-12-14T00:00:00.000Z" }).removed, true);
 });
 
 test("expense and payment rows round-trip from the API shape", () => {
-  const x = { id: "a1b2c3d4e5", day: "2026-12-11", title: "Taxi", amount: 3600, currency: "JPY", rate: 111, paidBy: "Ajen", split: ["Ajen", "Trenton"], splitMode: "parts", splitVals: [1, 2], note: "late", kind: "transport", addedBy: "Ajen", addedAt: "2026-12-11T01:00:00.000Z", deleted: true };
+  const x = { id: "a1b2c3d4e5", day: "2037-12-11", title: "Taxi", amount: 3600, currency: "JPY", rate: 111, paidBy: "Aron", split: ["Aron", "Tess"], splitMode: "parts", splitVals: [1, 2], note: "late", kind: "transport", addedBy: "Aron", addedAt: "2037-12-11T01:00:00.000Z", deleted: true };
   const row = P.expenseToRow(x);
-  assert.equal(row.paid_by, "Ajen");
-  assert.equal(row.split, "Ajen,Trenton");
+  assert.equal(row.paid_by, "Aron");
+  assert.equal(row.split, "Aron,Tess");
   assert.equal(row.split_vals, "1,2");
   for (const k of ["added_at", "deleted_at", "deleted", "paidBy"]) assert.equal(k in row, false, k);
   const back = P.expenseFromRow(row);
   for (const k of Object.keys(x)) if (k !== "addedAt" && k !== "deleted") assert.deepEqual(back[k], x[k], k);
   assert.equal(P.expenseToRow({ ...x, splitMode: "equal", splitVals: [] }).split_vals, "");
   assert.deepEqual(P.expenseFromRow(P.expenseToRow({ ...x, currency: "CAD", amount: 100, splitMode: "exact", splitVals: [33.34, 66.66] })).splitVals, [33.34, 66.66]);
-  const noExtras = P.expenseToRow({ id: "a1b2c3d4e5", day: "pre", title: "T", amount: 1, currency: "JPY", paidBy: "Mo", split: ["Mo"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+  const noExtras = P.expenseToRow({ id: "a1b2c3d4e5", day: "pre", title: "T", amount: 1, currency: "JPY", paidBy: "Mika", split: ["Mika"], splitMode: "equal", splitVals: [], note: "", kind: "" });
   assert.equal("rate" in noExtras, false);
   assert.equal("added_by" in noExtras, false);
 
-  const pay = { id: "p1p2p3p4p5", from: "Ajen", to: "Mo", cad: 250.3, stampedBy: "Ajen", stampedAt: "2026-12-13T00:00:00.000Z", seed: 7, rot: -4.2, removed: true };
+  const pay = { id: "p1p2p3p4p5", from: "Aron", to: "Mika", cad: 250.3, stampedBy: "Aron", stampedAt: "2037-12-13T00:00:00.000Z", seed: 7, rot: -4.2, removed: true };
   const prow = P.paymentToRow(pay);
-  assert.equal(prow.stamped_by, "Ajen");
+  assert.equal(prow.stamped_by, "Aron");
   for (const k of ["stamped_at", "removed_at", "removed"]) assert.equal(k in prow, false, k);
   const pback = P.paymentFromRow(prow);
   for (const k of Object.keys(pay)) if (k !== "stampedAt" && k !== "removed") assert.deepEqual(pback[k], pay[k], k);
@@ -220,10 +220,10 @@ test("expense and payment rows round-trip from the API shape", () => {
 test("the setup seed rows are the trip, three people and one day per date", () => {
   const s = P.setupSeedRows();
   assert.deepEqual(s.Trip.map((r) => r.key), ["name", "start", "end", "home", "currency", "tz"]);
-  assert.deepEqual(s.People.map((r) => [r.name, r.initials, r.order, r.simplify]), [["Mo", "MO", 1, true], ["Ajen", "AJ", 2, true], ["Trenton", "TR", 3, true]]);
+  assert.deepEqual(s.People.map((r) => [r.name, r.initials, r.order, r.simplify]), [["Mika", "MI", 1, true], ["Aron", "AR", 2, true], ["Tess", "TE", 3, true]]);
   assert.equal(s.Days.length, 11);
-  assert.equal(s.Days[0].date, "2026-12-10");
-  assert.equal(s.Days[10].date, "2026-12-20");
+  assert.equal(s.Days[0].date, "2037-12-10");
+  assert.equal(s.Days[10].date, "2037-12-20");
   assert.notEqual(P.setupSeedRows().People[0], s.People[0]);
 });
 
@@ -243,9 +243,9 @@ test("every column is plain text except the numbers and the on/off flags", () =>
 });
 
 test("rows read back from text columns still give numbers where the API wants them", () => {
-  const e = P.expenseFromRow({ id: "x", day: "2026-12-11", title: "0012", amount: 4200, currency: "JPY", rate: 111, paid_by: "Mo", split: "Mo,Ajen", split_mode: "parts", split_vals: "1,3", note: "3-4", kind: "", added_by: "Mo", added_at: "t", deleted_at: "" });
+  const e = P.expenseFromRow({ id: "x", day: "2037-12-11", title: "0012", amount: 4200, currency: "JPY", rate: 111, paid_by: "Mika", split: "Mika,Aron", split_mode: "parts", split_vals: "1,3", note: "3-4", kind: "", added_by: "Mika", added_at: "t", deleted_at: "" });
   assert.deepEqual(e.splitVals, [1, 3]);
-  assert.equal(P.expenseFromRow({ id: "x", split: "Mo", split_mode: "parts", split_vals: "3" }).splitVals[0], 3);
+  assert.equal(P.expenseFromRow({ id: "x", split: "Mika", split_mode: "parts", split_vals: "3" }).splitVals[0], 3);
   assert.equal(e.title, "0012");
   assert.equal(e.note, "3-4");
   assert.equal(P.parseLogRow({ id: 7, undoes: 3, undone_by: "" }).undoes, 3);
@@ -268,19 +268,19 @@ test("rowToObj reads escaped cells back as typed", () => {
 });
 
 test("the rate is fetched only when today's is missing and no failure in the last hour", () => {
-  const now = "2026-12-10T12:00:00.000Z";
+  const now = "2037-12-10T12:00:00.000Z";
   assert.equal(P.shouldFetchRate(null, null, now), true);
   assert.equal(P.shouldFetchRate("", "", now), true);
   assert.equal(P.shouldFetchRate("108.4", null, now), false);
-  assert.equal(P.shouldFetchRate("108.4", "2026-12-10T11:59:00.000Z", now), false);
-  assert.equal(P.shouldFetchRate(null, "2026-12-10T11:30:00.000Z", now), false);
-  assert.equal(P.shouldFetchRate(null, "2026-12-10T11:00:00.001Z", now), false);
-  assert.equal(P.shouldFetchRate(null, "2026-12-10T11:00:00.000Z", now), true);
-  assert.equal(P.shouldFetchRate(null, "2026-12-09T12:00:00.000Z", now), true);
+  assert.equal(P.shouldFetchRate("108.4", "2037-12-10T11:59:00.000Z", now), false);
+  assert.equal(P.shouldFetchRate(null, "2037-12-10T11:30:00.000Z", now), false);
+  assert.equal(P.shouldFetchRate(null, "2037-12-10T11:00:00.001Z", now), false);
+  assert.equal(P.shouldFetchRate(null, "2037-12-10T11:00:00.000Z", now), true);
+  assert.equal(P.shouldFetchRate(null, "2037-12-09T12:00:00.000Z", now), true);
   assert.equal(P.shouldFetchRate("0", null, now), true);
   assert.equal(P.shouldFetchRate("junk", null, now), true);
   assert.equal(P.shouldFetchRate(null, "junk", now), true);
-  assert.equal(P.shouldFetchRate(null, "2026-12-10T13:00:00.000Z", now), true);
+  assert.equal(P.shouldFetchRate(null, "2037-12-10T13:00:00.000Z", now), true);
 });
 
 test("rateSource: today's stored rate is live, an earlier day's is last, none is the stand-in (F7)", () => {
@@ -313,16 +313,16 @@ test("every message the backend can show uses the curly apostrophe (R20, F10)", 
   }
 });
 
-const DATES = ["2026-12-10", "2026-12-11", "2026-12-12"];
-const STOP = { id: "stopAAAA0001", date: "2026-12-12", title: " Shibuya Sky ", time: "14:00" };
+const DATES = ["2037-12-10", "2037-12-11", "2037-12-12"];
+const STOP = { id: "stopAAAA0001", date: "2037-12-12", title: " Shibuya Sky ", time: "14:00" };
 
 test("validateStop fills the blanks and trims", () => {
   const v = P.validateStop(STOP, DATES);
-  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2026-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "" });
+  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "" });
 });
 test("validateStop refuses what it must", () => {
   const bad = (patch, message) => assert.deepEqual(P.validateStop({ ...STOP, ...patch }, DATES), { ok: false, message });
-  bad({ date: "2026-12-25" }, "Pick a day of the trip.");
+  bad({ date: "2037-12-25" }, "Pick a day of the trip.");
   bad({ title: "  " }, "Say what it is.");
   bad({ title: "x".repeat(81) }, "Keep the name under 80 letters.");
   bad({ time: "9:5" }, "Use a time like 14:30.");
@@ -361,7 +361,7 @@ test("a stop's Japanese for a taxi driver (#95): taken trimmed, kept to the stay
   const row = P.stopToRow(s);
   assert.deepEqual([row.name_jp, row.address_jp], ["鳥花", "架空県湖畔市1-2-3"]);
   assert.deepEqual(P.stopFromRow(row), { ...s, deleted: false });
-  const old = P.stopFromRow({ id: "h1", date: "2026-12-12", title: "x" });
+  const old = P.stopFromRow({ id: "h1", date: "2037-12-12", title: "x" });
   assert.deepEqual([old.nameJp, old.addressJp], ["", ""]);
 });
 test("a stop with no time is allowed, and a pasted Maps link is a place", () => {
@@ -373,11 +373,11 @@ test("stop rows round-trip, and a hand-typed row reads safely", () => {
   const back = P.stopFromRow(P.stopToRow(s));
   assert.deepEqual(back, { ...s, deleted: false });
   assert.equal("deleted_at" in P.stopToRow(s), false);
-  const hand = P.stopFromRow({ id: "h1", date: new Date(Date.UTC(2026, 11, 12)), time: "9:5", title: 7, travel_min: "abc", fixed: "TRUE", link: "javascript:x", photo: "ftp://x", deleted_at: "2026-12-01T00:00:00Z" });
+  const hand = P.stopFromRow({ id: "h1", date: new Date(Date.UTC(2037, 11, 12)), time: "9:5", title: 7, travel_min: "abc", fixed: "TRUE", link: "javascript:x", photo: "ftp://x", deleted_at: "2037-12-01T00:00:00Z" });
   assert.deepEqual([hand.time, hand.title, hand.travelMin, hand.fixed, hand.link, hand.photo, hand.deleted], ["", "7", 0, true, "", "", true]);
 });
 test("hand-typed stop times and minutes read as the app writes them (I5)", () => {
-  const read = (cells) => P.stopFromRow({ id: "h1", date: "2026-12-12", title: "x", ...cells });
+  const read = (cells) => P.stopFromRow({ id: "h1", date: "2037-12-12", title: "x", ...cells });
   assert.equal(read({ time: "9:30" }).time, "09:30");
   assert.equal(read({ time: "9:05" }).time, "09:05");
   assert.equal(read({ time: " 7:45 " }).time, "07:45");
@@ -419,9 +419,9 @@ test("a Date time cell on Apps Script is read in the script's zone, and a second
 });
 
 test("validateStay", () => {
-  const stay = { id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2026-12-10", lastNight: "2026-12-12" };
+  const stay = { id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2037-12-10", lastNight: "2037-12-12" };
   assert.deepEqual(P.validateStay(stay).value, { ...stay, nameJp: "", addressJp: "", note: "", place: "", link: "", photo: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "" });
-  assert.equal(P.validateStay({ ...stay, lastNight: "2026-12-09" }).message, "The last night can’t be before the first.");
+  assert.equal(P.validateStay({ ...stay, lastNight: "2037-12-09" }).message, "The last night can’t be before the first.");
   assert.equal(P.validateStay({ ...stay, name: "" }).message, "Say where you’re staying.");
   assert.equal(P.validateStay({ ...stay, link: "javascript:x" }).message, "That link has to start with https://.");
   assert.equal(P.validateStay({ ...stay, id: "x" }).message, "That stay has a bad id.");
@@ -433,12 +433,12 @@ test("validateStay", () => {
 test("a stay's booking: four facts at the end of Stays, both ways, each under 60 letters", () => {
   assert.deepEqual(P.TABS.Stays.slice(-6, -2), ["tk_ref", "tk_name", "tk_people", "tk_room"]);
   for (const c of ["tk_ref", "tk_name", "tk_people", "tk_room"]) assert.equal(P.isTextColumn("Stays", c), true);
-  const stay = { id: "stayAAAA0001", name: "Tsubame-so Guest House", firstNight: "2026-12-10", lastNight: "2026-12-12" };
+  const stay = { id: "stayAAAA0001", name: "Tsubame-so Guest House", firstNight: "2037-12-10", lastNight: "2037-12-12" };
   const v = P.validateStay({ ...stay, tkRef: " TSB-4827-KQ ", tkName: "M. EXAMPLE", tkPeople: "3", tkRoom: "Tatami room for 3" }).value;
   assert.deepEqual([v.tkRef, v.tkName, v.tkPeople, v.tkRoom], ["TSB-4827-KQ", "M. EXAMPLE", "3", "Tatami room for 3"]);
   const row = P.stayToRow(v);
   assert.deepEqual([row.tk_ref, row.tk_name, row.tk_people, row.tk_room], ["TSB-4827-KQ", "M. EXAMPLE", "3", "Tatami room for 3"]);
-  const back = P.stayFromRow({ ...row, first_night: "2026-12-10", last_night: "2026-12-12" });
+  const back = P.stayFromRow({ ...row, first_night: "2037-12-10", last_night: "2037-12-12" });
   assert.deepEqual([back.tkRef, back.tkName, back.tkPeople, back.tkRoom], ["TSB-4827-KQ", "M. EXAMPLE", "3", "Tatami room for 3"]);
   // A row before migrate (no such cells) reads them as empty.
   const old = P.stayFromRow({ id: "s", name: "N" });
@@ -454,12 +454,12 @@ test("a stay's booking: four facts at the end of Stays, both ways, each under 60
 test("issue 88: a stay's address for forms and phone: two columns at the end of Stays, both ways; a stay without them reads as before", () => {
   assert.deepEqual(P.TABS.Stays.slice(-2), ["address_en", "phone"]);
   for (const c of ["address_en", "phone"]) assert.equal(P.isTextColumn("Stays", c), true, c);
-  const stay = { id: "stayAAAA0001", name: "Example Inn", firstNight: "2026-12-10", lastNight: "2026-12-12" };
+  const stay = { id: "stayAAAA0001", name: "Example Inn", firstNight: "2037-12-10", lastNight: "2037-12-12" };
   const v = P.validateStay({ ...stay, addressEn: "  9-9-9 Example-cho, Sample-ku, Tokyo 100-0000 ", phone: " +81 (3) 5550-0000 " }).value;
   assert.deepEqual([v.addressEn, v.phone], ["9-9-9 Example-cho, Sample-ku, Tokyo 100-0000", "+81 (3) 5550-0000"]);
   const row = P.stayToRow(v);
   assert.deepEqual([row.address_en, row.phone], ["9-9-9 Example-cho, Sample-ku, Tokyo 100-0000", "+81 (3) 5550-0000"]);
-  const back = P.stayFromRow({ ...row, first_night: "2026-12-10", last_night: "2026-12-12" });
+  const back = P.stayFromRow({ ...row, first_night: "2037-12-10", last_night: "2037-12-12" });
   assert.deepEqual([back.addressEn, back.phone], ["9-9-9 Example-cho, Sample-ku, Tokyo 100-0000", "+81 (3) 5550-0000"]);
   // A row before migrate (no such cells) reads them as empty; a patch without them leaves the row alone.
   const old = P.stayFromRow({ id: "s", name: "N" });
@@ -529,7 +529,7 @@ test("validateTicket: a picture names a stop or a stay, exactly one", () => {
   assert.equal("stay" in P.ticketSnap_({ id: "a", stop: "s" }, "T"), false);
 });
 test("validateStay: an optional https photo, like a stop's", () => {
-  const stay = { id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2026-12-10", lastNight: "2026-12-12" };
+  const stay = { id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2037-12-10", lastNight: "2037-12-12" };
   assert.equal(P.validateStay({ ...stay, photo: "https://example.org/a.jpg" }).value.photo, "https://example.org/a.jpg");
   assert.equal(P.validateStay(stay).value.photo, "");
   const msg = "That photo link has to start with https://.";
@@ -553,7 +553,7 @@ test("stay photo: column after link, read through safeUrl, written by stayToRow"
   assert.equal(P.stayToRow({ id: "s", photo: "https://example.org/a.jpg" }).photo, "https://example.org/a.jpg");
 });
 test("stay rows round-trip and read safely", () => {
-  const stay = P.validateStay({ id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2026-12-10", lastNight: "2026-12-12", link: "https://x.test" }).value;
+  const stay = P.validateStay({ id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2037-12-10", lastNight: "2037-12-12", link: "https://x.test" }).value;
   assert.deepEqual(P.stayFromRow(P.stayToRow(stay)), { ...stay, deleted: false, lat: "", lng: "" });
   assert.equal("deleted_at" in P.stayToRow(stay), false);
   assert.equal(P.stayFromRow({ id: "s", name: "N", link: "javascript:x", deleted_at: "x" }).link, "");
@@ -563,7 +563,7 @@ test("stay rows round-trip and read safely", () => {
 test("validateDayPatch", () => {
   assert.deepEqual(P.validateDayPatch({ city: " Tokyo ", lineColour: "#2fb6e8" }).value, { city: "Tokyo", lineColour: "#2fb6e8" });
   assert.equal(P.validateDayPatch({ lineColour: "blue" }).message, "Use a colour like #2FB6E8.");
-  assert.equal(P.validateDayPatch({ date: "2026-12-11" }).message, "Only a day’s city, title, line and places can be changed.");
+  assert.equal(P.validateDayPatch({ date: "2037-12-11" }).message, "Only a day’s city, title, line and places can be changed.");
   assert.equal(P.validateDayPatch({}).message, "Nothing to change.");
   assert.equal(P.validateDayPatch({ city: "x".repeat(61) }).message, "Keep each line, city and place under 60 letters.");
   assert.equal(P.validateDayPatch({ title: "x".repeat(81) }).message, "Keep the title under 80 letters.");
@@ -571,10 +571,10 @@ test("validateDayPatch", () => {
   assert.deepEqual(P.validateDayPatch({ lineColour: "" }).value, { lineColour: "" });
 });
 test("day rows, labels and links", () => {
-  const d = { date: "2026-12-12", city: "Tokyo", title: "", lineJp: "山手線", lineEn: "Yamanote", lineColour: "#9ACD32", fromJp: "", fromEn: "", toJp: "", toEn: "", lat: "", lng: "", tz: "", kind: "", main: "" };
+  const d = { date: "2037-12-12", city: "Tokyo", title: "", lineJp: "山手線", lineEn: "Yamanote", lineColour: "#9ACD32", fromJp: "", fromEn: "", toJp: "", toEn: "", lat: "", lng: "", tz: "", kind: "", main: "" };
   assert.deepEqual(P.dayFromRow(P.dayToRow(d)), d);
-  assert.equal(P.dayFromRow({ date: "2026-12-12", line_colour: "not a colour" }).lineColour, "");
-  assert.equal(P.dayLabel("2026-12-12"), "Sat Dec 12");
+  assert.equal(P.dayFromRow({ date: "2037-12-12", line_colour: "not a colour" }).lineColour, "");
+  assert.equal(P.dayLabel("2037-12-12"), "Sat Dec 12");
   assert.equal(P.safeUrl("  https://a.test/x "), "https://a.test/x");
   assert.equal(P.safeUrl("javascript:alert(1)"), "");
   assert.equal(P.safeUrl("https://a b"), "");
@@ -588,9 +588,9 @@ test("day rows, labels and links", () => {
 const PLAN_HEAD = ["payment_id", "date_paid", "payer", "description", "category", "vendor", "booking_ref", "amount", "currency", "amount_cad", "cad_is_exact", "split_between", "split_type", "status", "include_in_split", "source", "added_by", "notes"];
 // One planner row from named fields; the rest blank.
 const planRow = (o, head = PLAN_HEAD) => head.map((h) => (o[h] === undefined ? "" : o[h]));
-const X7 = { payment_id: "X7", date_paid: "2026-12-11", payer: "Mo", description: "Rail pass", category: "transport", vendor: "North Rail", booking_ref: "AB12", amount: 24750, currency: "JPY", amount_cad: 221.52, cad_is_exact: "yes", split_between: "Mo, Ajen, Trenton", split_type: "equal", include_in_split: "yes" };
-const X9 = { payment_id: "X9", date_paid: "2026-11-02", payer: "Ajen", description: "Flight north", category: "flight", vendor: "Sky Air", booking_ref: "ZZ9", amount: 31500, currency: "JPY", amount_cad: 274.05, cad_is_exact: "no — est.", split_between: "Mo,Ajen,Trenton", split_type: "equal", include_in_split: "yes" };
-const PLAN_DATES = ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+const X7 = { payment_id: "X7", date_paid: "2037-12-11", payer: "Mika", description: "Rail pass", category: "transport", vendor: "North Rail", booking_ref: "AB12", amount: 24750, currency: "JPY", amount_cad: 221.52, cad_is_exact: "yes", split_between: "Mika, Aron, Tess", split_type: "equal", include_in_split: "yes" };
+const X9 = { payment_id: "X9", date_paid: "2037-11-02", payer: "Aron", description: "Flight north", category: "flight", vendor: "Sky Air", booking_ref: "ZZ9", amount: 31500, currency: "JPY", amount_cad: 274.05, cad_is_exact: "no — est.", split_between: "Mika,Aron,Tess", split_type: "equal", include_in_split: "yes" };
+const PLAN_DATES = ["2037-12-10", "2037-12-11", "2037-12-12", "2037-12-13"];
 const payOf = (o) => {
   const r = P.paymentsFromRows([PLAN_HEAD, planRow(o)]);
   assert.equal(r.payments.length, 1, JSON.stringify(r.problems));
@@ -599,11 +599,11 @@ const payOf = (o) => {
 const convert = (o) => P.expenseFromPayment(payOf({ ...X7, ...o }), NAMES, PLAN_DATES);
 
 test("paymentsFromRows reads each payment by column name, trimmed, numbers as numbers", () => {
-  const r = P.paymentsFromRows([PLAN_HEAD, planRow({ ...X7, payer: "  Mo ", vendor: " North Rail ", notes: "x" })]);
+  const r = P.paymentsFromRows([PLAN_HEAD, planRow({ ...X7, payer: "  Mika ", vendor: " North Rail ", notes: "x" })]);
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.payments, [{
-    id: "X7", row: 2, datePaid: "2026-12-11", payer: "Mo", description: "Rail pass", category: "transport", vendor: "North Rail", bookingRef: "AB12",
-    amount: 24750, currency: "JPY", amountCad: 221.52, cadExact: "yes", splitBetween: ["Mo", "Ajen", "Trenton"], splitType: "equal", include: true,
+    id: "X7", row: 2, datePaid: "2037-12-11", payer: "Mika", description: "Rail pass", category: "transport", vendor: "North Rail", bookingRef: "AB12",
+    amount: 24750, currency: "JPY", amountCad: 221.52, cadExact: "yes", splitBetween: ["Mika", "Aron", "Tess"], splitType: "equal", include: true,
   }]);
 });
 
@@ -633,7 +633,7 @@ test("paymentsFromRows finds columns in any order", () => {
   assert.deepEqual(r.problems, []);
   assert.equal(r.payments[0].id, "X7");
   assert.equal(r.payments[0].amountCad, 221.52);
-  assert.deepEqual(r.payments[0].splitBetween, ["Mo", "Ajen", "Trenton"]);
+  assert.deepEqual(r.payments[0].splitBetween, ["Mika", "Aron", "Tess"]);
 });
 
 test("paymentsFromRows: a missing column gives one problem and no payments", () => {
@@ -709,10 +709,10 @@ test("paymentsFromRows skips blank rows, leaves out unusable and repeated ids, a
 
 test("expenseFromPayment: the two note examples, word for word", () => {
   const a = P.expenseFromPayment(payOf(X7), NAMES, PLAN_DATES);
-  assert.deepEqual(a, { ok: true, value: { title: "Rail pass", amount: 221.52, currency: "CAD", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"], day: "2026-12-11", kind: "transport", note: "X7 · North Rail · ref AB12 · ¥24,750 charged" } });
+  assert.deepEqual(a, { ok: true, value: { title: "Rail pass", amount: 221.52, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron", "Tess"], day: "2037-12-11", kind: "transport", note: "X7 · North Rail · ref AB12 · ¥24,750 charged" } });
   const b = P.expenseFromPayment(payOf(X9), NAMES, PLAN_DATES);
   assert.equal(b.value.note, "X9 · Sky Air · ref ZZ9 · ¥31,500 charged · CAD amount is an estimate");
-  assert.deepEqual([b.value.amount, b.value.currency, b.value.day, b.value.kind, b.value.paidBy], [274.05, "CAD", "pre", "transport", "Ajen"]);
+  assert.deepEqual([b.value.amount, b.value.currency, b.value.day, b.value.kind, b.value.paidBy], [274.05, "CAD", "pre", "transport", "Aron"]);
 });
 
 test("expenseFromPayment: only equal splits, only the trip's people, in their own spelling", () => {
@@ -721,11 +721,11 @@ test("expenseFromPayment: only equal splits, only the trip's people, in their ow
   assert.equal(convert({ split_type: " Equal " }).ok, true);
   // Fix 4: no cell text in a message.
   assert.deepEqual(convert({ payer: "Nadia" }), { ok: false, message: "The payer isn’t one of the people on this trip." });
-  assert.deepEqual(convert({ split_between: "Mo, Nadia" }), { ok: false, message: "Someone in the split isn’t one of the people on this trip." });
+  assert.deepEqual(convert({ split_between: "Mika, Nadia" }), { ok: false, message: "Someone in the split isn’t one of the people on this trip." });
   assert.deepEqual(convert({ split_between: " , " }), { ok: false, message: "That payment has nobody to split it between." });
   assert.deepEqual(convert({ payer: "" }), { ok: false, message: "The payer isn’t one of the people on this trip." });
-  const v = convert({ payer: " ajen ", split_between: "MO,trenton " }).value;
-  assert.deepEqual([v.paidBy, v.split], ["Ajen", ["Mo", "Trenton"]]);
+  const v = convert({ payer: " aron ", split_between: "MIKA,tess " }).value;
+  assert.deepEqual([v.paidBy, v.split], ["Aron", ["Mika", "Tess"]]);
 });
 
 test("expenseFromPayment: the amount is amount_cad when there is one, else yen or dollars as charged", () => {
@@ -755,9 +755,9 @@ test("expenseFromPayment: the title is the description, whitespace collapsed, at
 });
 
 test("expenseFromPayment: the day, the kind and the note's other parts", () => {
-  assert.equal(convert({ date_paid: "2026-12-13" }).value.day, "2026-12-13");
-  for (const d of ["", "soon", "2026-11-30", "12/11/2026"]) assert.equal(convert({ date_paid: d }).value.day, "pre", d);
-  assert.equal(convert({ date_paid: "2026-12-25" }).value.day, "2026-12-13");
+  assert.equal(convert({ date_paid: "2037-12-13" }).value.day, "2037-12-13");
+  for (const d of ["", "soon", "2037-11-30", "12/11/2037"]) assert.equal(convert({ date_paid: d }).value.day, "pre", d);
+  assert.equal(convert({ date_paid: "2037-12-25" }).value.day, "2037-12-13");
   const kinds = { lodging: "stay", Transport: "transport", flight: "transport", food: "food", shopping: "shopping", tickets: "activity", "": "activity" };
   for (const [c, k] of Object.entries(kinds)) assert.equal(convert({ category: c }).value.kind, k, c);
   assert.equal(convert({ vendor: "", booking_ref: "" }).value.note, "X7 · ¥24,750 charged");
@@ -825,14 +825,14 @@ test("pressRefusal: the issue stamp is open from the start until the last day cl
 });
 
 test("stamp rows and the History sentence", () => {
-  assert.deepEqual(P.stampFromRow({ id: "d1|Mo", def: "d1", who: "Mo", at: "2030-01-05T01:00:00.000Z", seed: 7, gone: "" }), { def: "d1", who: "Mo", at: "2030-01-05T01:00:00.000Z", seed: 7 });
-  assert.equal(P.stampFromRow({ def: "d1", who: "Mo", at: "", seed: 7, gone: "yes" }).gone, true);
+  assert.deepEqual(P.stampFromRow({ id: "d1|Mika", def: "d1", who: "Mika", at: "2030-01-05T01:00:00.000Z", seed: 7, gone: "" }), { def: "d1", who: "Mika", at: "2030-01-05T01:00:00.000Z", seed: 7 });
+  assert.equal(P.stampFromRow({ def: "d1", who: "Mika", at: "", seed: 7, gone: "yes" }).gone, true);
   assert.equal(P.summarize("press", "stamp", null, { day: "2030-01-05" }), "stamped Jan 5");
   assert.equal(P.summarize("press", "stamp", null, { day: "" }), "stamped the book");
 });
 
 test("wave A 9: a stay's photo link over 500 letters says it is too long, not that it isn't https", () => {
-  const stay = { id: "stayMadeUp0001", name: "Made-up inn", firstNight: "2026-12-10", lastNight: "2026-12-11" };
+  const stay = { id: "stayMadeUp0001", name: "Made-up inn", firstNight: "2037-12-10", lastNight: "2037-12-11" };
   const long = "https://photos.example.test/" + "a".repeat(480);
   assert.ok(long.length > 500);
   assert.equal(P.validateStay({ ...stay, photo: long }).message, "That picture link is too long.");
@@ -852,18 +852,18 @@ test("I3: the backend's pointFromLink never reads a directions link, and the map
 
 test("Days.tz and Days.kind: read from the Sheet, never written by an action", () => {
   assert.deepEqual(P.TABS.Days.slice(-3, -1), ["tz", "kind"], "after lat and lng");
-  const tz = (v) => P.dayFromRow({ date: "2026-12-09", tz: v }).tz;
+  const tz = (v) => P.dayFromRow({ date: "2037-12-09", tz: v }).tz;
   assert.equal(tz("America/New_York"), "America/New_York");
   assert.equal(tz(" America/New_York "), "America/New_York");
   assert.equal(tz("America/Argentina/Buenos_Aires"), "America/Argentina/Buenos_Aires");
   assert.equal(tz("Etc/GMT+5"), "Etc/GMT+5");
   for (const bad of ["", undefined, null, "UTC", "America", "America/New York", "America/a/b/c", "=IMPORTXML(1)", "<b>x</b>/y", "/Tokyo", 5, "A/" + "b".repeat(39)]) assert.equal(tz(bad), "", String(bad));
   assert.equal(tz("A/" + "b".repeat(38)), "A/" + "b".repeat(38), "40 letters");
-  const kind = (v) => P.dayFromRow({ date: "2026-12-08", kind: v }).kind;
+  const kind = (v) => P.dayFromRow({ date: "2037-12-08", kind: v }).kind;
   assert.equal(kind("eve"), "eve");
   assert.equal(kind(" Eve "), "eve");
   for (const other of ["", undefined, "evening", "day", 1]) assert.equal(kind(other), "", String(other));
-  const day = P.dayFromRow({ date: "2026-12-09", city: "Lakeport", tz: "America/New_York", kind: "eve" });
+  const day = P.dayFromRow({ date: "2037-12-09", city: "Lakeport", tz: "America/New_York", kind: "eve" });
   const row = P.dayToRow(day);
   assert.equal("tz" in row, false, "dayToRow leaves tz out");
   assert.equal("kind" in row, false, "dayToRow leaves kind out");
@@ -872,13 +872,13 @@ test("Days.tz and Days.kind: read from the Sheet, never written by an action", (
   assert.equal(P.validateDayPatch({ kind: "eve" }).message, "Only a day’s city, title, line and places can be changed.");
 });
 
-test("Days.main (#102): Mo's line for All days, read from the Sheet, never written by an action", () => {
+test("Days.main (#102): Mika's line for All days, read from the Sheet, never written by an action", () => {
   assert.equal(P.TABS.Days[P.TABS.Days.length - 1], "main", "the last column");
   assert.equal(P.isTextColumn("Days", "main"), true);
-  assert.equal(P.dayFromRow({ date: "2026-12-14", main: "Lantern workshop" }).main, "Lantern workshop");
-  assert.equal(P.dayFromRow({ date: "2026-12-14" }).main, "", "an older Sheet without the column");
-  assert.equal(P.dayFromRow({ date: "2026-12-14", main: 12 }).main, "12");
-  const row = P.dayToRow(P.dayFromRow({ date: "2026-12-14", city: "Niseko", main: "Lanterns" }));
+  assert.equal(P.dayFromRow({ date: "2037-12-14", main: "Lantern workshop" }).main, "Lantern workshop");
+  assert.equal(P.dayFromRow({ date: "2037-12-14" }).main, "", "an older Sheet without the column");
+  assert.equal(P.dayFromRow({ date: "2037-12-14", main: 12 }).main, "12");
+  const row = P.dayToRow(P.dayFromRow({ date: "2037-12-14", city: "Niseko", main: "Lanterns" }));
   assert.equal("main" in row, false, "dayToRow leaves main out");
   assert.equal(P.DAY_PATCH_KEYS.includes("main"), false);
   assert.equal(P.validateDayPatch({ main: "Lanterns" }).message, "Only a day’s city, title, line and places can be changed.");
@@ -906,26 +906,26 @@ test("validateStop: tkLater is \"\", boarding, pickup or later; anything else is
 test("#91 todosFromRows reads Who by its header wherever it is; no Who column (or a blank one) is no one", () => {
   // The real planner's order: Who last, after PASS CHECK before buying.
   const head = ["#", "Item", "Book by", "Days left", "Status", "Notes", "Booking link", "PASS CHECK before buying", " WHO "];
-  const r = P.todosFromRows([head, [1, "Snow park bus", "Dec 1", 3, "", "", "", "yes", " Ajen "], [2, "Inn", "", "", "", "", "", "", ""]], 2026);
-  assert.deepEqual(r.items.map((x) => [x.id, x.who]), [["1", "Ajen"], ["2", ""]]);
+  const r = P.todosFromRows([head, [1, "Snow park bus", "Dec 1", 3, "", "", "", "yes", " Aron "], [2, "Inn", "", "", "", "", "", "", ""]], 2037);
+  assert.deepEqual(r.items.map((x) => [x.id, x.who]), [["1", "Aron"], ["2", ""]]);
   assert.equal(r.items[0].statusCol, 4);
-  const none = P.todosFromRows([["#", "Item", "Book by", "Status"], [1, "x", "", ""]], 2026);
+  const none = P.todosFromRows([["#", "Item", "Book by", "Status"], [1, "x", "", ""]], 2037);
   assert.equal(none.missing, null, "Who is optional");
   assert.equal(none.items[0].who, "");
   // Free text, cut to 40 characters like other planner text (never half an emoji).
-  const long = P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", "Ajen ".repeat(60)]], 2026).items[0].who;
+  const long = P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", "Aron ".repeat(60)]], 2037).items[0].who;
   assert.equal(long.length, 40);
   assert.ok(long.endsWith("…"));
-  assert.equal(P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", "a".repeat(38) + "😀b"]], 2026).items[0].who, "a".repeat(38) + "…");
-  assert.equal(P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", 42]], 2026).items[0].who, "42");
+  assert.equal(P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", "a".repeat(38) + "😀b"]], 2037).items[0].who, "a".repeat(38) + "…");
+  assert.equal(P.todosFromRows([["#", "Item", "Book by", "Status", "Who"], [1, "x", "", "", 42]], 2037).items[0].who, "42");
 });
 
 test("#91 Todos has a who column (last, text); a formula-looking Who is neutralised on write like any text cell; todoFromRow carries it", () => {
   assert.equal(P.TABS.Todos[P.TABS.Todos.length - 1], "who");
   assert.equal(P.isTextColumn("Todos", "who"), true);
-  const row = P.objToRow(P.TABS.Todos, { id: "1", item: "x", who: "=HYPERLINK(\"https://x.example.test\",\"Mo\")" });
-  assert.equal(row[P.TABS.Todos.indexOf("who")], "'=HYPERLINK(\"https://x.example.test\",\"Mo\")");
-  assert.equal(P.todoFromRow({ id: "1", item: "x", who: "Ajen" }).who, "Ajen");
+  const row = P.objToRow(P.TABS.Todos, { id: "1", item: "x", who: "=HYPERLINK(\"https://x.example.test\",\"Mika\")" });
+  assert.equal(row[P.TABS.Todos.indexOf("who")], "'=HYPERLINK(\"https://x.example.test\",\"Mika\")");
+  assert.equal(P.todoFromRow({ id: "1", item: "x", who: "Aron" }).who, "Aron");
   assert.equal(P.todoFromRow({ id: "1", item: "x" }).who, "", "a Sheet not migrated yet has no who");
   assert.equal(P.todoFromRow({ id: "1", item: "x", who: null }).who, "");
 });

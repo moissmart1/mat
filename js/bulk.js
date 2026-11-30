@@ -428,7 +428,7 @@ export function flightNumbers(title) {
   return out;
 }
 // A flight line with two or more flight numbers (a connection): its file goes on every leg as its key page
-// only (page 1, the airline's confirmation); the pages after it are receipts and the fare. Mo, 2026-11-29.
+// only (page 1, the airline's confirmation); the pages after it are receipts and the fare. The owner, 2026-11-29.
 export const keyPageLine = (row) => !!row && low(row.type) === "flight" && flightNumbers(row.title).length >= 2;
 const numbersIn = (title) => [...String(title || "").toUpperCase().matchAll(ANY_NO)].map((x) => x[1] + x[2]);
 // { legs: [{ stop, no, idx }], unsure: [{ no, idx, stops }] } (idx: the number's place in the title).

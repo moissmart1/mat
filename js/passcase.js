@@ -110,7 +110,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   const now = tripNow(s, nowMs);
   const papers = livePapers(s);
   // The Tickets tab is there from the trip's start (the eve when there is one). Before it,
-  // papers are reached from You (fix round 1, Mo 2026-11-30): Before keeps its key.
+  // papers are reached from You (fix round 1, the owner 2026-11-30): Before keeps its key.
   const out = { on: tripStarted(s, nowMs), date: now.date, next: null, today: [], later: [], earlier: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null, papers: [] };
   if (!s || s.status !== "ready" || s.ticketsReady !== true) return out;
 

@@ -17,7 +17,7 @@ const shot = async (page, name) => {
   await page.screenshot({ path: SHOTS + "/" + name + ".png" });
 };
 const SPOT = (key) => '#slip button.spot[data-key="' + key + '"]';
-const WITH_ADDRESS = { ...SEED, people: { Mo: { etransfer: "mo@example.com" } } };
+const WITH_ADDRESS = { ...SEED, people: { Mika: { etransfer: "mika@example.com" } } };
 
 async function ready(page, opts = {}) {
   const backend = await open(page, { seed: WITH_ADDRESS, nowMs: NOON12, ...opts });
@@ -60,15 +60,15 @@ function sizeCase(size, mobile, tag) {
       await ready(page);
       assert.deepEqual(await fits(page), []);
       await shot(page, "1A-" + tag + "-voucher");
-      await page.click(SPOT("Ajen>Mo"));
+      await page.click(SPOT("Aron>Mika"));
       await until(() => visible(page, "#sendTo"), "armed, with the address");
       assert.deepEqual(await fits(page), []);
       await shot(page, "1A-" + tag + "-armed");
-      await page.click('#slip .s-row[data-key="Trenton>Mo"] button.s-amt');
+      await page.click('#slip .s-row[data-key="Tess>Mika"] button.s-amt');
       await until(() => visible(page, "#slip .s-work"), "the working opens");
       assert.deepEqual(await fits(page), []);
       await shot(page, "1A-" + tag + "-working");
-      await page.click(SPOT("Ajen>Mo"));
+      await page.click(SPOT("Aron>Mika"));
       await until(() => page.evaluate(() => document.querySelectorAll("#slip .s-row.is-paid").length === 1), "stamped");
       await page.waitForTimeout(400);
       assert.deepEqual(await fits(page), []);
@@ -88,7 +88,7 @@ module.exports = [
       await expectText(page, "#slip .cf-t span", "Trip settlement · MAT");
       await expectText(page, "#slip .cf-no", "控No.0001");
       await expectText(page, "#slip .cf-cols", "支払 → 受取 From → to, amount済 Paid");
-      await expectText(page, "#slip .cf-but", "但Japan 2026, Dec 10 to 20. Three people.");
+      await expectText(page, "#slip .cf-but", "但Japan 2037, Dec 10 to 20. Three people.");
       await expectText(page, "#slip .slip-f", "Stamp it the moment you send. What’s left is always what’s shown here.");
       // The form is printed in indigo; what is written on it stays black.
       const ink = await page.evaluate(() => ({
@@ -109,15 +109,15 @@ module.exports = [
         Object.defineProperty(Navigator.prototype, "share", { value: async (d) => globalThis.__shared.push(d), configurable: true, writable: true });
       });
       await ready(page);
-      assert.deepEqual(await page.$$eval("#slip .s-row.is-open .s-who", (els) => els.map((e) => e.textContent)), ["Trenton → you", "Ajen → you"]);
-      await page.click('#slip .s-row[data-key="Ajen>Mo"] button.remind');
+      assert.deepEqual(await page.$$eval("#slip .s-row.is-open .s-who", (els) => els.map((e) => e.textContent)), ["Tess → you", "Aron → you"]);
+      await page.click('#slip .s-row[data-key="Aron>Mika"] button.remind');
       await until(() => page.evaluate(() => globalThis.__shared.length === 1), "Remind shares");
-      assert.equal(await page.evaluate(() => globalThis.__shared[0].text), "Ajen, you owe me $221.73 for the Japan trip. e-Transfer: mo@example.com");
-      await page.click('#slip .s-row[data-key="Trenton>Mo"] button.s-amt');
+      assert.equal(await page.evaluate(() => globalThis.__shared[0].text), "Aron, you owe me $221.73 for the Japan trip. e-Transfer: mika@example.com");
+      await page.click('#slip .s-row[data-key="Tess>Mika"] button.s-amt');
       await until(() => visible(page, "#slip .s-work"), "the working opens");
-      await page.click(SPOT("Ajen>Mo"));
-      await expectText(page, "#sendTo", "mo@example.com");
-      await page.click(SPOT("Ajen>Mo"));
+      await page.click(SPOT("Aron>Mika"));
+      await expectText(page, "#sendTo", "mika@example.com");
+      await page.click(SPOT("Aron>Mika"));
       await until(() => page.evaluate(() => document.querySelectorAll("#slip .s-row.is-paid").length === 1), "stamped");
       await expectText(page, "#slip .cf-no i", "No.0002");
       await page.click("#simp");

@@ -109,7 +109,7 @@ export function gateStampSVG(seed, place, date, mark) {
 }
 
 // The square seal (角印) that lands on a settled slip's head: 精算済 in a
-// double box, with "SETTLED 2026.12.19" under it. `day` is "YYYY-MM-DD"; it
+// double box, with "SETTLED 2037.12.19" under it. `day` is "YYYY-MM-DD"; it
 // is printed only when it is one, so the string is built from digits and
 // constants and may be set with innerHTML. The wear's ids carry a "b", so the
 // seal never shares a mask with the paid stamp drawn from the same seed.

@@ -21,8 +21,8 @@ const png = (bytes = 300) => Buffer.concat([PNG_SIG, Buffer.alloc(Math.max(0, by
 const jpg = (bytes = 300) => Buffer.concat([JPG_SIG, Buffer.alloc(Math.max(0, bytes - 4), 9)]).toString("base64");
 
 function trip(over = {}) {
-  const fake = createFakeBackend({ ...PLAN, ...over }, { clock: () => "2026-12-01T00:00:00.000Z" });
-  const call = (action, args = {}, actor = "Mo", extra = {}) => fake({ key: KEY, actor, action, args, ...extra });
+  const fake = createFakeBackend({ ...PLAN, ...over }, { clock: () => "2037-12-01T00:00:00.000Z" });
+  const call = (action, args = {}, actor = "Mika", extra = {}) => fake({ key: KEY, actor, action, args, ...extra });
   call.fake = fake;
   return call;
 }
@@ -34,9 +34,9 @@ const ticketLines = (call) => call.fake.tables.Log.filter((r) => r.kind === "tic
 
 test("a stop carries the four ticket facts through updateStop, History and undo", async () => {
   const call = trip();
-  const r = await call("updateStop", { id: SKY, patch: { tkRef: "REF-0001", tkName: "MO", tkPeople: "3 adults", tkSeat: "Car 7" } });
+  const r = await call("updateStop", { id: SKY, patch: { tkRef: "REF-0001", tkName: "MIKA", tkPeople: "3 adults", tkSeat: "Car 7" } });
   assert.equal(r.ok, true);
-  assert.deepEqual([r.data.stop.tkRef, r.data.stop.tkName, r.data.stop.tkPeople, r.data.stop.tkSeat], ["REF-0001", "MO", "3 adults", "Car 7"]);
+  assert.deepEqual([r.data.stop.tkRef, r.data.stop.tkName, r.data.stop.tkPeople, r.data.stop.tkSeat], ["REF-0001", "MIKA", "3 adults", "Car 7"]);
   const load = (await call("load")).data;
   assert.equal(load.stops.find((s) => s.id === SKY).tkRef, "REF-0001");
   const h = (await call("history")).data.entries;
@@ -61,10 +61,10 @@ test("a fact over 60 letters is refused; a formula-looking one is kept as typed"
 test("addTicket keeps the picture in chunks and the row last; load lists it without its data", async () => {
   const call = trip();
   const data = png(120000); // 160,000 base64 characters: four chunks
-  const r = await add(call, { data, who: "Ajen", seat: "Car 7 · 10B", w: 690, h: 1500 });
+  const r = await add(call, { data, who: "Aron", seat: "Car 7 · 10B", w: 690, h: 1500 });
   assert.equal(r.ok, true, r.message);
   const t = r.data.ticket;
-  assert.deepEqual({ ...t, at: "", id: "" }, { id: "", stop: SKY, who: "Ajen", seat: "Car 7 · 10B", page: 1, mime: "image/png", w: 690, h: 1500, size: data.length, chunks: 4, by: "Mo", at: "" });
+  assert.deepEqual({ ...t, at: "", id: "" }, { id: "", stop: SKY, who: "Aron", seat: "Car 7 · 10B", page: 1, mime: "image/png", w: 690, h: 1500, size: data.length, chunks: 4, by: "Mika", at: "" });
   assert.equal(call.fake.tables.TicketData.length, 4);
   assert.ok(call.fake.tables.TicketData.every((c) => c.ticket === t.id && c.data.length <= 45000));
   const load = (await call("load")).data;
@@ -187,7 +187,7 @@ test("the whole trip holds at most 120 pictures", async () => {
   const call = trip();
   const stops = PLAN.stops.map((s) => s.id);
   // 120 rows by hand (8 a stop over 15 made-up stops would need more stops).
-  for (let i = 0; i < 120; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: "elsewhere" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mo", at: "2026-12-01T00:00:00.000Z", gone: "" });
+  for (let i = 0; i < 120; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: "elsewhere" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mika", at: "2037-12-01T00:00:00.000Z", gone: "" });
   const r = await add(call, { stop: stops[0] });
   assert.equal(r.ok, false);
   assert.match(r.message, /120/);
@@ -241,14 +241,14 @@ test("a failure between the chunks and the row leaves no ticket, and the next ad
 
 test("removeTicket hides it; undo brings it back; undoing the undo hides it again", async () => {
   const call = trip();
-  const t = (await add(call, { who: "Trenton" })).data.ticket;
-  const rm = await call("removeTicket", { id: t.id }, "Ajen");
+  const t = (await add(call, { who: "Tess" })).data.ticket;
+  const rm = await call("removeTicket", { id: t.id }, "Aron");
   assert.equal(rm.ok, true);
   assert.equal(rm.data.ticket.gone, true);
   assert.deepEqual((await call("load")).data.tickets, []);
   assert.equal((await call("ticket", { id: t.id })).ok, false);
   let h = (await call("history")).data.entries;
-  assert.deepEqual(h.slice(0, 2).map((e) => e.who + " " + e.summary), ["Ajen removed Trenton’s ticket from Shibuya Sky", "Mo added Trenton’s ticket to Shibuya Sky"]);
+  assert.deepEqual(h.slice(0, 2).map((e) => e.who + " " + e.summary), ["Aron removed Tess’s ticket from Shibuya Sky", "Mika added Tess’s ticket to Shibuya Sky"]);
   const u = await call("undo", { logId: h[0].id });
   assert.equal(u.ok, true, u.message);
   assert.equal(u.data.ticket.gone, undefined);
@@ -330,7 +330,7 @@ test("the Claude connector reads the facts with the stop but no pictures, and ca
   assert.equal((await claude("undo", { logId: h[0].id })).ok, false);
   assert.equal(call.fake.tables.Tickets.length, 1);
   assert.equal(call.fake.tables.Tickets[0].gone, "");
-  const params = { t: "claude-token", as: "Mo" };
+  const params = { t: "claude-token", as: "Mika" };
   const list = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, params);
   const getTrip = list.result.tools.find((x) => x.name === "get_trip");
   assert.match(getTrip.description, /ticket/i);
@@ -349,9 +349,9 @@ test("pure: the limits, the base64 check and the summaries", () => {
   assert.equal(P.TICKET_LIMITS.perTrip, 120);
   assert.equal(P.TICKET_LIMITS.chunk, 45000);
   assert.equal(P.TICKET_LIMITS.fact, 60);
-  assert.equal(P.validateTicket({ ...pic(), data: png() }, ["Mo"]).ok, true);
-  assert.equal(P.validateTicket({ ...pic(), mime: "image/jpeg", data: jpg() }, ["Mo"]).ok, true);
-  assert.equal(P.validateTicket({ ...pic(), data: "" }, ["Mo"]).ok, false);
+  assert.equal(P.validateTicket({ ...pic(), data: png() }, ["Mika"]).ok, true);
+  assert.equal(P.validateTicket({ ...pic(), mime: "image/jpeg", data: jpg() }, ["Mika"]).ok, true);
+  assert.equal(P.validateTicket({ ...pic(), data: "" }, ["Mika"]).ok, false);
   assert.equal(P.summarize("add", "ticket", null, { who: "", stopTitle: "Dinner" }), "added a ticket to Dinner");
   assert.equal(P.summarize("remove", "ticket", { who: "" }, { who: "", stopTitle: "Dinner", gone: true }), "removed a ticket from Dinner");
 });
@@ -421,22 +421,22 @@ test("Sheets.js: appendObjs_ writes one block, columnValues_ and cellsAt_ read i
 
 test("under a personal key the picture is the key's person's, whatever actor the phone sends", async () => {
   const call = trip();
-  const key = call.fake.personKey("Ajen");
-  const r = await call.fake({ key, actor: "Mo", action: "addTicket", args: { ticket: pic() } });
+  const key = call.fake.personKey("Aron");
+  const r = await call.fake({ key, actor: "Mika", action: "addTicket", args: { ticket: pic() } });
   assert.equal(r.ok, true, r.message);
-  assert.equal(r.data.ticket.by, "Ajen");
-  const rm = await call.fake({ key, actor: "Trenton", action: "removeTicket", args: { id: r.data.ticket.id } });
+  assert.equal(r.data.ticket.by, "Aron");
+  const rm = await call.fake({ key, actor: "Tess", action: "removeTicket", args: { id: r.data.ticket.id } });
   assert.equal(rm.ok, true);
   const h = (await call.fake({ key, action: "history", args: {} })).data.entries;
-  assert.deepEqual(h.slice(0, 2).map((e) => e.who), ["Ajen", "Ajen"]);
-  const u = await call.fake({ key, actor: "Mo", action: "undo", args: { logId: h[0].id } });
+  assert.deepEqual(h.slice(0, 2).map((e) => e.who), ["Aron", "Aron"]);
+  const u = await call.fake({ key, actor: "Mika", action: "undo", args: { logId: h[0].id } });
   assert.equal(u.ok, true);
-  assert.equal(call.fake.tables.Log[call.fake.tables.Log.length - 1].who, "Ajen");
+  assert.equal(call.fake.tables.Log[call.fake.tables.Log.length - 1].who, "Aron");
 });
 
 test("the check key may not add, remove, undo or read a picture; its load has no booking ref or name", async () => {
   const call = trip();
-  await call("updateStop", { id: SKY, patch: { tkRef: "REF-0009", tkName: "MO", tkPeople: "3", tkSeat: "Car 7" } });
+  await call("updateStop", { id: SKY, patch: { tkRef: "REF-0009", tkName: "MIKA", tkPeople: "3", tkSeat: "Car 7" } });
   const t = (await add(call)).data.ticket;
   const check = (action, args) => call.fake({ key: call.fake.CHECK_KEY, action, args });
   for (const [action, args] of [["addTicket", { ticket: pic() }], ["removeTicket", { id: t.id }], ["ticket", { id: t.id }], ["undo", { logId: 1 }]]) {
@@ -449,15 +449,15 @@ test("the check key may not add, remove, undo or read a picture; its load has no
   const sky = (await check("load", {})).data.stops.find((s) => s.id === SKY);
   assert.deepEqual([sky.tkRef, sky.tkName, sky.tkPeople, sky.tkSeat], ["", "", "3", "Car 7"]);
   // A person's load has them.
-  const mine = (await call.fake({ key: call.fake.personKey("Mo"), action: "load", args: {} })).data.stops.find((s) => s.id === SKY);
-  assert.deepEqual([mine.tkRef, mine.tkName], ["REF-0009", "MO"]);
+  const mine = (await call.fake({ key: call.fake.personKey("Mika"), action: "load", args: {} })).data.stops.find((s) => s.id === SKY);
+  assert.deepEqual([mine.tkRef, mine.tkName], ["REF-0009", "MIKA"]);
 });
 
 test("under the shared key the ticket actions work as before (until it is retired)", async () => {
   const call = trip();
-  const r = await call("addTicket", { ticket: pic() }, "Trenton");
+  const r = await call("addTicket", { ticket: pic() }, "Tess");
   assert.equal(r.ok, true);
-  assert.equal(r.data.ticket.by, "Trenton");
+  assert.equal(r.data.ticket.by, "Tess");
   assert.equal((await call("ticket", { id: r.data.ticket.id })).ok, true);
 });
 
@@ -487,7 +487,7 @@ test("minor 6: pictures on a removed stop are left out of load and do not count 
   await call("deleteStop", { id: LUNCH });
   assert.deepEqual((await call("load")).data.tickets, []);
   // The trip's 120: 112 more by hand on a live stop, then one more through the app still fits.
-  for (let i = 0; i < 111; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mo", at: "2026-12-01T00:00:00.000Z", gone: "" });
+  for (let i = 0; i < 111; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mika", at: "2037-12-01T00:00:00.000Z", gone: "" });
   assert.equal((await add(call)).ok, true, "the removed stop's 8 do not count");
   await call("restoreStop", { id: LUNCH });
   assert.equal((await call("load")).data.tickets.filter((t) => t.stop === LUNCH).length, 8);
@@ -546,7 +546,7 @@ test("before migrate: a stay's booking is refused with needs_migrate, never drop
 
 test("addTicket on a stay: written with stay set and stop empty; History names the stay; load lists it with stay", async () => {
   const call = trip();
-  const r = await addStay(call, { who: "Ajen" });
+  const r = await addStay(call, { who: "Aron" });
   assert.equal(r.ok, true, r.message);
   assert.equal(r.data.ticket.stay, STAY);
   assert.equal(r.data.ticket.stop, "");
@@ -556,7 +556,7 @@ test("addTicket on a stay: written with stay set and stop empty; History names t
   const load = (await call("load")).data;
   assert.equal(load.tickets[0].stay, STAY);
   const h = (await call("history")).data.entries;
-  assert.equal(h[0].summary, "added Ajen’s ticket to Asakusa hotel");
+  assert.equal(h[0].summary, "added Aron’s ticket to Asakusa hotel");
   const plain = await addStay(call, { page: 2 });
   assert.equal(plain.ok, true);
   assert.equal((await call("history")).data.entries[0].summary, "added a ticket to Asakusa hotel");
@@ -581,7 +581,7 @@ test("a stay: unknown or removed is not_found; 8 pictures at most per stay; the 
   assert.equal((await add(call)).ok, true);
   assert.equal((await addStay(call, { stay: STAY2 })).ok, true);
   // The trip's 120 counts stays too: 110 on stops by hand makes 120 in all.
-  for (let i = 0; i < 110; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mo", at: "2026-12-01T00:00:00.000Z", gone: "", stay: "" });
+  for (let i = 0; i < 110; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mika", at: "2037-12-01T00:00:00.000Z", gone: "", stay: "" });
   const full = await addStay(call, { stay: STAY2 });
   assert.equal(full.message, "The trip can hold at most 120 ticket pictures.");
   await call("deleteStay", { id: STAY2 });
@@ -593,7 +593,7 @@ test("a removed stay's pictures neither show nor count; putting it back brings t
   for (let i = 0; i < 3; i++) assert.equal((await addStay(call, { page: i + 1 })).ok, true);
   await call("deleteStay", { id: STAY });
   assert.deepEqual((await call("load")).data.tickets, []);
-  for (let i = 0; i < 117; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mo", at: "2026-12-01T00:00:00.000Z", gone: "", stay: "" });
+  for (let i = 0; i < 117; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mika", at: "2037-12-01T00:00:00.000Z", gone: "", stay: "" });
   assert.equal((await add(call)).ok, true, "the removed stay's 3 do not count");
   await call("restoreStay", { id: STAY });
   assert.equal((await call("load")).data.tickets.filter((t) => t.stay === STAY).length, 3);
@@ -601,11 +601,11 @@ test("a removed stay's pictures neither show nor count; putting it back brings t
 
 test("remove and undo a stay's picture: the History sentences, and the per-stay limit when one comes back", async () => {
   const call = trip();
-  const t = (await addStay(call, { who: "Mo" })).data.ticket;
+  const t = (await addStay(call, { who: "Mika" })).data.ticket;
   const rm = await call("removeTicket", { id: t.id });
   assert.equal(rm.ok, true);
   let h = (await call("history")).data.entries;
-  assert.equal(h[0].summary, "removed Mo’s ticket from Asakusa hotel");
+  assert.equal(h[0].summary, "removed Mika’s ticket from Asakusa hotel");
   // Fill the stay while that one is removed; undoing the remove is then refused.
   for (let i = 0; i < 8; i++) assert.equal((await addStay(call, { page: i + 1 })).ok, true);
   const refused = await call("undo", { logId: h[0].id });
@@ -618,7 +618,7 @@ test("remove and undo a stay's picture: the History sentences, and the per-stay 
   const back = await call("undo", { logId: h.find((e) => e.ref === t.id && e.summary.startsWith("removed")).id });
   assert.equal(back.ok, true, back.message);
   assert.equal(back.data.ticket.stay, STAY);
-  assert.equal(back.data.entry.summary, "undid: removed Mo’s ticket from Asakusa hotel");
+  assert.equal(back.data.entry.summary, "undid: removed Mika’s ticket from Asakusa hotel");
 });
 
 test("the check key reads no booking ref or name on a stay; the connector cannot add a picture to a stay", async () => {
@@ -626,7 +626,7 @@ test("the check key reads no booking ref or name on a stay; the connector cannot
   await call("saveStay", { stay: { id: STAY, tkRef: "TSB-4827-KQ", tkName: "M. EXAMPLE", tkPeople: "3", tkRoom: "Tatami" }, merge: true });
   const sy = (await call.fake({ key: call.fake.CHECK_KEY, action: "load", args: {} })).data.stays.find((s) => s.id === STAY);
   assert.deepEqual([sy.tkRef, sy.tkName, sy.tkPeople, sy.tkRoom], ["", "", "3", "Tatami"]);
-  const mine = (await call.fake({ key: call.fake.personKey("Mo"), action: "load", args: {} })).data.stays.find((s) => s.id === STAY);
+  const mine = (await call.fake({ key: call.fake.personKey("Mika"), action: "load", args: {} })).data.stays.find((s) => s.id === STAY);
   assert.deepEqual([mine.tkRef, mine.tkName], ["TSB-4827-KQ", "M. EXAMPLE"]);
   const viaClaude = await call.fake.claude("addTicket", { ticket: stayPic() });
   assert.equal(viaClaude.ok, false);
@@ -635,7 +635,7 @@ test("the check key reads no booking ref or name on a stay; the connector cannot
 
 test("from the list (auto-add) on a stay: the tie is kept and a second of the same line is refused", async () => {
   const call = trip();
-  const owner = (over) => call.fake({ key: call.fake.personKey("Mo"), action: "addTicket", args: { ticket: stayPic(over) } });
+  const owner = (over) => call.fake({ key: call.fake.personKey("Mika"), action: "addTicket", args: { ticket: stayPic(over) } });
   const first = await owner({ from: "T014:abc" });
   assert.equal(first.ok, true, first.message);
   assert.equal(first.data.ticket.from, "T014:abc");
@@ -647,7 +647,7 @@ test("from the list (auto-add) on a stay: the tie is kept and a second of the sa
 // ---------- a picture is a ticket or a booking (version 50, 1A) ----------
 
 test("validateTicket: role is a ticket (\"\", undefined, null) or a booking; anything else is refused; a stay's picture is never marked", () => {
-  const ok = (over) => P.validateTicket({ ...pic(), ...over }, ["Mo"]);
+  const ok = (over) => P.validateTicket({ ...pic(), ...over }, ["Mika"]);
   assert.equal(ok({}).value.role, "");
   assert.equal(ok({ role: undefined }).value.role, "");
   assert.equal(ok({ role: null }).value.role, "");
@@ -700,14 +700,14 @@ test("setTicketRole: marks a booking and back, logs an edit with its sentence, b
   const call = trip();
   const t = (await add(call, { stop: LUNCH, page: 1 })).data.ticket;
   const rev = (await call("rev")).rev;
-  const r = await call("setTicketRole", { id: t.id, role: "booking" }, "Ajen");
+  const r = await call("setTicketRole", { id: t.id, role: "booking" }, "Aron");
   assert.equal(r.ok, true, r.message);
   assert.equal(r.data.ticket.role, "booking");
   assert.equal(typeof r.data.logId, "number");
   assert.notEqual(r.rev, rev, "rev bumped");
   assert.equal(call.fake.tables.Tickets[0].role, "booking");
   let h = (await call("history")).data.entries;
-  assert.equal(h[0].who + " " + h[0].summary, "Ajen made a booking: page 1, Lunch in Harajuku");
+  assert.equal(h[0].who + " " + h[0].summary, "Aron made a booking: page 1, Lunch in Harajuku");
   assert.equal(h[0].action, "edit");
   const line = ticketLines(call).at(-1);
   assert.equal(JSON.parse(line.before).role, undefined);
@@ -814,8 +814,8 @@ test("#94: addPaper, updatePaper, removePaper: load sends the live ones; History
   assert.deepEqual((await call("load")).data.papers, [], "the tab is there, empty");
   const a = await call("addPaper", { paper: paper() });
   assert.equal(a.ok, true, a.message);
-  assert.deepEqual({ ...a.data.paper, addedAt: "" }, { id: PAPER, kind: "esim", title: "eSIM", note: "Scan it when we land", addedBy: "Mo", addedAt: "", deleted: false });
-  assert.equal(call.fake.tables.Papers[0].added_by, "Mo");
+  assert.deepEqual({ ...a.data.paper, addedAt: "" }, { id: PAPER, kind: "esim", title: "eSIM", note: "Scan it when we land", addedBy: "Mika", addedAt: "", deleted: false });
+  assert.equal(call.fake.tables.Papers[0].added_by, "Mika");
   // The same id again answers the first add.
   assert.equal((await call("addPaper", { paper: paper() })).data.logId, a.data.logId);
   assert.equal(call.fake.tables.Papers.length, 1);
@@ -861,19 +861,19 @@ test("#94: a paper's kind, name and note are checked; the note is one line", asy
 test("#94: a picture on a paper: written with paper set; never a booking; exactly one of stop, stay and paper; History names the paper", async () => {
   const call = trip();
   await call("addPaper", { paper: paper() });
-  const r = await addPaperPic(call, { who: "Ajen", role: "booking" });
+  const r = await addPaperPic(call, { who: "Aron", role: "booking" });
   assert.equal(r.ok, true, r.message);
   assert.deepEqual([r.data.ticket.paper, r.data.ticket.stop, "role" in r.data.ticket, "stay" in r.data.ticket], [PAPER, "", false, false]);
   assert.equal(call.fake.tables.Tickets[0].paper, PAPER);
   assert.equal((await call("load")).data.tickets[0].paper, PAPER);
-  assert.equal((await call("history")).data.entries[0].summary, "added Ajen’s picture to eSIM", "a paper's picture is a picture, not a ticket");
+  assert.equal((await call("history")).data.entries[0].summary, "added Aron’s picture to eSIM", "a paper's picture is a picture, not a ticket");
   // A stop's picture never carries paper.
   assert.equal("paper" in (await add(call)).data.ticket, false);
   // Two of the three, or a bad id, refused.
   assert.equal((await call("addTicket", { ticket: paperPic({ stop: SKY }) })).error, "bad_input");
   assert.equal((await call("addTicket", { ticket: paperPic({ stay: STAY }) })).error, "bad_input");
   assert.equal((await call("addTicket", { ticket: paperPic({ paper: "x y" }) })).error, "bad_input");
-  assert.equal(P.validateTicket({ ...paperPic(), role: "booking" }, ["Mo"]).value.role, "");
+  assert.equal(P.validateTicket({ ...paperPic(), role: "booking" }, ["Mika"]).value.role, "");
   // Marking it a booking is refused.
   assert.equal((await call("setTicketRole", { id: r.data.ticket.id, role: "booking" })).error, "bad_input");
   // An unknown or removed paper is not_found.
@@ -896,7 +896,7 @@ test("#94: at most 8 pictures a paper; a removed paper's pictures neither show n
   // The paper removed: its pictures go with it, and come back with it.
   await call("removePaper", { id: PAPER });
   assert.deepEqual((await call("load")).data.tickets.filter((t) => t.paper).length, 0);
-  for (let i = 0; i < 111; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mo", at: "2026-12-01T00:00:00.000Z", gone: "", stay: "", paper: "" });
+  for (let i = 0; i < 111; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mika", at: "2037-12-01T00:00:00.000Z", gone: "", stay: "", paper: "" });
   assert.equal((await add(call, { stop: LUNCH })).ok, true, "the removed paper's 8 do not count toward the trip's 120");
   // Putting it back would make 121: refused, nothing changes.
   h = (await call("history")).data.entries;
@@ -939,7 +939,7 @@ test("#94: the connector cannot add, change or remove a paper; the check key may
 
 test("#94 fix 1: a paper typed into the Sheet with a short id can still take a picture and be changed", async () => {
   const call = trip();
-  call.fake.tables.Papers.push({ id: "p1", kind: "esim", title: "eSIM", note: "", added_by: "Mo", added_at: "", deleted_at: "" });
+  call.fake.tables.Papers.push({ id: "p1", kind: "esim", title: "eSIM", note: "", added_by: "Mika", added_at: "", deleted_at: "" });
   const r = await addPaperPic(call, { paper: "p1" });
   assert.equal(r.ok, true, r.message);
   assert.equal(r.data.ticket.paper, "p1");

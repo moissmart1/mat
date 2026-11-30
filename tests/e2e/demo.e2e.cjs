@@ -8,7 +8,7 @@
 const assert = require("node:assert/strict");
 const { WITH_PLAN, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 
-const NOV15 = Date.parse("2026-11-15T12:00:00+09:00");
+const NOV15 = Date.parse("2037-11-15T12:00:00+09:00");
 const row = (id) => '.r[data-id="' + id + '"]';
 const MEIJI = "planstop1201";
 const SKY = "planstop1203";
@@ -28,7 +28,7 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
 }, hidden);
 const demoDay = (page) => page.evaluate(() => globalThis.__matTest.clock.demoDay());
 // A plan whose Dec 12 ticket is taller than the screen.
-const LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops, ...Array.from({ length: 16 }, (_, i) => ({ id: "longstop" + String(i).padStart(2, "0"), date: "2026-12-12", time: String(10 + (i % 12)).padStart(2, "0") + ":" + (i < 12 ? "10" : "40"), title: "Extra stop " + i }))] };
+const LONG = { ...WITH_PLAN, stops: [...WITH_PLAN.stops, ...Array.from({ length: 16 }, (_, i) => ({ id: "longstop" + String(i).padStart(2, "0"), date: "2037-12-12", time: String(10 + (i % 12)).padStart(2, "0") + ":" + (i < 12 ? "10" : "40"), title: "Extra stop " + i }))] };
 
 const waitYou = (page) => atRest(page, "#you", { message: "Settings opens" });
 
@@ -73,11 +73,11 @@ module.exports = [
       const labels = await page.$$eval("#setDemoDays button[data-date]", (bs) => bs.map((b) => b.textContent));
       assert.equal(labels.length, 11);
       assert.equal(labels[2], "Sat 12");
-      await page.click('#setDemoDays button[data-date="2026-12-12"]');
+      await page.click('#setDemoDays button[data-date="2037-12-12"]');
       await atRest(page, "#you", { open: false, message: "Settings closes" });
       await expectText(page, "#demo", "Pretending it’s Sat Dec 12, 07:00Stop");
       await expectText(page, "#dayCount", /^Day 3 of 11 today/);
-      await until(async () => (await inView(page)) === "2026-12-12", "Dec 12 is in view");
+      await until(async () => (await inView(page)) === "2037-12-12", "Dec 12 is in view");
       assert.ok((await klass(page, row(MEIJI))).includes("is-next"), "Meiji Shrine is next");
       await expectText(page, row(MEIJI) + " .r-s", /^Next, in 2 h\./);
       assert.equal(await visible(page, "#demo"), true);
@@ -135,7 +135,7 @@ module.exports = [
       await until(() => page.evaluate(() => document.querySelectorAll("#tape .tp-row").length > 0), "History has rows");
       const first = await page.$eval("#tape .tp-row time", (t) => t.textContent);
       assert.equal(first, "12:01", "History shows the real time");
-      assert.equal(await text(page, "#tape .tp-row .tp-s"), "Mo rang up Ramen ¥500");
+      assert.equal(await text(page, "#tape .tp-row .tp-s"), "Mika rang up Ramen ¥500");
     },
   },
   {
@@ -147,7 +147,7 @@ module.exports = [
       await page.click("#demoStop");
       await until(async () => !(await visible(page, "#demo")), "the banner goes");
       await expectText(page, "#dayCount", /^Day 1 of 11 in 25 days/);
-      await until(async () => (await inView(page)) === "2026-12-10", "the rail is back on Day 1");
+      await until(async () => (await inView(page)) === "2037-12-10", "the rail is back on Day 1");
       assert.equal(await visible(page, "#demoStop"), false);
     },
   },
@@ -157,12 +157,12 @@ module.exports = [
       const backend = await ready(page);
       await tryDay(page, "Sat 12");
       await page.click("#pager .sq:nth-child(6)");
-      await until(async () => (await inView(page)) === "2026-12-15", "Dec 15 is in view");
+      await until(async () => (await inView(page)) === "2037-12-15", "Dec 15 is in view");
       await advance(page, backend, 120000);
       await expectText(page, "#demo", /11:00/);
-      assert.equal(await inView(page), "2026-12-15", "the rail stays where it was put");
+      assert.equal(await inView(page), "2037-12-15", "the rail stays where it was put");
       await page.click("#demoStop");
-      await until(async () => (await inView(page)) === "2026-12-10", "Stop returns to Day 1");
+      await until(async () => (await inView(page)) === "2037-12-10", "Stop returns to Day 1");
     },
   },
   {
@@ -201,18 +201,18 @@ module.exports = [
       await page.click("#youBtn");
       await waitYou(page);
       await page.click("#setDemo");
-      await page.click('#setDemoDays button[data-date="2026-12-12"]');
+      await page.click('#setDemoDays button[data-date="2037-12-12"]');
       await expectText(page, "#demo", /Pretending it’s Sat Dec 12, 07:/);
       assert.equal(await page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), true);
       await expectText(page, "#dayCount", /^Day 3 of 11 today/);
-      await until(async () => (await inView(page)) === "2026-12-12", "Dec 12 is in view");
+      await until(async () => (await inView(page)) === "2037-12-12", "Dec 12 is in view");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "money", "the remembered screen is untouched");
-      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tabDay")), "2026-11-15", "and so is the day it was remembered on (the real one)");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tabDay")), "2037-11-15", "and so is the day it was remembered on (the real one)");
       await page.click('[data-tab="days"]');
       await page.click("#demoStop");
       await until(async () => !(await visible(page, "#demo")), "Stop works");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "days", "going to Days by hand remembers Days");
-      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tabDay")), "2026-11-15", "after Stop the remembered day is still the real one");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tabDay")), "2037-11-15", "after Stop the remembered day is still the real one");
     },
   },
   {
@@ -225,7 +225,7 @@ module.exports = [
       });
       const without = await snaps();
       await tryDay(page, "Sat 12");
-      await until(async () => (await inView(page)) === "2026-12-12", "Dec 12 is in view");
+      await until(async () => (await inView(page)) === "2037-12-12", "Dec 12 is in view");
       assert.deepEqual(await snaps(), without, "the rail's snap positions are the same with the banner on");
       const rest = await page.evaluate(() => ({ demo: document.getElementById("demo").getBoundingClientRect().bottom, rail: document.getElementById("rail").getBoundingClientRect().top }));
       assert.ok(rest.demo <= rest.rail, "at rest the banner covers no part of the ticket: " + JSON.stringify(rest));
@@ -270,7 +270,7 @@ module.exports = [
       await until(async () => !(await visible(page, "#demo")), "the banner goes");
       assert.equal(await demoDay(page), null);
       await expectText(page, "#dayCount", /^Day 1 of 11 in 25 days/);
-      await until(async () => (await inView(page)) === "2026-12-10", "the rail is on the real today's ticket");
+      await until(async () => (await inView(page)) === "2037-12-10", "the rail is on the real today's ticket");
     },
   },
   {
@@ -281,14 +281,14 @@ module.exports = [
       await setHidden(page, true);
       await advance(page, backend, 9 * 60000);
       await setHidden(page, false);
-      assert.equal(await demoDay(page), "2026-12-12");
+      assert.equal(await demoDay(page), "2037-12-12");
       assert.equal(await visible(page, "#demo"), true);
     },
   },
   {
     name: "R34 b: back on another real trip-zone day, the demo has ended",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: Date.parse("2026-11-15T23:55:00+09:00") });
+      const backend = await ready(page, { nowMs: Date.parse("2037-11-15T23:55:00+09:00") });
       await tryDay(page, "Sat 12");
       await setHidden(page, true);
       await advance(page, backend, 8 * 60000); // 00:03 on Nov 16
@@ -332,14 +332,14 @@ module.exports = [
       await setHidden(page, true);
       await advance(page, backend, 10 * 60000);
       await setHidden(page, false);
-      assert.equal(await demoDay(page), "2026-12-12");
+      assert.equal(await demoDay(page), "2037-12-12");
       assert.equal(await visible(page, "#demo"), true);
     },
   },
   {
     name: "R34 b: a visible phone on Days ends the demo when the real day rolls over, and its timers stop",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: Date.parse("2026-11-15T23:55:00+09:00") });
+      const backend = await ready(page, { nowMs: Date.parse("2037-11-15T23:55:00+09:00") });
       // Every interval set from here on, with how often its callback has run.
       await page.evaluate(() => {
         const orig = window.setInterval.bind(window);
@@ -355,7 +355,7 @@ module.exports = [
       await until(async () => !(await visible(page, "#demo")), "the banner goes");
       assert.equal(await demoDay(page), null);
       await expectText(page, "#dayCount", /^Day 1 of 11 in 24 days/);
-      await until(async () => (await inView(page)) === "2026-12-10", "the rail is on the real today's ticket");
+      await until(async () => (await inView(page)) === "2037-12-10", "the rail is on the real today's ticket");
       const ivs = () => page.evaluate(() => window.__iv.map((r) => ({ ...r })));
       assert.equal((await ivs()).pop().d, 15000, "the normal tick");
       const guards = (list) => list.filter((r) => r.d === 30000);
@@ -374,7 +374,7 @@ module.exports = [
   {
     name: "R34 b: with Money showing on a visible page, the demo ends at the date change too",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: Date.parse("2026-11-15T23:55:00+09:00") });
+      const backend = await ready(page, { nowMs: Date.parse("2037-11-15T23:55:00+09:00") });
       await tryDay(page, "Sat 12");
       await page.click('[data-tab="money"]');
       await advance(page, backend, 600000);

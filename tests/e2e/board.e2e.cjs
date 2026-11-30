@@ -1,6 +1,6 @@
 // The strip at the top of Days (#98 C, #99 A; it took the departure board's
 // place): two clocks under the board's old glass (here amber, home green) and
-// tonight's hotel on a paper key that opens the compass (Mo's pick C: the
+// tonight's hotel on a paper key that opens the compass (the owner's pick C: the
 // needle, "1.2 km · Hotel" over 方位 Compass); before the trip "Japan is 14 h
 // ahead"; after
 // the last day 全日程 終了 and what is left to settle, a tap opening Money.
@@ -12,13 +12,13 @@ const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, visible } = 
 const { geoStub } = require("./geostub.cjs");
 
 // 08:20 on Sat Dec 12 in Japan: 18:20 on Fri Dec 11 in Toronto.
-const AM = Date.parse("2026-12-12T08:20:00+09:00");
+const AM = Date.parse("2037-12-12T08:20:00+09:00");
 // 20:00 on Thu Dec 17 in Japan (06:00 in Toronto): no stay that night.
-const NOSTAY = Date.parse("2026-12-17T20:00:00+09:00");
+const NOSTAY = Date.parse("2037-12-17T20:00:00+09:00");
 // 19:00 on Sat Nov 21 in Toronto: before the trip.
-const BEFORE = Date.parse("2026-11-21T19:00:00-05:00");
+const BEFORE = Date.parse("2037-11-21T19:00:00-05:00");
 // 10:00 on Mon Dec 21 in Japan: the day after the last day.
-const AFTER = Date.parse("2026-12-21T10:00:00+09:00");
+const AFTER = Date.parse("2037-12-21T10:00:00+09:00");
 const AMBER = "rgb(255, 176, 74)";
 const GREEN = "rgb(111, 224, 138)";
 // The hotel's spot, and one about 1.2 km west of it.
@@ -32,7 +32,7 @@ const seedWith = (more = {}) => {
 };
 
 // Opens Days at `nowMs`; Location off unless `where` is given.
-async function ready(page, { nowMs = AM, seed = seedWith(), where = "off", storage = {}, tab = "days", me = "Mo" } = {}) {
+async function ready(page, { nowMs = AM, seed = seedWith(), where = "off", storage = {}, tab = "days", me = "Mika" } = {}) {
   const backend = makeBackend(seed, { now: nowMs });
   await open(page, { backend, nowMs, tab, me, storage: { "mat.where": where, ...storage } });
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
@@ -211,7 +211,7 @@ module.exports = [
   {
     name: "#99 after the last day with money open: 全日程 終了, what is left for me; the strip is a button that opens Money",
     async run({ page }) {
-      await ready(page, { nowMs: AFTER, tab: "days", me: "Ajen" });
+      await ready(page, { nowMs: AFTER, tab: "days", me: "Aron" });
       // It opened on Money (what is left to settle); Days still says it.
       await page.click('#nav button[data-tab="days"]');
       await until(() => up(page), "the strip shows");
@@ -219,7 +219,7 @@ module.exports = [
         const b = document.querySelector("#vDays .brd.is-over");
         return { tag: b.tagName, small: b.querySelector(".led-big small").textContent, big: b.querySelector(".led-big b").textContent, l1: b.querySelector(".led-1").textContent, l2: b.querySelector(".led-2").textContent, aria: b.getAttribute("aria-label"), clocks: document.querySelectorAll("#vDays .clk-c").length };
       });
-      assert.deepEqual(s, { tag: "BUTTON", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mo $221.73 · open Money", aria: "The trip is over. You owe Mo $221.73. Open Money", clocks: 0 });
+      assert.deepEqual(s, { tag: "BUTTON", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mika $221.73 · open Money", aria: "The trip is over. You owe Mika $221.73. Open Money", clocks: 0 });
       await page.click("#brdOver");
       await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active") && !document.getElementById("vDays").classList.contains("is-active")), "Money shows");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "days", "Money for what is left is not kept as the choice");
@@ -241,7 +241,7 @@ module.exports = [
   {
     name: "#99 the last day itself: the clocks, not the end",
     async run({ page }) {
-      await ready(page, { nowMs: Date.parse("2026-12-20T12:00:00+09:00") });
+      await ready(page, { nowMs: Date.parse("2037-12-20T12:00:00+09:00") });
       await expectStrip(page, { clocks: [["東京 Tokyo · Sun", "12:00"], ["Toronto · Sat", "22:00"]], say: [null, null], key: null });
       assert.equal(await page.$("#vDays .brd.is-over"), null);
     },

@@ -13,8 +13,8 @@ const DEFS = [day(5), day(6), day(7), ISS];
 const at = (d, h, m = 0) => Date.parse("2030-01-" + String(d).padStart(2, "0") + "T" + String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":00+09:00");
 const BEFORE = at(2, 12);
 const S = (extra = {}) => ({
-  status: "ready", me: "Ajen", personal: true, trip: { tz: "Asia/Tokyo", start: "2030-01-05", end: "2030-01-07" },
-  people: [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }], days: [], eves: [], stops: [],
+  status: "ready", me: "Aron", personal: true, trip: { tz: "Asia/Tokyo", start: "2030-01-05", end: "2030-01-07" },
+  people: [{ name: "Mika" }, { name: "Aron" }, { name: "Tess" }], days: [], eves: [], stops: [],
   stampDefs: DEFS, stamps: [], ...extra,
 });
 const press = (who, def, extra = {}) => ({ def, who, at: "2030-01-02T03:00:00.000Z", seed: 7, ...extra });
@@ -23,30 +23,30 @@ const id = (r) => (r ? r.kind + ":" + r.def.id : null);
 test("a friend before the trip: stamp zero until pressed", () => {
   assert.equal(id(dueStamp(S(), BEFORE)), "zero:iss");
   assert.equal(dueStamp(S(), BEFORE).no, 0);
-  assert.equal(dueStamp(S({ stamps: [press("Ajen", "iss")] }), BEFORE), null);
-  assert.equal(id(dueStamp(S({ stamps: [press("Trenton", "iss")] }), BEFORE)), "zero:iss", "another person's press is not mine");
+  assert.equal(dueStamp(S({ stamps: [press("Aron", "iss")] }), BEFORE), null);
+  assert.equal(id(dueStamp(S({ stamps: [press("Tess", "iss")] }), BEFORE)), "zero:iss", "another person's press is not mine");
 });
 
 test("the owner is never asked for stamp zero", () => {
-  assert.equal(dueStamp(S({ me: "Mo" }), BEFORE, { owner: true }), null);
+  assert.equal(dueStamp(S({ me: "Mika" }), BEFORE, { owner: true }), null);
 });
 
 test("a trip day: stamp zero still first for a friend, the day's stamp for the owner", () => {
   const t = at(6, 9);
   assert.equal(id(dueStamp(S(), t)), "zero:iss");
-  assert.equal(id(dueStamp(S({ me: "Mo" }), t, { owner: true })), "day:d6");
-  assert.equal(dueStamp(S({ me: "Mo" }), t, { owner: true }).no, 2);
+  assert.equal(id(dueStamp(S({ me: "Mika" }), t, { owner: true })), "day:d6");
+  assert.equal(dueStamp(S({ me: "Mika" }), t, { owner: true }).no, 2);
 });
 
 test("stamp zero pressed, the day's not: the day's; both pressed: nothing", () => {
   const t = at(6, 9);
-  assert.equal(id(dueStamp(S({ stamps: [press("Ajen", "iss")] }), t)), "day:d6");
-  assert.equal(dueStamp(S({ stamps: [press("Ajen", "iss"), press("Ajen", "d6")] }), t), null);
+  assert.equal(id(dueStamp(S({ stamps: [press("Aron", "iss")] }), t)), "day:d6");
+  assert.equal(dueStamp(S({ stamps: [press("Aron", "iss"), press("Aron", "d6")] }), t), null);
 });
 
 test("a day with no definition brings nothing up (stamp zero still does, if due)", () => {
   const defs = [day(5), day(7), ISS];
-  assert.equal(dueStamp(S({ stampDefs: defs, stamps: [press("Ajen", "iss")] }), at(6, 9)), null);
+  assert.equal(dueStamp(S({ stampDefs: defs, stamps: [press("Aron", "iss")] }), at(6, 9)), null);
   assert.equal(id(dueStamp(S({ stampDefs: defs }), at(6, 9))), "zero:iss");
 });
 
@@ -58,20 +58,20 @@ test("no issue row: the day only; no definitions: nothing", () => {
 });
 
 test("a press still queued counts as held; a lifted one does not", () => {
-  assert.equal(dueStamp(S({ stamps: [press("Ajen", "iss", { pending: true })] }), BEFORE), null);
-  assert.equal(id(dueStamp(S({ stamps: [press("Ajen", "iss", { gone: true })] }), BEFORE)), "zero:iss");
+  assert.equal(dueStamp(S({ stamps: [press("Aron", "iss", { pending: true })] }), BEFORE), null);
+  assert.equal(id(dueStamp(S({ stamps: [press("Aron", "iss", { gone: true })] }), BEFORE)), "zero:iss");
 });
 
 test("01:30 Japan time the next night: yesterday's is still open, today's comes up", () => {
   const t = at(6, 1, 30);
-  const got = dueStamp(S({ stamps: [press("Ajen", "iss")] }), t);
+  const got = dueStamp(S({ stamps: [press("Aron", "iss")] }), t);
   assert.equal(id(got), "day:d6");
-  assert.equal(id(dueStamp(S({ stamps: [press("Ajen", "iss"), press("Ajen", "d6")] }), t)), null, "yesterday's is not offered");
+  assert.equal(id(dueStamp(S({ stamps: [press("Aron", "iss"), press("Aron", "d6")] }), t)), null, "yesterday's is not offered");
 });
 
 test("after the book closes: nothing", () => {
   assert.equal(dueStamp(S(), at(8, 4)), null);
-  assert.equal(dueStamp(S({ me: "Mo" }), at(8, 4), { owner: true }), null);
+  assert.equal(dueStamp(S({ me: "Mika" }), at(8, 4), { owner: true }), null);
 });
 
 test("nobody chosen, not loaded: nothing", () => {
@@ -84,15 +84,15 @@ test("nobody chosen, not loaded: nothing", () => {
 test("the day follows tripNow: a day with its own zone", () => {
   // Jan 6 is in Toronto's zone (Days.tz): it begins at Toronto's midnight (14:00 on Jan 5 in Japan).
   const days = [{ date: "2030-01-05", tz: "" }, { date: "2030-01-06", tz: "America/Toronto" }, { date: "2030-01-07", tz: "America/Toronto" }];
-  const st = S({ days, stamps: [press("Ajen", "iss")] });
+  const st = S({ days, stamps: [press("Aron", "iss")] });
   const t = Date.parse("2030-01-06T12:00:00-05:00"); // Toronto noon of Jan 6 = Japan 02:00 of Jan 7
   assert.equal(id(dueStamp(st, t)), "day:d6", "the Days clock says Jan 6, though it is Jan 7 in Japan");
 });
 
 test("no: the number on the page head, from 1 among the day stamps", () => {
   assert.equal(dueStamp(S(), at(5, 9), {}).no, 0);
-  assert.equal(dueStamp(S({ stamps: [press("Ajen", "iss")] }), at(5, 9)).no, 1);
-  assert.equal(dueStamp(S({ stamps: [press("Ajen", "iss")] }), at(7, 9)).no, 3);
+  assert.equal(dueStamp(S({ stamps: [press("Aron", "iss")] }), at(5, 9)).no, 1);
+  assert.equal(dueStamp(S({ stamps: [press("Aron", "iss")] }), at(7, 9)).no, 3);
 });
 
 test("countWord: words up to twelve, then digits", () => {
@@ -115,8 +115,8 @@ test("groupDay: Toronto's day until the trip's first day has begun there, the tr
 });
 
 test("the departure stamp: the issue stamp of a person who pressed it carries their name and the day, escaped", () => {
-  const svg = bookStampSVG(7, ISS, DEFS, { name: "Ajen", day: "2030-01-02" });
-  assert.match(svg, /AJEN ・ 01\.02 ・ ALL ABOARD/);
+  const svg = bookStampSVG(7, ISS, DEFS, { name: "Aron", day: "2030-01-02" });
+  assert.match(svg, /ARON ・ 01\.02 ・ ALL ABOARD/);
   assert.match(svg, /JAPAN 2030 ★ MAT/);
   assert.match(svg, /出発/);
   assert.match(svg, /01\.05 → 01\.07/);
@@ -126,10 +126,10 @@ test("the departure stamp: the issue stamp of a person who pressed it carries th
   assert.match(odd, /&lt;IMG/);
   // Without a person it is the plain issue stamp; a day stamp ignores `by`.
   assert.doesNotMatch(bookStampSVG(7, ISS, DEFS), /ALL ABOARD/);
-  assert.doesNotMatch(bookStampSVG(7, day(5), DEFS, { name: "Ajen", day: "2030-01-02" }), /ALL ABOARD/);
+  assert.doesNotMatch(bookStampSVG(7, day(5), DEFS, { name: "Aron", day: "2030-01-02" }), /ALL ABOARD/);
   // Worn by the seed: the same on every phone, different for another seed.
-  assert.equal(svg, bookStampSVG(7, ISS, DEFS, { name: "Ajen", day: "2030-01-02" }));
-  assert.notEqual(svg, bookStampSVG(8, ISS, DEFS, { name: "Ajen", day: "2030-01-02" }));
+  assert.equal(svg, bookStampSVG(7, ISS, DEFS, { name: "Aron", day: "2030-01-02" }));
+  assert.notEqual(svg, bookStampSVG(8, ISS, DEFS, { name: "Aron", day: "2030-01-02" }));
   // No day stamps in the book: no year, no span; no name or no valid day: those parts left out.
   const bare = bookStampSVG(7, ISS, [ISS], { name: "", day: "nope" });
   assert.match(bare, /JAPAN ★ MAT/);

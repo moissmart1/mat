@@ -3,24 +3,24 @@ import assert from "node:assert/strict";
 import { phoneReady, sheetFor, track, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote, youRow } from "../js/ready.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan.
-const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
+const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
 const STOPS = [
-  { id: "past0001", date: "2026-12-10", time: "09:00", title: "Old temple" },
-  { id: "sky00001", date: "2026-12-12", time: "14:00", title: "Shibuya Sky" },
-  { id: "meiji001", date: "2026-12-12", time: "09:00", title: "Meiji Shrine" },
-  { id: "gone0001", date: "2026-12-13", time: "10:00", title: "Removed", deleted: true },
-  { id: "late0001", date: "2026-12-14", time: "08:00", title: "Snow bus" },
+  { id: "past0001", date: "2037-12-10", time: "09:00", title: "Old temple" },
+  { id: "sky00001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky" },
+  { id: "meiji001", date: "2037-12-12", time: "09:00", title: "Meiji Shrine" },
+  { id: "gone0001", date: "2037-12-13", time: "10:00", title: "Removed", deleted: true },
+  { id: "late0001", date: "2037-12-14", time: "08:00", title: "Snow bus" },
 ];
 const STAYS = [
-  { id: "inn00001", name: "Asakusa hotel", firstNight: "2026-12-10", lastNight: "2026-12-12" },
-  { id: "lodge001", name: "Niseko lodge", firstNight: "2026-12-13", lastNight: "2026-12-15" },
+  { id: "inn00001", name: "Asakusa hotel", firstNight: "2037-12-10", lastNight: "2037-12-12" },
+  { id: "lodge001", name: "Niseko lodge", firstNight: "2037-12-13", lastNight: "2037-12-15" },
 ];
 const T = (id, where, extra = {}) => ({ id, ...where, who: "", page: 1, mime: "image/png", ...extra });
 const TICKETS = [
   T("p1", { stop: "past0001" }),
-  T("s1", { stop: "sky00001" }, { who: "Mo" }),
-  T("s2", { stop: "sky00001" }, { who: "Ajen" }),
-  T("s3", { stop: "sky00001" }, { who: "Trenton" }),
+  T("s1", { stop: "sky00001" }, { who: "Mika" }),
+  T("s2", { stop: "sky00001" }, { who: "Aron" }),
+  T("s3", { stop: "sky00001" }, { who: "Tess" }),
   T("m1", { stop: "meiji001" }),
   T("g1", { stop: "gone0001" }),
   T("l1", { stop: "late0001" }),
@@ -35,7 +35,7 @@ const state = (more = {}) => ({
   ticketsReady: true,
   loadedAt: 1,
   online: true,
-  trip: { start: "2026-12-10", tz: "Asia/Tokyo" },
+  trip: { start: "2037-12-10", tz: "Asia/Tokyo" },
   days: DAYS,
   stops: STOPS,
   stays: STAYS,
@@ -46,18 +46,18 @@ const ALL = new Set(TICKETS.map((t) => t.id));
 const env = (more = {}) => ({ have: (id) => ALL.has(id), lasting: true, mode: "all", shell: true, kept: true, standalone: false, fetching: false, progress: null, failed: false, ...more });
 const lacking = (...ids) => (id) => ALL.has(id) && !ids.includes(id);
 const at = (iso) => Date.parse(iso);
-const WEEKS = at("2026-11-22T10:00:00+09:00");
-const TWO = at("2026-12-08T10:00:00+09:00");
-const ONE = at("2026-12-09T10:00:00+09:00");
-const THREE = at("2026-12-07T10:00:00+09:00");
-const DAY12 = at("2026-12-12T13:00:00+09:00");
+const WEEKS = at("2037-11-22T10:00:00+09:00");
+const TWO = at("2037-12-08T10:00:00+09:00");
+const ONE = at("2037-12-09T10:00:00+09:00");
+const THREE = at("2037-12-07T10:00:00+09:00");
+const DAY12 = at("2037-12-12T13:00:00+09:00");
 
 test("null: not ready, before migrate, no trip start, or the trip over", () => {
   assert.equal(phoneReady(state({ status: "loading" }), WEEKS, env()), null);
   assert.equal(phoneReady(state({ ticketsReady: false }), WEEKS, env()), null);
   assert.equal(phoneReady(state({ trip: { tz: "Asia/Tokyo" } }), WEEKS, env()), null);
-  assert.equal(phoneReady(state(), at("2026-12-21T09:00:00+09:00"), env()), null, "the day after the last day");
-  assert.notEqual(phoneReady(state(), at("2026-12-20T23:00:00+09:00"), env()), null, "the last day itself");
+  assert.equal(phoneReady(state(), at("2037-12-21T09:00:00+09:00"), env()), null, "the day after the last day");
+  assert.notEqual(phoneReady(state(), at("2037-12-20T23:00:00+09:00"), env()), null, "the last day itself");
 });
 
 test("rule 3: what is counted (weeks before: every stop and stay ahead, everyone's)", () => {
@@ -72,7 +72,7 @@ test("rule 3 on the trip: a past stop is not counted, the stay you are in is, an
   const m = phoneReady(state(), DAY12, env({ have: lacking("p1", "i2", "s3", "g1", "w1") }));
   // Counted on Dec 12: the inn (you are in it), Sky (3), Meiji, the bus, the lodge: 8. The past temple is not.
   assert.equal(m.total, 8);
-  assert.equal(m.n, 2, "the inn's second page and Trenton's code (another person's counts)");
+  assert.equal(m.n, 2, "the inn's second page and Tess's code (another person's counts)");
   assert.deepEqual(m.items, ["Thu Dec 10 · Asakusa hotel, booking", "Sat Dec 12 · Shibuya Sky"]);
   assert.equal(phoneReady(state(), DAY12, env({ have: lacking("p1", "g1", "w1", "f1") })).kind, "ready", "a past, deleted, pending or failed picture missing is no matter");
 });
@@ -241,7 +241,7 @@ test("the sheet: verdict, rows, notes and key for each kind", () => {
   assert.equal(miss.notes[1], "Ticket pictures are set to “Only when I open one”. Change it in You, Ticket pictures.");
   assert.equal(miss.key, "Fetch now");
   // Up to five lines, then "and N more".
-  const many = Array.from({ length: 8 }, (_, i) => ({ id: "x" + i, date: "2026-12-1" + (i + 1 > 9 ? 9 : i + 1), time: "10:00", title: "Made-up stop " + i }));
+  const many = Array.from({ length: 8 }, (_, i) => ({ id: "x" + i, date: "2037-12-1" + (i + 1 > 9 ? 9 : i + 1), time: "10:00", title: "Made-up stop " + i }));
   const lots = sh(WEEKS, { stops: many, tickets: many.map((x) => T("t" + x.id, { stop: x.id })) }, { have: () => false });
   assert.deepEqual(lots.rows[1].lines, ["Fri Dec 11 · Made-up stop 0", "Sat Dec 12 · Made-up stop 1", "Sun Dec 13 · Made-up stop 2", "Mon Dec 14 · Made-up stop 3", "Tue Dec 15 · Made-up stop 4", "and 3 more"]);
 
@@ -319,18 +319,18 @@ test("issue #126: the newer plan could not be saved: never ready for that copy, 
 
 test("the sheet's last note tells a friend what the organiser can see; the owner's phone says it the other way; the shared link says nothing", () => {
   const m = phoneReady(state(), WEEKS, env());
-  const friend = sheetFor(m, { owner: "Mo", mine: "Ajen" });
-  assert.equal(friend.notes.at(-1), "Mo can see that you have opened MAT and whether this phone is ready for no signal. Nothing else.");
+  const friend = sheetFor(m, { owner: "Mika", mine: "Aron" });
+  assert.equal(friend.notes.at(-1), "Mika can see that you have opened MAT and whether this phone is ready for no signal. Nothing else.");
   assert.equal(friend.notes.length, 2);
-  const owner = sheetFor(m, { owner: "Mo", mine: "mo " });
+  const owner = sheetFor(m, { owner: "Mika", mine: "mika " });
   assert.equal(owner.notes.at(-1), "The others’ phones tell you that they have opened MAT and whether they are ready for no signal. Nothing else.");
-  assert.deepEqual(sheetFor(m, { owner: "Mo", mine: "" }).notes, sheetFor(m).notes, "the shared link: no note");
+  assert.deepEqual(sheetFor(m, { owner: "Mika", mine: "" }).notes, sheetFor(m).notes, "the shared link: no note");
   assert.equal(sheetFor(m).notes.length, 1);
-  assert.equal(seenNote({ owner: "", mine: "Ajen" }), "", "no organiser known: nothing");
+  assert.equal(seenNote({ owner: "", mine: "Aron" }), "", "no organiser known: nothing");
   // The note comes last, after a kind's own note.
-  const miss = sheetFor(phoneReady(state(), WEEKS, env({ have: lacking("s1"), failed: true })), { owner: "Mo", mine: "Ajen" });
+  const miss = sheetFor(phoneReady(state(), WEEKS, env({ have: lacking("s1"), failed: true })), { owner: "Mika", mine: "Aron" });
   assert.equal(miss.notes[1], "Some pictures would not fetch. This phone may be full, or the signal dropped. Try again on Wi‑Fi.");
-  assert.match(miss.notes[2], /^Mo can see/);
+  assert.match(miss.notes[2], /^Mika can see/);
 });
 
 test("readyAnswer: ready is true, not ready is false, still deciding is null", () => {

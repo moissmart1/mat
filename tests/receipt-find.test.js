@@ -12,17 +12,17 @@ test("findQuery trims and copes with nothing", () => {
 
 test("findLines looks only at the description", () => {
   const lines = [
-    { id: "a", title: "Ramen lunch", note: "sushi", paidBy: "Mo", amount: 900 },
-    { id: "b", title: "Museum entry", note: "", paidBy: "Ajen", amount: 100 },
+    { id: "a", title: "Ramen lunch", note: "sushi", paidBy: "Mika", amount: 900 },
+    { id: "b", title: "Museum entry", note: "", paidBy: "Aron", amount: 100 },
     { id: "c", note: "ramen" },
-    { id: "d", title: "RAMEN bar", paidBy: "Trenton" },
+    { id: "d", title: "RAMEN bar", paidBy: "Tess" },
   ];
   assert.equal(findLines(lines, ""), lines);
   assert.deepEqual(findLines(lines, "ramen").map((e) => e.id), ["a", "d"]);
   assert.deepEqual(findLines(lines, "RAMEN").map((e) => e.id), ["a", "d"]);
   assert.deepEqual(findLines(lines, "seum").map((e) => e.id), ["b"]);
   assert.deepEqual(findLines(lines, "sushi"), []);
-  assert.deepEqual(findLines(lines, "ajen"), []);
+  assert.deepEqual(findLines(lines, "aron"), []);
   assert.deepEqual(findLines(lines, "900"), []);
   assert.deepEqual(findLines(lines, "zzz"), []);
 });

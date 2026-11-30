@@ -23,7 +23,7 @@ function book({ over = {}, defs = DEFS, now = IN_D1 } = {}) {
   const at = { now };
   const fake = createFakeBackend(over, { clock: () => at.now });
   for (const d of defs) fake.tables.StampDefs.push({ ...d });
-  const call = (action, args = {}, actor = "Mo", extra = {}) => fake({ key: KEY, actor, action, args, ...extra });
+  const call = (action, args = {}, actor = "Mika", extra = {}) => fake({ key: KEY, actor, action, args, ...extra });
   call.fake = fake;
   call.at = at;
   return call;
@@ -36,27 +36,27 @@ test("a press inside the window writes one row and one History line", async () =
   const call = book();
   const r = await call("pressStamp", { def: "d1", at: IN_D1 });
   assert.equal(r.ok, true);
-  assert.deepEqual([r.data.stamp.def, r.data.stamp.who, r.data.stamp.at], ["d1", "Mo", IN_D1]);
+  assert.deepEqual([r.data.stamp.def, r.data.stamp.who, r.data.stamp.at], ["d1", "Mika", IN_D1]);
   assert.ok(Number.isInteger(r.data.stamp.seed) && r.data.stamp.seed >= 1 && r.data.stamp.seed <= 4294967295);
   assert.equal(rows(call).length, 1);
-  assert.equal(rows(call)[0].id, "d1|Mo");
+  assert.equal(rows(call)[0].id, "d1|Mika");
   const h = (await call("history")).data.entries;
-  assert.deepEqual(h.map((e) => e.who + " " + e.summary), ["Mo stamped Jan 5"]);
+  assert.deepEqual(h.map((e) => e.who + " " + e.summary), ["Mika stamped Jan 5"]);
   assert.equal(h[0].canUndo, true);
 });
 
 test("the issue stamp's line reads: stamped the book", async () => {
   const call = book();
-  assert.equal((await call("pressStamp", { def: "iss", at: IN_D1 }, "Ajen")).ok, true);
+  assert.equal((await call("pressStamp", { def: "iss", at: IN_D1 }, "Aron")).ok, true);
   assert.equal(lines(call)[0].summary, "stamped the book");
 });
 
 test("a seed the phone sends is kept, so the ink does not change when the answer comes; an odd one is replaced", async () => {
   const call = book();
   assert.equal((await call("pressStamp", { def: "d1", at: IN_D1, seed: 123456 })).data.stamp.seed, 123456);
-  const other = (await call("pressStamp", { def: "d1", at: IN_D1, seed: 0 }, "Ajen")).data.stamp.seed;
+  const other = (await call("pressStamp", { def: "d1", at: IN_D1, seed: 0 }, "Aron")).data.stamp.seed;
   assert.ok(other >= 1 && other <= 4294967295);
-  const frac = (await call("pressStamp", { def: "d1", at: IN_D1, seed: 1.5 }, "Trenton")).data.stamp.seed;
+  const frac = (await call("pressStamp", { def: "d1", at: IN_D1, seed: 1.5 }, "Tess")).data.stamp.seed;
   assert.ok(Number.isInteger(frac));
 });
 
@@ -78,9 +78,9 @@ test("the same press twice is one row and one History line, and the second answe
 
 test("two people stamping the same day are two rows", async () => {
   const call = book();
-  await call("pressStamp", { def: "d1", at: IN_D1 }, "Mo");
-  await call("pressStamp", { def: "d1", at: IN_D1 }, "Ajen");
-  assert.deepEqual(rows(call).map((r) => r.id).sort(), ["d1|Ajen", "d1|Mo"]);
+  await call("pressStamp", { def: "d1", at: IN_D1 }, "Mika");
+  await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron");
+  assert.deepEqual(rows(call).map((r) => r.id).sort(), ["d1|Aron", "d1|Mika"]);
 });
 
 test("pressed offline, arriving 30 hours later (window closed): accepted, stored with the time it was pressed", async () => {
@@ -201,52 +201,52 @@ test("Claude can lift a stamp through undo (lifting is not pressing)", async () 
 
 test("History: another person's press is not blocked by mine; each can undo only their own", async () => {
   const call = book();
-  const a = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Mo")).data;
-  const b = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Ajen")).data;
+  const a = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Mika")).data;
+  const b = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron")).data;
   const h = (await call("history")).data.entries;
   assert.deepEqual(h.map((e) => e.canUndo), [true, true]);
-  assert.equal((await call("undo", { logId: a.logId }, "Mo")).ok, true);
-  assert.equal((await call("undo", { logId: b.logId }, "Ajen")).ok, true);
+  assert.equal((await call("undo", { logId: a.logId }, "Mika")).ok, true);
+  assert.equal((await call("undo", { logId: b.logId }, "Aron")).ok, true);
 });
 
-test("nobody acts on someone else's stamp: Mo cannot lift Ajen's press, nor put back Ajen's lift; Ajen can do both", async () => {
+test("nobody acts on someone else's stamp: Mika cannot lift Aron's press, nor put back Aron's lift; Aron can do both", async () => {
   const call = book();
-  const press = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Ajen")).data;
-  const refused = await call("undo", { logId: press.logId }, "Mo");
+  const press = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron")).data;
+  const refused = await call("undo", { logId: press.logId }, "Mika");
   assert.deepEqual([refused.ok, refused.error, refused.message], [false, "bad_input", "You can only change your own stamp."]);
   assert.equal(rows(call)[0].gone, "", "still pressed");
   assert.equal(lines(call).length, 1, "no new line");
-  const lift = await call("undo", { logId: press.logId }, "Ajen");
+  const lift = await call("undo", { logId: press.logId }, "Aron");
   assert.equal(lift.ok, true);
-  const putBack = await call("undo", { logId: lift.data.logId }, "Mo");
+  const putBack = await call("undo", { logId: lift.data.logId }, "Mika");
   assert.deepEqual([putBack.ok, putBack.error], [false, "bad_input"]);
   assert.equal(rows(call)[0].gone, "yes");
-  assert.equal((await call("undo", { logId: lift.data.logId }, "Ajen")).ok, true);
+  assert.equal((await call("undo", { logId: lift.data.logId }, "Aron")).ok, true);
   assert.equal(rows(call)[0].gone, "");
 });
 
-test("the Claude connector obeys the same rule: it acts as the owner (Mo), so it cannot undo Ajen's stamp, whatever `as` says", async () => {
+test("the Claude connector obeys the same rule: it acts as the owner (Mika), so it cannot undo Aron's stamp, whatever `as` says", async () => {
   const call = book();
-  const press = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Ajen")).data;
+  const press = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron")).data;
   const r = await call.fake.claude("undo", { logId: press.logId });
   assert.deepEqual([r.ok, r.message], [false, "You can only change your own stamp."]);
-  const viaTool = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "undo", arguments: { log_id: press.logId } } }, { t: "claude-token", as: "Mo" });
+  const viaTool = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "undo", arguments: { log_id: press.logId } } }, { t: "claude-token", as: "Mika" });
   assert.match(JSON.stringify(viaTool), /own stamp/);
   assert.equal(rows(call)[0].gone, "");
   // Security (2026-11-18): every connector write is the owner's.
-  const asAjen = call.fake.mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "undo", arguments: { log_id: press.logId } } }, { t: "claude-token", as: "Ajen" });
-  assert.match(JSON.stringify(asAjen), /own stamp/);
+  const asAron = call.fake.mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "undo", arguments: { log_id: press.logId } } }, { t: "claude-token", as: "Aron" });
+  assert.match(JSON.stringify(asAron), /own stamp/);
   assert.equal(rows(call)[0].gone, "");
 });
 
 test("load lists the definitions in full and everyone's stamps without the lifted ones", async () => {
   const call = book();
-  await call("pressStamp", { def: "d1", at: IN_D1 }, "Mo");
-  const ajen = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Ajen")).data;
-  await call("undo", { logId: ajen.logId }, "Ajen");
+  await call("pressStamp", { def: "d1", at: IN_D1 }, "Mika");
+  const aron = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron")).data;
+  await call("undo", { logId: aron.logId }, "Aron");
   const d = (await call("load")).data;
   assert.deepEqual(d.stampDefs, DEFS);
-  assert.deepEqual(d.stamps.map((s) => [s.def, s.who]), [["d1", "Mo"]]);
+  assert.deepEqual(d.stamps.map((s) => [s.def, s.who]), [["d1", "Mika"]]);
   assert.deepEqual(Object.keys(d.stamps[0]).sort(), ["at", "def", "seed", "who"]);
 });
 
@@ -362,7 +362,7 @@ const DEF_HEAD = ["id", "date", "name_ja", "name_en", "place", "motif", "ink", "
 const STAMP_HEAD = ["id", "def", "who", "at", "seed", "gone"];
 
 test("a load reads each stamp tab once; with the tabs missing it asks once and stops", () => {
-  const present = sheetsVm({ StampDefs: [DEF_HEAD, ["d1", "2030-01-05", "", "T", "", "lantern", "shu", "round"]], Stamps: [STAMP_HEAD, ["d1|Mo", "d1", "Mo", "2030-01-05T01:00:00.000Z", 7, ""]] }, "Asia/Tokyo");
+  const present = sheetsVm({ StampDefs: [DEF_HEAD, ["d1", "2030-01-05", "", "T", "", "lantern", "shu", "round"]], Stamps: [STAMP_HEAD, ["d1|Mika", "d1", "Mika", "2030-01-05T01:00:00.000Z", 7, ""]] }, "Asia/Tokyo");
   const got = present.ctx.stampBook_();
   assert.equal(got.defs.length, 1);
   assert.equal(got.stamps.length, 1);

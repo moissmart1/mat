@@ -18,7 +18,7 @@ const SIZES = [
 // A browser tab held sideways: Safari's bars leave 320 px.
 const TAB = { width: 667, height: 320 };
 const PORTRAIT = { width: 390, height: 844 };
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const DINNER = "planstop1204";
 
 // "ok", or why the element is not on screen and tappable. With `scroll`, it
@@ -151,7 +151,7 @@ for (const size of [...SIZES, TAB]) {
           await until(async () => {
             sky = await page.evaluate(() => {
               const v = document.getElementById("vDays");
-              const r = v.querySelector('#rail .pg[data-date="2026-12-12"] .r[data-id="planstop1203"]').getBoundingClientRect();
+              const r = v.querySelector('#rail .pg[data-date="2037-12-12"] .r[data-id="planstop1203"]').getBoundingClientRect();
               return { top: r.top, bottom: r.bottom, viewBottom: v.getBoundingClientRect().bottom, scrollTop: v.scrollTop };
             });
             return sky.top >= 0 && sky.bottom <= sky.viewBottom && (sky.scrollTop === 0 || sky.viewBottom - sky.bottom <= 40);
@@ -208,7 +208,7 @@ for (const size of [...SIZES, TAB]) {
         // is-open is set at the start of the slide. Measure the controls
         // when the register has reached its final position.
         await until(() => page.locator("#reg").evaluate(el => getComputedStyle(el).transform === "none"), "the register slide finishes");
-        for (const sel of ["#regDone", "#xWhat", '#pad .key[data-k="7"]', '#pad .key[data-k="0"]', "#kGo", '#xPayer .seal[data-p="Trenton"]', '#xSplit .seal[data-p="Trenton"]', "#xUneven"]) {
+        for (const sel of ["#regDone", "#xWhat", '#pad .key[data-k="7"]', '#pad .key[data-k="0"]', "#kGo", '#xPayer .seal[data-p="Tess"]', '#xSplit .seal[data-p="Tess"]', "#xUneven"]) {
           await expectReach(page, sel);
         }
       },
@@ -222,7 +222,7 @@ for (const size of [...SIZES, TAB]) {
         await waitOpen(page, "reg");
         await page.fill("#xWhat", "Sideways tea");
         await keys(page, "8 0");
-        await page.click('#xPayer .seal[data-p="Ajen"]');
+        await page.click('#xPayer .seal[data-p="Aron"]');
         await until(() => page.evaluate(() => !document.getElementById("kGo").disabled), "Ring it up is on");
         await page.click("#kGo");
         await until(
@@ -235,7 +235,7 @@ for (const size of [...SIZES, TAB]) {
         const saved = backend.fake.primitives.readTable_("Expenses").map(P.expenseFromRow).filter((e) => e.title === "Sideways tea");
         assert.equal(saved.length, 1);
         assert.equal(saved[0].amount, 80);
-        assert.equal(saved[0].paidBy, "Ajen");
+        assert.equal(saved[0].paidBy, "Aron");
         await expectReach(page, '#nav [data-tab="days"]');
       },
     },
@@ -268,7 +268,7 @@ for (const size of [...SIZES, TAB]) {
         await expectReach(page, "#lnDone");
         await page.click("#lnDone");
         await waitClosed(page, "line");
-        await page.click('#slip button.spot[data-key="Trenton>Mo"]');
+        await page.click('#slip button.spot[data-key="Tess>Mika"]');
         await until(() => page.evaluate(() => !!document.querySelector("#slip .spot.is-armed")), "armed");
         await expectReach(page, "#stampAmt", true);
         await expectReach(page, "#slip .spot.is-armed", true);

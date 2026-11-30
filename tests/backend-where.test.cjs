@@ -17,7 +17,7 @@ const WITH_PLAN = { ...SEED, ...PLAN };
 
 function client(seed = WITH_PLAN, opts) {
   const fake = createFakeBackend(JSON.parse(JSON.stringify(seed)), opts);
-  const call = (action, args = {}, extra = {}) => fake({ key: KEY, actor: "Mo", action, args, ...extra });
+  const call = (action, args = {}, extra = {}) => fake({ key: KEY, actor: "Mika", action, args, ...extra });
   call.fake = fake;
   return call;
 }
@@ -94,7 +94,7 @@ test("locate needs the trip key, geocodes what has no coordinates, and says what
   assert.equal(stopById(d, "planstop1204").lat, "35.68");
   const asakusa = d.stays.find((s) => s.id === "planstay0001");
   assert.deepEqual([asakusa.lat, asakusa.lng], ["35.7119", "139.7967"], "a stay by its Japanese address");
-  assert.equal(d.days.find((x) => x.date === "2026-12-12").lat, "35.6812", "a day by its city");
+  assert.equal(d.days.find((x) => x.date === "2037-12-12").lat, "35.6812", "a day by its city");
   // Nothing found for the rest: "" and counted as missing; asked again next call.
   assert.ok(r.data.missing > 0, JSON.stringify(r.data));
   assert.equal(r.data.found, 3 + 1 + 2, JSON.stringify(r.data)); // stops 1201, 1203, 1204; one stay; the two Tokyo days
@@ -138,7 +138,7 @@ test("locate: a place that is a Maps link with a position is read without a look
 
 test("locate: at most 40 lookups a call, then more: true; a failing geocoder leaves \"\" and does not stop the call", async () => {
   const seed = JSON.parse(JSON.stringify(WITH_PLAN));
-  for (let i = 0; i < 50; i++) seed.stops.push({ id: "bulkstop" + String(i).padStart(4, "0"), date: "2026-12-14", time: "", title: "Spot " + i });
+  for (let i = 0; i < 50; i++) seed.stops.push({ id: "bulkstop" + String(i).padStart(4, "0"), date: "2037-12-14", time: "", title: "Spot " + i });
   const call = client(seed);
   let n = 0;
   call.fake.geocoder.answer = (q) => {
@@ -184,7 +184,7 @@ test("the app sets a stop's coordinates (from a pasted link); a place change wit
     assert.equal(e.error, "bad_input", JSON.stringify(bad));
   }
   // A new stop can carry them too.
-  const add = await call("addStop", { stop: { id: "newstop00001", date: "2026-12-12", title: "Tea", lat: "35.0", lng: "135.7" } });
+  const add = await call("addStop", { stop: { id: "newstop00001", date: "2037-12-12", title: "Tea", lat: "35.0", lng: "135.7" } });
   assert.deepEqual([add.data.stop.lat, add.data.stop.lng], ["35", "135.7"]);
 });
 
@@ -230,7 +230,7 @@ test("I1: undoing an older edit leaves coordinates found since; undoing an edit 
 
 test("I1: the same for a day's edit made before locate", async () => {
   const call = client();
-  const e = await call("setDay", { date: "2026-12-12", patch: { title: "Busy" } });
+  const e = await call("setDay", { date: "2037-12-12", patch: { title: "Busy" } });
   geocoder(call, { Tokyo: { lat: 35.68, lng: 139.77 } });
   await call.fake({ key: KEY, action: "locate", args: {} });
   const u = await call("undo", { logId: e.data.logId });
@@ -240,8 +240,8 @@ test("I1: the same for a day's edit made before locate", async () => {
 
 function withSpots(n, good = true) {
   const seed = JSON.parse(JSON.stringify(WITH_PLAN));
-  for (let i = 0; i < n; i++) seed.stops.push({ id: "nowhere" + String(i).padStart(5, "0"), date: "2026-12-14", time: "", title: "Nowhere " + i, place: "Nowhere place " + i });
-  if (good) seed.stops.push({ id: "goodstop0001", date: "2026-12-14", time: "", title: "Good", place: "Good place" });
+  for (let i = 0; i < n; i++) seed.stops.push({ id: "nowhere" + String(i).padStart(5, "0"), date: "2037-12-14", time: "", title: "Nowhere " + i, place: "Nowhere place " + i });
+  if (good) seed.stops.push({ id: "goodstop0001", date: "2037-12-14", time: "", title: "Good", place: "Good place" });
   return seed;
 }
 
@@ -276,7 +276,7 @@ test("I2: more is true only while untried rows remain; the next call takes those
   assert.equal(stopById((await call("load")).data, "goodstop0001").lat, "35.1", "untried rows go before rows tried already");
   assert.equal(r2.data.more, false);
   // A row that is gone is pruned from the tried list.
-  call.fake.tables.Stops.find((x) => x.id === "nowhere00000").deleted_at = "2026-12-01T00:00:00Z";
+  call.fake.tables.Stops.find((x) => x.id === "nowhere00000").deleted_at = "2037-12-01T00:00:00Z";
   await call.fake({ key: KEY, action: "locate", args: {} });
   assert.equal("stop:nowhere00000" in JSON.parse(call.fake.props.LOCATE_TRIED), false);
 });
@@ -344,13 +344,13 @@ test("(d) a stay's name-only change keeps its coordinates; an address change cle
 
 test("(c) a day whose city changes loses its coordinates; another change keeps them", async () => {
   const call = client();
-  const at = () => { const r = call.fake.tables.Days.find((x) => x.date === "2026-12-12"); r.lat = "35.68"; r.lng = "139.77"; };
+  const at = () => { const r = call.fake.tables.Days.find((x) => x.date === "2037-12-12"); r.lat = "35.68"; r.lng = "139.77"; };
   at();
-  let r = await call("setDay", { date: "2026-12-12", patch: { title: "Busy" } });
+  let r = await call("setDay", { date: "2037-12-12", patch: { title: "Busy" } });
   assert.equal(r.data.day.lat, "35.68");
-  r = await call("setDay", { date: "2026-12-12", patch: { city: "Tokyo" } });
+  r = await call("setDay", { date: "2037-12-12", patch: { city: "Tokyo" } });
   assert.equal(r.data.day.lat, "35.68", "the same city is no change");
-  r = await call("setDay", { date: "2026-12-12", patch: { city: "Yokohama" } });
+  r = await call("setDay", { date: "2037-12-12", patch: { city: "Yokohama" } });
   assert.deepEqual([r.data.day.lat, r.data.day.lng], ["", ""]);
   const u = await call("undo", { logId: r.data.logId });
   assert.equal(u.data.day.lat, "35.68");
@@ -358,7 +358,7 @@ test("(c) a day whose city changes loses its coordinates; another change keeps t
 
 test("(d) an expense edit never runs the coordinates check nor answers with a stop's message", async () => {
   const call = client();
-  const add = await call("addExpense", { expense: { id: "exp0000001", day: "2026-12-10", title: "Ramen", amount: 4200, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"] } });
+  const add = await call("addExpense", { expense: { id: "exp0000001", day: "2037-12-10", title: "Ramen", amount: 4200, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron", "Tess"] } });
   assert.equal(add.ok, true, JSON.stringify(add));
   for (const via of ["app", "claude"]) {
     const e = await call("updateExpense", { id: "exp0000001", patch: { lat: "1", lng: "2" } }, { via });
@@ -421,9 +421,9 @@ test("undo: the same for a stay's address and a stay's place; a stay's name is n
 test("undo: the same for a day's city", async () => {
   const call = client();
   geocoder(call, { Yokohama: { lat: 35.44, lng: 139.64 }, Tokyo: { lat: 35.68, lng: 139.77 } });
-  const e = await call("setDay", { date: "2026-12-12", patch: { city: "Yokohama" } });
+  const e = await call("setDay", { date: "2037-12-12", patch: { city: "Yokohama" } });
   await call.fake({ key: KEY, action: "locate", args: {} });
-  const day = async () => (await call("load")).data.days.find((x) => x.date === "2026-12-12");
+  const day = async () => (await call("load")).data.days.find((x) => x.date === "2037-12-12");
   assert.equal((await day()).lat, "35.44");
   const u = await call("undo", { logId: e.data.logId });
   assert.equal(u.data.day.city, "Tokyo");

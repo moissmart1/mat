@@ -14,7 +14,7 @@ const shot = async (page, name) => {
   fs.mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: SHOTS + "/" + name + ".png" });
 };
-const D12 = '#rail .pg[data-date="2026-12-12"]';
+const D12 = '#rail .pg[data-date="2037-12-12"]';
 const isOpen = (page, id) => page.evaluate((i) => !!document.getElementById(i) && document.getElementById(i).classList.contains("is-open"), id);
 
 async function ready(page, opts = {}) {

@@ -12,8 +12,8 @@ const PLANNER_ID = "fakePlannerSheet_0123456789abcdefXYZ";
 const JUST_PULLED = new Date(NOON12).toISOString();
 const PLANNER = [
   PHEAD,
-  prow({ payment_id: "X7", date_paid: "2026-12-11", payer: "Mo", description: "Rail pass", category: "transport", amount: 24750, currency: "JPY", amount_cad: 221.52, cad_is_exact: "yes", split_between: "Mo, Ajen, Trenton", split_type: "equal", include_in_split: "yes" }),
-  prow({ payment_id: "Q3", date_paid: "2026-12-12", payer: "Ajen", description: "Noodle bar", category: "food", amount: 3600, currency: "JPY", split_between: "Mo, Ajen", split_type: "equal", include_in_split: "yes" }),
+  prow({ payment_id: "X7", date_paid: "2037-12-11", payer: "Mika", description: "Rail pass", category: "transport", amount: 24750, currency: "JPY", amount_cad: 221.52, cad_is_exact: "yes", split_between: "Mika, Aron, Tess", split_type: "equal", include_in_split: "yes" }),
+  prow({ payment_id: "Q3", date_paid: "2037-12-12", payer: "Aron", description: "Noodle bar", category: "food", amount: 3600, currency: "JPY", split_between: "Mika, Aron", split_type: "equal", include_in_split: "yes" }),
 ];
 
 const clipboard = (page) => page.evaluate(() => navigator.clipboard.readText());
@@ -107,7 +107,7 @@ module.exports = [
   {
     name: "Claude link: Getting… while the token comes, then Copied ✓, then Copy; a second tap meanwhile asks nothing; no signal says Not copied",
     async run({ page }) {
-      const backend = await ready(page, { own: "Mo" });
+      const backend = await ready(page, { own: "Mika" });
       assert.equal(await page.getAttribute("#setClaudeV", "aria-live"), "polite");
       const h = hold(backend, "claudeLink");
       await page.click("#setClaude");
@@ -115,7 +115,7 @@ module.exports = [
       await page.evaluate(() => document.getElementById("setClaude").click());
       h.release();
       await expectText(page, "#setClaudeV", "Copied ✓");
-      assert.match(await clipboard(page), /\?t=claude-token&as=Mo$/);
+      assert.match(await clipboard(page), /\?t=claude-token&as=Mika$/);
       assert.equal(h.asked(), 1, "one token for two taps");
       h.restore();
       await advance(page, backend, 2000);
@@ -138,7 +138,7 @@ module.exports = [
       assert.equal(await page.getAttribute("#setReportV", "aria-live"), "polite");
       await page.click("#setReport");
       await expectText(page, "#setReportV", "Copied ✓");
-      assert.match(await clipboard(page), /^MAT: a problem to look at\nWho: Mo\n/);
+      assert.match(await clipboard(page), /^MAT: a problem to look at\nWho: Mika\n/);
       await advance(page, backend, 2000);
       await expectText(page, "#setReportV", "Copy");
 
@@ -181,7 +181,7 @@ module.exports = [
   {
     name: "Planner payments: Added 2, then Fetch; Nothing new; a failed pull says Not fetched; a second tap while busy does nothing",
     async run({ page }) {
-      const backend = await ready(page, { own: "Mo", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
+      const backend = await ready(page, { own: "Mika", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       assert.equal(await page.getAttribute("#setPlannerV", "aria-live"), "polite");
       const h = hold(backend, "syncPayments");
       await page.click("#setPlanner");
@@ -213,7 +213,7 @@ module.exports = [
   {
     name: "a row that throws never stays busy",
     async run({ page }) {
-      const backend = await ready(page, { own: "Mo", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
+      const backend = await ready(page, { own: "Mika", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       await page.evaluate(() => {
         globalThis.__matTest.store.syncPayments = () => Promise.reject(new Error("test"));
         globalThis.__matTest.store.refresh = () => Promise.reject(new Error("test"));

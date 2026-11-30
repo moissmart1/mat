@@ -6,18 +6,18 @@ import assert from "node:assert/strict";
 import { yenAsk, YEN_ASK_CENTS } from "../js/views/register.js";
 
 const STATE = {
-  trip: { name: "Japan 2026", start: "2026-12-09", end: "2026-12-20", tz: "Asia/Tokyo" },
+  trip: { name: "Japan 2037", start: "2037-12-09", end: "2037-12-20", tz: "Asia/Tokyo" },
   days: [
-    { date: "2026-12-09", tz: "America/New_York" },
-    { date: "2026-12-10", tz: "" },
-    { date: "2026-12-12", tz: "" },
+    { date: "2037-12-09", tz: "America/New_York" },
+    { date: "2037-12-10", tz: "" },
+    { date: "2037-12-12", tz: "" },
   ],
 };
 
 // A new entry of $12,000 on Sat Dec 12, the currency key untouched.
 const draft = (over = {}) => ({
-  amt: "12000", cur: "CAD", curTouched: false, day: "2026-12-12", editId: null, orig: null,
-  split: ["Mo", "Ajen", "Trenton"], mode: null, parts: {}, exact: {}, ...over,
+  amt: "12000", cur: "CAD", curTouched: false, day: "2037-12-12", editId: null, orig: null,
+  split: ["Mika", "Aron", "Tess"], mode: null, parts: {}, exact: {}, ...over,
 });
 
 test("the figure is $500, in cents (issue #90)", () => {
@@ -57,16 +57,16 @@ test("5: the same digits must be a legal yen amount (at most 10,000,000)", () =>
 
 test("6: before the trip, Dec 9 on Eastern, and a day past the end never ask", () => {
   assert.equal(yenAsk(draft({ day: "pre" }), STATE), false);
-  assert.equal(yenAsk(draft({ day: "2026-12-09" }), STATE), false, "Dec 9 is on Eastern time");
-  assert.equal(yenAsk(draft({ day: "2026-12-08" }), STATE), false, "the eve is before the trip");
-  assert.equal(yenAsk(draft({ day: "2026-12-21" }), STATE), false);
-  assert.equal(yenAsk(draft({ day: "2026-12-10" }), STATE), true, "Dec 10 has a row in the trip's zone");
-  assert.equal(yenAsk(draft({ day: "2026-12-20" }), STATE), true, "the last day, with no row, is the trip's zone");
+  assert.equal(yenAsk(draft({ day: "2037-12-09" }), STATE), false, "Dec 9 is on Eastern time");
+  assert.equal(yenAsk(draft({ day: "2037-12-08" }), STATE), false, "the eve is before the trip");
+  assert.equal(yenAsk(draft({ day: "2037-12-21" }), STATE), false);
+  assert.equal(yenAsk(draft({ day: "2037-12-10" }), STATE), true, "Dec 10 has a row in the trip's zone");
+  assert.equal(yenAsk(draft({ day: "2037-12-20" }), STATE), true, "the last day, with no row, is the trip's zone");
 });
 
 test("6: no trip, or no dates, never asks", () => {
   assert.equal(yenAsk(draft(), { trip: null, days: [] }), false);
-  assert.equal(yenAsk(draft(), { trip: { start: "2026-12-09" }, days: [] }), false);
+  assert.equal(yenAsk(draft(), { trip: { start: "2037-12-09" }, days: [] }), false);
   assert.equal(yenAsk(draft(), {}), false);
 });
 
@@ -84,15 +84,15 @@ test("7: an edit of a yen line never asks", () => {
 });
 
 test("exact split in whole figures asks; any cents in it does not", () => {
-  const exact = { Mo: "6000", Ajen: "4000", Trenton: "2000" };
+  const exact = { Mika: "6000", Aron: "4000", Tess: "2000" };
   assert.equal(yenAsk(draft({ mode: "exact", exact }), STATE), true);
-  assert.equal(yenAsk(draft({ mode: "exact", exact: { ...exact, Mo: "5999.50", Trenton: "2000.50" } }), STATE), false);
+  assert.equal(yenAsk(draft({ mode: "exact", exact: { ...exact, Mika: "5999.50", Tess: "2000.50" } }), STATE), false);
   // A figure of someone out of the split does not count.
-  assert.equal(yenAsk(draft({ mode: "exact", split: ["Mo", "Ajen"], exact: { Mo: "8000", Ajen: "4000", Trenton: "1.5" } }), STATE), true);
+  assert.equal(yenAsk(draft({ mode: "exact", split: ["Mika", "Aron"], exact: { Mika: "8000", Aron: "4000", Tess: "1.5" } }), STATE), true);
   // Cents kept in exact figures while the mode is parts do not count either.
-  assert.equal(yenAsk(draft({ mode: "parts", exact: { Mo: "1.5" } }), STATE), true);
+  assert.equal(yenAsk(draft({ mode: "parts", exact: { Mika: "1.5" } }), STATE), true);
 });
 
 test("a parts split asks; parts are not money", () => {
-  assert.equal(yenAsk(draft({ mode: "parts", parts: { Mo: 2, Ajen: 1, Trenton: 1 } }), STATE), true);
+  assert.equal(yenAsk(draft({ mode: "parts", parts: { Mika: 2, Aron: 1, Tess: 1 } }), STATE), true);
 });

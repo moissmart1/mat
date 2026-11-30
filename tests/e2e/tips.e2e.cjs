@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const { SEED, WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, visible } = require("./helpers.cjs");
 
-const DAY12 = Date.parse("2026-12-12T13:20:00+09:00");
+const DAY12 = Date.parse("2037-12-12T13:20:00+09:00");
 const SQUARES = "Tap a square to jump to that day.";
 const NOSIGNAL = "No signal is fine. Everything is on this phone, and what you add is sent when it’s back.";
 const FIND_STOP = "Type part of a name or place to find a stop on any day.";
@@ -59,8 +59,8 @@ module.exports = [
     async run({ page }) {
       const backend = await days(page, { me: null, how: null, key: null, hash: "#k=test-key" });
       await until(() => visible(page, "#first"), "#first shows");
-      await page.click('#first [data-me="Ajen"]');
-      await until(() => page.evaluate(() => localStorage.getItem("mat.me") === "Ajen"), "mat.me stored");
+      await page.click('#first [data-me="Aron"]');
+      await until(() => page.evaluate(() => localStorage.getItem("mat.me") === "Aron"), "mat.me stored");
       assert.equal(await visible(page, "#how"), false, "the how-this-works sheet never opens by itself");
       assert.equal(await page.locator("#how").count(), 0);
       await tag(page, backend, SQUARES);
@@ -210,7 +210,7 @@ module.exports = [
       assert.deepEqual(await tipsOf(page), [], "too few lines: no tag");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.tips")) === null || (await kept(page)).findItem === undefined, true, "not counted");
       await page.evaluate(() => {
-        for (const t of ["Onigiri", "Tea", "Taxi"]) globalThis.__matTest.store.addExpense({ day: "pre", title: t, amount: 450, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+        for (const t of ["Onigiri", "Tea", "Taxi"]) globalThis.__matTest.store.addExpense({ day: "pre", title: t, amount: 450, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "" });
       });
       await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length >= 6), "six lines");
       await page.evaluate(() => document.getElementById("rcFind").scrollIntoView({ block: "center" }));

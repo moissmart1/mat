@@ -4,7 +4,7 @@
 //
 // dueStamp(state, nowMs, { owner }) -> null | { kind, def, defs, no }
 //   kind "zero": the book's issue stamp (the roll call): open, not held by this
-//     person, and this person is not the owner (Mo calls the roll). From now
+//     person, and this person is not the owner (who calls the roll). From now
 //     until the book closes, trip days included.
 //   kind "day": the stamp dated today (the Days clock's day, as the Days
 //     summary reckons it): open and not held. Everyone, the owner too.

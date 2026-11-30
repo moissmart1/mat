@@ -17,7 +17,7 @@ test("a 4 or 5 character entry is checked when it has a digit or is all upper ca
 });
 
 test("a common 4 or 5 letter word is not checked", () => {
-  for (const w of ["rail", "Tokyo", "hotel", "Mo", "tea", "Ajen"]) assert.equal(worthChecking(w), false, w);
+  for (const w of ["rail", "Tokyo", "hotel", "Mika", "tea", "Aron"]) assert.equal(worthChecking(w), false, w);
 });
 
 test("privateWords reads the list with that rule, and a short code is found in a file", () => {

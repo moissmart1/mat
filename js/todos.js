@@ -97,7 +97,7 @@ export function doneTodos(todos) {
   return list.map((t, i) => ({ t, i })).sort((a, b) => (at(b.t) === at(a.t) ? a.i - b.i : at(b.t) > at(a.t) ? 1 : -1)).map((x) => x.t);
 }
 
-// "済 Mo · Dec 3" (the day in the phone's own zone), or "Booked in the planner",
+// "済 Mika · Dec 3" (the day in the phone's own zone), or "Booked in the planner",
 // or for a tick whose Status the planner computes, that it works it out.
 export function tickedLine(t) {
   const who = str(t && t.tickedBy);
@@ -212,7 +212,7 @@ export function mineCount(todos, me, people) {
 const andList = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
 
 // Who an item waits on (waitsOn's answer), in words for `me`'s phone: "all of
-// us", "you", "Ajen", "you and Ajen" (you first), or "" for nobody.
+// us", "you", "Aron", "you and Aron" (you first), or "" for nobody.
 export function waitWords(w, me) {
   if (!w) return "";
   if (w.all) return "all of us";
@@ -222,8 +222,8 @@ export function waitWords(w, me) {
 }
 
 // The line a slip gains when someone other than the one it waits on is doing
-// it: "Waiting on you · Trenton’s doing it", "Waiting on Ajen · you’re doing
-// it", "Waiting on all of us · Mo’s doing it". "" when nobody is doing it,
+// it: "Waiting on you · Tess’s doing it", "Waiting on Aron · you’re doing
+// it", "Waiting on all of us · Mika’s doing it". "" when nobody is doing it,
 // nobody is waited on, or the one doing it is the only one waited on.
 export function waitLine(t, me, people) {
   const by = str(t && t.claimedBy);

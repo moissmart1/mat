@@ -31,7 +31,7 @@ async function ready(page, opts = {}) {
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
   return backend;
 }
-async function openCard(page, date = "2026-12-12") {
+async function openCard(page, date = "2037-12-12") {
   await page.dispatchEvent(tk(date) + " .tk-stay", "click");
   await atRest(page, "#stay", { message: "the hotel card opens" });
 }
@@ -112,8 +112,8 @@ module.exports = [
       assert.deepEqual(await boxes(page), [["電話番号 Phone", PHONE, "Copy"]]);
       await page.click("#stayDone");
       await atRest(page, "#stay", { open: false, message: "the card closes" });
-      await page.evaluate(() => document.querySelector('#rail .pg[data-date="2026-12-13"]').scrollIntoView());
-      await openCard(page, "2026-12-13");
+      await page.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-13"]').scrollIntoView());
+      await openCard(page, "2037-12-13");
       assert.equal(await page.evaluate(() => !!document.querySelector("#stay .sy-ff")), false, "Niseko lodge has neither");
     },
   },

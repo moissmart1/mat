@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The stamp that comes up when MAT is opened (version 51): stamp zero, the
-// book's first stamp and the answer to Mo's roll call, until it is pressed;
+// book's first stamp and the answer to the owner's roll call, until it is pressed;
 // and on the trip, each day's stamp the same way. Which one is due is
 // js/stamppop.js (dueStamp); this draws it and presses it.
 //
@@ -11,7 +11,7 @@
 //   signal (the roll call's small line). isBusy(): true while anything else is
 //   up (a sheet, the register, the stamp book, the demo, the first-open screens):
 //   nothing comes up then, and it is tried again at the next open, not later in
-//   this one. owner(): this is Mo's own link (he calls the roll; he is not asked
+//   this one. owner(): this is the owner's own link (he calls the roll; he is not asked
 //   for stamp zero).
 // - tryOpen() is called by js/app.js at an open: the page's start, or a return
 //   to the app after 30 minutes or more away. Never a tab change.
@@ -289,7 +289,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
 
   // The store changed: a pop-up still waiting closes itself when its stamp stops being due
   // (pressed on another phone, its window closed); one showing a press follows it (the
-  // Today row, "Mo sees it later" once the press is known to be waiting) and closes if the
+  // Today row, "Mika sees it later" once the press is known to be waiting) and closes if the
   // press was taken away (the backend refused it: its notice says why).
   function update() {
     if (!opened || !cur || pressing) return;

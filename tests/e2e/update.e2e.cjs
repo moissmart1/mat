@@ -1,4 +1,4 @@
-// A new release loads on its own (Mo, 2026-11-17: Home Screen apps "can't
+// A new release loads on its own (the owner, 2026-11-17: Home Screen apps "can't
 // refresh"): when the offline worker says a new version has taken over, the
 // page reloads itself as soon as nothing is open; and History shows at once
 // from what the phone already holds.

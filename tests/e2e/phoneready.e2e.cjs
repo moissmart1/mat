@@ -27,18 +27,18 @@ const PLANNER_ID = "fakePlannerSheet_0123456789abcdefXYZ";
 const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
 const brow = (o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
-const ITEMS = [{ "#": 1, Item: "Made-up pocket wifi", "Book by": "2026-12-01", Status: "Not booked" }];
+const ITEMS = [{ "#": 1, Item: "Made-up pocket wifi", "Book by": "2037-12-01", Status: "Not booked" }];
 const withPlanner = (items = ITEMS) => ({ ...WITH_PLAN, plannerId: PLANNER_ID, plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, ...items.map(brow)], "Change Log": [CHEAD] } });
 
 // 10:00 on Sun Nov 22 in Japan: 18 days before the trip (Thu Dec 10).
-const WEEKS = Date.parse("2026-11-22T10:00:00+09:00");
+const WEEKS = Date.parse("2037-11-22T10:00:00+09:00");
 // 10:00 on Tue Dec 8 in Japan: two days before.
-const TWO = Date.parse("2026-12-08T10:00:00+09:00");
+const TWO = Date.parse("2037-12-08T10:00:00+09:00");
 // 10:00 on Wed Dec 9: one day before. Mon Dec 7: three days before.
-const ONE = Date.parse("2026-12-09T10:00:00+09:00");
-const THREE = Date.parse("2026-12-07T10:00:00+09:00");
+const ONE = Date.parse("2037-12-09T10:00:00+09:00");
+const THREE = Date.parse("2037-12-07T10:00:00+09:00");
 // 13:20 on Sat Dec 12: on the trip, the next stop Shibuya Sky at 14:00.
-const DAY12 = Date.parse("2026-12-12T13:20:00+09:00");
+const DAY12 = Date.parse("2037-12-12T13:20:00+09:00");
 const MIN = 60000;
 const GREEN = "rgb(111, 224, 138)";
 const AMBER = "rgb(255, 176, 74)";
@@ -63,7 +63,7 @@ async function shot(page, name) {
 
 let n = 0;
 const tid = () => "tkt" + String(++n).padStart(9, "0");
-const as = (backend, action, args, actor = "Ajen") => backend.fake({ key: KEY, actor, action, args });
+const as = (backend, action, args, actor = "Aron") => backend.fake({ key: KEY, actor, action, args });
 async function addPic(backend, where, who = "", page = 1, seed = 1) {
   const ticket = { id: tid(), ...where, who, seat: "", page, mime: "image/png", w: 120, h: 120, data: png(120, 120, seed) };
   const r = await as(backend, "addTicket", { ticket });
@@ -75,8 +75,8 @@ async function addPic(backend, where, who = "", page = 1, seed = 1) {
 // lunch's two pages, the Asakusa hotel's two booking pages and the lodge's one.
 async function twelve(backend, { later = false } = {}) {
   const ids = [];
-  if (later) return [await addPic(backend, { stay: INN }, "", 2, 28), await addPic(backend, { stop: SKY }, "Trenton", 1, 13), await addPic(backend, { stay: LODGE }, "", 1, 29)];
-  for (const [i, who] of ["Mo", "Ajen", "Trenton"].entries()) ids.push(await addPic(backend, { stop: SKY }, who, 1, 11 + i));
+  if (later) return [await addPic(backend, { stay: INN }, "", 2, 28), await addPic(backend, { stop: SKY }, "Tess", 1, 13), await addPic(backend, { stay: LODGE }, "", 1, 29)];
+  for (const [i, who] of ["Mika", "Aron", "Tess"].entries()) ids.push(await addPic(backend, { stop: SKY }, who, 1, 11 + i));
   ids.push(await addPic(backend, { stop: MEIJI }, "", 1, 21));
   ids.push(await addPic(backend, { stop: SENSO }, "", 1, 22));
   ids.push(await addPic(backend, { stop: SHIBUYA }, "", 1, 23));
@@ -90,7 +90,7 @@ async function twelve(backend, { later = false } = {}) {
 }
 // Nine of the twelve (the three twelve({ later: true }) adds are left out).
 async function nine(backend) {
-  for (const [i, who] of ["Mo", "Ajen"].entries()) await addPic(backend, { stop: SKY }, who, 1, 11 + i);
+  for (const [i, who] of ["Mika", "Aron"].entries()) await addPic(backend, { stop: SKY }, who, 1, 11 + i);
   await addPic(backend, { stop: MEIJI }, "", 1, 21);
   await addPic(backend, { stop: SENSO }, "", 1, 22);
   await addPic(backend, { stop: SHIBUYA }, "", 1, 23);
@@ -105,7 +105,7 @@ async function backendAt(nowMs, { planner = true } = {}) {
   const backend = makeBackend(planner ? withPlanner() : WITH_PLAN, { now: nowMs });
   if (planner) {
     backend.now = nowMs - 5 * MIN;
-    assert.equal((await as(backend, "syncTodos", {}, "Mo")).ok, true);
+    assert.equal((await as(backend, "syncTodos", {}, "Mika")).ok, true);
     backend.now = nowMs;
   }
   return backend;
@@ -551,8 +551,8 @@ module.exports = [
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.online !== false), "signal is back");
       await page.evaluate(() => localStorage.setItem("mat.tixFetch", "open"));
-      await addPic(backend, { stop: SKY }, "Mo", 2, 41);
-      await addPic(backend, { stop: SKY }, "Ajen", 2, 42);
+      await addPic(backend, { stop: SKY }, "Mika", 2, 41);
+      await addPic(backend, { stop: SKY }, "Aron", 2, 42);
       await addPic(backend, { stop: DINNER }, "", 2, 43);
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
       await waitKind(page, "missing");
@@ -593,7 +593,7 @@ module.exports = [
       await waitKind(page, "ready");
       await expectText(page, sky, "14:00");
       // Another phone moves the stop; this phone's storage is full for mat.cache; a refresh.
-      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mo")).ok, true);
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mika")).ok, true);
       await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
       await page.reload();
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
@@ -653,7 +653,7 @@ module.exports = [
       await openDays(page, { backend, nowMs: DAY12 });
       await waitKind(page, "ready");
       // The stop moves to 15:30; this phone cannot save it; a refresh shows it, not ready.
-      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mo")).ok, true);
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mika")).ok, true);
       await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
       await page.reload();
       await tixDrawn();
@@ -734,7 +734,7 @@ module.exports = [
       await expectText(page, sky, "14:00");
       assert.equal(await idbTime(), null, "a plan that fits never goes to IndexedDB");
       // Another phone moves the stop; this phone's localStorage cannot take the plan; a refresh.
-      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mo")).ok, true);
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:30" } }, "Mika")).ok, true);
       await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
       await page.reload();
       await tixDrawn();
@@ -761,7 +761,7 @@ module.exports = [
       await page.evaluate(() => sessionStorage.removeItem("e2e.cacheFull"));
       backend.failWith = null;
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
-      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:45" } }, "Mo")).ok, true);
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "15:45" } }, "Mika")).ok, true);
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
       await expectText(page, sky, "15:45");
       await until(async () => (await local()).cache, "the plan is back in localStorage");
@@ -771,7 +771,7 @@ module.exports = [
       assert.equal(await idbTime(), null, "the IndexedDB copy is removed");
       await waitKind(page, "ready");
       // Full again, kept in IndexedDB again; then Forget this phone: nothing of the plan is left.
-      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "16:00" } }, "Mo")).ok, true);
+      assert.equal((await as(backend, "updateStop", { id: SKY, patch: { time: "16:00" } }, "Mika")).ok, true);
       await page.evaluate(() => sessionStorage.setItem("e2e.cacheFull", "1"));
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
       await until(async () => (await idbTime()) === "16:00", "kept in IndexedDB again");

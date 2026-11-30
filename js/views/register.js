@@ -43,7 +43,7 @@ const SIDEWAYS = "(orientation:landscape) and (max-height:520px)";
 const WHY_NOTE = "Each box is a tenth of a share. Counts what each of you paid for the group, plus what was sent on the slip. A hint, not a rule: whoever pays, the slip sorts it out.";
 const FIELDS = ["title", "amount", "currency", "paidBy", "day", "kind"]; // split, splitMode, splitVals go together
 // Ring it up asks "Yen or dollars?" (issue #90) for a whole-dollar amount of
-// at least this much, in cents: $500, Mo's figure.
+// at least this much, in cents: $500, the owner's figure.
 export const YEN_ASK_CENTS = 50000;
 // How long the question's keys ignore taps after it appears, so the second tap
 // of a double tap on Ring it up answers nothing.

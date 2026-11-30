@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// The saved plan, when it does not fit in localStorage (issue #133, Mo
+// The saved plan, when it does not fit in localStorage (issue #133, the owner
 // 2026-11-29: "full plan"). The store tries mat.cache first, as always; only
 // when that write fails does the whole plan go here, and localStorage keeps a
 // small mark saying so (js/store.js, mat.cacheIn).

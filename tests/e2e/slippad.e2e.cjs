@@ -15,21 +15,21 @@ const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"]
 const brow = (o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
 const ITEMS = [
-  { "#": 4, Item: "Rail pass seat reservations", "Book by": "2026-11-20", Status: "Not booked", Notes: "Window seats for three, both legs.", "Booking link": "https://rail.example.test/book?leg=1" },
-  { "#": 5, Item: "Hot spring inn, two nights, with a very long name that has to wrap on a narrow phone", "Book by": "2026-11-20", Status: "Not booked", Notes: "Ask for the room with the bath." },
-  { "#": 6, Item: "Lift passes, four days", "Book by": "2026-11-30", Status: "Not booked" },
-  { "#": 7, Item: "Art museum, evening entry", "Book by": "2026-12-01", Status: "Not booked", Notes: "Timed entry." },
+  { "#": 4, Item: "Rail pass seat reservations", "Book by": "2037-11-20", Status: "Not booked", Notes: "Window seats for three, both legs.", "Booking link": "https://rail.example.test/book?leg=1" },
+  { "#": 5, Item: "Hot spring inn, two nights, with a very long name that has to wrap on a narrow phone", "Book by": "2037-11-20", Status: "Not booked", Notes: "Ask for the room with the bath." },
+  { "#": 6, Item: "Lift passes, four days", "Book by": "2037-11-30", Status: "Not booked" },
+  { "#": 7, Item: "Art museum, evening entry", "Book by": "2037-12-01", Status: "Not booked", Notes: "Timed entry." },
   { "#": 1, Item: "Flights", Status: "Booked" },
   { "#": 2, Item: "City hotel, two nights", Status: "Booked" },
   { "#": 3, Item: "Rail pass: not buying it", Status: "Booked" },
 ];
 // 14:00 on Mon Nov 16 in Toronto: before the trip.
-const BEFORE = Date.parse("2026-11-16T19:00:00Z");
+const BEFORE = Date.parse("2037-11-16T19:00:00Z");
 
-async function ready(page, { claims = {}, go = true, items = ITEMS, me = "Mo", now = BEFORE, book = null } = {}) {
+async function ready(page, { claims = {}, go = true, items = ITEMS, me = "Mika", now = BEFORE, book = null } = {}) {
   const BEFORE = now;
   const backend = makeBackend({ ...SEED, plannerId: PLANNER_ID, plannerTabs: { "Book Now": book || [["Before we go: bookings"], BHEAD, ...items.map(brow)], "Change Log": [CHEAD] } }, { now: BEFORE });
-  const call = (action, args, actor = "Mo") => backend.fake({ key: "test-key", actor, action, args });
+  const call = (action, args, actor = "Mika") => backend.fake({ key: "test-key", actor, action, args });
   backend.now = BEFORE - 5 * 60000;
   assert.equal((await call("syncTodos", {})).ok, true);
   backend.now = BEFORE;
@@ -126,7 +126,7 @@ function sizeCase(size, mobile, tag, items = ITEMS) {
     viewport: size,
     ...(mobile ? {} : { mobile: false }),
     async run({ page }) {
-      const backend = await ready(page, { claims: { 5: "Ajen", 4: "Mo" }, items });
+      const backend = await ready(page, { claims: { 5: "Aron", 4: "Mika" }, items });
       assert.deepEqual(await fits(page), []);
       assert.equal(await page.evaluate(() => document.querySelector("#bwCard .bw-band .num.is-me").hidden), true, "no Who in the planner: no yours (#91)");
       assert.ok(await clearsBar(page), "the foot is under the bar");
@@ -156,19 +156,19 @@ const WHEAD = ["#", "Item", "Book by", "Days left", "Status", "Notes", "Booking 
 const wrow = (o) => WHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 // The five slips of the picture (made up), and one done.
 const PICTURE = [
-  { "#": 1, Item: "Snow park bus, 3 seats", "Book by": "2026-11-28", Status: "Not booked", Who: "Ajen" },
-  { "#": 2, Item: "Hot spring inn, two nights", "Book by": "2026-12-01", Status: "Not booked", Who: "Mo" },
-  { "#": 3, Item: "Rail pass seat reservations", "Book by": "2026-12-04", Status: "Not booked", Who: "Everyone" },
-  { "#": 4, Item: "Lantern workshop", "Book by": "2026-12-06", Status: "Not booked", Who: "ajen" },
-  { "#": 5, Item: "Airport pickup car", "Book by": "2026-12-07", Status: "Not booked", Who: "" },
-  { "#": 6, Item: "Flights", Status: "Booked", Who: "Mo" },
+  { "#": 1, Item: "Snow park bus, 3 seats", "Book by": "2037-11-28", Status: "Not booked", Who: "Aron" },
+  { "#": 2, Item: "Hot spring inn, two nights", "Book by": "2037-12-01", Status: "Not booked", Who: "Mika" },
+  { "#": 3, Item: "Rail pass seat reservations", "Book by": "2037-12-04", Status: "Not booked", Who: "Everyone" },
+  { "#": 4, Item: "Lantern workshop", "Book by": "2037-12-06", Status: "Not booked", Who: "aron" },
+  { "#": 5, Item: "Airport pickup car", "Book by": "2037-12-07", Status: "Not booked", Who: "" },
+  { "#": 6, Item: "Flights", Status: "Booked", Who: "Mika" },
 ];
 // 19:00 on Sat Nov 21 in Toronto, as in the picture.
-const SAT = Date.parse("2026-11-22T00:00:00Z");
+const SAT = Date.parse("2037-11-22T00:00:00Z");
 const pictureBook = (items = PICTURE, head = WHEAD) => [["Before we go: bookings"], head, ...items.map((o) => head.map((h) => (o[h] === undefined ? "" : o[h])))];
-const pictureReady = (page, o = {}) => ready(page, { now: SAT, book: pictureBook(o.items, o.head), claims: { 2: "Mo", 4: "Trenton" }, ...o });
+const pictureReady = (page, o = {}) => ready(page, { now: SAT, book: pictureBook(o.items, o.head), claims: { 2: "Mika", 4: "Tess" }, ...o });
 
-// Each open slip's counterfoil, as words: [seals as "blue AJ" / "red MO" / "empty", the name under them, the slip's own line].
+// Each open slip's counterfoil, as words: [seals as "blue AR" / "red MI" / "empty", the name under them, the slip's own line].
 const counterfoils = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll("#bwOpen .bw-r")].map((r) => {
@@ -187,14 +187,14 @@ const bandCounts = (page) =>
 
 module.exports = [
   {
-    name: "#91 A on Ajen's phone: the planner's person printed in blue, the claimer stamped in red, both with a line when they differ; 5 open and 2 yours",
+    name: "#91 A on Aron's phone: the planner's person printed in blue, the claimer stamped in red, both with a line when they differ; 5 open and 2 yours",
     async run({ page }) {
-      const backend = await pictureReady(page, { me: "Ajen" });
+      const backend = await pictureReady(page, { me: "Aron" });
       assert.deepEqual(await counterfoils(page), [
-        ["1", "blue AJ", "Yours (mine)", ""],
-        ["2", "red MO", "Mo", ""],
+        ["1", "blue AR", "Yours (mine)", ""],
+        ["2", "red MI", "Mika", ""],
         ["3", "blue 全", "All of us", ""],
-        ["4", "blue AJ + red TR", "", "Waiting on you · Trenton’s doing it"],
+        ["4", "blue AR + red TE", "", "Waiting on you · Tess’s doing it"],
         ["5", "empty", "", ""],
       ]);
       assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "Before we go, 5 open, 2 yours", pill: "5" });
@@ -218,57 +218,57 @@ module.exports = [
       // Screen readers: the head of each slip says it (the counterfoil is print).
       const heads = await page.$$eval("#bwOpen .bw-r .bw-b", (n) => n.map((b) => b.textContent));
       assert.ok(heads[0].endsWith(", waiting on you"), heads[0]);
-      assert.ok(heads[1].endsWith(", Mo is on it"), heads[1]);
+      assert.ok(heads[1].endsWith(", Mika is on it"), heads[1]);
       assert.ok(heads[2].endsWith(", for all of us"), heads[2]);
-      assert.ok(heads[3].endsWith("Waiting on you · Trenton’s doing it"), heads[3]);
+      assert.ok(heads[3].endsWith("Waiting on you · Tess’s doing it"), heads[3]);
       assert.equal(await page.$$eval("#bwOpen .rv-stub .rv-who, #bwOpen .rv-two", (n) => n.every((x) => x.getAttribute("aria-hidden") === "true")), true);
       assert.deepEqual(await fits(page), []);
-      await shot(page, "91-A-393x852-ajen");
+      await shot(page, "91-A-393x852-aron");
 
-      // I'll do it on slip 1: Ajen's own red seal, "You" under it; still 2 yours.
+      // I'll do it on slip 1: Aron's own red seal, "You" under it; still 2 yours.
       await openRow(page, "1");
       await page.dispatchEvent(row(1) + " .bw-claim", "click");
-      await until(async () => (await counterfoils(page))[0][1] === "red AJ", "the seal turns red");
+      await until(async () => (await counterfoils(page))[0][1] === "red AR", "the seal turns red");
       await until(async () => !(await page.$(row(1) + ".is-pending")), "the claim is saved");
-      assert.deepEqual((await counterfoils(page))[0], ["1", "red AJ", "You", ""]);
-      assert.equal(backend.fake.tables.Todos.find((r) => r.id === "1").claimed_by, "Ajen");
+      assert.deepEqual((await counterfoils(page))[0], ["1", "red AR", "You", ""]);
+      assert.equal(backend.fake.tables.Todos.find((r) => r.id === "1").claimed_by, "Aron");
       assert.equal((await bandCounts(page)).mine, "2 yours");
       assert.deepEqual(await fits(page), []);
-      await shot(page, "91-A-393x852-ajen-on-it");
+      await shot(page, "91-A-393x852-aron-on-it");
       // Hand it back: the planner's blue seal again.
       await page.dispatchEvent(row(1) + " .bw-claim", "click");
-      await until(async () => (await counterfoils(page))[0][1] === "blue AJ", "the blue seal is back");
+      await until(async () => (await counterfoils(page))[0][1] === "blue AR", "the blue seal is back");
       await until(async () => !(await page.$(row(1) + ".is-pending")), "the hand-back is saved");
-      assert.deepEqual((await counterfoils(page))[0], ["1", "blue AJ", "Yours (mine)", ""]);
+      assert.deepEqual((await counterfoils(page))[0], ["1", "blue AR", "Yours (mine)", ""]);
       assert.equal((await bandCounts(page)).mine, "2 yours");
     },
   },
   {
-    name: "#91 A on Mo's phone: slip 1 reads Ajen, slip 4 says who it waits on and who is doing it",
+    name: "#91 A on Mika's phone: slip 1 reads Aron, slip 4 says who it waits on and who is doing it",
     async run({ page }) {
-      await pictureReady(page, { me: "Mo" });
+      await pictureReady(page, { me: "Mika" });
       assert.deepEqual(await counterfoils(page), [
-        ["1", "blue AJ", "Ajen", ""],
-        ["2", "red MO", "You", ""],
+        ["1", "blue AR", "Aron", ""],
+        ["2", "red MI", "You", ""],
         ["3", "blue 全", "All of us", ""],
-        ["4", "blue AJ + red TR", "", "Waiting on Ajen · Trenton’s doing it"],
+        ["4", "blue AR + red TE", "", "Waiting on Aron · Tess’s doing it"],
         ["5", "empty", "", ""],
       ]);
       assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "Before we go, 5 open, 2 yours", pill: "5" });
-      assert.ok((await text(page, row(1) + " .bw-b")).endsWith(", waiting on Ajen"));
+      assert.ok((await text(page, row(1) + " .bw-b")).endsWith(", waiting on Aron"));
     },
   },
   ...[["no Who column", WHEAD.filter((h) => h !== "Who"), PICTURE], ["a blank Who column", WHEAD, PICTURE.map((o) => ({ ...o, Who: "" }))]].map(([what, head, items]) => ({
     name: "#91 A: a planner with " + what + ": the pad is exactly as before (no blue, no names, no line, no yours)",
     async run({ page }) {
-      await pictureReady(page, { me: "Ajen", head, items, claims: { 2: "Mo", 4: "Trenton", 5: "Ajen" } });
-      // Ajen is on slip 5 himself: still no "yours" without the planner naming anyone.
-      assert.deepEqual(await counterfoils(page), [["1", "empty", "", ""], ["2", "red MO", "", ""], ["3", "empty", "", ""], ["4", "red TR", "", ""], ["5", "red AJ", "", ""]]);
+      await pictureReady(page, { me: "Aron", head, items, claims: { 2: "Mika", 4: "Tess", 5: "Aron" } });
+      // Aron is on slip 5 himself: still no "yours" without the planner naming anyone.
+      assert.deepEqual(await counterfoils(page), [["1", "empty", "", ""], ["2", "red MI", "", ""], ["3", "empty", "", ""], ["4", "red TE", "", ""], ["5", "red AR", "", ""]]);
       assert.deepEqual(await bandCounts(page), { open: "5 open", mine: null, said: "5open", key: "Before we go, 5 open", pill: "5" });
       // Today's counterfoil: the number and one seal, nothing else.
       assert.equal(await page.$$eval("#bwOpen .rv-stub", (n) => n.every((s) => s.children.length === 2 && s.children[0].matches(".rv-no") && s.children[1].matches(".bw-seal"))), true);
       assert.equal(await page.$("#bwCard .is-asg, #bwCard .rv-who, #bwCard .rv-two, #bwCard .bw-on"), null);
-      assert.ok((await text(page, row(2) + " .bw-b")).endsWith(", Mo is on it"));
+      assert.ok((await text(page, row(2) + " .bw-b")).endsWith(", Mika is on it"));
       assert.ok((await text(page, row(5) + " .bw-b")).endsWith(", you’re on it"));
       assert.ok((await text(page, row(1) + " .bw-b")).endsWith("in 7 days"), "no hidden words for nobody");
       assert.deepEqual(await fits(page), []);
@@ -278,7 +278,7 @@ module.exports = [
     name: "#91 A at 320 × 568: both counts on the first row beside 予約票, two seals inside the counterfoil, nothing wraps or leaves the pad",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
-      await pictureReady(page, { me: "Ajen" });
+      await pictureReady(page, { me: "Aron" });
       assert.deepEqual(await fits(page), []);
       const row1 = await page.evaluate(() => {
         const t = document.querySelector("#bwTitle span").getBoundingClientRect();
@@ -286,7 +286,7 @@ module.exports = [
       });
       assert.deepEqual(row1, [true, true]);
       await until(() => page.evaluate(() => getComputedStyle(document.getElementById("vBefore")).opacity === "1"), "the Before screen has faded in");
-      await shot(page, "91-A-320x568-ajen");
+      await shot(page, "91-A-320x568-aron");
       await openRow(page, "4");
       assert.deepEqual(await fits(page), []);
       await shot(page, "91-A-320x568-open");
@@ -295,7 +295,7 @@ module.exports = [
   {
     name: "the pad's form: a binding, 予約票 under a double rule in indigo, a counterfoil per slip with its number and seal, 予約するもの on each slip, torn-off slips below a dashed tear",
     async run({ page }) {
-      await ready(page, { claims: { 5: "Ajen" } });
+      await ready(page, { claims: { 5: "Aron" } });
       assert.equal(await page.evaluate(() => document.getElementById("bwCard").classList.contains("rv")), true);
       assert.equal(await page.$$eval("#bwCard > .rv-bind > i", (n) => n.length), 6, "six holes in the binding");
       await expectText(page, "#bwTitle", "予約票Reservation slips · Before we go");
@@ -389,9 +389,9 @@ module.exports = [
   {
     name: "text from the planner stays text: markup in an item's name is printed as written",
     async run({ page }) {
-      const be = makeBackend({ ...SEED, plannerId: PLANNER_ID, plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, brow({ "#": 4, Item: "<b>bold</b> <img src=x>", "Book by": "2026-11-20", Status: "Not booked" })], "Change Log": [CHEAD] } }, { now: BEFORE });
+      const be = makeBackend({ ...SEED, plannerId: PLANNER_ID, plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, brow({ "#": 4, Item: "<b>bold</b> <img src=x>", "Book by": "2037-11-20", Status: "Not booked" })], "Change Log": [CHEAD] } }, { now: BEFORE });
       be.now = BEFORE - 5 * 60000;
-      await be.fake({ key: "test-key", actor: "Mo", action: "syncTodos", args: {} });
+      await be.fake({ key: "test-key", actor: "Mika", action: "syncTodos", args: {} });
       be.now = BEFORE;
       await open(page, { backend: be, nowMs: BEFORE, tab: "days" });
       await until(() => visible(page, "#beforeBtn"), "the Before tab is in the bar");

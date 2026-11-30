@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// Papers for the whole trip (issue #94, Mo's pick B, 書類): the slip behind
+// Papers for the whole trip (issue #94, the owner's pick B, 書類): the slip behind
 // the pass case opens a sheet of the reservation pad listing the papers as
 // ledger rows; ＋ Add a paper opens the paper's sheet (kind, name, note, its
 // pictures); a paper with pictures is held up as a stub, with no signal too;
@@ -16,7 +16,7 @@ const { png, pngBytes } = require("./pictures.cjs");
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
 const KEY = "test-key";
 const file = (name, mimeType, buffer) => ({ name, mimeType, buffer });
-const BEFORE = Date.parse("2026-11-30T12:00:00+09:00");
+const BEFORE = Date.parse("2037-11-30T12:00:00+09:00");
 
 async function shot(page, name) {
   if (!SHOTS) return;
@@ -29,9 +29,9 @@ async function shot(page, name) {
 // The planner's Before list (made up), for the cases before the trip.
 const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
 const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
-const ITEMS = [{ "#": 1, Item: "Made-up snow park bus", "Book by": "2026-12-14", Status: "Not booked" }];
+const ITEMS = [{ "#": 1, Item: "Made-up snow park bus", "Book by": "2037-12-14", Status: "Not booked" }];
 
-// A backend with the plan; papers: [{ id, kind, title, note, pics: [{ who, page }] }] added by Mo;
+// A backend with the plan; papers: [{ id, kind, title, note, pics: [{ who, page }] }] added by Mika;
 // before: the planner's Before list pulled.
 async function papersBackend({ nowMs = NOON12, papers = [], before = false } = {}) {
   const seed = JSON.parse(JSON.stringify(WITH_PLAN));
@@ -40,8 +40,8 @@ async function papersBackend({ nowMs = NOON12, papers = [], before = false } = {
     seed.plannerTabs = { "Book Now": [["Before we go: bookings"], BHEAD, ...ITEMS.map((o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h])))], "Change Log": [CHEAD] };
   }
   const backend = makeBackend(seed, { now: nowMs - 300000 });
-  const as = (action, args, actor = "Mo") => backend.fake({ key: KEY, actor, action, args });
-  if (before) assert.equal((await as("syncTodos", {}, "Mo")).ok, true);
+  const as = (action, args, actor = "Mika") => backend.fake({ key: KEY, actor, action, args });
+  if (before) assert.equal((await as("syncTodos", {}, "Mika")).ok, true);
   let n = 0;
   for (const p of papers) {
     const r = await as("addPaper", { paper: { id: p.id, kind: p.kind, title: p.title, note: p.note || "" } });
@@ -78,7 +78,7 @@ const noSideways = (page) => page.evaluate(() => document.scrollingElement.scrol
 
 module.exports = [
   {
-    name: "the 書類 slip and the papers sheet: add an eSIM with one picture for Ajen; its row; held up with the backend unreachable",
+    name: "the 書類 slip and the papers sheet: add an eSIM with one picture for Aron; its row; held up with the backend unreachable",
     async run({ page }) {
       const backend = await ready(page, { backend: await papersBackend() });
       await goTickets(page);
@@ -103,15 +103,15 @@ module.exports = [
       await page.fill("#ppNote", "Scan it when we land");
       await expectText(page, "#paperSheet .pp-who", "Every phone on the trip keeps these. Add only what you’d show the others.");
       await page.setInputFiles("#ppTkFile", [file("esim.png", "image/png", pngBytes(300, 300, 44))]);
-      await until(() => page.evaluate(() => !!document.querySelector('#paperSheet [data-for$="|Ajen"]')), "the picture is picked");
-      await page.click('#paperSheet [data-for$="|Ajen"]');
+      await until(() => page.evaluate(() => !!document.querySelector('#paperSheet [data-for$="|Aron"]')), "the picture is picked");
+      await page.click('#paperSheet [data-for$="|Aron"]');
       await shot(page, "94-sheet.png");
       await page.click("#ppSave");
       await atRest(page, "#paperSheet", { open: false, message: "saved, the paper's sheet closes" });
       const added = backend.requests.find((b) => b.action === "addPaper");
       assert.deepEqual({ ...added.args.paper, id: "" }, { kind: "esim", title: "eSIM", note: "Scan it when we land", id: "" });
       const pic = backend.fake.tables.Tickets.find((r) => r.paper === added.args.paper.id);
-      assert.deepEqual([pic.who, pic.stop, pic.stay], ["Ajen", "", ""]);
+      assert.deepEqual([pic.who, pic.stop, pic.stay], ["Aron", "", ""]);
       // Its row in the papers sheet, still open under it.
       await until(async () => /^通信eSIMScan it when we land · 1 code/.test((await rows(page))[0]), "the row's words");
       await expectText(page, "#papers .ck-sec em", "1 on this phone", 10000);
@@ -145,9 +145,9 @@ module.exports = [
     },
   },
   {
-    name: "Ajen's own paper reads Yours; edit its note from the stub; remove it with two taps and Undo on the bar",
+    name: "Aron's own paper reads Yours; edit its note from the stub; remove it with two taps and Undo on the bar",
     async run({ page }) {
-      const backend = await papersBackend({ papers: [{ id: "paperESIM001", kind: "esim", title: "eSIM", note: "Scan it when we land", pics: [{ who: "Mo" }] }, { id: "paperINS0001", kind: "insurance", title: "Travel insurance", note: "Policy TEST-2048", pics: [{ page: 1 }, { page: 2 }] }] });
+      const backend = await papersBackend({ papers: [{ id: "paperESIM001", kind: "esim", title: "eSIM", note: "Scan it when we land", pics: [{ who: "Mika" }] }, { id: "paperINS0001", kind: "insurance", title: "Travel insurance", note: "Policy TEST-2048", pics: [{ page: 1 }, { page: 2 }] }] });
       await ready(page, { backend });
       await goTickets(page);
       await expectText(page, "#ppSlip", "書類Papers for the whole trip · 2Open");
@@ -228,7 +228,7 @@ module.exports = [
     name: "320 × 568: the slip, the sheet's rows and the paper's sheet fit; every key a full tap",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
-      const backend = await papersBackend({ papers: [{ id: "paperINS0001", kind: "insurance", title: "Travel insurance with a long made-up name for three", note: "Policy TEST-2048-771, call the number on the back if anything happens", pics: [{ page: 1 }] }, { id: "paperPASS001", kind: "pass", title: "Rail pass", pics: [{ who: "Mo" }] }] });
+      const backend = await papersBackend({ papers: [{ id: "paperINS0001", kind: "insurance", title: "Travel insurance with a long made-up name for three", note: "Policy TEST-2048-771, call the number on the back if anything happens", pics: [{ page: 1 }] }, { id: "paperPASS001", kind: "pass", title: "Rail pass", pics: [{ who: "Mika" }] }] });
       await ready(page, { backend });
       await goTickets(page);
       assert.equal(await noSideways(page), true);

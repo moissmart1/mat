@@ -14,14 +14,14 @@ const shot = async (page, name) => {
   await page.screenshot({ path: SHOTS + "/" + name + ".png" });
 };
 
-// The seed's open transfers (Simplify on): Trenton → Mo $1,121.35, Ajen → Mo $221.73.
-// TRENTON already stamped leaves Ajen's as the last one open.
-const pay = (n, from, cad, at) => ({ id: "sealpay" + n + "aaaa", from, to: "Mo", cad, seed: 300 + n, rot: 3, stampedBy: "Mo", stampedAt: at, removed: false });
-const TRENTON = pay(1, "Trenton", 1121.35, "2026-12-11T03:00:00.000Z");
-const AJEN = pay(2, "Ajen", 221.73, "2026-12-12T03:00:00.000Z");
-const LAST_OPEN = { ...SEED, payments: [TRENTON] };
-const SETTLED = { ...SEED, payments: [TRENTON, AJEN] };
-const SPOT = '#slip button.spot[data-key="Ajen>Mo"]';
+// The seed's open transfers (Simplify on): Tess → Mika $1,121.35, Aron → Mika $221.73.
+// TESS already stamped leaves Aron's as the last one open.
+const pay = (n, from, cad, at) => ({ id: "sealpay" + n + "aaaa", from, to: "Mika", cad, seed: 300 + n, rot: 3, stampedBy: "Mika", stampedAt: at, removed: false });
+const TESS = pay(1, "Tess", 1121.35, "2037-12-11T03:00:00.000Z");
+const ARON = pay(2, "Aron", 221.73, "2037-12-12T03:00:00.000Z");
+const LAST_OPEN = { ...SEED, payments: [TESS] };
+const SETTLED = { ...SEED, payments: [TESS, ARON] };
+const SPOT = '#slip button.spot[data-key="Aron>Mika"]';
 
 async function countThuds(page) {
   await page.addInitScript(() => {
@@ -129,7 +129,7 @@ module.exports = [
       assert.match(sealed.seal, /land/);
       assert.equal(await thuds(page), 2, "the seal thuds with the stamp's sound");
       const svg = await page.evaluate(() => document.getElementById("seal").innerHTML);
-      assert.ok(svg.includes("精算済") && svg.includes("SETTLED 2026.12.12"), "精算済 and today's date");
+      assert.ok(svg.includes("精算済") && svg.includes("SETTLED 2037.12.12"), "精算済 and today's date");
       // Then the slip folds to its filed line.
       await advance(page, backend, 1100);
       await until(async () => (await state(page)).filed, "filed");
@@ -159,12 +159,12 @@ module.exports = [
       await advance(page, backend, 520);
       await advance(page, backend, 1100);
       await until(async () => (await state(page)).filed, "filed");
-      await expectText(page, "#ubarT", "Stamped $221.73 to Mo.");
+      await expectText(page, "#ubarT", "Stamped $221.73 to Mika.");
       await page.click("#ubarU");
       await until(async () => (await state(page)).open === 1, "the open row is back");
       assert.deepEqual(await state(page), { filed: false, seal: null, fold: false, inert: null, foldHeight: null, open: 1, paid: 1 });
       assert.equal(await page.locator("#slip .holes, #slip .stub").count(), 0);
-      await expectText(page, "#say", "Ajen owes you $221.73.");
+      await expectText(page, "#say", "Aron owes you $221.73.");
     },
   },
   {

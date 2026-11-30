@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { meetText } from "../js/meet.js";
 
-const trip = { tz: "Asia/Tokyo", start: "2026-12-10" };
-const day = { date: "2026-12-12" };
-const sky = { title: "Shibuya Sky", date: "2026-12-12", time: "14:00", place: "Shibuya Scramble Square, floor 14 entrance" };
+const trip = { tz: "Asia/Tokyo", start: "2037-12-10" };
+const day = { date: "2037-12-12" };
+const sky = { title: "Shibuya Sky", date: "2037-12-12", time: "14:00", place: "Shibuya Scramble Square, floor 14 entrance" };
 
 test("three lines: name, date and time, meeting place", () => {
   assert.equal(meetText(sky, day, trip), "Shibuya Sky\nSat Dec 12, 14:00\nMeet: Shibuya Scramble Square, floor 14 entrance");
@@ -36,15 +36,15 @@ test("plain words that merely look odd stay", () => {
   assert.match(meetText({ ...sky, place: "Mt. Fuji 5th Station, bus stop 3" }, day, trip), /Meet: Mt\. Fuji 5th Station, bus stop 3$/);
 });
 test("a day in another zone names it; a Japan day does not", () => {
-  const t = meetText({ ...sky, date: "2026-12-09", time: "13:25" }, { date: "2026-12-09", tz: "America/Toronto" }, trip);
+  const t = meetText({ ...sky, date: "2037-12-09", time: "13:25" }, { date: "2037-12-09", tz: "America/Toronto" }, trip);
   assert.equal(t.split("\n")[1], "Wed Dec 9, 13:25 (Toronto time)");
-  assert.equal(meetText({ ...sky, date: "2026-12-12" }, { date: "2026-12-12", tz: "Asia/Tokyo" }, trip).includes("time)"), false);
-  assert.equal(meetText(sky, { date: "2026-12-12", tz: "America/New_York" }, trip).split("\n")[1], "Sat Dec 12, 14:00 (New York time)");
+  assert.equal(meetText({ ...sky, date: "2037-12-12" }, { date: "2037-12-12", tz: "Asia/Tokyo" }, trip).includes("time)"), false);
+  assert.equal(meetText(sky, { date: "2037-12-12", tz: "America/New_York" }, trip).split("\n")[1], "Sat Dec 12, 14:00 (New York time)");
 });
 test("nothing private is in the text", () => {
-  const full = { ...sky, link: "https://example.test/secret-ticket", tkRef: "REF99887", tkName: "Mo Smith", tkPeople: "Mo, Ajen", tkSeat: "Seat 12K", tkCount: 3, note: "NOTEWORDS", gettingThere: "GETTINGWORDS", mapUrl: "https://maps.example/x" };
+  const full = { ...sky, link: "https://example.test/secret-ticket", tkRef: "REF99887", tkName: "Mika Smith", tkPeople: "Mika, Aron", tkSeat: "Seat 12K", tkCount: 3, note: "NOTEWORDS", gettingThere: "GETTINGWORDS", mapUrl: "https://maps.example/x" };
   const t = meetText(full, { ...day, key: "PERSONALKEY" }, { ...trip, key: "PERSONALKEY" });
-  for (const bad of ["secret-ticket", "REF99887", "Mo Smith", "Ajen", "12K", "NOTEWORDS", "GETTINGWORDS", "maps.example", "PERSONALKEY", "http"]) assert.equal(t.includes(bad), false, bad);
+  for (const bad of ["secret-ticket", "REF99887", "Mika Smith", "Aron", "12K", "NOTEWORDS", "GETTINGWORDS", "maps.example", "PERSONALKEY", "http"]) assert.equal(t.includes(bad), false, bad);
   assert.equal(t.split("\n").length, 3);
 });
 test("it reads only the allowed fields", () => {

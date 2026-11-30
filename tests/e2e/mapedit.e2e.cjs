@@ -153,7 +153,7 @@ module.exports = [
     name: "a new stop can be put on the map as it is added",
     async run({ page }) {
       const backend = await ready(page);
-      await page.dispatchEvent('#rail .pg[data-date="2026-12-12"] .tk-add', "click");
+      await page.dispatchEvent('#rail .pg[data-date="2037-12-12"] .tk-add', "click");
       await waitSheet(page);
       assert.equal(await text(page, "#stAtW"), "Not on the map");
       await page.fill("#stWhat", "Tea");

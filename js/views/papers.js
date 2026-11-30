@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// 書類入れ Papers (issue #94, Mo's pick B on 2026-11-30): the papers for the
+// 書類入れ Papers (issue #94, the owner's pick B on 2026-11-30): the papers for the
 // whole trip (insurance, an eSIM, a rail pass, a passport copy), opened from
 // the 書類 slip that sticks out of the top of the pass case
 // (js/views/passcase.js). A sheet of the reservation pad (.sheet.ck, the trip

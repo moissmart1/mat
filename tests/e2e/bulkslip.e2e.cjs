@@ -14,7 +14,7 @@ const { SEED, PLAN, makeBackend, open, ownKey, until, atRest, text, expectText, 
 const { pngBytes, pdfBytes } = require("./pictures.cjs");
 
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
-const NOW = Date.parse("2026-12-12T09:12:00+09:00");
+const NOW = Date.parse("2037-12-12T09:12:00+09:00");
 const AQ = "slipstop-aq01";
 const MU = "slipstop-mu01";
 const KG = "slipstop-kg01";
@@ -23,13 +23,13 @@ const KX = "slipstop-kx01";
 const TW = "slipstop-tw01";
 const HF = "slipstop-hf01";
 const STOPS = [
-  { id: AQ, date: "2026-12-11", time: "13:00", title: "Sakuragawa Aquarium" },
-  { id: MU, date: "2026-12-12", time: "10:00", title: "Aonami Museum" },
-  { id: KG, date: "2026-12-13", time: "18:00", title: "Kogane Garden" },
-  { id: RW, date: "2026-12-14", time: "11:00", title: "Hoshizora Ropeway" },
-  { id: KX, date: "2026-12-15", time: "08:10", title: "Kitamine Express" },
-  { id: TW, date: "2026-12-17", time: "17:30", title: "Tsukimi Tower" },
-  { id: HF, date: "2026-12-18", time: "09:40", title: "Harbour ferry" },
+  { id: AQ, date: "2037-12-11", time: "13:00", title: "Sakuragawa Aquarium" },
+  { id: MU, date: "2037-12-12", time: "10:00", title: "Aonami Museum" },
+  { id: KG, date: "2037-12-13", time: "18:00", title: "Kogane Garden" },
+  { id: RW, date: "2037-12-14", time: "11:00", title: "Hoshizora Ropeway" },
+  { id: KX, date: "2037-12-15", time: "08:10", title: "Kitamine Express" },
+  { id: TW, date: "2037-12-17", time: "17:30", title: "Tsukimi Tower" },
+  { id: HF, date: "2037-12-18", time: "09:40", title: "Harbour ferry" },
 ];
 const TRIP = { ...SEED, ...PLAN, stops: STOPS };
 
@@ -37,21 +37,21 @@ const HEAD = ["ticket_id", "start_date", "start_time", "type", "title", "provide
 const line = (o) => HEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 const A = (o) => line({ type: "activity", traveler: "ALL", status: "active", ...o });
 const LINES = [
-  A({ ticket_id: "T001", start_date: "2026-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "Mo" }),
-  A({ ticket_id: "T002", start_date: "2026-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "Ajen" }),
-  A({ ticket_id: "T003", start_date: "2026-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "Trenton" }),
-  A({ ticket_id: "T004", start_date: "2026-12-12", start_time: "10:00", title: "Aonami Museum" }),
-  A({ ticket_id: "T005", start_date: "2026-12-14", start_time: "11:00", title: "Hoshizora Ropeway" }),
-  A({ ticket_id: "T006", start_date: "2026-12-15", start_time: "08:10", type: "train", title: "Kitamine Express" }),
-  A({ ticket_id: "T007", start_date: "2026-12-17", start_time: "17:30", title: "Tsukimi Tower" }),
-  A({ ticket_id: "T008", start_date: "2026-12-18", start_time: "09:40", type: "ferry", title: "Harbour ferry" }),
-  A({ ticket_id: "T009", start_date: "2026-12-13", start_time: "18:00", title: "Kogane Garden night walk" }),
-  A({ ticket_id: "T010", start_date: "2026-12-16", start_time: "16:30", title: "Lantern boat", confirmation: "LB-55120" }),
+  A({ ticket_id: "T001", start_date: "2037-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "Mika" }),
+  A({ ticket_id: "T002", start_date: "2037-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "Aron" }),
+  A({ ticket_id: "T003", start_date: "2037-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "Tess" }),
+  A({ ticket_id: "T004", start_date: "2037-12-12", start_time: "10:00", title: "Aonami Museum" }),
+  A({ ticket_id: "T005", start_date: "2037-12-14", start_time: "11:00", title: "Hoshizora Ropeway" }),
+  A({ ticket_id: "T006", start_date: "2037-12-15", start_time: "08:10", type: "train", title: "Kitamine Express" }),
+  A({ ticket_id: "T007", start_date: "2037-12-17", start_time: "17:30", title: "Tsukimi Tower" }),
+  A({ ticket_id: "T008", start_date: "2037-12-18", start_time: "09:40", type: "ferry", title: "Harbour ferry" }),
+  A({ ticket_id: "T009", start_date: "2037-12-13", start_time: "18:00", title: "Kogane Garden night walk" }),
+  A({ ticket_id: "T010", start_date: "2037-12-16", start_time: "16:30", title: "Lantern boat", confirmation: "LB-55120" }),
 ];
 const b64 = (buf) => buf.toString("base64");
 const H = (n) => String(n).padStart(2, "0").repeat(16);
 const desk = (list) => {
-  const files = list.map((f) => ({ h: f.h, name: f.name, mime: f.mime, size: Math.ceil(f.data.length * 0.75), print: f.print, at: "2026-11-18T10:00:00.000Z" }));
+  const files = list.map((f) => ({ h: f.h, name: f.name, mime: f.mime, size: Math.ceil(f.data.length * 0.75), print: f.print, at: "2037-11-18T10:00:00.000Z" }));
   const byH = new Map(list.map((f) => [f.h, f]));
   return (body) => {
     if (body.action === "tickets") return { ok: true, files, skipped: 0, list: true };
@@ -63,7 +63,7 @@ const desk = (list) => {
 const png = (n, name, seed) => ({ h: H(n), name, mime: "image/png", print: "aaaaaaaaaa" + String(n).padStart(2, "0"), data: b64(pngBytes(300, 300, seed)) });
 const FERRY = b64(pngBytes(300, 300, 8));
 const FOLDER = () => [
-  png(1, "T001 aquarium Mo.png", 1), png(2, "T002 aquarium Ajen.png", 2), png(3, "T003 aquarium Trenton.png", 3),
+  png(1, "T001 aquarium Mika.png", 1), png(2, "T002 aquarium Aron.png", 2), png(3, "T003 aquarium Tess.png", 3),
   png(4, "T004 museum.png", 4), png(5, "T005 ropeway.png", 5), png(6, "T006 express.png", 6), png(7, "T007 tower.png", 7),
   { ...png(8, "T008 ferry.png", 8), data: FERRY }, { ...png(18, "T008 ferry copy.png", 8), data: FERRY },
   png(9, "T009 night walk.png", 9), png(10, "T010 lantern boat.png", 10),
@@ -76,7 +76,7 @@ async function tripWith({ lines = LINES, folder = FOLDER(), old = true } = {}) {
   const backend = makeBackend({ ...TRIP, plannerId: "planner-invented-0000000000000000", plannerTabs: { Tickets: [HEAD, ...lines] }, desk: true }, { now: NOW });
   backend.fake.desk.answer = desk(folder);
   if (old) {
-    for (const [id, page] of [["oldwalk00001", 1], ["oldwalk00002", 2]]) assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...tied(id, KG, "T009:000000000009"), page } })).ok, true);
+    for (const [id, page] of [["oldwalk00001", 1], ["oldwalk00002", 2]]) assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...tied(id, KG, "T009:000000000009"), page } })).ok, true);
   }
   return backend;
 }
@@ -90,7 +90,7 @@ async function shot(page, name) {
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await page.screenshot({ path: SHOTS + "/" + name });
 }
-async function ready(page, backend, who = "Mo") {
+async function ready(page, backend, who = "Mika") {
   await open(page, { backend, nowMs: NOW, own: who });
   await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length > 0 || document.querySelectorAll("#rail .pg").length > 0), "the app draws");
   await page.clock.resume();
@@ -234,7 +234,7 @@ cases.push({
     const seq = sent.filter((b) => ["addStop", "addTicket", "removeTicket"].includes(b.action));
     assert.equal(seq[0].action, "addStop");
     const stop = seq[0].args.stop;
-    assert.deepEqual({ date: stop.date, time: stop.time, title: stop.title }, { date: "2026-12-16", time: "16:30", title: "Lantern boat" });
+    assert.deepEqual({ date: stop.date, time: stop.time, title: stop.title }, { date: "2037-12-16", time: "16:30", title: "Lantern boat" });
     assert.equal(seq.filter((b) => b.action === "addStop").length, 1);
     const adds = seq.filter((b) => b.action === "addTicket").map((b) => b.args.ticket);
     // One of T008's two identical files (the other is already there, not added twice).
@@ -327,7 +327,7 @@ cases.push({
     await slipUp(page);
     await expectText(page, "#bulkPunch", "Add 2 ticketsUndo from History");
     // Meanwhile the owner's other phone adds the same two lines (other ids, the same ties, pages and person).
-    for (const [n, stop] of [[4, MU], [5, RW]]) assert.equal((await as(backend, "Mo", "addTicket", { ticket: tied("otherphone0" + n, stop, "T00" + n + ":aaaaaaaaaa0" + n) })).ok, true);
+    for (const [n, stop] of [[4, MU], [5, RW]]) assert.equal((await as(backend, "Mika", "addTicket", { ticket: tied("otherphone0" + n, stop, "T00" + n + ":aaaaaaaaaa0" + n) })).ok, true);
     await page.click("#bulkPunch");
     await added(page);
     assert.equal(live(backend).length, 2, "never a second picture");
@@ -482,11 +482,11 @@ cases.push({
 cases.push({
   name: "a file gone from the list and a cancelled line open on Leave its pictures on; taking them off is said on the key",
   async run({ page }) {
-    const lines = [LINES[3], A({ ticket_id: "T011", start_date: "2026-12-17", start_time: "21:00", title: "Night bus", status: "Cancelled" }), A({ ticket_id: "T012", start_date: "2026-12-18", start_time: "12:00", title: "Ferry lunch" })];
+    const lines = [LINES[3], A({ ticket_id: "T011", start_date: "2037-12-17", start_time: "21:00", title: "Night bus", status: "Cancelled" }), A({ ticket_id: "T012", start_date: "2037-12-18", start_time: "12:00", title: "Ferry lunch" })];
     const folder = [FOLDER()[3]];
     const backend = await tripWith({ old: false, lines, folder });
     for (const [id, stop, from, page] of [["oldbus000001", TW, "T011:bbbbbbbbbbb1", 1], ["oldbus000002", TW, "T011:bbbbbbbbbbb1", 2], ["oldlunch0001", HF, "T012:ccccccccccc1", 1], ["oldlunch0002", HF, "T012:ccccccccccc1", 2]]) {
-      assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...tied(id, stop, from), page } })).ok, true);
+      assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...tied(id, stop, from), page } })).ok, true);
     }
     await ready(page, backend);
     await addTickets(page);
@@ -541,7 +541,7 @@ cases.push({
     const pdf = { h: H(9), name: "T009 night walk.pdf", mime: "application/pdf", print: "aaaaaaaaaa09", data: b64(pdfBytes(2)) };
     const backend = await tripWith({ lines: [LINES[8]], folder: [pdf] });
     // Kogane Garden holds the two old pictures and 6 more: adding first would pass 8.
-    for (let i = 0; i < 6; i++) assert.equal((await as(backend, "Ajen", "addTicket", { ticket: { id: "handkg00000" + i, stop: KG, who: "", seat: "", page: i + 3, mime: "image/png", w: 60, h: 60, data: smallPng } })).ok, true);
+    for (let i = 0; i < 6; i++) assert.equal((await as(backend, "Aron", "addTicket", { ticket: { id: "handkg00000" + i, stop: KG, who: "", seat: "", page: i + 3, mime: "image/png", w: 60, h: 60, data: smallPng } })).ok, true);
     await ready(page, backend);
     await addTickets(page);
     await slipUp(page);
@@ -561,9 +561,9 @@ cases.push({
 cases.push({
   name: "only a line whose file is gone: tapping Leave its pictures on and Save my choices stops it asking; a new file for it asks again",
   async run({ page }) {
-    const lines = [A({ ticket_id: "T012", start_date: "2026-12-18", start_time: "12:00", title: "Ferry lunch" })];
+    const lines = [A({ ticket_id: "T012", start_date: "2037-12-18", start_time: "12:00", title: "Ferry lunch" })];
     const backend = await tripWith({ old: false, lines, folder: [] });
-    for (const [pid, page_] of [["oldlunch0001", 1], ["oldlunch0002", 2]]) assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...tied(pid, HF, "T012:ccccccccccc1"), page: page_ } })).ok, true);
+    for (const [pid, page_] of [["oldlunch0001", 1], ["oldlunch0002", 2]]) assert.equal((await as(backend, "Mika", "addTicket", { ticket: { ...tied(pid, HF, "T012:ccccccccccc1"), page: page_ } })).ok, true);
     await ready(page, backend);
     await page.dispatchEvent("#youBtn", "click");
     await until(() => sheetUp(page, "you"), "You opens");
@@ -656,7 +656,7 @@ cases.push({
   name: "not the owner: Add tickets opens the by-hand screen; no slip, no look at the list, no batch row",
   async run({ page }) {
     const backend = await tripWith();
-    await ready(page, backend, "Ajen");
+    await ready(page, backend, "Aron");
     await addTickets(page);
     await until(() => page.evaluate(() => !!document.querySelector("#bulk .ba-empty")), "the by-hand screen");
     assert.equal(await page.evaluate(() => !!document.querySelector("#bulk .sl")), false);

@@ -7,9 +7,9 @@ const assert = require("node:assert/strict");
 const { SEED, NOON12, open, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 
 const ONSEN = {
-  id: "seedexp010", day: "2026-12-11", title: "Onsen entry", amount: 3000, currency: "JPY", rate: "",
-  paidBy: "Ajen", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "", addedBy: "Ajen", deleted: false,
-  addedAt: "2026-12-11T10:00:00.000Z",
+  id: "seedexp010", day: "2037-12-11", title: "Onsen entry", amount: 3000, currency: "JPY", rate: "",
+  paidBy: "Aron", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "", addedBy: "Aron", deleted: false,
+  addedAt: "2037-12-11T10:00:00.000Z",
 };
 const withHeld = () => {
   const seed = JSON.parse(JSON.stringify(SEED));
@@ -26,7 +26,7 @@ const shot = async (page, name, selector) => {
 };
 const rowCount = (page) => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length);
 const waitRows = (page, n) => until(async () => (await rowCount(page)) === n, "expected " + n + " receipt rows");
-const dec11 = '#rc .rc-group[data-day="2026-12-11"]';
+const dec11 = '#rc .rc-group[data-day="2037-12-11"]';
 
 // What the receipt shows of the trip's figures.
 const figures = (page) => page.evaluate((g) => {
@@ -112,7 +112,7 @@ module.exports = [
       const lines = copied.split("\n");
       const at = lines.findIndex((l) => l.startsWith("Last loaded "));
       assert.equal(lines[at + 1], "Not counted yet: 1 line in yen with no rate (¥3,000). The dollar figures below leave it out.");
-      const i = lines.indexOf("Fri Dec 11 · Onsen entry · Ajen paid ¥3,000 (not counted yet, no rate)");
+      const i = lines.indexOf("Fri Dec 11 · Onsen entry · Aron paid ¥3,000 (not counted yet, no rate)");
       assert.ok(i > 0, copied);
       assert.ok(!lines[i + 1].startsWith("  Split"), "no split line under it");
       assert.doesNotMatch(copied, /NaN|undefined|can’t be read/);

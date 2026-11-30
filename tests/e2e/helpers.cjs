@@ -18,11 +18,11 @@ const SEED = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "fixtures", "
 // A small plan (days, stops, stays) to lay over the seed: WITH_PLAN.
 const PLAN = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "fixtures", "plan.json"), "utf8"));
 const WITH_PLAN = { ...SEED, ...PLAN };
-// 2026-12-12 13:20 in Japan.
-const NOON12 = Date.parse("2026-12-12T13:20:00+09:00");
+// 2037-12-12 13:20 in Japan.
+const NOON12 = Date.parse("2037-12-12T13:20:00+09:00");
 // When seed items without an addedAt / stampedAt were made: before the trip,
 // so they are never "new" to a viewer who has looked since.
-const SEEDED_AT = "2026-11-20T00:00:00.000Z";
+const SEEDED_AT = "2037-11-20T00:00:00.000Z";
 
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
@@ -91,7 +91,7 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 // - pop: false (the default) keeps the stamp that comes up on open (stamp zero, each day's stamp)
 //   from coming up (MAT_TEST_NOPOP, read by js/app.js only beside the fake backend);
 //   true turns it on, for the cases that are about it.
-async function open(page, { seed = SEED, key = "test-key", me = "Mo", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true, pop = false, tips = false } = {}) {
+async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true, pop = false, tips = false } = {}) {
   const be = backend || makeBackend(seed, { now: nowMs });
   if (own) {
     key = ownKey(be, own);

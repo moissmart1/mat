@@ -475,7 +475,7 @@ export function mainStop(stops, tickets) {
 }
 
 // What All days leads a day's row with: { text, time, from }. from "sheet":
-// Mo's own line (Days.main); "stop": the main stop of the day (time its HH:MM,
+// the owner's own line (Days.main); "stop": the main stop of the day (time its HH:MM,
 // or ""); "title": the day's title; "": nothing, text "".
 export function dayMain(day, stops, tickets) {
   const d = day || {};

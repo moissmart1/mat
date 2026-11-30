@@ -13,14 +13,14 @@ const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) 
 // The sheet on a page, a store under the test's hand, its own clock and timers.
 function world(t) {
   root.replaceChildren();
-  const w = { ms: Date.UTC(2026, 11, 3, 5, 2), reply: [], calls: [], lists: 0, marks: { Ajen: M("b"), Trenton: M("c"), Riko: "" }, shared: [], copied: [], timers: [] };
+  const w = { ms: Date.UTC(2037, 11, 3, 5, 2), reply: [], calls: [], lists: 0, marks: { Aron: M("b"), Tess: M("c"), Riko: "" }, shared: [], copied: [], timers: [] };
   const realSet = globalThis.setTimeout;
   const realClear = globalThis.clearTimeout;
   globalThis.setTimeout = (f, ms) => w.timers.push({ f, ms }) - 1;
   globalThis.clearTimeout = (i) => { if (w.timers[i]) w.timers[i].f = null; };
   t.after(() => { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; });
   const subs = [];
-  w.state = { status: "ready", personal: true, me: "Mo", links: true, people: [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }, { name: "Riko" }], trip: { start: "2026-12-10", tz: "Asia/Tokyo" } };
+  w.state = { status: "ready", personal: true, me: "Mika", links: true, people: [{ name: "Mika" }, { name: "Aron" }, { name: "Tess" }, { name: "Riko" }], trip: { start: "2037-12-10", tz: "Asia/Tokyo" } };
   const answer = async (call) => {
     w.calls.push(call);
     const next = w.reply.shift();
@@ -33,12 +33,12 @@ function world(t) {
     subscribe: (f) => subs.push(f),
     linksList: async () => {
       w.lists++;
-      const p = (name, self = false) => ({ name, self, mark: self ? M("a") : w.marks[name], at: "2026-11-18T10:00:00Z", opened: "" });
-      return { people: [p("Mo", true), p("Ajen"), p("Trenton"), p("Riko")], left: [], room: 12 };
+      const p = (name, self = false) => ({ name, self, mark: self ? M("a") : w.marks[name], at: "2037-11-18T10:00:00Z", opened: "" });
+      return { people: [p("Mika", true), p("Aron"), p("Tess"), p("Riko")], left: [], room: 12 };
     },
     setLink: async (name, hash, was) => {
       await answer(["set", name, hash, was]);
-      return { name, mark: hash.slice(0, 12), at: "2026-12-03T05:02:00Z" };
+      return { name, mark: hash.slice(0, 12), at: "2037-12-03T05:02:00Z" };
     },
     cancelLink: async (name, was) => {
       await answer(["cancel", name, was]);
@@ -80,26 +80,26 @@ function world(t) {
 test("the key goes with the sheet: Close, the app's own close, pagehide, the trip taken off; a late answer draws nothing", async (t) => {
   const w = world(t);
   await w.open();
-  await w.make("Ajen");
-  w.has("Ajen has a new link.");
+  await w.make("Aron");
+  w.has("Aron has a new link.");
   assert.equal(/[0-9a-f]{64}/.test(w.text()), false);
   const stale = root.querySelector("#lkCopy");
   w.tap("Done");
-  w.has("Not handed over yet. Close anyway? Ajen has no working link until you make another.");
+  w.has("Not handed over yet. Close anyway? Aron has no working link until you make another.");
   w.tap("Close");
   assert.equal(w.sheet.isOpen(), false);
   stale.click();
   assert.equal(w.copied.length, 0, "a button kept from before hands nothing over");
   for (const go of [() => w.sheet.close(false), pagehide, () => { w.state.status = "nokey"; w.tell(); w.state.status = "ready"; w.tell(); }]) {
     await w.open();
-    await w.make("Ajen");
+    await w.make("Aron");
     assert.equal(w.made(), true);
     go();
     assert.deepEqual([w.sheet.isOpen(), w.made()], [false, false]);
     await w.open();
     assert.equal(w.made(), false);
     let release;
-    await w.make("Trenton", { wait: new Promise((r) => (release = r)) });
+    await w.make("Tess", { wait: new Promise((r) => (release = r)) });
     w.has("Changing…");
     esc();
     assert.equal(w.sheet.isOpen(), true, "Escape does not close a change on its way");
@@ -114,19 +114,19 @@ test("M5: ten minutes: the key goes and the owner is told; nothing is said when 
   const w = world(t);
   await w.open();
   const due = () => w.timers.filter((x) => x.ms === 600000 && x.f).forEach((x) => x.f());
-  await w.make("Ajen");
+  await w.make("Aron");
   due();
   await settle();
   assert.equal(w.made(), false);
   assert.equal(w.say(), "That link is gone from this phone. Make another.");
-  await w.make("Ajen");
+  await w.make("Aron");
   w.tap("Copy the link");
   await settle();
   due();
   await settle();
   assert.deepEqual([w.made(), w.say()], [false, ""]);
   // A timer the phone held back while asleep: a late tap hands nothing over.
-  await w.make("Ajen");
+  await w.make("Aron");
   w.ms += 600001;
   const n = w.copied.length;
   root.querySelector("#lkCopy").click();
@@ -137,17 +137,17 @@ test("M5: ten minutes: the key goes and the owner is told; nothing is said when 
 test("I3: after a lost answer, busy, a switch turned off, another fault: the key and the question stay, and the same three values go again", async (t) => {
   const w = world(t);
   await w.open();
-  await w.make("Ajen", fault("network"));
-  w.has("No answer. Ajen’s old link may already be off.");
+  await w.make("Aron", fault("network"));
+  w.has("No answer. Aron’s old link may already be off.");
   for (const err of [fault("busy"), fault("bad_input", "Links are changed from the script editor only."), fault("server"), fault("network"), fault("teapot")]) {
     w.reply.push(err);
-    w.tap("Try again", "Ajen");
+    w.tap("Try again", "Aron");
     await settle();
-    w.has("No answer. Ajen’s old link may already be off.");
+    w.has("No answer. Aron’s old link may already be off.");
     assert.equal(w.say(), ["server", "network"].includes(err.code) ? "" : err.message);
-    assert.equal(w.row("Ajen").textContent.includes("Made Nov 18"), true);
+    assert.equal(w.row("Aron").textContent.includes("Made Nov 18"), true);
   }
-  w.tap("Try again", "Ajen");
+  w.tap("Try again", "Aron");
   await settle();
   assert.equal(w.made(), true);
   assert.equal(new Set(w.calls.map((c) => JSON.stringify(c))).size, 1, "the same three values, seven times");
@@ -159,14 +159,14 @@ test("I3: a final answer after a lost one ends it: the key is dropped, the links
   for (const code of ["stale", "limit", "not_found"]) {
     const w = world(t);
     await w.open();
-    await w.make("Ajen", fault("network"));
+    await w.make("Aron", fault("network"));
     const lists = w.lists;
     w.reply.push(fault(code));
-    w.tap("Try again", "Ajen");
+    w.tap("Try again", "Aron");
     await settle();
     w.not("No answer");
     assert.deepEqual([w.lists, w.say()], [lists + 1, "words of " + code]);
-    await w.make("Ajen");
+    await w.make("Aron");
     assert.notEqual(w.calls.at(-1)[2], w.calls[0][2], "a new key");
   }
 });
@@ -174,10 +174,10 @@ test("I3: a final answer after a lost one ends it: the key is dropped, the links
 test("I3: with no lost answer before it, a refusal is final at once", async (t) => {
   const w = world(t);
   await w.open();
-  await w.make("Ajen", fault("busy"));
+  await w.make("Aron", fault("busy"));
   w.not("No answer");
   assert.equal(w.say(), "words of busy");
-  await w.make("Ajen");
+  await w.make("Aron");
   assert.equal(w.made(), true);
   assert.notEqual(w.calls[0][2], w.calls[1][2]);
 });
@@ -186,34 +186,34 @@ test("I3: an unsure cancel keeps asking through busy; an answer with another mar
   const w = world(t);
   await w.open();
   w.reply.push(fault("network"), fault("busy"));
-  w.tap("Cancel", "Ajen");
-  w.tap("Cancel link", "Ajen");
-  w.tap("Cancel it", "Ajen");
+  w.tap("Cancel", "Aron");
+  w.tap("Cancel link", "Aron");
+  w.tap("Cancel it", "Aron");
   await settle();
   w.has("No answer.");
-  w.tap("Try again", "Ajen");
+  w.tap("Try again", "Aron");
   await settle();
   w.has("No answer.");
-  w.tap("Try again", "Ajen");
+  w.tap("Try again", "Aron");
   await settle();
   w.has("No link");
-  assert.deepEqual(w.calls, Array(3).fill(["cancel", "Ajen", M("b")]));
+  assert.deepEqual(w.calls, Array(3).fill(["cancel", "Aron", M("b")]));
 });
 
 test("I3: Done, Escape and the scrim on an unsure new link ask first; Stay keeps the key, Close drops it", async (t) => {
   const w = world(t);
   await w.open();
-  await w.make("Ajen", fault("network"));
+  await w.make("Aron", fault("network"));
   for (const go of [() => w.tap("Done"), esc, () => root.querySelector("#lkScrim").click()]) {
     go();
     assert.equal(w.sheet.isOpen(), true);
-    w.has("No answer yet. Close anyway? Ajen may have no working link until you make another.");
-    w.tap("Stay", "Ajen");
-    w.has("No answer. Ajen’s old link may already be off.");
+    w.has("No answer yet. Close anyway? Aron may have no working link until you make another.");
+    w.tap("Stay", "Aron");
+    w.has("No answer. Aron’s old link may already be off.");
   }
   w.tap("Done");
-  w.tap("Stay", "Ajen");
-  w.tap("Try again", "Ajen");
+  w.tap("Stay", "Aron");
+  w.tap("Try again", "Aron");
   await settle();
   assert.equal(w.made(), true);
   assert.deepEqual(w.calls[0], w.calls[1]);
@@ -221,16 +221,16 @@ test("I3: Done, Escape and the scrim on an unsure new link ask first; Stay keeps
   await settle();
   w.tap("Done");
   await w.open();
-  await w.make("Ajen", fault("network"));
+  await w.make("Aron", fault("network"));
   w.tap("Done");
-  w.tap("Close", "Ajen");
+  w.tap("Close", "Aron");
   assert.equal(w.sheet.isOpen(), false);
   // An unsure cancel holds no key: it closes.
   await w.open();
   w.reply.push(fault("network"));
-  w.tap("Cancel", "Trenton");
-  w.tap("Cancel link", "Trenton");
-  w.tap("Cancel it", "Trenton");
+  w.tap("Cancel", "Tess");
+  w.tap("Cancel link", "Tess");
+  w.tap("Cancel it", "Tess");
   await settle();
   w.tap("Done");
   assert.equal(w.sheet.isOpen(), false);
@@ -239,29 +239,29 @@ test("I3: Done, Escape and the scrim on an unsure new link ask first; Stay keeps
 test("an unsure row: the others wait, and Leave it never sends its key for another person", async (t) => {
   const w = world(t);
   await w.open();
-  await w.make("Ajen", fault("network"));
-  assert.equal(w.row("Trenton").querySelectorAll("button").every((b) => b.disabled), true);
-  w.tap("Leave it", "Ajen");
+  await w.make("Aron", fault("network"));
+  assert.equal(w.row("Tess").querySelectorAll("button").every((b) => b.disabled), true);
+  w.tap("Leave it", "Aron");
   await settle();
-  await w.make("Trenton");
-  assert.equal(w.calls[1][1], "Trenton");
+  await w.make("Tess");
+  assert.equal(w.calls[1][1], "Tess");
   assert.notEqual(w.calls[1][2], w.calls[0][2]);
 });
 
 test("M2: a second tap within half a second never passes a question", async (t) => {
   const w = world(t);
   await w.open();
-  w.tap("Cancel", "Ajen");
-  w.tap("Cancel link", "Ajen", 100);
-  w.has("Cancel Ajen’s link? Their phone signs out.");
-  w.tap("Cancel link", "Ajen", 500);
+  w.tap("Cancel", "Aron");
+  w.tap("Cancel link", "Aron", 100);
+  w.has("Cancel Aron’s link? Their phone signs out.");
+  w.tap("Cancel link", "Aron", 500);
   w.has("Cancel it now?");
-  w.tap("Cancel it", "Ajen", 100);
+  w.tap("Cancel it", "Aron", 100);
   await settle();
-  w.tap("Cancel it", "Ajen", 300);
+  w.tap("Cancel it", "Aron", 300);
   await settle();
   assert.equal(w.calls.length, 0);
-  w.tap("Cancel it", "Ajen", 200);
+  w.tap("Cancel it", "Aron", 200);
   w.sheet; // the request is on its way: nothing more can be tapped
   assert.equal(root.querySelector("#links").querySelectorAll("button").every((b) => b.disabled), true);
   await settle();
@@ -278,8 +278,8 @@ test("M6: what is sent says nothing of an old link to someone who had none", asy
   assert.match(w.shared[0].text, /^Here’s your link for MAT\. Open it in Safari on your phone\.\nhttps:\/\/example\.test\/mat\/#k=[0-9a-f]{64}$/);
   w.tap("Done");
   await w.open();
-  await w.make("Ajen");
-  w.tap("Send it to Ajen");
+  await w.make("Aron");
+  w.tap("Send it to Aron");
   await settle();
   assert.match(w.shared[1].text, /^Here’s your new link for MAT\. The old one doesn’t work any more\./);
   assert.deepEqual(Object.keys(w.shared[1]), ["text"]);
@@ -288,24 +288,24 @@ test("M6: what is sent says nothing of an old link to someone who had none", asy
 test("M8: a question names its answers; a change on its way and the new link are told to a screen reader", async (t) => {
   const w = world(t);
   await w.open();
-  w.tap("New link", "Ajen");
-  const acts = w.row("Ajen").querySelector(".lk-acts");
-  assert.deepEqual([acts.at.role, acts.at["aria-labelledby"], acts.querySelector("#lkAsk").textContent], ["group", "lkAsk", "Give Ajen a new link? The one they have stops working at once."]);
+  w.tap("New link", "Aron");
+  const acts = w.row("Aron").querySelector(".lk-acts");
+  assert.deepEqual([acts.at.role, acts.at["aria-labelledby"], acts.querySelector("#lkAsk").textContent], ["group", "lkAsk", "Give Aron a new link? The one they have stops working at once."]);
   let release;
   w.reply.push({ wait: new Promise((r) => (release = r)) });
-  w.tap("New link", "Ajen");
-  w.tap("Make it", "Ajen");
+  w.tap("New link", "Aron");
+  w.tap("Make it", "Aron");
   await settle();
   const hear = () => root.querySelector("#lkHear").textContent;
   assert.equal(hear(), "Changing…");
   release();
   await settle();
-  assert.equal(hear(), "Ajen has a new link.");
+  assert.equal(hear(), "Aron has a new link.");
 });
 
 test("not the owner's phone, or the flag off: nothing of it in the page", async (t) => {
   const w = world(t);
-  for (const patch of [{ links: false }, { links: "true" }, { personal: false }, { me: "Ajen" }, { status: "nokey" }]) {
+  for (const patch of [{ links: false }, { links: "true" }, { personal: false }, { me: "Aron" }, { status: "nokey" }]) {
     const was = { ...w.state };
     Object.assign(w.state, patch);
     w.tell();

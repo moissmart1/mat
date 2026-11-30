@@ -11,7 +11,7 @@ const homelinkShot = async (page, name) => {
   fs.mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: path.join(dir, name) });
 };
-const NAMES = ["Mo", "Ajen", "Trenton"];
+const NAMES = ["Mika", "Aron", "Tess"];
 const lib = async () => ({ ...(await import("../../js/money.js")), ...(await import("../../js/format.js")) });
 const live = (seed) => seed.expenses.filter((e) => !e.deleted);
 const rowCount = (page) => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length);
@@ -27,7 +27,7 @@ function withExtras(extra = {}) {
 
 const BOARD = {
   id: "seedexp010", day: "pre", title: "Board rental", amount: 730, currency: "CAD", rate: 111,
-  paidBy: "Ajen", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "", addedBy: "Ajen", deleted: false,
+  paidBy: "Aron", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "", addedBy: "Aron", deleted: false,
 };
 
 module.exports = [
@@ -198,25 +198,25 @@ module.exports = [
       const kept = await page.evaluate(() => document.getElementById("rcSumText").firstChild.__kept === true);
       assert.ok(kept, "the text was not rewritten");
       assert.equal(await page.locator("#rcSumText").textContent(), before);
-      await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "addExpense", args: { expense: { id: "sumexp000001", title: "Tea", amount: 500, currency: "JPY", rate: 111, paidBy: "Ajen", split: ["Mo", "Ajen"], splitMode: "equal", splitVals: [], day: "2026-12-12", note: "", kind: "" } } });
+      await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "addExpense", args: { expense: { id: "sumexp000001", title: "Tea", amount: 500, currency: "JPY", rate: 111, paidBy: "Aron", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], day: "2037-12-12", note: "", kind: "" } } });
       await advance(page, backend, 20000);
-      await until(async () => (await page.locator("#rcSumText").textContent()).includes("· Tea · Ajen paid ¥500"), "the new line is in the summary");
+      await until(async () => (await page.locator("#rcSumText").textContent()).includes("· Tea · Aron paid ¥500"), "the new line is in the summary");
     },
   },
   {
     name: "within a day the newest line is at the top",
     async run({ page }) {
       const mk = (id, title, addedAt) => ({
-        id, day: "2026-12-11", title, amount: 1000, currency: "JPY", rate: 111, paidBy: "Mo", split: NAMES.slice(),
-        splitMode: "equal", splitVals: [], note: "", kind: "", addedBy: "Mo", addedAt, deleted: false,
+        id, day: "2037-12-11", title, amount: 1000, currency: "JPY", rate: 111, paidBy: "Mika", split: NAMES.slice(),
+        splitMode: "equal", splitVals: [], note: "", kind: "", addedBy: "Mika", addedAt, deleted: false,
       });
-      const seed = withExtras({ expenses: [mk("ordexp001", "Earlier snack", "2026-12-11T09:00:00.000Z"), mk("ordexp002", "Later snack", "2026-12-11T15:00:00.000Z")] });
+      const seed = withExtras({ expenses: [mk("ordexp001", "Earlier snack", "2037-12-11T09:00:00.000Z"), mk("ordexp002", "Later snack", "2037-12-11T15:00:00.000Z")] });
       await open(page, { seed, nowMs: NOON12 });
       await waitRows(page, 10);
-      const ids = await page.$$eval('.rc-group[data-day="2026-12-11"] .rc-row[data-id]', (els) => els.map((e) => e.dataset.id));
+      const ids = await page.$$eval('.rc-group[data-day="2037-12-11"] .rc-row[data-id]', (els) => els.map((e) => e.dataset.id));
       assert.deepEqual(ids.slice(0, 2), ["ordexp002", "ordexp001"], "the later one, then the earlier one, above the older lines");
       // Lines with the same time keep the Sheet's order, flipped: a later row is higher.
-      const was = seed.expenses.filter((e) => !e.deleted && e.day === "2026-12-11" && !e.id.startsWith("ord")).map((e) => e.id);
+      const was = seed.expenses.filter((e) => !e.deleted && e.day === "2037-12-11" && !e.id.startsWith("ord")).map((e) => e.id);
       assert.deepEqual(ids.slice(2), was.slice().reverse());
       // The total stays at the foot of the receipt.
       const below = await page.evaluate(() => {
@@ -235,7 +235,7 @@ module.exports = [
 
       const exps = live(SEED);
       const bal = balances(NAMES, exps, SEED.payments);
-      await expectText(page, "#say", sentence(standing("Mo", owedList(NAMES, exps, SEED.payments, true), bal)));
+      await expectText(page, "#say", sentence(standing("Mika", owedList(NAMES, exps, SEED.payments, true), bal)));
       const cents = exps.reduce((a, e) => a + cadCents(e), 0);
       await expectText(page, "#sayP", "The trip so far is " + dollars(cents) + ", about ¥438,340, across 8 receipts.");
       assert.equal(dollars(cents), "$3,949.01");
@@ -260,22 +260,22 @@ module.exports = [
       assert.equal(rows.length, 8);
       assert.ok(!rows.some((t) => t.includes("Konbini snacks")), "deleted line is not shown");
 
-      assert.equal(await page.locator('.rc-group[data-day="2026-12-12"] .rc-empty').count(), 1, "Dec 12 is empty");
-      assert.equal(await page.locator('.rc-group[data-day="2026-12-12"] [data-addday="2026-12-12"]').count(), 1);
+      assert.equal(await page.locator('.rc-group[data-day="2037-12-12"] .rc-empty').count(), 1, "Dec 12 is empty");
+      assert.equal(await page.locator('.rc-group[data-day="2037-12-12"] [data-addday="2037-12-12"]').count(), 1);
 
       // Every day's subtotal: 小計, the day's yen and its dollars.
-      for (const day of ["pre", "2026-12-10", "2026-12-11"]) {
+      for (const day of ["pre", "2037-12-10", "2037-12-11"]) {
         const list = exps.filter((e) => e.day === day);
         const sub = await text(page, '.rc-group[data-day="' + day + '"] .rc-sub');
         assert.ok(sub.includes("小計"), day + " subtotal says 小計");
         assert.ok(sub.includes(yen(list.reduce((a, e) => a + jpyOf(e), 0))), day + " subtotal yen: " + sub);
         assert.ok(sub.includes(dollars(list.reduce((a, e) => a + cadCents(e), 0))), day + " subtotal dollars: " + sub);
       }
-      assert.ok((await text(page, '.rc-group[data-day="2026-12-11"] .rc-sub')).includes("¥27,400"));
+      assert.ok((await text(page, '.rc-group[data-day="2037-12-11"] .rc-sub')).includes("¥27,400"));
 
-      assert.ok((await text(page, '.rc-row[data-id="seedexp008"]')).includes("Ajen + Trenton only"));
+      assert.ok((await text(page, '.rc-row[data-id="seedexp008"]')).includes("Aron + Tess only"));
       const onlyNames = await page.$$eval('.rc-row[data-id="seedexp008"] small b', (els) => els.map((b) => [b.textContent, getComputedStyle(b).fontWeight]));
-      assert.deepEqual(onlyNames, [["Ajen", "700"], ["Trenton", "700"]]);
+      assert.deepEqual(onlyNames, [["Aron", "700"], ["Tess", "700"]]);
       await expectText(page, '.rc-row[data-id="seedexp001"] .rc-note', "ref NK-4471");
       assert.equal(await page.locator("#rc .rc-note").count(), 1, "only the line with a note has .rc-note");
 
@@ -318,11 +318,11 @@ module.exports = [
   {
     name: "day cities, and a dollar line shows dollars",
     async run({ page }) {
-      const seed = withExtras({ expenses: [BOARD], days: { "2026-12-11": { city: "Tokyo" } } });
+      const seed = withExtras({ expenses: [BOARD], days: { "2037-12-11": { city: "Tokyo" } } });
       await open(page, { seed, nowMs: NOON12 });
       await waitRows(page, 9);
-      await expectText(page, '.rc-group[data-day="2026-12-11"] .rc-day .rc-city', "Tokyo");
-      assert.equal(await page.locator('.rc-group[data-day="2026-12-10"] .rc-city').count(), 0, "no city, none shown");
+      await expectText(page, '.rc-group[data-day="2037-12-11"] .rc-day .rc-city', "Tokyo");
+      assert.equal(await page.locator('.rc-group[data-day="2037-12-10"] .rc-city').count(), 0, "no city, none shown");
       await expectText(page, '.rc-row[data-id="seedexp010"] .rc-amt', "$730.00");
       assert.ok((await text(page, '.rc-group[data-day="pre"] .rc-sub')).includes("¥480,030"));
     },
@@ -347,7 +347,7 @@ module.exports = [
       await open(page, { seed, nowMs: NOON12, storage: { "mat.seen": String(NOON12 - 60 * 60 * 1000) } });
       await waitRows(page, 8);
       await until(() => page.evaluate(() => document.querySelector('.rc-row[data-id="seedexp007"]').classList.contains("is-new")), "Shibuya Sky is new");
-      assert.equal(await page.locator('.rc-row[data-id="seedexp009"].is-new').count(), 0, "Mo's own Coffee is not new");
+      assert.equal(await page.locator('.rc-row[data-id="seedexp009"].is-new').count(), 0, "Mika's own Coffee is not new");
       assert.equal(await page.locator("#rc .rc-row.is-new").count(), 1);
       await expectText(page, "#histN", "1");
       assert.ok(await visible(page, "#histN"));
@@ -506,8 +506,8 @@ module.exports = [
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.key")), "test-key");
       assert.equal(await page.locator("#how").count(), 0, "no how-this-works sheet at all");
 
-      await page.click('#first [data-me="Ajen"]');
-      await until(() => page.evaluate(() => localStorage.getItem("mat.me") === "Ajen"), "mat.me stored");
+      await page.click('#first [data-me="Aron"]');
+      await until(() => page.evaluate(() => localStorage.getItem("mat.me") === "Aron"), "mat.me stored");
       assert.equal(await page.evaluate(() => location.hash), "");
       assert.ok(!/k=/.test(await page.evaluate(() => location.href)), "key gone from the address");
       await until(async () => !(await visible(page, "#first")), "#first closes");
@@ -550,12 +550,12 @@ module.exports.push(
     name: "a Sheet row with a name the app does not know is left out, said so above the slip, and the rest works",
     async run({ page }) {
       const backend = makeBackend(SEED, { now: NOON12 });
-      // Mo mistypes a name by hand in the Sheet.
+      // Mika mistypes a name by hand in the Sheet.
       const row = backend.fake.tables.Expenses.find((r) => r.id === "seedexp004");
-      row.split = "Mo,Ajen,Trent";
+      row.split = "Mika,Aron,Tessa";
       await open(page, { backend, nowMs: NOON12 });
       await waitRows(page, 7);
-      await expectText(page, "#asideNote", "1 line in the Sheet can’t be read (a name the app doesn’t know). It’s left out of the totals. Tell Mo.");
+      await expectText(page, "#asideNote", "1 line in the Sheet can’t be read (a name the app doesn’t know). It’s left out of the totals. Tell Mika.");
       const order = await page.evaluate(() => {
         const a = document.getElementById("asideNote").getBoundingClientRect();
         const s = document.getElementById("slip").getBoundingClientRect();
@@ -568,8 +568,8 @@ module.exports.push(
       await page.click('#rc .rc-row[data-id="seedexp001"]');
       await atRest(page, "#line", { message: "a line opens" });
       assert.equal(await visible(page, "#rateNote"), false);
-      // Mo fixes the Sheet; a reload loads it.
-      row.split = "Mo,Ajen,Trenton";
+      // Mika fixes the Sheet; a reload loads it.
+      row.split = "Mika,Aron,Tess";
       await page.reload();
       await waitRows(page, 8);
       assert.equal(await visible(page, "#asideNote"), false);
@@ -582,7 +582,7 @@ module.exports.push(
       backend.fake.setRate(111, "fallback");
       await open(page, { backend, nowMs: NOON12 });
       await waitRows(page, 8);
-      await expectText(page, "#rateNote", "Yen is being converted at a stand-in rate of 111. Tell Mo.");
+      await expectText(page, "#rateNote", "Yen is being converted at a stand-in rate of 111. Tell Mika.");
       const under = await page.evaluate(() => document.getElementById("sayP").getBoundingClientRect().bottom <= document.getElementById("rateNote").getBoundingClientRect().top);
       assert.ok(under, "under the trip summary");
       backend.fake.setRate(108.4, "last");

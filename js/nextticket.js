@@ -1,9 +1,9 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // Your next ticket, standing in the slot above the bar on Days (issue #83,
-// option C, Mo's pick on 2026-11-21): the words for it. Pure: no DOM, no
+// option C, the owner's pick on 2026-11-21): the words for it. Pure: no DOM, no
 // storage, no clock of its own (callers pass the instant).
 //
-// The ticket is yours (fix round, the coordinator's rule after Mo's "Ajen
+// The ticket is yours (fix round, the coordinator's rule after the owner's "Aron
 // should never be lost"): the first ticket not yet used, in the pass case's
 // order (js/passcase.js), where you have a code of your own, or there is one
 // for all of us (a booking is never a ticket: version 50). A stop before it where others

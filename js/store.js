@@ -477,7 +477,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const m = staleRev();
     return m === null || m === -Infinity || (typeof rev === "number" && rev >= m);
   }
-  // The plan as saved, when it does not fit in mat.cache (issue #133, Mo:
+  // The plan as saved, when it does not fit in mat.cache (issue #133, the owner:
   // "full plan"): the whole plan goes to IndexedDB (js/plankeep.js, given as
   // planKeep), and mat.cacheIn says so ({ in: "idb", rev }, a few bytes),
   // written once IndexedDB has it; the older mat.cache then goes. Every save
@@ -2473,7 +2473,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   }
 
   // The planner's payments, asked for on their own while the app is open
-  // (Mo, 2026-11-17: "needs to be updated more often"): at most once every
+  // (the owner, 2026-11-17: "needs to be updated more often"): at most once every
   // PAY_AUTO_MS on this phone, and not while the last pull by any phone (load
   // says when) is that recent; the backend holds to the same gap. Quiet: it
   // says something only when lines came in or changed. Resolves with the

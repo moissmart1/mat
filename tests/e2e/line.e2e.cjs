@@ -62,7 +62,7 @@ const SEEDED_DAY = (() => {
 })();
 const idOfSeed = (title) => SEED.expenses.find((e) => e.title === title).id;
 // What the backend's own wording says about a line, as another phone would cause it.
-const otherPhone = (backend, action, args, via = "app") => backend.handle({ key: "test-key", actor: "Ajen", via, action, args });
+const otherPhone = (backend, action, args, via = "app") => backend.handle({ key: "test-key", actor: "Aron", via, action, args });
 
 module.exports = [
   {
@@ -74,15 +74,15 @@ module.exports = [
       const { expenseShares } = await import("../../js/money.js");
       const { dollars } = await import("../../js/format.js");
       const e = SEED.expenses.find((x) => x.title === "Shibuya dinner");
-      const mine = dollars(expenseShares({ ...e, deleted: false })["Mo"]);
+      const mine = dollars(expenseShares({ ...e, deleted: false })["Mika"]);
       assert.equal(mine, "$43.55");
       await expectText(page, "#lnShare", "Your share " + mine);
       const body = await text(page, "#lineBody");
       assert.ok(body.includes("Shibuya dinner"), body);
       assert.ok(body.includes("¥14,500"), body);
-      assert.ok(body.includes("Trenton paid"), body);
+      assert.ok(body.includes("Tess paid"), body);
       assert.equal(SEEDED_DAY, "Fri Nov 20");
-      await expectText(page, "#lnBy", "Rung up by Trenton, " + SEEDED_DAY);
+      await expectText(page, "#lnBy", "Rung up by Tess, " + SEEDED_DAY);
       // Focus moves to the sheet (not the note field), which is a modal dialog.
       assert.equal(await page.evaluate(() => document.activeElement.id), "lnDone");
       assert.equal(await page.evaluate(() => [document.getElementById("line").getAttribute("role"), document.getElementById("line").getAttribute("aria-modal")].join()), "dialog,true");
@@ -97,7 +97,7 @@ module.exports = [
       await ready(page);
       await openLine(page, "Taxi back");
       await expectText(page, "#lnShare", "You’re not in this one.");
-      await expectText(page, "#lnBy", "Rung up by Ajen, " + SEEDED_DAY);
+      await expectText(page, "#lnBy", "Rung up by Aron, " + SEEDED_DAY);
       const fonts = await page.evaluate(() =>
         ["#lineBody .ln-t", "#lineBody .ln-a", "#lnLog span", "#lnShare"].map((s) => {
           const el = document.querySelector(s);
@@ -115,7 +115,7 @@ module.exports = [
       await openLine(page, "Shibuya dinner");
       const first = await waitSentences(page, (s) => s.length >= 1 && s[0] !== "…", "history arrives");
       assert.equal(first.length, 1, "only the line's own history: " + first);
-      assert.match(first[0], /^Trenton rang up Shibuya dinner/);
+      assert.match(first[0], /^Tess rang up Shibuya dinner/);
 
       // Through the UI: Edit, change the amount, Save.
       await page.click("#lnEdit");
@@ -132,8 +132,8 @@ module.exports = [
 
       await openLine(page, "Shibuya dinner");
       const after = await waitSentences(page, (s) => s.length === 2, "the edit shows in the line's history");
-      assert.equal(after[0], "Mo changed Shibuya dinner ¥14,500 → ¥15,000", "newest first");
-      assert.match(after[1], /^Trenton rang up /);
+      assert.equal(after[0], "Mika changed Shibuya dinner ¥14,500 → ¥15,000", "newest first");
+      assert.match(after[1], /^Tess rang up /);
 
       // A change made through Claude, seen from another phone, is marked as such.
       // Through the connector's own path (it writes as the owner; a phone's via claude is ignored since the security fix round).
@@ -141,7 +141,7 @@ module.exports = [
       const u = await backend.fake.claude("undo", { logId: lastEdit });
       assert.equal(u.ok, true, JSON.stringify(u));
       await page.evaluate(() => document.getElementById("fresh").click());
-      await waitSentences(page, (s) => s[0] && s[0].endsWith("(through Claude)") && s[0].startsWith("Mo undid"), "the Claude sentence appears");
+      await waitSentences(page, (s) => s[0] && s[0].endsWith("(through Claude)") && s[0].startsWith("Mika undid"), "the Claude sentence appears");
     },
   },
   {
@@ -218,7 +218,7 @@ module.exports = [
       await expectText(page, "#regTitle", "Change this line");
       assert.equal(await page.inputValue("#xWhat"), "Taxi back");
       await expectText(page, "#xAmt", "¥3,600");
-      assert.equal(await page.evaluate(() => document.querySelector('#xSplit .seal[data-p="Mo"]').classList.contains("is-on")), false, "Mo is not in this one");
+      assert.equal(await page.evaluate(() => document.querySelector('#xSplit .seal[data-p="Mika"]').classList.contains("is-on")), false, "Mika is not in this one");
     },
   },
   {

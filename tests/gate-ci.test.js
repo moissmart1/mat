@@ -42,7 +42,7 @@ const runOf = (over) => ({
   id: 500, run_number: 9, head_sha: HEAD, event: "push", head_branch: BRANCH, path: ".github/workflows/check.yml",
   status: "completed", conclusion: "success", run_attempt: 1, html_url: "https://github.com/o/r/actions/runs/500", ...over,
 });
-const T0 = "2026-11-20T16:00:00Z";
+const T0 = "2037-11-20T16:00:00Z";
 const after = (min) => new Date(Date.parse(T0) + min * 60000).toISOString();
 // Jobs 900 (unit), 901..904 (the slices), 905 (browser-all); c: name -> conclusion or [conclusion, minutes run].
 const jobsOf = (c = {}) =>
@@ -55,7 +55,7 @@ const jobsOf = (c = {}) =>
 const sliceLog = (oks, { summary, extra = [] } = {}) =>
   "﻿" +
   ["Current runner version: '2.330.0'", "\u001b[36;1mif grep -q '^second try: ' x; then\u001b[0m", ...oks.map((c) => "ok   " + c), ...extra, summary || oks.length + " passed, 0 failed", "Cleaning up orphan processes"]
-    .map((l, i) => "2026-11-20T16:0" + (i % 10) + ":00.1234567Z " + l)
+    .map((l, i) => "2037-11-20T16:0" + (i % 10) + ":00.1234567Z " + l)
     .join("\n");
 const goodLog = (n) => sliceLog(EXPECTED[n - 1]);
 
@@ -206,7 +206,7 @@ test("a slice that passed only on a second try fails the gate (it is a fault, no
 });
 
 test("a slice log with no summary line fails the gate", async () => {
-  const r = await wait(fakeGithub({ runs: [runOf()], logs: { 903: "2026-11-20T16:00:00.0Z ok   charlie > x" } }));
+  const r = await wait(fakeGithub({ runs: [runOf()], logs: { 903: "2037-11-20T16:00:00.0Z ok   charlie > x" } }));
   assert.equal(r.ok, false);
   assert.match(r.why, /browser \(3\) is not this commit's slice 3 run and passed: its log has no summary line/);
 });
@@ -465,7 +465,7 @@ test("the push's history is scanned: a private string only in a middle commit, o
 });
 
 test("ship takes the receipt from either runner under the same rules, and says which ran", () => {
-  const base = { tree: "t".repeat(40), head: HEAD, at: "2026-11-20T12:00:00.000Z", appVersion: "34", backendStamp: "abc", unit: { pass: 900, fail: 0 }, e2e: { pass: 756, fail: 0, secondTry: [] } };
+  const base = { tree: "t".repeat(40), head: HEAD, at: "2037-11-20T12:00:00.000Z", appVersion: "34", backendStamp: "abc", unit: { pass: 900, fail: 0 }, e2e: { pass: 756, fail: 0, secondTry: [] } };
   const github = { ...base, runner: { kind: "github", repo: "o/r", runId: 500, attempt: 1, url: "https://github.com/o/r/actions/runs/500", branch: BRANCH, headSha: HEAD } };
   const local = { ...base, runner: { kind: "local" } };
   const old = { ...base }; // from before issue 9

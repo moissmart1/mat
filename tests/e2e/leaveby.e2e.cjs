@@ -18,7 +18,7 @@ const SKY = "planstop1203";
 const SKYAT = { lat: 35.6584421, lng: 139.7022205 };
 const north = (m) => ({ lat: SKYAT.lat + m / 111195, lng: SKYAT.lng });
 const row = (id) => '.r[data-id="' + id + '"]';
-const jp = (hhmm) => Date.parse("2026-12-12T" + hhmm + ":00+09:00");
+const jp = (hhmm) => Date.parse("2037-12-12T" + hhmm + ":00+09:00");
 
 function seed() {
   const s = JSON.parse(JSON.stringify(WITH_PLAN));

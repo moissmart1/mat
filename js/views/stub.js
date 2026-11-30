@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The stub: 切符 Show ticket tears the stop off the day's ticket and holds it
-// up on paper-white stock (direction A of the tickets mock-up, which Mo
+// up on paper-white stock (direction A of the tickets mock-up, which the owner
 // chose). The code is on white, about 300 px wide; the facts staff ask for
 // are printed under it like a ticket's fields; Put it back, Escape or a tap
 // on the dark around it closes it.
@@ -17,9 +17,9 @@
 //   opens on this phone's person first, then the code for everyone (when
 //   there is one), then the others in trip order (js/tickets.js openOrder,
 //   issue #127: "Show the ticket for all of us" opens on it). Each
-//   person's page says whose it is at its head (issue #83, Mo's pick A-2):
+//   person's page says whose it is at its head (issue #83, the owner's pick A-2):
 //   their seal with their picture, the name, and あなたの券 Your code, or
-//   "Mo’s code, not yours" in vermilion. The seals under the code are all in
+//   "Mika’s code, not yours" in vermilion. The seals under the code are all in
 //   colour, the one in view ringed in vermilion;
 // - one code for everyone; a PDF's pages one under another (tap to enlarge).
 // Ticket pictures only (version 50, 1A): a stop's booking pages, and a stop
@@ -39,7 +39,7 @@
 // trip's zone: { date, minutes }). It closes itself when the stay, or its
 // booking, is gone.
 //
-// A ticket still to come (issue #125, Mo's pick A): a stop with tkLater and
+// A ticket still to come (issue #125, the owner's pick A): a stop with tkLater and
 // no ticket picture opens a stub with no picture (paintLater): a dashed box
 // saying where the real one is (the airline's app, the counter), the booking
 // ref with Copy, and "Add a screenshot of it" (onAdd(stopId): the app opens
@@ -68,7 +68,7 @@ import { sealFor } from "./nextticket.js";
 
 const NUMBER_WORD = { 2: "TWO", 3: "THREE", 4: "FOUR", 5: "FIVE", 6: "SIX" };
 
-// A ticket still to come, taken out (issue #125, Mo's pick A): where the real one is, by kind.
+// A ticket still to come, taken out (issue #125, the owner's pick A): where the real one is, by kind.
 const ELSE = {
   boarding: { kind: ["搭乗券", "Boarding pass"], jp: "航空会社アプリ", head: "Open the airline’s app", say: "Your boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.", ref: "to check in" },
   pickup: { kind: ["引換", "Ticket to collect"], jp: "窓口", head: "Collect it at the counter", say: "Show the booking ref below. They hand you the ticket. Nothing to scan here.", sayNoRef: "They hand you the ticket there. Nothing to scan here.", ref: "to show there" },

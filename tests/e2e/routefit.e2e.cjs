@@ -7,8 +7,8 @@ module.exports = [{
   viewport: { width: 320, height: 640 },
   async run({ page }) {
     await open(page, { seed: { ...SEED, ...fixture }, tab: "days",
-      nowMs: Date.parse("2026-12-09T07:00:00-05:00"), storage: { "mat.where": "off" } });
-    const route = page.locator('#rail .pg[data-date="2026-12-09"] .tk-route');
+      nowMs: Date.parse("2037-12-09T07:00:00-05:00"), storage: { "mat.where": "off" } });
+    const route = page.locator('#rail .pg[data-date="2037-12-09"] .tk-route');
     await route.waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const names = await route.evaluate(el => {

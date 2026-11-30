@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createWhere, ASK_GAP_MS, OPTIONS } from "../js/where.js";
 
-const NOW = Date.parse("2026-12-15T13:20:00+09:00");
+const NOW = Date.parse("2037-12-15T13:20:00+09:00");
 
 function mem(init = {}) {
   const m = new Map(Object.entries(init));

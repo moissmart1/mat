@@ -32,7 +32,7 @@ export function typed(e) {
   return e.currency === "CAD" ? dollars(Math.round(e.amount * 100)) : yen(e.amount);
 }
 
-const parts = (date) => date.split("-").map(Number); // "2026-12-11" -> [2026, 12, 11]
+const parts = (date) => date.split("-").map(Number); // "2037-12-11" -> [2037, 12, 11]
 const weekday = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 
 // A receipt day heading: { jp, en, city }.
@@ -113,7 +113,7 @@ export function viaText(via) {
   return via === "claude" ? " (through Claude)" : via === "planner" ? " (from the planner)" : "";
 }
 
-// A history entry as one sentence: "Ajen rang up Tempura ¥101".
+// A history entry as one sentence: "Aron rang up Tempura ¥101".
 export function historySentence(entry) {
   return entry.who + " " + entry.summary + viaText(entry.via);
 }

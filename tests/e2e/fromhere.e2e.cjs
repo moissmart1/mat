@@ -117,7 +117,7 @@ module.exports = [
   {
     name: "with no next stop, the first stop a person opens carries the line",
     async run({ page }) {
-      await ready(page, { nowMs: Date.parse("2026-12-12T23:00:00+09:00") });
+      await ready(page, { nowMs: Date.parse("2037-12-12T23:00:00+09:00") });
       assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .r.is-open").length), 0, "nothing opens by itself");
       await page.dispatchEvent(row(DINNER) + " .r-b", "click");
       await openDone(page, DINNER);

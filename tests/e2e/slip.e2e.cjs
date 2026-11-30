@@ -17,15 +17,15 @@ async function shot(page, name) {
   await page.screenshot({ path: SHOTS + "/" + name });
 }
 
-// Task 2's chain: Mo owes Ajen $10, Ajen owes Trenton $10.
-const line = (o) => ({ day: "2026-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
+// Task 2's chain: Mika owes Aron $10, Aron owes Tess $10.
+const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
 const CHAIN = [
-  line({ id: "chainexp001", title: "Izakaya", amount: 20, paidBy: "Ajen", split: ["Mo", "Ajen"] }),
-  line({ id: "chainexp002", title: "Karaoke", amount: 20, paidBy: "Trenton", split: ["Ajen", "Trenton"] }),
+  line({ id: "chainexp001", title: "Izakaya", amount: 20, paidBy: "Aron", split: ["Mika", "Aron"] }),
+  line({ id: "chainexp002", title: "Karaoke", amount: 20, paidBy: "Tess", split: ["Aron", "Tess"] }),
 ];
 const SEED = { expenses: CHAIN, payments: [] };
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
-const ROUTE = "You pay Trenton because you owe Ajen and Ajen owes Trenton. Fewer payments, same totals.";
+const ROUTE = "You pay Tess because you owe Aron and Aron owes Tess. Fewer payments, same totals.";
 
 const openRows = (page) =>
   page.$$eval("#slip .s-row.is-open", (rows) => rows.map((r) => r.querySelector(".s-who").textContent + " " + r.querySelector(".s-amt").textContent));
@@ -59,50 +59,50 @@ async function stubShare(page, how) {
 
 module.exports = [
   {
-    name: "Simplify is on: one routed row, Mo → Trenton $10.00, with its routing sentence",
+    name: "Simplify is on: one routed row, Mika → Tess $10.00, with its routing sentence",
     async run({ page }) {
       await ready(page);
       assert.equal(await isOn(page), true);
-      await waitRows(page, ["You → Trenton $10.00"]);
-      await expectText(page, "#say", "You owe Trenton $10.00.");
-      await expectText(page, row("Mo>Trenton") + " .s-route", ROUTE);
-      assert.equal(await page.locator(row("Mo>Trenton") + " button.remind").count(), 0, "Mo is not owed: no Remind");
+      await waitRows(page, ["You → Tess $10.00"]);
+      await expectText(page, "#say", "You owe Tess $10.00.");
+      await expectText(page, row("Mika>Tess") + " .s-route", ROUTE);
+      assert.equal(await page.locator(row("Mika>Tess") + " button.remind").count(), 0, "Mika is not owed: no Remind");
     },
   },
   {
     name: "the working: tapping the amount prints paid, share and sent; tapping 'paid' lists the lines",
     async run({ page }) {
       await ready(page);
-      await waitRows(page, ["You → Trenton $10.00"]);
+      await waitRows(page, ["You → Tess $10.00"]);
       assert.equal(await page.locator(".s-work").count(), 0, "closed until asked");
-      await page.click(row("Mo>Trenton") + " .s-amt");
+      await page.click(row("Mika>Tess") + " .s-amt");
       const lines = await until(async () => {
-        const l = await page.$$eval(row("Mo>Trenton") + " .s-work .s-wl", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
+        const l = await page.$$eval(row("Mika>Tess") + " .s-work .s-wl", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
         return l.length ? l : null;
       }, "the working opens");
       assert.deepEqual(lines, ["You paid $0.00", "Your share came to $10.00", "Already sent $0.00"]);
-      assert.equal(await page.getAttribute(row("Mo>Trenton") + " .s-amt", "aria-expanded"), "true");
-      await page.click(row("Mo>Trenton") + " .s-work [data-paid]");
-      await expectText(page, row("Mo>Trenton") + " .s-lines", "Nothing yet.");
+      assert.equal(await page.getAttribute(row("Mika>Tess") + " .s-amt", "aria-expanded"), "true");
+      await page.click(row("Mika>Tess") + " .s-work [data-paid]");
+      await expectText(page, row("Mika>Tess") + " .s-lines", "Nothing yet.");
       // Tapping the amount again folds it away.
-      await page.click(row("Mo>Trenton") + " .s-amt");
+      await page.click(row("Mika>Tess") + " .s-amt");
       assert.equal(await page.locator(".s-work").count(), 0);
     },
   },
   {
     name: "the working names the other person, lists what they paid, and shows what they received",
     async run({ page }) {
-      const pay = { id: "chainpay001", from: "Mo", to: "Ajen", cad: 4, seed: 9, rot: 1 };
-      await ready(page, { me: "Trenton", seed: { ...SEED, people: { Trenton: { simplify: false } }, payments: [pay] } });
-      await waitRows(page, ["Mo → Ajen $6.00", "Ajen → you $10.00"]);
-      await page.click(row("Ajen>Trenton") + " .s-amt");
+      const pay = { id: "chainpay001", from: "Mika", to: "Aron", cad: 4, seed: 9, rot: 1 };
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } }, payments: [pay] } });
+      await waitRows(page, ["Mika → Aron $6.00", "Aron → you $10.00"]);
+      await page.click(row("Aron>Tess") + " .s-amt");
       const lines = await until(async () => {
-        const l = await page.$$eval(row("Ajen>Trenton") + " .s-work .s-wl", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
+        const l = await page.$$eval(row("Aron>Tess") + " .s-work .s-wl", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
         return l.length ? l : null;
       }, "the working opens");
-      assert.deepEqual(lines, ["Ajen paid $20.00", "Ajen’s share came to $20.00", "Already sent $0.00", "Already received $4.00"]);
-      await page.click(row("Ajen>Trenton") + " .s-work [data-paid]");
-      const paid = await page.$$eval(row("Ajen>Trenton") + " .s-lines li", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
+      assert.deepEqual(lines, ["Aron paid $20.00", "Aron’s share came to $20.00", "Already sent $0.00", "Already received $4.00"]);
+      await page.click(row("Aron>Tess") + " .s-work [data-paid]");
+      const paid = await page.$$eval(row("Aron>Tess") + " .s-lines li", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
       assert.deepEqual(paid, ["Izakaya $20.00"]);
     },
   },
@@ -110,7 +110,7 @@ module.exports = [
     name: "turning Simplify off asks once; Keep leaves it on; Turn off saves simplify false",
     async run({ page }) {
       const backend = await ready(page);
-      await waitRows(page, ["You → Trenton $10.00"]);
+      await waitRows(page, ["You → Tess $10.00"]);
       await page.click("#simp");
       await expectText(page, "#simpAsk .simp-q", ASK);
       assert.ok(await visible(page, "#simpAsk"));
@@ -125,12 +125,12 @@ module.exports = [
       await until(async () => !(await isOn(page)), "the switch is off");
       assert.equal(await visible(page, "#simpAsk"), false);
       await idle(page);
-      assert.equal(person(backend, "Mo").simplify, false);
-      assert.deepEqual(setPersonCalls(backend).map((r) => r.args), [{ name: "Mo", patch: { simplify: false } }]);
+      assert.equal(person(backend, "Mika").simplify, false);
+      assert.deepEqual(setPersonCalls(backend).map((r) => r.args), [{ name: "Mika", patch: { simplify: false } }]);
 
       // Off: each direct debt, no routing sentence.
-      await waitRows(page, ["You → Ajen $10.00", "Ajen → Trenton $10.00"]);
-      await expectText(page, "#say", "You owe Ajen $10.00.");
+      await waitRows(page, ["You → Aron $10.00", "Aron → Tess $10.00"]);
+      await expectText(page, "#say", "You owe Aron $10.00.");
       assert.equal(await page.locator("#slip .s-route").count(), 0);
 
       // On again: no question, saved at once.
@@ -138,24 +138,24 @@ module.exports = [
       assert.equal(await visible(page, "#simpAsk"), false, "turning it on asks nothing");
       await until(() => isOn(page), "the switch is on");
       await idle(page);
-      assert.equal(person(backend, "Mo").simplify, true);
-      await waitRows(page, ["You → Trenton $10.00"]);
+      assert.equal(person(backend, "Mika").simplify, true);
+      await waitRows(page, ["You → Tess $10.00"]);
     },
   },
   {
-    name: "Simplify is each person's own: Trenton still sees the routed row",
+    name: "Simplify is each person's own: Tess still sees the routed row",
     async run({ page }) {
-      await ready(page, { me: "Trenton", seed: { ...SEED, people: { Mo: { simplify: false } } } });
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Mika: { simplify: false } } } });
       assert.equal(await isOn(page), true);
-      await waitRows(page, ["Mo → you $10.00"]);
-      await expectText(page, row("Mo>Trenton") + " .s-route", "Mo pays you because Mo owes Ajen and Ajen owes you. Fewer payments, same totals.");
+      await waitRows(page, ["Mika → you $10.00"]);
+      await expectText(page, row("Mika>Tess") + " .s-route", "Mika pays you because Mika owes Aron and Aron owes you. Fewer payments, same totals.");
     },
   },
   {
-    name: "a payment made under the routed reading settles Mo's direct reading too",
+    name: "a payment made under the routed reading settles Mika's direct reading too",
     async run({ page }) {
-      const pay = { id: "chainpay002", from: "Mo", to: "Trenton", cad: 10, seed: 3, rot: -2, stampedBy: "Trenton" };
-      await ready(page, { seed: { ...SEED, people: { Mo: { simplify: false } }, payments: [pay] } });
+      const pay = { id: "chainpay002", from: "Mika", to: "Tess", cad: 10, seed: 3, rot: -2, stampedBy: "Tess" };
+      await ready(page, { seed: { ...SEED, people: { Mika: { simplify: false } }, payments: [pay] } });
       assert.equal(await isOn(page), false);
       await until(async () => (await page.locator("#slip .s-row.is-paid").count()) === 1, "the stamped row");
       await waitRows(page, []);
@@ -167,13 +167,13 @@ module.exports = [
     name: "if turning Simplify off gets no reply, the switch goes back and the bar says it is checking",
     async run({ page }) {
       const backend = await ready(page);
-      await waitRows(page, ["You → Trenton $10.00"]);
+      await waitRows(page, ["You → Tess $10.00"]);
       backend.failWith = "network";
       await page.click("#simp");
       await page.click("#simpOff");
       await expectText(page, "#ubarT", "Couldn’t confirm that. Checking…");
       await until(() => isOn(page), "the switch is back on");
-      await waitRows(page, ["You → Trenton $10.00"]);
+      await waitRows(page, ["You → Tess $10.00"]);
       backend.failWith = null;
     },
   },
@@ -181,15 +181,15 @@ module.exports = [
     name: "Remind opens the share sheet with the ready message, only on rows owed to the viewer",
     async run({ page }) {
       await stubShare(page, "ok");
-      await ready(page, { me: "Trenton", seed: { ...SEED, people: { Trenton: { etransfer: "t@example.com" } } } });
-      await waitRows(page, ["Mo → you $10.00"]);
-      assert.equal(await page.locator('#slip button.remind[data-key="Mo>Trenton"]').count(), 1);
-      await page.click('#slip button.remind[data-key="Mo>Trenton"]');
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { etransfer: "t@example.com" } } } });
+      await waitRows(page, ["Mika → you $10.00"]);
+      assert.equal(await page.locator('#slip button.remind[data-key="Mika>Tess"]').count(), 1);
+      await page.click('#slip button.remind[data-key="Mika>Tess"]');
       const shared = await until(async () => {
         const s = await page.evaluate(() => globalThis.__shared);
         return s.length ? s : null;
       }, "share is called");
-      assert.deepEqual(shared, [{ text: "Mo, you owe me $10.00 for the Japan trip. e-Transfer: t@example.com" }]);
+      assert.deepEqual(shared, [{ text: "Mika, you owe me $10.00 for the Japan trip. e-Transfer: t@example.com" }]);
       assert.equal(await visible(page, "#ubar"), false, "a share says nothing on the bar");
     },
   },
@@ -197,9 +197,9 @@ module.exports = [
     name: "closing the share sheet is not an error and shows nothing",
     async run({ page }) {
       await stubShare(page, "reject");
-      await ready(page, { me: "Trenton" });
-      await waitRows(page, ["Mo → you $10.00"]);
-      await page.click('#slip button.remind[data-key="Mo>Trenton"]');
+      await ready(page, { me: "Tess" });
+      await waitRows(page, ["Mika → you $10.00"]);
+      await page.click('#slip button.remind[data-key="Mika>Tess"]');
       await until(() => page.evaluate(() => globalThis.__shared.length === 1), "share is called");
       await idle(page);
       assert.equal(await visible(page, "#ubar"), false);
@@ -209,20 +209,20 @@ module.exports = [
     name: "with no share sheet, Remind copies the message and says so",
     async run({ page }) {
       await stubShare(page, "none");
-      await ready(page, { me: "Trenton" });
-      await waitRows(page, ["Mo → you $10.00"]);
-      await page.click('#slip button.remind[data-key="Mo>Trenton"]');
+      await ready(page, { me: "Tess" });
+      await waitRows(page, ["Mika → you $10.00"]);
+      await page.click('#slip button.remind[data-key="Mika>Tess"]');
       await expectText(page, "#ubarT", "Copied. Paste it in your chat.");
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Mo, you owe me $10.00 for the Japan trip.");
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Mika, you owe me $10.00 for the Japan trip.");
     },
   },
   {
     name: "no Remind where the viewer is not the one owed",
     async run({ page }) {
-      await ready(page, { me: "Trenton", seed: { ...SEED, people: { Trenton: { simplify: false } } } });
-      await waitRows(page, ["Mo → Ajen $10.00", "Ajen → you $10.00"]);
-      assert.equal(await page.locator('#slip button.remind[data-key="Mo>Ajen"]').count(), 0);
-      assert.equal(await page.locator('#slip button.remind[data-key="Ajen>Trenton"]').count(), 1);
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } } } });
+      await waitRows(page, ["Mika → Aron $10.00", "Aron → you $10.00"]);
+      assert.equal(await page.locator('#slip button.remind[data-key="Mika>Aron"]').count(), 0);
+      assert.equal(await page.locator('#slip button.remind[data-key="Aron>Tess"]').count(), 1);
       assert.equal(await page.locator("#slip button.remind").count(), 1);
     },
   },
@@ -231,13 +231,13 @@ module.exports = [
   {
     name: "your own open row shows where to send it before anything is tapped",
     async run({ page }) {
-      await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      const r = row("Ajen>Mo");
+      await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      const r = row("Aron>Mika");
       await until(() => page.locator(r + " .s-pay").count(), "the field draws");
       assert.equal(await text(page, r + " .s-pay-l"), "振込先Send it to");
-      assert.equal(await text(page, r + " .s-pay-a"), "mo@example.com" + "Mo’s e-Transfer address");
+      assert.equal(await text(page, r + " .s-pay-a"), "mika@example.com" + "Mika’s e-Transfer address");
       assert.equal(await text(page, r + " .s-pay-c"), "Copy");
-      assert.equal(await page.getAttribute(r + " .s-pay-c", "aria-label"), "Copy Mo’s e-Transfer address");
+      assert.equal(await page.getAttribute(r + " .s-pay-c", "aria-label"), "Copy Mika’s e-Transfer address");
       assert.equal(await page.locator("#slip .spot.is-armed").count(), 0, "not armed");
       assert.equal((await page.locator(r + " .s-pay-c").boundingBox()).height >= 44, true, "Copy is a 44 px tap target");
       assert.equal(await page.locator("#stampAmt").count(), 0);
@@ -250,9 +250,9 @@ module.exports = [
   {
     name: "Copy puts the address on the clipboard and says so",
     async run({ page }) {
-      await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      await page.click(row("Ajen>Mo") + " .s-pay-c");
-      await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "mo@example.com", "the address is on the clipboard");
+      await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      await page.click(row("Aron>Mika") + " .s-pay-c");
+      await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "mika@example.com", "the address is on the clipboard");
       await expectText(page, "#ubarT", "Address copied.");
       assert.equal(await page.locator("#slip .spot.is-armed").count(), 0, "Copy does not arm the stamp");
     },
@@ -260,30 +260,30 @@ module.exports = [
   {
     name: "only your own row carries it",
     async run({ page }) {
-      await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      await until(() => page.locator(row("Ajen>Mo") + " .s-pay").count(), "the field draws");
-      assert.equal(await page.locator(row("Trenton>Mo")).count(), 1);
-      assert.equal(await page.locator(row("Trenton>Mo") + " .s-pay").count(), 0);
+      await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      await until(() => page.locator(row("Aron>Mika") + " .s-pay").count(), "the field draws");
+      assert.equal(await page.locator(row("Tess>Mika")).count(), 1);
+      assert.equal(await page.locator(row("Tess>Mika") + " .s-pay").count(), 0);
       assert.equal(await page.locator("#slip .s-pay").count(), 1);
-      await page.click('#slip button.spot[data-key="Trenton>Mo"]');
-      await expectText(page, row("Trenton>Mo") + " #sendTo", "mo@example.com");
-      assert.equal(await page.locator(row("Trenton>Mo") + " .s-pay").count(), 0);
-      assert.equal(await page.locator(row("Ajen>Mo") + " .s-pay").count(), 1, "Ajen's own field stays");
+      await page.click('#slip button.spot[data-key="Tess>Mika"]');
+      await expectText(page, row("Tess>Mika") + " #sendTo", "mika@example.com");
+      assert.equal(await page.locator(row("Tess>Mika") + " .s-pay").count(), 0);
+      assert.equal(await page.locator(row("Aron>Mika") + " .s-pay").count(), 1, "Aron's own field stays");
     },
   },
   {
     name: "arming your own row keeps one address, not two; the second tap stamps and the field goes",
     async run({ page }) {
-      const backend = await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      const k = row("Ajen>Mo");
+      const backend = await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      const k = row("Aron>Mika");
       await until(() => page.locator(k + " .s-pay").count(), "the field draws");
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(() => page.locator("#stampAmt").count(), "armed");
       assert.equal(await page.locator(k + " .s-pay").count(), 1);
       assert.equal(await page.locator(k + " .s-send").count(), 0);
-      await expectText(page, k + " .s-sub", "Did Mo get it? Tap again to stamp.");
+      await expectText(page, k + " .s-sub", "Did Mika get it? Tap again to stamp.");
       await shot(page, "pay-to-armed-390.png");
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(async () => (await page.locator("#slip .s-row.is-paid").count()) === 1, "a stamped row");
       assert.equal(await page.locator(k).count(), 0, "the open row is gone");
       assert.equal(await page.locator("#slip .s-row.is-paid .s-pay").count(), 0, "paid rows carry no field");
@@ -294,10 +294,10 @@ module.exports = [
   {
     name: "no address saved: the row says so and has no Copy",
     async run({ page }) {
-      await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "   " } } } });
-      const r = row("Ajen>Mo");
+      await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "   " } } } });
+      const r = row("Aron>Mika");
       await until(() => page.locator(r + " .s-pay").count(), "the field draws");
-      assert.equal(await text(page, r + " .s-pay-a"), "Mo hasn’t added an e-Transfer address yet. Ask Mo how to pay.");
+      assert.equal(await text(page, r + " .s-pay-a"), "Mika hasn’t added an e-Transfer address yet. Ask Mika how to pay.");
       assert.equal(await page.locator(r + " .s-pay-c").count(), 0);
       await shot(page, "pay-to-none-390.png");
     },
@@ -306,36 +306,36 @@ module.exports = [
     name: "the line under the form tells you to send first; for someone who owes nothing it is unchanged",
     async run(ctx) {
       const { page } = ctx;
-      await ready(page, { own: "Ajen", seed: BASE });
+      await ready(page, { own: "Aron", seed: BASE });
       await expectText(page, "#slip .slip-f", "Send it from your bank, then stamp 済 here. What’s left is always what’s shown here.");
       const b = await ctx.newPhone();
-      await ready(b, { me: "Mo", seed: BASE });
+      await ready(b, { me: "Mika", seed: BASE });
       await expectText(b, "#slip .slip-f", "Stamp it the moment you send. What’s left is always what’s shown here.");
-      assert.equal(await b.locator("#slip .s-pay").count(), 0, "Mo is owed: nothing new");
-      await shot(b, "pay-to-mo-view-390.png");
+      assert.equal(await b.locator("#slip .s-pay").count(), 0, "Mika is owed: nothing new");
+      await shot(b, "pay-to-mika-view-390.png");
     },
   },
   {
     name: "an address added on another phone appears without a reload",
     async run({ page }) {
-      const backend = await ready(page, { own: "Ajen", seed: BASE });
-      const r = row("Ajen>Mo");
+      const backend = await ready(page, { own: "Aron", seed: BASE });
+      const r = row("Aron>Mika");
       await until(() => page.locator(r + " .s-pay-a.is-none").count(), "no address yet");
-      backend.fake.primitives.updateWhere_("People", "name", "Mo", { etransfer: "mo@example.com" });
+      backend.fake.primitives.updateWhere_("People", "name", "Mika", { etransfer: "mika@example.com" });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(async () => (await text(page, r + " .s-pay-a")).startsWith("mo@example.com"), "the address appears");
+      await until(async () => (await text(page, r + " .s-pay-a")).startsWith("mika@example.com"), "the address appears");
       assert.equal(await page.locator(r + " .s-pay-c").count(), 1);
       // And a change to it.
-      backend.fake.primitives.updateWhere_("People", "name", "Mo", { etransfer: "mo2@example.com" });
+      backend.fake.primitives.updateWhere_("People", "name", "Mika", { etransfer: "mika2@example.com" });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(async () => (await text(page, r + " .s-pay-a")).startsWith("mo2@example.com"), "the change appears");
+      await until(async () => (await text(page, r + " .s-pay-a")).startsWith("mika2@example.com"), "the change appears");
     },
   },
   {
     name: "tapping the field neither arms the stamp nor opens the working",
     async run({ page }) {
-      await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      const r = row("Ajen>Mo");
+      await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      const r = row("Aron>Mika");
       await until(() => page.locator(r + " .s-pay").count(), "the field draws");
       await page.click(r + " .s-pay-a");
       await page.click(r + " .s-pay-l");
@@ -348,14 +348,14 @@ module.exports = [
   {
     name: "a half-typed amount in an armed row survives a new address arriving",
     async run({ page }) {
-      const backend = await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      await until(() => page.locator(row("Ajen>Mo") + " .s-pay").count(), "the field draws");
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      const backend = await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      await until(() => page.locator(row("Aron>Mika") + " .s-pay").count(), "the field draws");
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(() => page.locator("#stampAmt").count(), "armed");
       await page.fill("#stampAmt", "12.5");
-      backend.fake.primitives.updateWhere_("People", "name", "Mo", { etransfer: "mo3@example.com" });
+      backend.fake.primitives.updateWhere_("People", "name", "Mika", { etransfer: "mika3@example.com" });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(async () => (await text(page, row("Ajen>Mo") + " .s-pay-a")).startsWith("mo3@example.com"), "the address changes");
+      await until(async () => (await text(page, row("Aron>Mika") + " .s-pay-a")).startsWith("mika3@example.com"), "the address changes");
       assert.equal(await page.inputValue("#stampAmt"), "12.5");
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "stampAmt");
     },
@@ -363,38 +363,38 @@ module.exports = [
   {
     name: "several rows of your own: each shows and copies its own payee's address",
     async run({ page }) {
-      await ready(page, { own: "Trenton", seed: { ...BASE, people: { Trenton: { simplify: false }, Mo: { etransfer: "mo@example.com" }, Ajen: { etransfer: "ajen@example.com" } } } });
-      const toMo = row("Trenton>Mo");
-      const toAjen = row("Trenton>Ajen");
+      await ready(page, { own: "Tess", seed: { ...BASE, people: { Tess: { simplify: false }, Mika: { etransfer: "mika@example.com" }, Aron: { etransfer: "aron@example.com" } } } });
+      const toMika = row("Tess>Mika");
+      const toAron = row("Tess>Aron");
       await until(async () => (await page.locator("#slip .s-pay").count()) === 2, "two fields");
-      assert.equal((await text(page, toMo + " .s-pay-a")).startsWith("mo@example.com"), true);
-      assert.equal(await text(page, toMo + " .s-pay-a small"), "Mo’s e-Transfer address");
-      assert.equal((await text(page, toAjen + " .s-pay-a")).startsWith("ajen@example.com"), true);
-      assert.equal(await text(page, toAjen + " .s-pay-a small"), "Ajen’s e-Transfer address");
-      assert.equal(await page.getAttribute(toAjen + " .s-pay-c", "aria-label"), "Copy Ajen’s e-Transfer address");
-      await page.click(toAjen + " .s-pay-c");
-      await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "ajen@example.com", "Ajen's address is on the clipboard");
-      await page.click(toMo + " .s-pay-c");
-      await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "mo@example.com", "Mo's address is on the clipboard");
+      assert.equal((await text(page, toMika + " .s-pay-a")).startsWith("mika@example.com"), true);
+      assert.equal(await text(page, toMika + " .s-pay-a small"), "Mika’s e-Transfer address");
+      assert.equal((await text(page, toAron + " .s-pay-a")).startsWith("aron@example.com"), true);
+      assert.equal(await text(page, toAron + " .s-pay-a small"), "Aron’s e-Transfer address");
+      assert.equal(await page.getAttribute(toAron + " .s-pay-c", "aria-label"), "Copy Aron’s e-Transfer address");
+      await page.click(toAron + " .s-pay-c");
+      await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "aron@example.com", "Aron's address is on the clipboard");
+      await page.click(toMika + " .s-pay-c");
+      await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "mika@example.com", "Mika's address is on the clipboard");
       // Arming one row leaves the other's field in place, and no second address line anywhere.
-      await page.click('#slip button.spot[data-key="Trenton>Ajen"]');
+      await page.click('#slip button.spot[data-key="Tess>Aron"]');
       await until(() => page.locator("#stampAmt").count(), "armed");
       assert.equal(await page.locator("#slip .s-pay").count(), 2);
       assert.equal(await page.locator("#slip .s-send").count(), 0);
-      assert.equal((await text(page, toMo + " .s-pay-a")).startsWith("mo@example.com"), true);
+      assert.equal((await text(page, toMika + " .s-pay-a")).startsWith("mika@example.com"), true);
     },
   },
   {
     name: "focus on Copy survives a new address arriving",
     async run({ page }) {
-      const backend = await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: "mo@example.com" } } } });
-      const r = row("Ajen>Mo");
+      const backend = await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: "mika@example.com" } } } });
+      const r = row("Aron>Mika");
       await until(() => page.locator(r + " .s-pay-c").count(), "the field draws");
       await page.focus(r + " .s-pay-c");
-      backend.fake.primitives.updateWhere_("People", "name", "Mo", { etransfer: "mo4@example.com" });
+      backend.fake.primitives.updateWhere_("People", "name", "Mika", { etransfer: "mika4@example.com" });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(async () => (await text(page, r + " .s-pay-a")).startsWith("mo4@example.com"), "the address changes");
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.matches(".s-row[data-key='Ajen>Mo'] .s-pay-c")), true);
+      await until(async () => (await text(page, r + " .s-pay-a")).startsWith("mika4@example.com"), "the address changes");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.matches(".s-row[data-key='Aron>Mika'] .s-pay-c")), true);
     },
   },
   {
@@ -402,8 +402,8 @@ module.exports = [
     viewport: { width: 320, height: 640 },
     async run({ page }) {
       const long = "a".repeat(40) + "@example.com";
-      await ready(page, { own: "Ajen", seed: { ...BASE, people: { Mo: { etransfer: long } } } });
-      const r = row("Ajen>Mo");
+      await ready(page, { own: "Aron", seed: { ...BASE, people: { Mika: { etransfer: long } } } });
+      const r = row("Aron>Mika");
       await until(() => page.locator(r + " .s-pay").count(), "the field draws");
       const over = await page.evaluate(() => {
         const slip = document.getElementById("slip").getBoundingClientRect();

@@ -12,7 +12,7 @@
 //   Dec 12  Buy gloves: no place               (place:planstop1205)
 //   Dec 13  Niseko lodge: no Japanese name     (stay-jp:planstay0002)
 //   Dec 13  Niseko lodge: no booking           (stay-booking:planstay0002)
-//   Dec 16  four nights with no stay           (night:2026-12-16)
+//   Dec 16  four nights with no stay           (night:2037-12-16)
 // Pictures of the built screens are taken only when MAT_CHECK_SHOTS names a
 // folder (390 x 844 and 320 x 700 at device scale 2, invented data).
 //
@@ -33,12 +33,12 @@ const { png } = require("./pictures.cjs");
 const WITH_PLAN = { ...SHARED_PLAN, stops: SHARED_PLAN.stops.map((x) => (["planstop1202", "planstop1204", "planstop1205"].includes(x.id) ? { ...x, fixed: true, tkRef: "MADE-UP-0" } : x)) };
 
 const KEY = "test-key";
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const SKY = "planstop1203";
 const LUNCH = "planstop1202";
 const INN = "planstay0001";
 const LODGE = "planstay0002";
-const EIGHT = ["stay-booking:" + INN, "place:" + LUNCH, "ticket:" + SKY, "place:planstop1204", "place:planstop1205", "stay-jp:" + LODGE, "stay-booking:" + LODGE, "night:2026-12-16"];
+const EIGHT = ["stay-booking:" + INN, "place:" + LUNCH, "ticket:" + SKY, "place:planstop1204", "place:planstop1205", "stay-jp:" + LODGE, "stay-booking:" + LODGE, "night:2037-12-16"];
 
 const SHOTS = process.env.MAT_CHECK_SHOTS || "";
 // A picture at device scale 2 of the viewport the case runs in.
@@ -60,13 +60,13 @@ async function shot(page, name) {
   fs.writeFileSync(path.join(SHOTS, name + ".jpg"), Buffer.from(data, "base64"));
 }
 
-const asOwner = { seed: WITH_PLAN, own: "Mo", tab: "days" };
+const asOwner = { seed: WITH_PLAN, own: "Mika", tab: "days" };
 
-// A backend on which Ajen and Trenton have each opened MAT once on their own
+// A backend on which Aron and Tess have each opened MAT once on their own
 // link (as a phone's first load would): nobody needs a nudge.
 async function everyoneOpened(seed = WITH_PLAN, nowMs = NOON12) {
   const backend = makeBackend(seed, { now: nowMs });
-  for (const name of ["Ajen", "Trenton"]) {
+  for (const name of ["Aron", "Tess"]) {
     const r = await backend.fake({ key: ownKey(backend, name), action: "load", args: {} });
     assert.equal(r.ok, true, r.message);
   }
@@ -123,13 +123,13 @@ cases.push({
   },
 });
 
-// A friend on their own link; Mo on the shared link (not a personal one): one phone each, on the owner's trip.
-for (const who of ["Ajen", null]) {
+// A friend on their own link; Mika on the shared link (not a personal one): one phone each, on the owner's trip.
+for (const who of ["Aron", null]) {
   cases.push({
-    name: (who ? "a friend's phone (" + who + ")" : "the shared link, even as Mo") + ": none of the trip check, not a word of it",
+    name: (who ? "a friend's phone (" + who + ")" : "the shared link, even as Mika") + ": none of the trip check, not a word of it",
     async run({ page }) {
       const backend = await everyoneOpened(WITH_PLAN);
-      await open(page, { seed: WITH_PLAN, backend, tab: "days", ...(who ? { own: who } : { key: KEY, me: "Mo" }) });
+      await open(page, { seed: WITH_PLAN, backend, tab: "days", ...(who ? { own: who } : { key: KEY, me: "Mika" }) });
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
       await thisPhone(page);
       assert.equal(await page.evaluate(() => ["ckLine", "check", "ckScrim", "ckRows"].map((id) => document.getElementById(id))).then((n) => n.every((x) => x === null)), true, "nothing of it in the page");
@@ -223,8 +223,8 @@ cases.push({
     await page.click("#stayDone");
     await atRest(page, "#stay", { open: false });
     // Nights with no stay: that day, on Days.
-    await tap("night:2026-12-16");
-    await until(() => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.left >= -1 && r.left < 60; }, tk("2026-12-16")), "Dec 16's ticket is the one in view");
+    await tap("night:2037-12-16");
+    await until(() => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.left >= -1 && r.left < 60; }, tk("2037-12-16")), "Dec 16's ticket is the one in view");
     assert.deepEqual(await page.evaluate(() => ["stop", "staySheet", "stay", "check"].map((id) => document.getElementById(id).classList.contains("is-open"))), [false, false, false, false]);
   },
 });
@@ -255,7 +255,7 @@ cases.push({
     await page.focus('#ckRows .ck-r[data-id="ticket:' + SKY + '"]');
     await page.evaluate(() => { document.querySelector('#ckRows .ck-r[data-id="ticket:planstop1203"]').dataset.mark = "kept"; document.querySelector('#ckRows .ck-r[data-id="stay-jp:planstay0002"]').dataset.mark = "kept"; });
     // Someone fills in lunch's place on another phone: the next check of the trip takes its row away.
-    const r = await backend.fake({ key: KEY, actor: "Ajen", via: "app", action: "updateStop", args: { id: LUNCH, patch: { place: "Cafe Made-up" } } });
+    const r = await backend.fake({ key: KEY, actor: "Aron", via: "app", action: "updateStop", args: { id: LUNCH, patch: { place: "Cafe Made-up" } } });
     assert.equal(r.ok, true, r.message);
     await advance(page, backend, 25000);
     await expectText(page, "#ckMissT", "Still missing: 7");
@@ -263,7 +263,7 @@ cases.push({
     assert.equal(await page.evaluate(() => document.querySelector('#ckRows .ck-r[data-id="ticket:planstop1203"]').dataset.mark), "kept", "the row is the same node");
     assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.id), "ticket:" + SKY, "focus stays on it");
     // The row that held focus is the one that goes: focus goes to Done.
-    const r2 = await backend.fake({ key: KEY, actor: "Ajen", via: "app", action: "updateStop", args: { id: SKY, patch: { tkRef: "MADE-UP-1" } } });
+    const r2 = await backend.fake({ key: KEY, actor: "Aron", via: "app", action: "updateStop", args: { id: SKY, patch: { tkRef: "MADE-UP-1" } } });
     assert.equal(r2.ok, true, r2.message);
     await advance(page, backend, 25000);
     await expectText(page, "#ckMissT", "Still missing: 6");
@@ -278,9 +278,9 @@ cases.push({
       ...WITH_PLAN,
       stops: WITH_PLAN.stops.map((s) => ({ ...s, place: s.place || "Somewhere", tkRef: s.fixed ? "MADE-UP-1" : s.tkRef })),
       // Every stay named in Japanese and booked, and one for the nights from Dec 16 on, so no night is bare.
-      stays: [...WITH_PLAN.stays, { id: "planstay0003", name: "Kyoto inn", firstNight: "2026-12-16", lastNight: "2026-12-19" }].map((s) => ({ ...s, nameJp: s.nameJp || "宿", addressJp: s.addressJp || "住所", tkRef: "R-1" })),
+      stays: [...WITH_PLAN.stays, { id: "planstay0003", name: "Kyoto inn", firstNight: "2037-12-16", lastNight: "2037-12-19" }].map((s) => ({ ...s, nameJp: s.nameJp || "宿", addressJp: s.addressJp || "住所", tkRef: "R-1" })),
     };
-    await open(page, { backend: await everyoneOpened(seed), own: "Mo", tab: "days" });
+    await open(page, { backend: await everyoneOpened(seed), own: "Mika", tab: "days" });
     await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
     await thisPhone(page);
     assert.equal(await noLine(page), true, "no line");
@@ -325,7 +325,7 @@ cases.push({
   async run(ctx) {
     const backend = await owner(ctx.page);
     const other = await ctx.newPhone();
-    await open(other, { seed: WITH_PLAN, backend, tab: "days", own: "Ajen" });
+    await open(other, { seed: WITH_PLAN, backend, tab: "days", own: "Aron" });
     await until(() => other.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
     await other.click("#youBtn");
     await atRest(other, "#you");
@@ -420,14 +420,14 @@ cases.push({
     await advance(page, backend, 11 * 3600 * 1000);
     await waitCount(page, "3 missing");
     await openSheet(page);
-    assert.deepEqual(await rowIds(page), ["stay-jp:" + LODGE, "stay-booking:" + LODGE, "night:2026-12-16"]);
+    assert.deepEqual(await rowIds(page), ["stay-jp:" + LODGE, "stay-booking:" + LODGE, "night:2037-12-16"]);
   },
 });
 
 // ---------- the roll call (issue 96) ----------
 
 // 10:00 on Sun Nov 22 in Toronto: before the trip a link is dated by the Toronto calendar (review I1).
-const LINK_DAY = Date.parse("2026-11-22T10:00:00-05:00");
+const LINK_DAY = Date.parse("2037-11-22T10:00:00-05:00");
 // Each row of the roll call as [name, words under the name, stamp cell's label, the stamp ("stamp <its text>", or "empty <the ring's letter>"), ready cell's label, ready box].
 const rollRows = (page) => page.evaluate(() => [...document.querySelectorAll("#ckRoll .ck-p")].map((r) => {
   const cells = r.querySelectorAll(".ck-st");
@@ -443,7 +443,7 @@ const rollRows = (page) => page.evaluate(() => [...document.querySelectorAll("#c
 }));
 // The book of the roll-call cases: the issue stamp (stamp zero) and two day stamps, invented.
 const ISSUE = { id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" };
-const BOOK = [ISSUE, { id: "s01", date: "2026-12-10", name_ja: "試一", name_en: "Testville", place: "Place One", motif: "lamp", ink: "ai", shape: "round" }, { id: "s11", date: "2026-12-20", name_ja: "試十", name_en: "Testtown", place: "Place Two", motif: "tower", ink: "matsu", shape: "round" }];
+const BOOK = [ISSUE, { id: "s01", date: "2037-12-10", name_ja: "試一", name_en: "Testville", place: "Place One", motif: "lamp", ink: "ai", shape: "round" }, { id: "s11", date: "2037-12-20", name_ja: "試十", name_en: "Testtown", place: "Place Two", motif: "tower", ink: "matsu", shape: "round" }];
 const seedBook = (backend) => { for (const d of BOOK) backend.fake.tables.StampDefs.push({ ...d }); };
 // Stamp zero pressed by `who` on their own link (through the backend: as their phone's press would arrive).
 const pressZero = async (backend, who, at = NOON12) => {
@@ -460,22 +460,22 @@ const shotPng = async (page, name) => {
 // What "This phone" says on a page (its model's kind, on its sheet even while closed).
 const kindOf = (page) => page.evaluate(() => { const n = document.getElementById("rdy"); return n && n.dataset.kind ? n.dataset.kind : null; });
 const seen = (backend) => JSON.parse(backend.fake.props.SEEN || "{}");
-// Mo's phone loads again (as after a change of rev, or Fetch): the roll call is what that load answered.
-const moLoads = (page) => page.evaluate(() => globalThis.__matTest.store.refresh());
+// Mika's phone loads again (as after a change of rev, or Fetch): the roll call is what that load answered.
+const mikaLoads = (page) => page.evaluate(() => globalThis.__matTest.store.refresh());
 let picN = 0;
 async function addPic(backend, where) {
   const ticket = { id: "tkt96" + String(++picN).padStart(5, "0"), ...where, who: "", seat: "", page: 1, mime: "image/png", w: 120, h: 120, data: png(120, 120, 40 + picN) };
-  const r = await backend.fake({ key: KEY, actor: "Mo", action: "addTicket", args: { ticket } });
+  const r = await backend.fake({ key: KEY, actor: "Mika", action: "addTicket", args: { ticket } });
   assert.equal(r.ok, true, r.message);
 }
 
 cases.push({
-  name: "Ajen opens: Mo's sheet stamps Ajen's opened day after Mo's next load",
+  name: "Aron opens: Mika's sheet stamps Aron's opened day after Mika's next load",
   async run(ctx) {
     const { page } = ctx;
     const backend = makeBackend(WITH_PLAN, { now: NOON12 });
     seedBook(backend);
-    ownKey(backend, "Ajen");
+    ownKey(backend, "Aron");
     await open(page, { ...asOwner, backend });
     await thisPhone(page);
     await openSheet(page);
@@ -488,30 +488,30 @@ cases.push({
     assert.deepEqual(await page.evaluate(() => [...document.getElementById("check").children].map((n) => n.id || n.className)), ["sheet-top", "ckRoll", "ckRollNote", "ckMissH", "ckRows", "ckNone", "ck-foot"]);
     await expectText(page, "#ckRollNote", "Each person presses the book’s stamp once. Each phone also says whether it is ready for no signal.");
     assert.deepEqual(await rollRows(page), [
-      ["Mo", "This phone", "No stamp yet", "empty 出", "Ready", "済"],
-      ["Ajen", "!Not opened yet / Link made Dec 12", "No stamp yet", "empty 出", "Nothing said yet", "empty"],
-      ["Trenton", "!No link yet", "No stamp yet", "empty 出", "Nothing said yet", "empty"],
+      ["Mika", "This phone", "No stamp yet", "empty 出", "Ready", "済"],
+      ["Aron", "!Not opened yet / Link made Dec 12", "No stamp yet", "empty 出", "Nothing said yet", "empty"],
+      ["Tess", "!No link yet", "No stamp yet", "empty 出", "Nothing said yet", "empty"],
     ]);
     // The owner's seal is on (red); rows are not buttons: nothing in the roll call takes focus.
     assert.equal(await page.evaluate(() => document.querySelector("#ckRoll .ck-p .seal").classList.contains("is-on")), true);
     assert.equal(await page.evaluate(() => document.querySelectorAll("#ckRoll button, #ckRoll a, #ckRoll [tabindex]").length), 0);
-    // Ajen opens MAT on his own link.
-    const ajen = await ctx.newPhone();
-    await open(ajen, { backend, own: "Ajen", tab: "days" });
-    await until(() => seen(backend).Ajen, "Ajen's load is noted");
-    assert.deepEqual(Object.keys(seen(backend).Ajen), ["o"]);
-    // Mo's sheet is as it was until Mo's phone loads again (no rev bump, so no phone reloads for it).
+    // Aron opens MAT on his own link.
+    const aron = await ctx.newPhone();
+    await open(aron, { backend, own: "Aron", tab: "days" });
+    await until(() => seen(backend).Aron, "Aron's load is noted");
+    assert.deepEqual(Object.keys(seen(backend).Aron), ["o"]);
+    // Mika's sheet is as it was until Mika's phone loads again (no rev bump, so no phone reloads for it).
     assert.equal((await rollRows(page))[1][1], "!Not opened yet / Link made Dec 12");
-    await moLoads(page);
-    await until(async () => (await rollRows(page))[1][2] === "No stamp yet" && (await rollRows(page))[1][1] !== "!Not opened yet / Link made Dec 12", "Ajen's row says he opened");
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "!No stamp yet / Opened Dec 12", "No stamp yet", "empty 出", "Nothing said yet", "empty"]);
-    // Ajen presses the book's first stamp: his own stamp, drawn small, in his cell after Mo's next load (Mo's own cell stays an empty ring).
-    await pressZero(backend, "Ajen");
-    await moLoads(page);
-    await until(async () => (await rollRows(page))[1][2] === "Stamped Dec 12", "Ajen's row is stamped");
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "Stamped Dec 12 / Nothing said about no signal yet", "Stamped Dec 12", "stamp JAPAN 2026 ★ MAT | AJEN ・ 12.12 ・ ALL ABOARD", "Nothing said yet", "empty"]);
-    assert.deepEqual((await rollRows(page))[2], ["Trenton", "!No link yet", "No stamp yet", "empty 出", "Nothing said yet", "empty"], "Trenton: the empty ring");
-    assert.deepEqual((await rollRows(page))[0], ["Mo", "This phone", "No stamp yet", "empty 出", "Ready", "済"], "the owner is never counted missing");
+    await mikaLoads(page);
+    await until(async () => (await rollRows(page))[1][2] === "No stamp yet" && (await rollRows(page))[1][1] !== "!Not opened yet / Link made Dec 12", "Aron's row says he opened");
+    assert.deepEqual((await rollRows(page))[1], ["Aron", "!No stamp yet / Opened Dec 12", "No stamp yet", "empty 出", "Nothing said yet", "empty"]);
+    // Aron presses the book's first stamp: his own stamp, drawn small, in his cell after Mika's next load (Mika's own cell stays an empty ring).
+    await pressZero(backend, "Aron");
+    await mikaLoads(page);
+    await until(async () => (await rollRows(page))[1][2] === "Stamped Dec 12", "Aron's row is stamped");
+    assert.deepEqual((await rollRows(page))[1], ["Aron", "Stamped Dec 12 / Nothing said about no signal yet", "Stamped Dec 12", "stamp JAPAN 2037 ★ MAT | ARON ・ 12.12 ・ ALL ABOARD", "Nothing said yet", "empty"]);
+    assert.deepEqual((await rollRows(page))[2], ["Tess", "!No link yet", "No stamp yet", "empty 出", "Nothing said yet", "empty"], "Tess: the empty ring");
+    assert.deepEqual((await rollRows(page))[0], ["Mika", "This phone", "No stamp yet", "empty 出", "Ready", "済"], "the owner is never counted missing");
     const box = await page.evaluate(() => { const c = getComputedStyle(document.querySelector("#ckRoll .ck-p:nth-child(2) .ck-mk svg")); return [c.width, c.height]; });
     assert.deepEqual(box, ["48px", "48px"], "48 px box (the tilt is not counted)");
     assert.equal(await page.evaluate(() => document.querySelectorAll("#ckRoll .ck-ds").length), 0, "the round Opened date stamp is gone");
@@ -522,42 +522,42 @@ cases.push({
 });
 
 cases.push({
-  name: "Ajen's phone says ready: Mo sees 済; says not ready: the circle is empty and his row says so",
+  name: "Aron's phone says ready: Mika sees 済; says not ready: the circle is empty and his row says so",
   async run(ctx) {
     const { page } = ctx;
     const backend = makeBackend(WITH_PLAN, { now: NOON12 });
     seedBook(backend);
-    await backend.fake({ key: ownKey(backend, "Trenton"), action: "load", args: {} });
-    // Ajen's phone fetches pictures only when he opens one: a picture added later is not on it.
-    const ajen = await ctx.newPhone();
-    await open(ajen, { backend, own: "Ajen", tab: "days", storage: { "mat.tixFetch": "open" } });
-    await until(async () => (await kindOf(ajen)) === "ready", "Ajen's phone is ready (no pictures yet)");
+    await backend.fake({ key: ownKey(backend, "Tess"), action: "load", args: {} });
+    // Aron's phone fetches pictures only when he opens one: a picture added later is not on it.
+    const aron = await ctx.newPhone();
+    await open(aron, { backend, own: "Aron", tab: "days", storage: { "mat.tixFetch": "open" } });
+    await until(async () => (await kindOf(aron)) === "ready", "Aron's phone is ready (no pictures yet)");
     // Held 30 s: one load of its own says so.
-    await advance(ajen, backend, 31000);
-    await until(() => seen(backend).Ajen && seen(backend).Ajen.r === 1, "Ajen's phone said ready");
-    assert.equal(await ajen.evaluate(() => localStorage.getItem("mat.readySaid")), "1");
+    await advance(aron, backend, 31000);
+    await until(() => seen(backend).Aron && seen(backend).Aron.r === 1, "Aron's phone said ready");
+    assert.equal(await aron.evaluate(() => localStorage.getItem("mat.readySaid")), "1");
     await open(page, { ...asOwner, backend });
     await thisPhone(page);
     await openSheet(page);
     // Opened and ready, no stamp yet.
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "!No stamp yet / Opened Dec 12 · ready for no signal", "No stamp yet", "empty 出", "Ready", "済"]);
+    assert.deepEqual((await rollRows(page))[1], ["Aron", "!No stamp yet / Opened Dec 12 · ready for no signal", "No stamp yet", "empty 出", "Ready", "済"]);
     await closeSheet(page);
-    await pressZero(backend, "Ajen");
-    await moLoads(page);
+    await pressZero(backend, "Aron");
+    await mikaLoads(page);
     await openSheet(page);
-    await until(async () => (await rollRows(page))[1][2] === "Stamped Dec 12", "Ajen is stamped");
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "Stamped Dec 12 · ready for no signal", "Stamped Dec 12", "stamp JAPAN 2026 ★ MAT | AJEN ・ 12.12 ・ ALL ABOARD", "Ready", "済"]);
+    await until(async () => (await rollRows(page))[1][2] === "Stamped Dec 12", "Aron is stamped");
+    assert.deepEqual((await rollRows(page))[1], ["Aron", "Stamped Dec 12 · ready for no signal", "Stamped Dec 12", "stamp JAPAN 2037 ★ MAT | ARON ・ 12.12 ・ ALL ABOARD", "Ready", "済"]);
     await closeSheet(page);
-    // A picture is added that Ajen's phone does not fetch by itself: not ready.
+    // A picture is added that Aron's phone does not fetch by itself: not ready.
     await addPic(backend, { stay: LODGE });
-    await advance(ajen, backend, 21000);
-    await until(async () => (await kindOf(ajen)) === "missing", "Ajen's phone is missing a picture");
-    await advance(ajen, backend, 31000);
-    await until(() => seen(backend).Ajen.r === 0, "Ajen's phone said not ready");
-    await moLoads(page);
+    await advance(aron, backend, 21000);
+    await until(async () => (await kindOf(aron)) === "missing", "Aron's phone is missing a picture");
+    await advance(aron, backend, 31000);
+    await until(() => seen(backend).Aron.r === 0, "Aron's phone said not ready");
+    await mikaLoads(page);
     await openSheet(page);
-    await until(async () => (await rollRows(page))[1][5] === "empty", "Ajen's ready box is empty");
-    assert.deepEqual((await rollRows(page))[1], ["Ajen", "Stamped Dec 12 / !Phone not ready yet, said Dec 12", "Stamped Dec 12", "stamp JAPAN 2026 ★ MAT | AJEN ・ 12.12 ・ ALL ABOARD", "Not ready", "empty"]);
+    await until(async () => (await rollRows(page))[1][5] === "empty", "Aron's ready box is empty");
+    assert.deepEqual((await rollRows(page))[1], ["Aron", "Stamped Dec 12 / !Phone not ready yet, said Dec 12", "Stamped Dec 12", "stamp JAPAN 2037 ★ MAT | ARON ・ 12.12 ・ ALL ABOARD", "Not ready", "empty"]);
     await shot(page, "2-sheet");
   },
 });
@@ -567,14 +567,14 @@ cases.push({
   async run({ page }) {
     const backend = makeBackend(WITH_PLAN, { now: NOON12 });
     seedBook(backend);
-    await backend.fake({ key: ownKey(backend, "Ajen"), action: "load", args: { ready: true } });
+    await backend.fake({ key: ownKey(backend, "Aron"), action: "load", args: { ready: true } });
     backend.now = LINK_DAY;
-    ownKey(backend, "Trenton");
+    ownKey(backend, "Tess");
     backend.now = NOON12;
     await open(page, { ...asOwner, backend });
     await thisPhone(page);
     await openSheet(page);
-    assert.deepEqual((await rollRows(page))[2], ["Trenton", "!Not opened yet / Link made Nov 22", "No stamp yet", "empty 出", "Nothing said yet", "empty"]);
+    assert.deepEqual((await rollRows(page))[2], ["Tess", "!Not opened yet / Link made Nov 22", "No stamp yet", "empty 出", "Nothing said yet", "empty"]);
     // Its words are bold black, not red (the red is kept for the stamps and the margin rule).
     const ink = await page.evaluate(() => { const n = document.querySelector("#ckRoll .ck-p:nth-child(3) small.is-not"); const c = getComputedStyle(n); return [c.fontWeight, c.color]; });
     assert.deepEqual(ink, ["900", await page.evaluate(() => getComputedStyle(document.querySelector("#ckRoll .ck-n b")).color)]);
@@ -587,10 +587,10 @@ cases.push({
     const seed = {
       ...WITH_PLAN,
       stops: WITH_PLAN.stops.map((s) => ({ ...s, place: s.place || "Somewhere", tkRef: s.fixed ? "MADE-UP-1" : s.tkRef })),
-      stays: [...WITH_PLAN.stays, { id: "planstay0003", name: "Kyoto inn", firstNight: "2026-12-16", lastNight: "2026-12-19" }].map((s) => ({ ...s, nameJp: s.nameJp || "宿", addressJp: s.addressJp || "住所", tkRef: "R-1" })),
+      stays: [...WITH_PLAN.stays, { id: "planstay0003", name: "Kyoto inn", firstNight: "2037-12-16", lastNight: "2037-12-19" }].map((s) => ({ ...s, nameJp: s.nameJp || "宿", addressJp: s.addressJp || "住所", tkRef: "R-1" })),
     };
     const backend = makeBackend(seed, { now: NOON12 });
-    await open(page, { backend, own: "Mo", tab: "days" });
+    await open(page, { backend, own: "Mika", tab: "days" });
     await thisPhone(page);
     assert.equal(await noLine(page), true, "no line, even with people to nudge");
     assert.equal(await youCount(page), "Open");
@@ -599,9 +599,9 @@ cases.push({
     assert.equal(await visible(page, "#ckRoll"), true);
     // A book with no issue stamp: nobody is shown stamped, the ring says 印, the words are as they were.
     assert.deepEqual(await rollRows(page), [
-      ["Mo", "This phone", "No stamp yet", "empty 印", "Ready", "済"],
-      ["Ajen", "!No link yet", "No stamp yet", "empty 印", "Nothing said yet", "empty"],
-      ["Trenton", "!No link yet", "No stamp yet", "empty 印", "Nothing said yet", "empty"],
+      ["Mika", "This phone", "No stamp yet", "empty 印", "Ready", "済"],
+      ["Aron", "!No link yet", "No stamp yet", "empty 印", "Nothing said yet", "empty"],
+      ["Tess", "!No link yet", "No stamp yet", "empty 印", "Nothing said yet", "empty"],
     ]);
     await expectText(page, "#ckRoll .ck-rh", "点呼Roll call点呼Stamp圏外Ready");
     await closeSheet(page);
@@ -616,21 +616,21 @@ cases.push({
   async run(ctx) {
     const { page } = ctx;
     const backend = await everyoneOpened();
-    const ajen = page;
-    await open(ajen, { backend, own: "Ajen", tab: "days" });
-    await thisPhone(ajen);
-    assert.equal(await ajen.evaluate(() => globalThis.__matTest.store.state.roll), null);
-    assert.equal(await ajen.evaluate(() => JSON.parse(localStorage.getItem("mat.cache")).data.roll === undefined), true, "not in the saved copy");
-    assert.equal(await ajen.evaluate(() => document.querySelectorAll("#ckRoll, .ck-roll, .ck-rf, #check").length), 0);
-    assert.equal(await ajen.evaluate(() => /Roll call|点呼/.test(document.body.innerText)), false);
+    const aron = page;
+    await open(aron, { backend, own: "Aron", tab: "days" });
+    await thisPhone(aron);
+    assert.equal(await aron.evaluate(() => globalThis.__matTest.store.state.roll), null);
+    assert.equal(await aron.evaluate(() => JSON.parse(localStorage.getItem("mat.cache")).data.roll === undefined), true, "not in the saved copy");
+    assert.equal(await aron.evaluate(() => document.querySelectorAll("#ckRoll, .ck-roll, .ck-rf, #check").length), 0);
+    assert.equal(await aron.evaluate(() => /Roll call|点呼/.test(document.body.innerText)), false);
     // Opened as the strip's words open it (all is well here, so they do not show).
-    await ajen.evaluate(() => globalThis.__matTest.ready.open());
-    await atRest(ajen, "#rdy");
-    const notes = await ajen.evaluate(() => [...document.querySelectorAll("#rdy .rdy-note-r")].map((n) => n.textContent));
-    assert.equal(notes.at(-1), "Mo can see that you have opened MAT and whether this phone is ready for no signal. Nothing else.");
-    await shot(ajen, "2-friend-line");
-    await ajen.click("#rdyDone");
-    await atRest(ajen, "#rdy", { open: false });
+    await aron.evaluate(() => globalThis.__matTest.ready.open());
+    await atRest(aron, "#rdy");
+    const notes = await aron.evaluate(() => [...document.querySelectorAll("#rdy .rdy-note-r")].map((n) => n.textContent));
+    assert.equal(notes.at(-1), "Mika can see that you have opened MAT and whether this phone is ready for no signal. Nothing else.");
+    await shot(aron, "2-friend-line");
+    await aron.click("#rdyDone");
+    await atRest(aron, "#rdy", { open: false });
   },
 });
 
@@ -644,14 +644,14 @@ cases.push({
   name: "the owner's This phone sheet says it the other way; the shared link's says nothing and has no roll call",
   async run(ctx) {
     const backend = await everyoneOpened();
-    const mo = ctx.page;
-    await open(mo, { backend, own: "Mo", tab: "days" });
-    await thisPhone(mo);
-    await mo.evaluate(() => globalThis.__matTest.ready.open());
-    await atRest(mo, "#rdy");
-    assert.equal(await mo.evaluate(() => [...document.querySelectorAll("#rdy .rdy-note-r")].at(-1).textContent), "The others’ phones tell you that they have opened MAT and whether they are ready for no signal. Nothing else.");
+    const mika = ctx.page;
+    await open(mika, { backend, own: "Mika", tab: "days" });
+    await thisPhone(mika);
+    await mika.evaluate(() => globalThis.__matTest.ready.open());
+    await atRest(mika, "#rdy");
+    assert.equal(await mika.evaluate(() => [...document.querySelectorAll("#rdy .rdy-note-r")].at(-1).textContent), "The others’ phones tell you that they have opened MAT and whether they are ready for no signal. Nothing else.");
     const shared = await ctx.newPhone();
-    await open(shared, { backend, key: KEY, me: "Mo", tab: "days" });
+    await open(shared, { backend, key: KEY, me: "Mika", tab: "days" });
     await thisPhone(shared);
     await shared.evaluate(() => globalThis.__matTest.ready.open());
     await atRest(shared, "#rdy");
@@ -666,10 +666,10 @@ cases.push({
   async run({ page }) {
     const backend = makeBackend(WITH_PLAN, { now: NOON12 });
     seedBook(backend);
-    await backend.fake({ key: ownKey(backend, "Ajen"), action: "load", args: { ready: false } });
-    await pressZero(backend, "Ajen");
+    await backend.fake({ key: ownKey(backend, "Aron"), action: "load", args: { ready: false } });
+    await pressZero(backend, "Aron");
     backend.now = LINK_DAY;
-    ownKey(backend, "Trenton");
+    ownKey(backend, "Tess");
     backend.now = NOON12;
     await open(page, { ...asOwner, backend });
     await thisPhone(page);

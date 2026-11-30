@@ -1,7 +1,7 @@
 // The next stop in view (final review I3 b and c): on a long day the open
 // next stop is brought on screen when Days opens and on a jump that names the
 // day (picked from the list), never on a minute tick or a sync. Moving through
-// the days (a swipe, a square) keeps the reader's place (Mo, 2026-11-28): a
+// the days (a swipe, a square) keeps the reader's place (the owner, 2026-11-28): a
 // swipe to a short day after scrolling down a long one shows the end of the
 // new ticket, not blank ground and not its top, and back is the long day's end.
 // Dec 12 has ten stops; at 13:20 in Japan the next is the 8th (13:30).
@@ -10,8 +10,8 @@
 const assert = require("node:assert/strict");
 const { WITH_PLAN, open, advance, until, atRest, expectText } = require("./helpers.cjs");
 
-const D11 = "2026-12-11";
-const D12 = "2026-12-12";
+const D11 = "2037-12-11";
+const D12 = "2037-12-12";
 const TIMES = ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:30", "15:00", "17:00"];
 const TEN = TIMES.map((time, i) => ({
   id: "tenstop" + String(i + 1).padStart(5, "0"),
@@ -87,7 +87,7 @@ module.exports = [
       await setScroll(page, 0);
       await advance(page, backend, 15000);
       assert.equal(await scrollTop(page), 0, "not on the tick");
-      const env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "updateStop", args: { id: TEN[2].id, patch: { detail: "Changed on another phone" } } });
+      const env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "updateStop", args: { id: TEN[2].id, patch: { detail: "Changed on another phone" } } });
       assert.equal(env.ok, true, JSON.stringify(env));
       await advance(page, backend, 20000);
       await expectText(page, '.r[data-id="' + TEN[2].id + '"] .r-s', /Changed on another phone/);

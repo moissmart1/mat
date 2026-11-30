@@ -257,14 +257,14 @@ function fakeStore({ tickets, stops, online = true, busy = () => false, answer }
   return { store, calls };
 }
 const pngData = Buffer.from(bytes(PNG, 40)).toString("base64");
-const T = (id, stop, extra = {}) => ({ id, stop, who: "", seat: "", page: 1, mime: "image/png", w: 10, h: 10, size: pngData.length, chunks: 1, by: "Mo", at: "", ...extra });
+const T = (id, stop, extra = {}) => ({ id, stop, who: "", seat: "", page: 1, mime: "image/png", w: 10, h: 10, size: pngData.length, chunks: 1, by: "Mika", at: "", ...extra });
 const STOPS = [
-  { id: "past0001", date: "2026-12-10", time: "09:00" },
-  { id: "soon0001", date: "2026-12-12", time: "15:00" },
-  { id: "late0001", date: "2026-12-14", time: "08:00" },
-  { id: "soon0002", date: "2026-12-12", time: "10:00" },
+  { id: "past0001", date: "2037-12-10", time: "09:00" },
+  { id: "soon0001", date: "2037-12-12", time: "15:00" },
+  { id: "late0001", date: "2037-12-14", time: "08:00" },
+  { id: "soon0002", date: "2037-12-12", time: "10:00" },
 ];
-const NOW12 = Date.parse("2026-12-12T09:00:00+09:00");
+const NOW12 = Date.parse("2037-12-12T09:00:00+09:00");
 
 test("fetchMissing: one at a time, never two in flight, upcoming stops first (soonest first), then past ones", async () => {
   const keep = createKeep({ indexedDB: fakeIndexedDB() });
@@ -357,8 +357,8 @@ test("fetchMissing does nothing before migrate, or when nothing lasts (private m
 test("aheadPictures: the stay you are in, then from today on; never past, deleted, pending or failed ones (issue 84)", () => {
   const s = {
     trip: { tz: "Asia/Tokyo" },
-    stops: [...STOPS, { id: "gone0001", date: "2026-12-13", time: "09:00", deleted: true }],
-    stays: [{ id: "inn00001", firstNight: "2026-12-10", lastNight: "2026-12-12" }],
+    stops: [...STOPS, { id: "gone0001", date: "2037-12-13", time: "09:00", deleted: true }],
+    stays: [{ id: "inn00001", firstNight: "2037-12-10", lastNight: "2037-12-12" }],
     tickets: [T("t1", "past0001"), T("t2", "late0001"), T("t3", "soon0001"), T("t4", "soon0002"), T("t5", "soon0001", { pending: true }), T("t6", "gone0001"), T("t7", "soon0001", { failed: true }), { ...T("i1", null), stop: undefined, stay: "inn00001" }],
   };
   assert.deepEqual(aheadPictures(s, NOW12).map((t) => t.id), ["i1", "t4", "t3", "t2"]);
@@ -411,7 +411,7 @@ test("fetchMissing onFirst: called once, just before the first request; never by
 // ---------- what a stop's tickets look like ----------
 
 test("ticketKinds and ticketMark: per-person codes, one code, pages, a booking, or nothing", () => {
-  const people = ["Mo", "Ajen", "Trenton"];
+  const people = ["Mika", "Aron", "Tess"];
   const has = () => true;
   const none = () => false;
   assert.equal(ticketMark({ id: "s" }, [], has), null, "no facts and no pictures: nothing");
@@ -428,70 +428,70 @@ test("ticketKinds and ticketMark: per-person codes, one code, pages, a booking, 
 });
 
 test("openOrder (issue #127): mine first, then the code for everyone, then the others in trip order; pages by page; never a booking page or by upload order", () => {
-  const people = ["Mo", "Ajen", "Trenton"];
+  const people = ["Mika", "Aron", "Tess"];
   const pics = [
     T("bk", "s", { role: "booking" }),
-    T("m", "s", { who: "Mo", seat: "Counter 1" }),
+    T("m", "s", { who: "Mika", seat: "Counter 1" }),
     T("all", "s", { who: "" }),
-    T("a2", "s", { who: "Ajen", page: 2 }),
-    T("a1", "s", { who: "Ajen", page: 1 }),
-    T("t", "s", { who: "Trenton" }),
+    T("a2", "s", { who: "Aron", page: 2 }),
+    T("a1", "s", { who: "Aron", page: 1 }),
+    T("t", "s", { who: "Tess" }),
     T("z", "s", { who: "Zed" }),
-    T("g", "s", { who: "Ajen", gone: true }),
+    T("g", "s", { who: "Aron", gone: true }),
   ];
   const ids = (l) => l.map((t) => t.id);
   for (const list of [pics, pics.slice().reverse()]) {
-    assert.deepEqual(ids(openOrder(list, "Ajen", people)), ["a1", "a2", "all", "m", "t", "z"], "mine, everyone's, then trip order");
-    assert.deepEqual(ids(openOrder(list, "  ajen ", people)), ["a1", "a2", "all", "m", "t", "z"], "names match trimmed, in any case");
+    assert.deepEqual(ids(openOrder(list, "Aron", people)), ["a1", "a2", "all", "m", "t", "z"], "mine, everyone's, then trip order");
+    assert.deepEqual(ids(openOrder(list, "  aron ", people)), ["a1", "a2", "all", "m", "t", "z"], "names match trimmed, in any case");
     // No code of mine: the code for everyone first (what "Show the ticket for all of us" says).
     assert.deepEqual(ids(openOrder(list, "Ken", people)), ["all", "m", "a1", "a2", "t", "z"]);
     assert.deepEqual(ids(openOrder(list, "", people)), ["all", "m", "a1", "a2", "t", "z"], "nobody chosen: nobody's");
   }
   // Only others' codes: trip order; a booking page alone opens nothing.
-  assert.deepEqual(ids(openOrder([T("t", "s", { who: "Trenton" }), T("m", "s", { who: "Mo" }), T("bk", "s", { role: "booking" })], "Ajen", people)), ["m", "t"]);
-  assert.deepEqual(openOrder([T("bk", "s", { role: "booking" })], "Ajen", people), []);
+  assert.deepEqual(ids(openOrder([T("t", "s", { who: "Tess" }), T("m", "s", { who: "Mika" }), T("bk", "s", { role: "booking" })], "Aron", people)), ["m", "t"]);
+  assert.deepEqual(openOrder([T("bk", "s", { role: "booking" })], "Aron", people), []);
   // Pages of one PDF for everyone: by page.
-  assert.deepEqual(ids(openOrder([T("p2", "s", { page: 2 }), T("bk", "s", { role: "booking", page: 1 }), T("p1", "s", { page: 1 })], "Ajen", people)), ["p1", "p2"]);
+  assert.deepEqual(ids(openOrder([T("p2", "s", { page: 2 }), T("bk", "s", { role: "booking", page: 1 }), T("p1", "s", { page: 1 })], "Aron", people)), ["p1", "p2"]);
 });
 
 test("whoseOf: mine (my first picture's seat by page, else the stop's, else none), all, none; holders in trip order", () => {
-  const people = ["Mo", "Ajen", "Trenton"];
+  const people = ["Mika", "Aron", "Tess"];
   const stop = { id: "s", tkSeat: "Car 7 · 10A–C" };
   // Per-person, one mine: my first page's seat.
-  const pp = [T("t", "s", { who: "Trenton", seat: "Car 7 · 10C" }), T("a2", "s", { who: "Ajen", seat: "Car 9 · 1A", page: 2 }), T("a1", "s", { who: "Ajen", seat: "Car 7 · 10B", page: 1 }), T("m", "s", { who: "Mo", seat: "Car 7 · 10A" })];
-  assert.deepEqual(whoseOf(stop, pp, "Ajen", people), { kind: "mine", seat: "Car 7 · 10B", holders: ["Mo", "Ajen", "Trenton"], count: 3 });
+  const pp = [T("t", "s", { who: "Tess", seat: "Car 7 · 10C" }), T("a2", "s", { who: "Aron", seat: "Car 9 · 1A", page: 2 }), T("a1", "s", { who: "Aron", seat: "Car 7 · 10B", page: 1 }), T("m", "s", { who: "Mika", seat: "Car 7 · 10A" })];
+  assert.deepEqual(whoseOf(stop, pp, "Aron", people), { kind: "mine", seat: "Car 7 · 10B", holders: ["Mika", "Aron", "Tess"], count: 3 });
   // My picture has no seat: the stop's; neither: "".
-  const noSeat = [T("a", "s", { who: "Ajen" }), T("m", "s", { who: "Mo", seat: "Car 7 · 10A" })];
-  assert.equal(whoseOf(stop, noSeat, "Ajen", people).seat, "Car 7 · 10A–C");
-  assert.equal(whoseOf({ id: "s" }, noSeat, "Ajen", people).seat, "");
-  assert.equal(whoseOf({ id: "s", tkSeat: "  " }, noSeat, "Ajen", people).seat, "");
+  const noSeat = [T("a", "s", { who: "Aron" }), T("m", "s", { who: "Mika", seat: "Car 7 · 10A" })];
+  assert.equal(whoseOf(stop, noSeat, "Aron", people).seat, "Car 7 · 10A–C");
+  assert.equal(whoseOf({ id: "s" }, noSeat, "Aron", people).seat, "");
+  assert.equal(whoseOf({ id: "s", tkSeat: "  " }, noSeat, "Aron", people).seat, "");
   // Per-person, none mine, one for everyone: all, with the stop's seat.
-  const withAll = [T("m", "s", { who: "Mo" }), T("e", "s", { who: "" })];
-  assert.deepEqual(whoseOf(stop, withAll, "Ajen", people), { kind: "all", seat: "Car 7 · 10A–C", holders: ["Mo"], count: 1 });
+  const withAll = [T("m", "s", { who: "Mika" }), T("e", "s", { who: "" })];
+  assert.deepEqual(whoseOf(stop, withAll, "Aron", people), { kind: "all", seat: "Car 7 · 10A–C", holders: ["Mika"], count: 1 });
   // Per-person, none mine, none for everyone: none, no seat.
-  const others = [T("t", "s", { who: "Trenton" }), T("m", "s", { who: "Mo" })];
-  assert.deepEqual(whoseOf(stop, others, "Ajen", people), { kind: "none", seat: "", holders: ["Mo", "Trenton"], count: 2 });
+  const others = [T("t", "s", { who: "Tess" }), T("m", "s", { who: "Mika" })];
+  assert.deepEqual(whoseOf(stop, others, "Aron", people), { kind: "none", seat: "", holders: ["Mika", "Tess"], count: 2 });
   // One code, or pages: all of us.
-  assert.deepEqual(whoseOf(stop, [T("o", "s")], "Ajen", people), { kind: "all", seat: "Car 7 · 10A–C", holders: [], count: 0 });
-  assert.equal(whoseOf(stop, [T("p1", "s", { page: 1 }), T("p2", "s", { page: 2 })], "Ajen", people).kind, "all");
+  assert.deepEqual(whoseOf(stop, [T("o", "s")], "Aron", people), { kind: "all", seat: "Car 7 · 10A–C", holders: [], count: 0 });
+  assert.equal(whoseOf(stop, [T("p1", "s", { page: 1 }), T("p2", "s", { page: 2 })], "Aron", people).kind, "all");
   // Facts only (a booking): nothing is whose; nothing at all: null.
-  assert.equal(whoseOf({ id: "s", tkRef: "TEST-1", tkSeat: "Table 4" }, [], "Ajen", people), null);
-  assert.equal(whoseOf({ id: "s" }, [], "Ajen", people), null);
-  assert.equal(whoseOf(null, pp, "Ajen", people), null);
+  assert.equal(whoseOf({ id: "s", tkRef: "TEST-1", tkSeat: "Table 4" }, [], "Aron", people), null);
+  assert.equal(whoseOf({ id: "s" }, [], "Aron", people), null);
+  assert.equal(whoseOf(null, pp, "Aron", people), null);
   // Only this stop's live pictures count.
-  assert.equal(whoseOf(stop, [T("x", "other", { who: "Ajen" }), T("g", "s", { who: "Ajen", gone: true }), ...others], "Ajen", people).kind, "none");
+  assert.equal(whoseOf(stop, [T("x", "other", { who: "Aron" }), T("g", "s", { who: "Aron", gone: true }), ...others], "Aron", people).kind, "none");
   // Nobody chosen (a shared link): nobody's.
   assert.equal(whoseOf(stop, pp, "", people).kind, "none");
   assert.equal(whoseOf(stop, pp, null, people).kind, "none");
   assert.equal(whoseOf(stop, withAll, "", people).kind, "all");
   // Names match trimmed and in any case (as the backend matches a name); a holder is counted once.
-  assert.equal(sameName(" Ajen ", "ajen"), true);
+  assert.equal(sameName(" Aron ", "aron"), true);
   assert.equal(sameName("", ""), false);
-  assert.equal(sameName(null, "Ajen"), false);
-  assert.deepEqual(whoseOf(stop, [T("a", "s", { who: "ajen ", seat: "Car 7 · 10B" }), T("m", "s", { who: "Mo" })], "Ajen", people), { kind: "mine", seat: "Car 7 · 10B", holders: ["Mo", "ajen "], count: 2 });
-  assert.deepEqual(whoseOf(stop, [T("a", "s", { who: "Ajen" }), T("b", "s", { who: "AJEN", page: 2 })], "Mo", people).holders, ["Ajen"]);
+  assert.equal(sameName(null, "Aron"), false);
+  assert.deepEqual(whoseOf(stop, [T("a", "s", { who: "aron ", seat: "Car 7 · 10B" }), T("m", "s", { who: "Mika" })], "Aron", people), { kind: "mine", seat: "Car 7 · 10B", holders: ["Mika", "aron "], count: 2 });
+  assert.deepEqual(whoseOf(stop, [T("a", "s", { who: "Aron" }), T("b", "s", { who: "ARON", page: 2 })], "Mika", people).holders, ["Aron"]);
   // A holder not among the people stands after them, by name.
-  assert.deepEqual(whoseOf(stop, [T("z", "s", { who: "Zed" }), T("b", "s", { who: "Bea" }), T("t", "s", { who: "Trenton" })], "Mo", people).holders, ["Trenton", "Bea", "Zed"]);
+  assert.deepEqual(whoseOf(stop, [T("z", "s", { who: "Zed" }), T("b", "s", { who: "Bea" }), T("t", "s", { who: "Tess" })], "Mika", people).holders, ["Tess", "Bea", "Zed"]);
 });
 
 // ---------- a ticket or a booking (version 50, 1A) ----------
@@ -505,7 +505,7 @@ test("isBooking: only a stop's picture marked booking; a stay's never", () => {
 });
 
 test("ticketKinds counts only tickets: booking pages are not codes", () => {
-  const list = [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 }), T("t", "s", { who: "Mo" })];
+  const list = [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 }), T("t", "s", { who: "Mika" })];
   assert.deepEqual([ticketKinds(list).kind, ticketKinds(list).label, ticketKinds(list).list.map((t) => t.id)], ["pp", "1 code", ["t"]]);
   assert.equal(ticketKinds([T("b1", "s", { role: "booking" })]).kind, null);
 });
@@ -531,19 +531,19 @@ test("ticketMark: a booking alone is kind bk (with and without pages, saved or n
   assert.deepEqual(ticketMark({ id: "s" }, [T("b1", "s", { role: "booking" })], has), { kind: "bk", label: "1 page", saved: true, bk: { n: 1, saved: true, ref: "", name: "" }, later: "" });
   assert.deepEqual(ticketMark({ id: "s", tkRef: "R" }, [T("b1", "s", { role: "booking" }), T("b2", "s", { role: "booking", page: 2 })], none), { kind: "bk", label: "2 pages", saved: false, bk: { n: 2, saved: false, ref: "R", name: "" }, later: "" });
   assert.deepEqual(ticketMark({ id: "s", tkRef: "TEST6K" }, [], none), { kind: "bk", label: "", saved: true, bk: { n: 0, saved: true, ref: "TEST6K", name: "" }, later: "" });
-  const both = ticketMark({ id: "s", tkRef: "TEST-3001" }, [T("t", "s", { who: "Mo" }), T("b", "s", { role: "booking", page: 2 })], (id) => id === "t");
+  const both = ticketMark({ id: "s", tkRef: "TEST-3001" }, [T("t", "s", { who: "Mika" }), T("b", "s", { role: "booking", page: 2 })], (id) => id === "t");
   assert.deepEqual(both, { kind: "pp", label: "1 code", saved: true, bk: { n: 1, saved: false, ref: "TEST-3001", name: "" }, later: "" }, "the ticket's saved is its own pictures'");
 });
 
 test("whoseOf: a booking beside per-person codes changes nothing; a booking alone or facts alone is nobody's", () => {
-  const people = ["Mo", "Ajen", "Trenton"];
-  const pp = [T("m", "s", { who: "Mo" }), T("a", "s", { who: "Ajen" })];
-  const plain = whoseOf({ id: "s" }, pp, "Ajen", people);
-  assert.deepEqual(whoseOf({ id: "s" }, [...pp, T("b", "s", { role: "booking", page: 2 })], "Ajen", people), plain);
+  const people = ["Mika", "Aron", "Tess"];
+  const pp = [T("m", "s", { who: "Mika" }), T("a", "s", { who: "Aron" })];
+  const plain = whoseOf({ id: "s" }, pp, "Aron", people);
+  assert.deepEqual(whoseOf({ id: "s" }, [...pp, T("b", "s", { role: "booking", page: 2 })], "Aron", people), plain);
   // A booking page for everyone is not "a code for all of us".
-  assert.equal(whoseOf({ id: "s" }, [T("m", "s", { who: "Mo" }), T("b", "s", { role: "booking" })], "Ajen", people).kind, "none");
-  assert.equal(whoseOf({ id: "s" }, [T("b", "s", { role: "booking" })], "Ajen", people), null);
-  assert.equal(whoseOf({ id: "s", tkRef: "R" }, [], "Ajen", people), null);
+  assert.equal(whoseOf({ id: "s" }, [T("m", "s", { who: "Mika" }), T("b", "s", { role: "booking" })], "Aron", people).kind, "none");
+  assert.equal(whoseOf({ id: "s" }, [T("b", "s", { role: "booking" })], "Aron", people), null);
+  assert.equal(whoseOf({ id: "s", tkRef: "R" }, [], "Aron", people), null);
 });
 
 test("ticketMark: a real ticket still to come, alone or with a booking; gone once a ticket picture exists; only the three values", () => {
@@ -566,7 +566,7 @@ function memStorage(init = {}) {
 }
 function phone({ fake, storage, ticketData = async () => null, afterLoad } = {}) {
   fake = fake || createFakeBackend({ ...PLAN });
-  storage = storage || memStorage({ "mat.key": KEY, "mat.me": "Mo" });
+  storage = storage || memStorage({ "mat.key": KEY, "mat.me": "Mika" });
   const net = { offline: false, sent: [], override: null, lose: new Set() };
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -609,7 +609,7 @@ test("store: afterLoad runs after every load that answered, never after one that
 test("store: addTicket shows it at once, sends it, and says how it went", async () => {
   const p = phone();
   await p.store.boot();
-  const token = p.store.addTicket(picture({ who: "Ajen" }));
+  const token = p.store.addTicket(picture({ who: "Aron" }));
   const id = p.store.state.tickets[0].id;
   assert.equal(p.store.state.tickets[0].pending, true);
   assert.equal(p.store.busy(), true);
@@ -618,7 +618,7 @@ test("store: addTicket shows it at once, sends it, and says how it went", async 
   await p.store.idle();
   assert.equal(p.store.state.tickets[0].pending, undefined);
   assert.equal(p.fake.tables.Tickets[0].id, id);
-  assert.equal(p.fake.tables.Tickets[0].who, "Ajen");
+  assert.equal(p.fake.tables.Tickets[0].who, "Aron");
 });
 
 test("store: with no signal a picture waits on the phone; mat.queue never holds its data; it is sent later from the keep", async () => {
@@ -670,7 +670,7 @@ function hangable(idb = fakeIndexedDB()) {
   };
   return h;
 }
-const dinner = { day: "2026-12-11", title: "Dinner", amount: 14500, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" };
+const dinner = { day: "2037-12-11", title: "Dinner", amount: 14500, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "" };
 // The add as the views make it: into the keep first, the store told once it is in a lasting keep.
 async function addKept(p, keep) {
   const id = "pic" + Math.random().toString(36).slice(2, 10);
@@ -1041,7 +1041,7 @@ test("store: a refused key takes every waiting picture out of mat.queue, and kee
   p.net.offline = true;
   await p.store.checkRev();
   p.store.addTicket(picture());
-  p.store.addExpense({ day: "2026-12-12", title: "Tea", amount: 500, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"] });
+  p.store.addExpense({ day: "2037-12-12", title: "Tea", amount: 500, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron", "Tess"] });
   const q0 = JSON.parse(p.storage.getItem("mat.queue"));
   assert.equal(q0.length, 2);
   p.fake.props.TRIP_KEY = "another-key";
@@ -1179,7 +1179,7 @@ test("minor 4: after a load, pictures no longer on the trip (removed, refused) c
 });
 
 test("minor 6: a picture whose stop is removed or not on the plan is not fetched", () => {
-  const s = { trip: { tz: "Asia/Tokyo" }, stops: [...STOPS, { id: "gone0001", date: "2026-12-12", time: "11:00", deleted: true }], tickets: [T("a", "soon0001"), T("b", "gone0001"), T("c", "nowhere1")] };
+  const s = { trip: { tz: "Asia/Tokyo" }, stops: [...STOPS, { id: "gone0001", date: "2037-12-12", time: "11:00", deleted: true }], tickets: [T("a", "soon0001"), T("b", "gone0001"), T("c", "nowhere1")] };
   assert.deepEqual(fetchOrder(s, NOW12).map((t) => t.id), ["a"]);
 });
 
@@ -1284,24 +1284,24 @@ test("stayMark: pages on a stay, the facts alone, or nothing; only the stay's ow
   // A stop's mark never counts a stay's picture.
   assert.equal(ticketMark({ id: "soon0001" }, [S("a", "inn00001")], has), null);
   // In order of person, then page.
-  assert.deepEqual(stayPictures(inn, [S("b", "inn00001", { who: "Mo", page: 2 }), S("c", "inn00001", { who: "Ajen" }), S("a", "inn00001", { who: "Mo", page: 1 })]).map((t) => t.id), ["c", "a", "b"]);
+  assert.deepEqual(stayPictures(inn, [S("b", "inn00001", { who: "Mika", page: 2 }), S("c", "inn00001", { who: "Aron" }), S("a", "inn00001", { who: "Mika", page: 1 })]).map((t) => t.id), ["c", "a", "b"]);
 });
 
 test("fetchOrder: a stay's pictures at its first night, 15:00; first of all while you are in it; never a removed stay's", () => {
   const stays = [
-    { id: "inn00001", firstNight: "2026-12-12", lastNight: "2026-12-13" },
-    { id: "inn00002", firstNight: "2026-12-14", lastNight: "2026-12-15" },
-    { id: "inn00003", firstNight: "2026-12-09", lastNight: "2026-12-10" },
-    { id: "gone0001", firstNight: "2026-12-12", lastNight: "2026-12-13", deleted: true },
+    { id: "inn00001", firstNight: "2037-12-12", lastNight: "2037-12-13" },
+    { id: "inn00002", firstNight: "2037-12-14", lastNight: "2037-12-15" },
+    { id: "inn00003", firstNight: "2037-12-09", lastNight: "2037-12-10" },
+    { id: "gone0001", firstNight: "2037-12-12", lastNight: "2037-12-13", deleted: true },
   ];
   const s = { trip: { tz: "Asia/Tokyo" }, stops: STOPS, stays, tickets: [T("t1", "soon0002"), S("y2", "inn00002"), S("y1", "inn00001"), T("t2", "late0001"), S("y3", "inn00003"), S("yg", "gone0001"), S("yn", "nowhere1")] };
   // Dec 12, 09:00: in the first stay (its first night is today): its picture first, then by time (Dec 14 08:00 before 15:00), then the past.
   assert.deepEqual(fetchOrder(s, NOW12).map((t) => t.id), ["y1", "t1", "t2", "y2", "y3"]);
   // Dec 11: the morning after the third stay's last night: it is first, then the rest in time order.
-  const dec11 = Date.parse("2026-12-11T09:00:00+09:00");
+  const dec11 = Date.parse("2037-12-11T09:00:00+09:00");
   assert.deepEqual(fetchOrder(s, dec11).map((t) => t.id), ["y3", "t1", "y1", "t2", "y2"]);
   // Dec 14, the morning after the first stay's last night: still first; the second stay begins tonight, so first too.
-  const dec14 = Date.parse("2026-12-14T07:00:00+09:00");
+  const dec14 = Date.parse("2037-12-14T07:00:00+09:00");
   assert.deepEqual(fetchOrder(s, dec14).map((t) => t.id), ["y1", "y2", "t2", "t1", "y3"]);
 });
 
@@ -1310,10 +1310,10 @@ test("fetchOrder: today is the Days clock's day (Dec 9 in its own zone after Jap
   // Two stays: the airport inn (Dec 8) and one from Dec 10. At 11:45 Eastern on Dec 9
   // it is Dec 10 in Japan, but still Dec 9 by the Days clock: the inn is the stay you are in.
   const s = dec9State({
-    stays: [{ id: "dec9stay0801", firstNight: "2026-12-08", lastNight: "2026-12-08" }, { id: "laterstay01", firstNight: "2026-12-10", lastNight: "2026-12-12" }],
+    stays: [{ id: "dec9stay0801", firstNight: "2037-12-08", lastNight: "2037-12-08" }, { id: "laterstay01", firstNight: "2037-12-10", lastNight: "2037-12-12" }],
     tickets: [{ id: "inn", stay: "dec9stay0801" }, { id: "later", stay: "laterstay01" }, { id: "fl", stop: "dec9stop0903" }],
   });
-  assert.deepEqual(fetchOrder(s, et("2026-12-09T11:45")).map((t) => t.id), ["inn", "fl", "later"]);
+  assert.deepEqual(fetchOrder(s, et("2037-12-09T11:45")).map((t) => t.id), ["inn", "fl", "later"]);
 });
 
 test("keptOrLate: true once every waiting picture's put kept it in a lasting keep; false when a write failed, the cap was hit, or the keep is memory only", async () => {
@@ -1354,13 +1354,13 @@ test("#94 fetchOrder: a live paper's pictures come after today's tickets and bef
   assert.deepEqual(fetchOrder(s, NOW12).map((t) => t.id), ["t3", "p1", "t2", "t1"]);
   assert.deepEqual(aheadPictures(s, NOW12).map((t) => t.id), ["t3", "p1", "t2"]);
   // After the trip, still ahead: a paper is for the whole trip.
-  assert.deepEqual(aheadPictures(s, Date.parse("2026-12-30T09:00:00+09:00")).map((t) => t.id), ["p1"]);
+  assert.deepEqual(aheadPictures(s, Date.parse("2037-12-30T09:00:00+09:00")).map((t) => t.id), ["p1"]);
 });
 
 test("#94 paperMark and paperPictures: the paper's own live pictures, its label and whether all are on this phone", () => {
   const P = (id, paper, extra = {}) => T(id, "", { paper, ...extra });
   const esim = { id: "paper0001" };
-  const tix = [P("a", "paper0001", { who: "Ajen" }), P("b", "paper0002"), P("c", "paper0001", { gone: true }), T("d", "paper0001")];
+  const tix = [P("a", "paper0001", { who: "Aron" }), P("b", "paper0002"), P("c", "paper0001", { gone: true }), T("d", "paper0001")];
   assert.deepEqual(paperPictures(esim, tix).map((t) => t.id), ["a"]);
   assert.deepEqual(paperMark(esim, tix, () => true), { label: "1 code", saved: true });
   assert.deepEqual(paperMark(esim, tix, () => false), { label: "1 code", saved: false });

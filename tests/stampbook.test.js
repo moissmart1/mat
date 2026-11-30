@@ -55,7 +55,7 @@ test("stateOf: the issue stamp is open from the start until the last day closes;
 });
 
 test("stateOf takes who holds what as ids, stamps or a set", () => {
-  assert.equal(stateOf(D1, DEFS, [{ def: "d1", who: "Mo" }], 0), "have");
+  assert.equal(stateOf(D1, DEFS, [{ def: "d1", who: "Mika" }], 0), "have");
   assert.equal(stateOf(D1, DEFS, new Set(["d1"]), 0), "have");
   assert.equal(stateOf(D1, DEFS, [{ def: "d2" }], 0), "soon");
   assert.equal(stateOf(D1, DEFS, undefined, 0), "soon");
@@ -159,34 +159,34 @@ test("lockedLine and Japan clock text", () => {
 });
 
 test("summary: the count, and today's stamp only while it is open and not yet pressed", () => {
-  const s = { stampDefs: DEFS, stamps: [{ def: "d2", who: "Ajen" }, { def: "iss", who: "Mo" }, { def: "d1", who: "Mo", gone: true }], me: "Mo" };
+  const s = { stampDefs: DEFS, stamps: [{ def: "d2", who: "Aron" }, { def: "iss", who: "Mika" }, { def: "d1", who: "Mika", gone: true }], me: "Mika" };
   const noon5 = Date.UTC(2030, 0, 5, 3); // noon in Japan on Jan 5
   assert.deepEqual(summary(s, noon5), { total: 3, n: 1, openToday: "2030-01-05" });
   // pressed: no line any more
-  assert.equal(summary({ ...s, stamps: [{ def: "d1", who: "Mo" }] }, noon5).openToday, "");
+  assert.equal(summary({ ...s, stamps: [{ def: "d1", who: "Mika" }] }, noon5).openToday, "");
   // another person's press is not mine
-  assert.equal(summary({ ...s, stamps: [{ def: "d1", who: "Ajen" }] }, noon5).openToday, "2030-01-05");
+  assert.equal(summary({ ...s, stamps: [{ def: "d1", who: "Aron" }] }, noon5).openToday, "2030-01-05");
   // 02:00 on Jan 6 in Japan: Jan 5 is still open (grace) but today is Jan 6
   assert.equal(summary(s, Date.UTC(2030, 0, 5, 17)).openToday, "2030-01-06");
   // a day with no stamp, before the trip, after it
   assert.equal(summary(s, Date.UTC(2029, 5, 1)).openToday, "");
   assert.equal(summary(s, Date.UTC(2030, 0, 8)).openToday, "");
   // nothing defined: nothing to show
-  assert.deepEqual(summary({ stampDefs: [], stamps: [], me: "Mo" }, noon5), { total: 0, n: 0, openToday: "" });
+  assert.deepEqual(summary({ stampDefs: [], stamps: [], me: "Mika" }, noon5), { total: 0, n: 0, openToday: "" });
   assert.deepEqual(summary({}, noon5), { total: 0, n: 0, openToday: "" });
 });
 
 test("summary: given the Days clock's day, today's stamp is that day's; its window stays Japan's", async () => {
   const { dec9State, et } = await import("./fixtures/dec9.js");
   const { tripNow } = await import("../js/plan.js");
-  const defs = [{ id: "s9", date: "2026-12-09", name_ja: "空", name_en: "Air", motif: "plane" }, { id: "s10", date: "2026-12-10", name_ja: "東京", name_en: "Tokyo" }];
+  const defs = [{ id: "s9", date: "2037-12-09", name_ja: "空", name_en: "Air", motif: "plane" }, { id: "s10", date: "2037-12-10", name_ja: "東京", name_en: "Tokyo" }];
   const s = dec9State({ stampDefs: defs, stamps: [] });
-  const t = et("2026-12-09T11:00"); // 01:00 on Dec 10 in Japan
-  assert.equal(summary(s, t).openToday, "2026-12-10", "by Japan's day alone it names Dec 10's");
-  assert.equal(summary(s, t, tripNow(s, t).date).openToday, "2026-12-09", "the Days clock's day: Dec 9's");
+  const t = et("2037-12-09T11:00"); // 01:00 on Dec 10 in Japan
+  assert.equal(summary(s, t).openToday, "2037-12-10", "by Japan's day alone it names Dec 10's");
+  assert.equal(summary(s, t, tripNow(s, t).date).openToday, "2037-12-09", "the Days clock's day: Dec 9's");
   // The window is Japan's: Dec 9's stamp is open from Dec 8 10:00 Eastern to Dec 9 13:00 Eastern.
-  assert.equal(summary(s, et("2026-12-08T09:59"), "2026-12-09").openToday, "");
-  assert.equal(summary(s, et("2026-12-08T10:00"), "2026-12-09").openToday, "2026-12-09");
-  assert.equal(summary(s, et("2026-12-09T12:59"), "2026-12-09").openToday, "2026-12-09");
-  assert.equal(summary(s, et("2026-12-09T13:00"), "2026-12-09").openToday, "");
+  assert.equal(summary(s, et("2037-12-08T09:59"), "2037-12-09").openToday, "");
+  assert.equal(summary(s, et("2037-12-08T10:00"), "2037-12-09").openToday, "2037-12-09");
+  assert.equal(summary(s, et("2037-12-09T12:59"), "2037-12-09").openToday, "2037-12-09");
+  assert.equal(summary(s, et("2037-12-09T13:00"), "2037-12-09").openToday, "");
 });

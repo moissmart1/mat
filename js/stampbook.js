@@ -160,7 +160,7 @@ export function tiltOf(seed) {
   return Math.round((r * 12 - 6) * 10) / 10;
 }
 
-// "2026.12.10 → 12.20": the first and last day stamp's dates ("" with none).
+// "2037.12.10 → 12.20": the first and last day stamp's dates ("" with none).
 export function spanText(defs) {
   const days = usableDefs(defs).filter((d) => dateOf(d) !== "").map(dateOf);
   if (!days.length) return "";

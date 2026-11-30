@@ -2,7 +2,7 @@
 // The strip at the top of Days (#98 C, #99 A), between the top line and the
 // rail, on the old departure board's black glass and dot screen: two clocks
 // (here amber, home green; before the trip "Japan is 14 h ahead" beside them),
-// with tonight's hotel on a paper key filling the rest (#98 C, Mo's pick C:
+// with tonight's hotel on a paper key filling the rest (#98 C, the owner's pick C:
 // the compass needle, "1.2 km · Hotel" over 方位 Compass); after the last
 // day, 全日程 終了 and what is left to settle.
 // What it says comes from js/board.js; this only draws it.

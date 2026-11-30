@@ -1,9 +1,9 @@
-// A picture is a ticket or a booking (version 50, 1A, Mo's pick on
+// A picture is a ticket or a booking (version 50, 1A, the owner's pick on
 // 2026-11-28). A ticket is torn off as before (切符 Show ticket); a booking is
 // the cream slip of the reservation pad on an open stop (.r-bk, 控 and its
 // number) that opens a sheet of the pad (#bks), never a stub. A stop with only
 // a booking has 予 under its name; a number alone is a booking too. At the
-// four sizes Mo uses. The plan is tests/fixtures/plan.json; 13:20 on Dec 12
+// four sizes the owner uses. The plan is tests/fixtures/plan.json; 13:20 on Dec 12
 // in Japan. Every picture is drawn by the test (tests/e2e/pictures.cjs) and
 // every number and name is made up. Pictures of the screens only when
 // MAT_BOOKING_SHOTS names a folder.
@@ -14,12 +14,12 @@ const path = require("node:path");
 const { WITH_PLAN, makeBackend, open, until, atRest, text, expectText } = require("./helpers.cjs");
 const { png, pngBytes } = require("./pictures.cjs");
 
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const MEIJI = "planstop1201"; // 09:00: one code for all three
 const LUNCH = "planstop1202"; // 12:30: a booking alone, two pages
 const SKY = "planstop1203"; // 14:00: three per-person codes and a booking page
 const DINNER = "planstop1204"; // 19:00: a number alone
-const NOON12 = Date.parse("2026-12-12T13:20:00+09:00");
+const NOON12 = Date.parse("2037-12-12T13:20:00+09:00");
 const KEY = "test-key";
 
 const SIZES = [
@@ -38,7 +38,7 @@ async function shot(page, name) {
 
 let n = 0;
 const tid = () => "tkb" + String(++n).padStart(9, "0");
-const as = (backend, action, args, actor = "Ajen") => backend.fake({ key: KEY, actor, action, args });
+const as = (backend, action, args, actor = "Aron") => backend.fake({ key: KEY, actor, action, args });
 
 // The day: a booking alone at lunch, codes and a booking page at Sky, a number alone at dinner.
 async function booked() {
@@ -54,10 +54,10 @@ async function booked() {
   await as(backend, "updateStop", { id: LUNCH, patch: { tkRef: "TEST-1230", tkName: "SAM" } });
   await add(LUNCH, "", 1, 61, "booking", 300, 424);
   await add(LUNCH, "", 2, 62, "booking", 300, 424);
-  await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MO", tkPeople: "3 adults" } });
-  await add(SKY, "Mo", 1, 11);
-  await add(SKY, "Ajen", 1, 23);
-  await add(SKY, "Trenton", 1, 37);
+  await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MIKA", tkPeople: "3 adults" } });
+  await add(SKY, "Mika", 1, 11);
+  await add(SKY, "Aron", 1, 23);
+  await add(SKY, "Tess", 1, 37);
   await add(SKY, "", 1, 71, "booking", 300, 424);
   await as(backend, "updateStop", { id: DINNER, patch: { tkRef: "TEST6K", tkName: "SAM", tkPeople: "3" } });
   return backend;
@@ -266,7 +266,7 @@ cases.push({
   viewport: SIZES[0].viewport,
   async run({ page }) {
     const backend = await booked();
-    await ready(page, { backend, me: "Ajen" });
+    await ready(page, { backend, me: "Aron" });
     await allKept(page);
     await openRow(page, SKY);
     await page.dispatchEvent(row(SKY) + " .r-tk", "click");
@@ -355,7 +355,7 @@ cases.push({
     await expectText(page, row(SKY) + " .r-bk", /2 pages ›$|needs signal ›$/);
     // Another phone sees it as a booking.
     const other = await newPhone();
-    await ready(other, { backend, me: "Trenton" });
+    await ready(other, { backend, me: "Tess" });
     await openRow(other, SKY);
     await until(async () => /TEST-3001/.test(await text(other, row(SKY) + " .r-bk")), "the slip on the other phone");
     await until(async () => /2 pages ›$/.test(await text(other, row(SKY) + " .r-bk")), "with its two pages", 10000);

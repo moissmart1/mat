@@ -188,7 +188,7 @@ function drawLine(e, ctx) {
   const only = !ctx.names.every((n) => e.split.includes(n));
   const uneven = !!e.splitMode && e.splitMode !== "equal";
   if (only || uneven) {
-    // "Ajen + Trenton only · uneven", the names in bold
+    // "Aron + Tess only · uneven", the names in bold
     const small = el("small");
     if (only) {
       e.split.forEach((n, i) => small.append(...(i ? [" + "] : []), el("b", "", n)));

@@ -7,8 +7,8 @@ import { BATCH_KEY, BATCH_MAX, batchOf, readBatches, writeBatches, addBatch, loa
 import { createTakeBack } from "../js/takeback.js";
 
 const id = (n) => "pictureid" + String(n).padStart(4, "0");
-const STOP = { id: "newstop00001", date: "2026-12-16", time: "16:30", title: "Lantern boat", tkRef: "QZ-REF-1" };
-const fields = (o = {}) => ({ at: "2026-12-12T00:13:00.000Z", n: 3, off: 2, items: [[id(1)], [id(2)], [id(3)]], removed: [id(8), id(9)], stops: [STOP.id], stays: ["newstay00001"], prints: { [STOP.id]: printOf(STOP) }, ...o });
+const STOP = { id: "newstop00001", date: "2037-12-16", time: "16:30", title: "Lantern boat", tkRef: "QZ-REF-1" };
+const fields = (o = {}) => ({ at: "2037-12-12T00:13:00.000Z", n: 3, off: 2, items: [[id(1)], [id(2)], [id(3)]], removed: [id(8), id(9)], stops: [STOP.id], stays: ["newstay00001"], prints: { [STOP.id]: printOf(STOP) }, ...o });
 const memory = () => {
   const m = new Map();
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
@@ -29,12 +29,12 @@ test("the record: ids, counts and times only, never a name, a reference or a fil
 
 test("5 at most, newest first; a batch with the same time replaces its old self", () => {
   let list = [];
-  for (let i = 0; i < 7; i++) list = addBatch(list, fields({ at: "2026-12-12T00:1" + i + ":00.000Z" }));
+  for (let i = 0; i < 7; i++) list = addBatch(list, fields({ at: "2037-12-12T00:1" + i + ":00.000Z" }));
   assert.equal(list.length, BATCH_MAX);
   assert.deepEqual(list.map((b) => b.at.slice(14, 16)), ["16", "15", "14", "13", "12"]);
-  list = addBatch(list, { ...fields({ at: "2026-12-12T00:14:00.000Z" }), back: "2026-12-12T00:20:00.000Z" });
+  list = addBatch(list, { ...fields({ at: "2037-12-12T00:14:00.000Z" }), back: "2037-12-12T00:20:00.000Z" });
   assert.equal(list.length, 5);
-  assert.equal(list[0].back, "2026-12-12T00:20:00.000Z");
+  assert.equal(list[0].back, "2037-12-12T00:20:00.000Z");
   assert.deepEqual(readBatches(writeBatches(list)), list);
   assert.deepEqual(readBatches("not json"), []);
   assert.deepEqual(readBatches('{"a":1}'), []);
@@ -58,7 +58,7 @@ test("the plan: the batch's pictures still on come off, the old ones are put bac
   const state = {
     online: true,
     stops: [STOP],
-    stays: [{ id: "newstay00001", firstNight: "2026-12-14", lastNight: "2026-12-14", name: "Inn" }],
+    stays: [{ id: "newstay00001", firstNight: "2037-12-14", lastNight: "2037-12-14", name: "Inn" }],
     tickets: [{ id: id(1), stop: STOP.id }, { id: id(2), stop: "otherstop001" }, { id: id(3), stop: "otherstop001", gone: true }, { id: id(8), stop: "otherstop001", gone: true }, { id: id(9), stop: "otherstop001" }],
   };
   const p = planOf(b, state);
@@ -113,7 +113,7 @@ test("the words: the result, and the row on the added screen and in History", ()
   assert.match(rowText(b).small, /^added from this phone · (Sun|Mon|Tue|Wed|Thu|Fri|Sat) Dec 1[12]$/);
   assert.equal(rowText(batchOf(fields({ n: 1 }))).title, "1 ticket from the list");
   assert.equal(rowText(batchOf(fields({ n: 0, off: 2 }))).title, "2 pictures taken off, from the list");
-  const back = rowText({ ...b, back: "2026-12-12T00:20:00.000Z" });
+  const back = rowText({ ...b, back: "2037-12-12T00:20:00.000Z" });
   assert.match(back.small, /^taken back at \d\d:\d\d$/);
   assert.equal(back.undone, true);
 });
@@ -173,7 +173,7 @@ function fakeStore({ online = true, tickets = [], stops = [], log = [], cut = ()
   };
   return store;
 }
-const AT = "2026-12-12T00:13:00.000Z";
+const AT = "2037-12-12T00:13:00.000Z";
 const noWait = async () => {};
 // A batch's trip: its three new pictures (one on the new stop), its two old ones off, and older History.
 const world = (o = {}) => fakeStore({
@@ -190,10 +190,10 @@ const world = (o = {}) => fakeStore({
 test("the runner: the old pictures looked up first, then one step at a time, in order; the row reads taken back and it is said", async () => {
   const store = world();
   const storage = memory();
-  let t = Date.parse("2026-12-12T00:20:00.000Z");
+  let t = Date.parse("2037-12-12T00:20:00.000Z");
   const tb = createTakeBack(store, { storage, now: () => t, wait: noWait });
   assert.equal(tb.record(fields({ stays: [] })).at, AT);
-  assert.equal(tb.record({ at: "2026-12-12T00:14:00.000Z", n: 0, off: 0 }), null, "nothing added or taken off: no row");
+  assert.equal(tb.record({ at: "2037-12-12T00:14:00.000Z", n: 0, off: 0 }), null, "nothing added or taken off: no row");
   assert.equal(loadBatches(storage).length, 1);
   const seen = [];
   tb.subscribe(() => seen.push(tb.running(AT)));
@@ -201,8 +201,8 @@ test("the runner: the old pictures looked up first, then one step at a time, in 
   assert.equal(text, "Taken back: 3 tickets. 2 old pictures put back.");
   assert.deepEqual(store.calls, ["historyFor:" + id(8), "historyFor:" + id(9), "removeTicket:" + id(1), "removeTicket:" + id(2), "removeTicket:" + id(3), "undoEntry:6", "undoEntry:7", "deleteStop:" + STOP.id, "idle", "notify:" + text]);
   assert.deepEqual(seen, [true, false]);
-  assert.equal(tb.list()[0].back, "2026-12-12T00:20:00.000Z");
-  assert.equal(loadBatches(storage)[0].back, "2026-12-12T00:20:00.000Z");
+  assert.equal(tb.list()[0].back, "2037-12-12T00:20:00.000Z");
+  assert.equal(loadBatches(storage)[0].back, "2037-12-12T00:20:00.000Z");
   // A second tap does nothing.
   t += 1000;
   assert.equal(await tb.run(AT), "");
@@ -339,7 +339,7 @@ test("S2: a new stop left on because its own picture couldn't be taken off says 
 
 test("review I1 (#95): a stop's Japanese counts in its print only when filled, so every print a phone kept still matches", () => {
   // The print this stop had before the Japanese fields existed (computed with the old printOf).
-  const OLD_PRINT = "5251848e";
+  const OLD_PRINT = "0fe1918c";
   assert.equal(printOf(STOP), OLD_PRINT, "no Japanese: as it always printed");
   assert.equal(printOf({ ...STOP, nameJp: "", addressJp: "" }), OLD_PRINT, "empty Japanese: the same");
   assert.equal(printOf({ ...STOP, nameJp: "  ", addressJp: null }), OLD_PRINT, "blank is empty");

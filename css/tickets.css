@@ -313,7 +313,7 @@
 @media (min-width:1000px) and (min-height:521px){ #bks,#bksScrim{left:0;right:calc(50% + var(--rail) / 2)} }
 @media (prefers-reduced-motion: reduce){ .r-bk{transition:none} }
 
-/* ---------- a ticket still to come, taken out (issue #125, Mo's pick A): where the real one is ---------- */
+/* ---------- a ticket still to come, taken out (issue #125, the owner's pick A): where the real one is ---------- */
 .stub-else{margin:4px 0 0;padding:16px 14px;border:1.8px dashed rgba(21,18,15,.6);border-radius:3px;text-align:center;background:rgba(255,255,255,.55)}
 .stub-else i{display:block;font-family:var(--seal);font-style:normal;font-size:17px;letter-spacing:.2em}
 .stub-else b{display:block;margin-top:6px;font-size:21px;font-weight:900;line-height:1.2}

@@ -233,7 +233,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     });
     return r;
   };
-  // In list mode: Mo's rule (a stop filled by hand gets nothing from the
+  // In list mode: the owner's rule (a stop filled by hand gets nothing from the
   // list), the list's own quiet counts, and the changed and cancelled lines'
   // cards after the files' own.
   function sorted() {
@@ -423,7 +423,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       say.textContent = listErr || "The list couldn’t be looked at. Try again when there is signal.";
       return;
     }
-    // A line whose stop was filled by hand is not even fetched (Mo's rule): said in the asides.
+    // A line whose stop was filled by hand is not even fetched (the owner's rule): said in the asides.
     const rows = listData.rows;
     const stubs = plan.fresh.map((f) => ({ key: f.file.h, name: f.file.name, kind: f.file.mime, pages: 1, sig: null }));
     const pre = sortFiles({ files: stubs, rows, state: store.state });

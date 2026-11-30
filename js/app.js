@@ -61,7 +61,7 @@ const TABS = ["days", "money"];
 const DEMO_AWAY_MS = 10 * 60 * 1000;
 // A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js).
 const POP_AWAY_MS = 30 * 60 * 1000;
-// A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (Mo, 2026-11-29).
+// A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (the owner, 2026-11-29).
 const POP_TICKET_MS = 3 * 60 * 60 * 1000;
 // How often a running demo checks that the real day is still the one it started on.
 const DEMO_GUARD_MS = 30000;

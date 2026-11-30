@@ -14,7 +14,7 @@ const shot = async (page, name) => {
   await page.screenshot({ path: SHOTS + "/" + name + ".png" });
 };
 const north = (m) => String(HERE.lat + m / 111195);
-const D12 = '#rail .pg[data-date="2026-12-12"]';
+const D12 = '#rail .pg[data-date="2037-12-12"]';
 const LOOSE = [
   { id: "loosestop001", title: "Bamboo grove path", m: 900, signJp: "竹林" },
   { id: "loosestop002", title: "Tenryu-ji garden", m: 650, signJp: "天龍寺" },
@@ -25,7 +25,7 @@ const LOOSE = [
 
 function seed() {
   const s = JSON.parse(JSON.stringify(WITH_PLAN));
-  for (const l of LOOSE) s.stops.push({ id: l.id, date: "2026-12-12", time: "", title: l.title, signJp: l.signJp || "", lat: north(l.m), lng: String(HERE.lng) });
+  for (const l of LOOSE) s.stops.push({ id: l.id, date: "2037-12-12", time: "", title: l.title, signJp: l.signJp || "", lat: north(l.m), lng: String(HERE.lng) });
   // A timed stop near by: never tagged, never given a distance.
   Object.assign(s.stops.find((x) => x.id === "planstop1204"), { lat: north(100), lng: String(HERE.lng) });
   return s;
@@ -133,7 +133,7 @@ module.exports = [
   {
     name: "only another day's ticket: nothing",
     async run({ page }) {
-      await ready(page, { nowMs: Date.parse("2026-12-11T13:20:00+09:00") });
+      await ready(page, { nowMs: Date.parse("2037-12-11T13:20:00+09:00") });
       await new Promise((r) => setTimeout(r, 120));
       assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .r-fx.at, #rail .tag.near").length), 0, "Dec 12 is not today");
     },

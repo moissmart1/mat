@@ -841,16 +841,16 @@ function dayToRow(d) {
 // The rows setup() writes into an empty Sheet (also used by the test backend).
 function setupSeedRows() {
   var days = [];
-  for (var d = 10; d <= 20; d++) days.push({ date: "2026-12-" + d });
+  for (var d = 10; d <= 20; d++) days.push({ date: "2037-12-" + d });
   return {
     Trip: [
-      { key: "name", value: "Japan 2026" }, { key: "start", value: "2026-12-10" }, { key: "end", value: "2026-12-20" },
+      { key: "name", value: "Japan 2037" }, { key: "start", value: "2037-12-10" }, { key: "end", value: "2037-12-20" },
       { key: "home", value: "CAD" }, { key: "currency", value: "JPY" }, { key: "tz", value: "Asia/Tokyo" },
     ],
     People: [
-      { name: "Mo", initials: "MO", order: 1, etransfer: "", simplify: true, email: "", photo: "" },
-      { name: "Ajen", initials: "AJ", order: 2, etransfer: "", simplify: true, email: "", photo: "" },
-      { name: "Trenton", initials: "TR", order: 3, etransfer: "", simplify: true, email: "", photo: "" },
+      { name: "Mika", initials: "MI", order: 1, etransfer: "", simplify: true, email: "", photo: "" },
+      { name: "Aron", initials: "AR", order: 2, etransfer: "", simplify: true, email: "", photo: "" },
+      { name: "Tess", initials: "TE", order: 3, etransfer: "", simplify: true, email: "", photo: "" },
     ],
     Days: days,
   };
@@ -1572,8 +1572,8 @@ function monthNum_(name) {
 
 // A Book by cell as "YYYY-MM-DD", or "" when it holds no date this reads.
 // Read with dates as the sheet shows them, it arrives as ISO text
-// ("2026-12-05"), as month-name text ("Dec 5", "Dec 5, 2026", "5 Dec",
-// "5 Dec 2026"; year, when there is none, the trip's) or, when the cell is
+// ("2037-12-05"), as month-name text ("Dec 5", "Dec 5, 2037", "5 Dec",
+// "5 Dec 2037"; year, when there is none, the trip's) or, when the cell is
 // formatted as a number, as Sheets' serial day (days from 1899-12-30).
 function bookByDay(v, year) {
   if (typeof v === "number") {
@@ -1951,9 +1951,9 @@ var LIST_COLS_ = ["ticket_id", "start_date", "start_time", "end_date", "end_time
 var LIST_MAX_ROWS_ = 300;
 var LIST_CELL_MAX_ = 200;
 
-// A list date as YYYY-MM-DD: a real date cell (a number), 2026-12-11,
-// 2026/12/11, 12/11/2026 (month first, unless the first is over 12), Dec 11,
-// Dec 11, 2026, 11 Dec, a weekday in front ("Fri, Dec 11, 2026"); "" for
+// A list date as YYYY-MM-DD: a real date cell (a number), 2037-12-11,
+// 2037/12/11, 12/11/2037 (month first, unless the first is over 12), Dec 11,
+// Dec 11, 2037, 11 Dec, a weekday in front ("Fri, Dec 11, 2037"); "" for
 // anything else. year fills in one with no year.
 function listDay(v, year) {
   if (typeof v === "number") return bookByDay(v, year);

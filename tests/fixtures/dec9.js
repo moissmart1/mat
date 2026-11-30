@@ -14,15 +14,15 @@ const dayOf = (r) => ({
   fromJp: r.from_jp || "", fromEn: r.from_en || "", toJp: r.to_jp || "", toEn: r.to_en || "", lat: "", lng: "", tz: r.tz || "", kind: r.kind || "",
 });
 
-const seedDays = () => Array.from({ length: 11 }, (_, i) => dayOf({ date: "2026-12-" + (10 + i) }));
+const seedDays = () => Array.from({ length: 11 }, (_, i) => dayOf({ date: "2037-12-" + (10 + i) }));
 
 // The store's state for the 12-day trip (eves split from days, as derive does).
 export function dec9State(over = {}) {
   const rows = DEC9.daysBefore.map(dayOf).concat(seedDays());
   return {
     status: "ready",
-    me: "Mo",
-    trip: { name: "Japan 2026", start: DEC9.trip.start, end: "2026-12-20", tz: "Asia/Tokyo" },
+    me: "Mika",
+    trip: { name: "Japan 2037", start: DEC9.trip.start, end: "2037-12-20", tz: "Asia/Tokyo" },
     eves: rows.filter((d) => d.kind === "eve"),
     days: rows.filter((d) => d.kind !== "eve"),
     stops: DEC9.stops.map((s) => ({ travelMin: 0, fixed: false, deleted: false, place: "", ...s })),
@@ -35,8 +35,8 @@ export function dec9State(over = {}) {
 
 // The seed's 11-day trip with no zoned day: the state every phone holds today.
 export function seedState(over = {}) {
-  return { status: "ready", me: "Mo", trip: { name: "Japan 2026", start: "2026-12-10", end: "2026-12-20", tz: "Asia/Tokyo" }, eves: [], days: seedDays(), stops: [], stays: [], tickets: [], ticketsReady: true, ...over };
+  return { status: "ready", me: "Mika", trip: { name: "Japan 2037", start: "2037-12-10", end: "2037-12-20", tz: "Asia/Tokyo" }, eves: [], days: seedDays(), stops: [], stays: [], tickets: [], ticketsReady: true, ...over };
 }
 
-// An instant on the Eastern wall clock: et("2026-12-09T07:00").
+// An instant on the Eastern wall clock: et("2037-12-09T07:00").
 export const et = (iso) => Date.parse(iso + ":00-05:00");

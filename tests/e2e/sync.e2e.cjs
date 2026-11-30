@@ -90,13 +90,13 @@ async function ready(page, opts = {}) {
   return backend;
 }
 
-// Two phones on one backend: Mo on A, Ajen on B, who last looked a minute
+// Two phones on one backend: Mika on A, Aron on B, who last looked a minute
 // before NOON12 (so lines rung up now are new to him).
 async function twoPhones(ctx) {
   const a = ctx.page;
   const backend = await ready(a);
   const b = await ctx.newPhone();
-  await ready(b, { backend, me: "Ajen", storage: { "mat.seen": String(NOON12 - 60000) } });
+  await ready(b, { backend, me: "Aron", storage: { "mat.seen": String(NOON12 - 60000) } });
   return { a, b, backend };
 }
 
@@ -269,7 +269,7 @@ module.exports = [
       backend.failWith = "network";
       await advance(page, backend, POLL_MS);
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "no signal");
-      await page.evaluate(() => globalThis.__matTest.store.addExpense({ day: "pre", title: "Onigiri", amount: 450, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" }));
+      await page.evaluate(() => globalThis.__matTest.store.addExpense({ day: "pre", title: "Onigiri", amount: 450, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "" }));
       await until(() => visible(page, "#moneyProvisional"), "Money says the balance is provisional");
       assert.equal(await visible(page, "#slipProvisional"), true);
       // Clearing once synced is covered by the case above (a phone with a name).

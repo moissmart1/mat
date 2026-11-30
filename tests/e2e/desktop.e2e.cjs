@@ -18,7 +18,7 @@ const LAPTOP = { width: 1280, height: 720 };
 const BETWEEN = { width: 800, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const SIDEWAYS = { width: 844, height: 390 };
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const SKY = "planstop1203";
 
 const isOpen = (page, id) => page.evaluate((i) => {
@@ -292,10 +292,10 @@ cases.push(
     async run({ page }) {
       const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
       const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
-      const items = [{ "#": 1, Item: "Rail pass seat reservations", "Book by": "2026-11-14", Status: "Not booked" }, { "#": 2, Item: "Tea ceremony class", "Book by": "2026-11-18", Status: "Pending" }];
-      const nowMs = Date.parse("2026-11-16T19:00:00Z");
+      const items = [{ "#": 1, Item: "Rail pass seat reservations", "Book by": "2037-11-14", Status: "Not booked" }, { "#": 2, Item: "Tea ceremony class", "Book by": "2037-11-18", Status: "Pending" }];
+      const nowMs = Date.parse("2037-11-16T19:00:00Z");
       const backend = makeBackend({ ...WITH_PLAN, plannerId: "fakePlannerSheet_desk", plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, ...items.map((o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h])))], "Change Log": [CHEAD] } }, { now: nowMs - 300000 });
-      assert.equal((await backend.fake({ key: "test-key", actor: "Mo", action: "syncTodos", args: {} })).ok, true);
+      assert.equal((await backend.fake({ key: "test-key", actor: "Mika", action: "syncTodos", args: {} })).ok, true);
       backend.now = nowMs;
       await open(page, { backend, nowMs, tab: "money" });
       await until(() => visible(page, "#beforeBtn"), "the Before key is in the rail");
@@ -514,7 +514,7 @@ cases.push(
       for (const k of ["Meta+3", "Control+3", "Alt+3"]) await page.keyboard.press(k);
       assert.equal(await amt(), "$12", "no digit with a modifier");
       // Enter on a ticket row opens or closes the row, nothing else.
-      await page.evaluate(() => document.querySelector('#rail .pg[data-date="2026-12-12"] .r[data-id="planstop1204"] .r-b').focus());
+      await page.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-12"] .r[data-id="planstop1204"] .r-b').focus());
       await page.keyboard.press("Enter");
       await page.waitForTimeout(300);
       assert.equal(count(), n, "Enter on a ticket row rings nothing up");
@@ -549,11 +549,11 @@ cases.push(
     async run({ page }) {
       const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
       const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
-      const items = [{ "#": 2, Item: "Tea ceremony class", "Book by": "2026-11-18", Status: "Pending" }, { "#": 5, Item: "Pocket wifi pickup", "Book by": "2026-11-10", Status: "Booked" }];
+      const items = [{ "#": 2, Item: "Tea ceremony class", "Book by": "2037-11-18", Status: "Pending" }, { "#": 5, Item: "Pocket wifi pickup", "Book by": "2037-11-10", Status: "Booked" }];
       // A minute to midnight before the first day (Dec 10) in Japan: the last minute Before has its key.
-      const EVE = Date.parse("2026-12-09T23:59:00+09:00");
+      const EVE = Date.parse("2037-12-09T23:59:00+09:00");
       const backend = makeBackend({ ...WITH_PLAN, plannerId: "fakePlannerSheet_desk", plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, ...items.map((o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h])))], "Change Log": [CHEAD] } }, { now: EVE - 300000 });
-      assert.equal((await backend.fake({ key: "test-key", actor: "Mo", action: "syncTodos", args: {} })).ok, true);
+      assert.equal((await backend.fake({ key: "test-key", actor: "Mika", action: "syncTodos", args: {} })).ok, true);
       backend.now = EVE;
       await open(page, { backend, nowMs: EVE, tab: "money" });
       await until(() => visible(page, "#beforeBtn"), "the Before key is in the rail");

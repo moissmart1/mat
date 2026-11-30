@@ -10,7 +10,7 @@ const drawn = (page) => until(() => page.evaluate(() => document.querySelectorAl
 module.exports = [
   {
     // This browser cannot be put in Home Screen mode, so the rule is read from the stylesheet;
-    // that it works on an iPhone was seen on Mo's (2026-11-17).
+    // that it works on an iPhone was seen on the owner's (2026-11-17).
     name: "the stylesheet gives a Home Screen app the large viewport height, and a browser tab is unchanged",
     viewport: SHORT,
     screen: SCREEN,

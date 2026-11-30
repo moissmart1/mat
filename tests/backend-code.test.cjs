@@ -53,11 +53,11 @@ test("doPost answers a body that is not JSON-RPC exactly as before the connector
 
 test("doPost hands a JSON-RPC 2.0 body to mcp_ with the query parameters, never to handle_", () => {
   const w = world({ handle: () => ({ ok: true }), mcp: (m) => ({ jsonrpc: "2.0", id: m.id, result: {} }) });
-  const r = w.doPost(post(JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list" }), { t: "x", as: "Mo" }));
+  const r = w.doPost(post(JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list" }), { t: "x", as: "Mika" }));
   assert.equal(r.text, '{"jsonrpc":"2.0","id":4,"result":{}}');
   assert.equal(r.mime, "application/json");
   assert.equal(w.seen.handle.length, 0);
-  assert.deepEqual(JSON.parse(JSON.stringify(w.seen.mcp)), [[{ jsonrpc: "2.0", id: 4, method: "tools/list" }, { t: "x", as: "Mo" }]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.seen.mcp)), [[{ jsonrpc: "2.0", id: 4, method: "tools/list" }, { t: "x", as: "Mika" }]]);
   w.doPost(post(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "initialize" })));
   assert.deepEqual(JSON.parse(JSON.stringify(w.seen.mcp[1][1])), {}, "no query: an empty parameter object");
 });

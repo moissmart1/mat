@@ -165,7 +165,7 @@ for (const [width,height] of [[320,568],[393,852],[844,390],[1440,900]]) cases.p
   viewport: { width, height },
   async run({ page }) {
     await setup(page);
-    await page.locator('#rail .pg[data-date="2026-12-12"] .tk-stay').first().click();
+    await page.locator('#rail .pg[data-date="2037-12-12"] .tk-stay').first().click();
     await atRest(page, "#stay");
     await page.click("#stay .sy-cp");
     await atRest(page, "#compass");
@@ -179,7 +179,7 @@ for (const [width,height] of [[320,568],[393,852],[844,390],[1440,900]]) cases.p
 cases.push({
   name: "the night lasts until 04:00: 01:00 on the change night is still the first hotel, and a run open over midnight keeps it",
   async run({ page }) {
-    const backend = await setup(page, { nowMs: Date.parse("2026-12-12T23:30:00+09:00") });
+    const backend = await setup(page, { nowMs: Date.parse("2037-12-12T23:30:00+09:00") });
     await enter(page);
     await expectText(page, "#cpEn", "Asakusa hotel");
     await page.click("#cpGo");
@@ -202,7 +202,7 @@ cases.push({
 }, {
   name: "01:30 after the last night is still that night's hotel, not No hotel tonight",
   async run({ page }) {
-    await setup(page, { nowMs: Date.parse("2026-12-16T01:30:00+09:00") });
+    await setup(page, { nowMs: Date.parse("2037-12-16T01:30:00+09:00") });
     await enter(page);
     await expectText(page, "#cpName", "Niseko lodge");
   },
@@ -210,7 +210,7 @@ cases.push({
   name: "Escape from a compass opened on the hotel card returns to the card, focus on its compass key",
   async run({ page }) {
     await setup(page);
-    await page.locator('#rail .pg[data-date="2026-12-12"] .tk-stay').first().click();
+    await page.locator('#rail .pg[data-date="2037-12-12"] .tk-stay').first().click();
     await atRest(page, "#stay");
     await page.click("#stay .sy-cp");
     await atRest(page, "#compass");
@@ -222,7 +222,7 @@ cases.push({
 }, {
   name: "the stamp pop-up never opens over the compass",
   async run({ page }) {
-    const backend = await setup(page, { pop: true, how: "0", own: "Ajen", nowMs: Date.parse("2026-11-28T23:00:00+09:00") });
+    const backend = await setup(page, { pop: true, how: "0", own: "Aron", nowMs: Date.parse("2037-11-28T23:00:00+09:00") });
     await enter(page);
     backend.fake.tables.StampDefs.push({ id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" });
     await page.evaluate(() => window.__matTest.store.refresh());

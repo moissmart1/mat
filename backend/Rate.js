@@ -56,7 +56,7 @@ function getRate_() {
 
 // Run by setup(): fetches today's rate now (whatever the hourly back-off says)
 // and throws a plain error if it cannot, so a host that refuses Google's
-// servers is found with Mo at the keyboard, not by the trip's first line.
+// servers is found with the owner at the keyboard, not by the trip's first line.
 function requireLiveRate_() {
   var key = rateKey_();
   if (Number(getProp_(key)) > 0) return;

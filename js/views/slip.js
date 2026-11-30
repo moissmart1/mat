@@ -154,7 +154,7 @@ export function filedText(st) {
 
 const COUNT = ["", "One person", "Two people", "Three people", "Four people", "Five people", "Six people", "Seven people", "Eight people", "Nine people", "Ten people"];
 
-// The voucher's 但 line (what it is for): "Japan, Dec 10 to 20, 2026. Three people."
+// The voucher's 但 line (what it is for): "Japan, Dec 10 to 20, 2037. Three people."
 // Text from the Sheet: it goes on the page with textContent only.
 export function purposeLine(trip, people) {
   const n = people.length;

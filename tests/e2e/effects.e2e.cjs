@@ -13,19 +13,19 @@ const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"]
 const brow = (o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
 const ITEMS = [
-  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2026-11-14", Status: "Not booked", Notes: "Window seats for three." },
-  { "#": 2, Item: "Tea ceremony class", "Book by": "2026-11-18", Status: "Pending" },
+  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2037-11-14", Status: "Not booked", Notes: "Window seats for three." },
+  { "#": 2, Item: "Tea ceremony class", "Book by": "2037-11-18", Status: "Pending" },
   { "#": 3, Item: "Snow park day trip", "Book by": "Dec 5", Status: "Not booked" },
-  { "#": 5, Item: "Pocket wifi pickup", "Book by": "2026-11-10", Status: "Booked" },
+  { "#": 5, Item: "Pocket wifi pickup", "Book by": "2037-11-10", Status: "Booked" },
 ];
 // 14:00 on Mon Nov 16 in Toronto: before the trip, so the Before tab is there.
-const BEFORE = Date.parse("2026-11-16T19:00:00Z");
+const BEFORE = Date.parse("2037-11-16T19:00:00Z");
 
 // The Days screen over a plan, with the planner's list pulled in (3 open, 1 done).
 async function daysReady(page) {
   const seed = { ...WITH_PLAN, plannerId: PLANNER_ID, plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, ...ITEMS.map(brow)], "Change Log": [CHEAD] } };
   const backend = makeBackend(seed, { now: BEFORE });
-  await backend.fake({ key: "test-key", actor: "Mo", action: "syncTodos", args: {} });
+  await backend.fake({ key: "test-key", actor: "Mika", action: "syncTodos", args: {} });
   await open(page, { backend, nowMs: BEFORE, tab: "days" });
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
   await until(() => visible(page, "#beforeBtn"), "the Before tab is in the bar");
@@ -186,9 +186,9 @@ module.exports = [
       // Money stamp.
       await moneyReady(page);
       assert.equal(await page.locator(".stamp.wet").count(), 0, "nothing wet on load");
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(() => page.locator('#slip button.spot.is-armed').count().then((n) => n === 1), "armed");
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(() => page.locator("#slip .s-row.is-paid .stamp.hit.wet").count().then((n) => n === 1), "the stamp lands wet");
       const f = await page.evaluate(() => getComputedStyle(document.querySelector("#slip .stamp.wet")).filter);
       assert.match(f, /saturate\(1\.35\)/);
@@ -219,9 +219,9 @@ module.exports = [
     async run({ page, newPhone }) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await moneyReady(page);
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(() => page.locator('#slip button.spot.is-armed').count().then((n) => n === 1), "armed");
-      await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+      await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(() => page.locator("#slip .s-row.is-paid .stamp").count().then((n) => n === 1), "the stamp");
       assert.equal(await page.locator(".stamp.wet").count(), 0);
       const p2 = await newPhone();
@@ -300,7 +300,7 @@ module.exports = [
     name: "a seal with a picture has a thin ring set over it",
     async run({ page }) {
       await moneyReady(page);
-      await page.evaluate((p) => globalThis.__matTest.store.setPerson("Mo", { photo: p }), require("../fixtures/picture.json").jpeg);
+      await page.evaluate((p) => globalThis.__matTest.store.setPerson("Mika", { photo: p }), require("../fixtures/picture.json").jpeg);
       await page.click("#ring");
       await atRest(page, "#reg", { message: "the register opens" });
       await until(() => page.evaluate(() => !!document.querySelector("#xPayer .seal.has-pic")), "the seal shows the picture");
@@ -308,7 +308,7 @@ module.exports = [
       assert.equal(ring.pos, "absolute");
       assert.equal(layers(ring.shadow), 2, ring.shadow);
       assert.match(ring.shadow, /inset/);
-      const plain = await style(page, '#xPayer .seal[data-p="Ajen"]', "::after");
+      const plain = await style(page, '#xPayer .seal[data-p="Aron"]', "::after");
       assert.equal(plain.content === "none" || plain.content === "normal", true, "no ring on initials");
     },
   },

@@ -14,8 +14,8 @@ const ADDRESS = "1-1-1 Example-cho, Sample-ku, Tokyo 100-0000";
 const PHONE = "03-5550-0000";
 
 function trip(over = {}) {
-  const fake = createFakeBackend({ ...PLAN, ...over }, { clock: () => "2026-12-01T00:00:00.000Z" });
-  const call = (action, args = {}, actor = "Mo") => fake({ key: KEY, actor, action, args });
+  const fake = createFakeBackend({ ...PLAN, ...over }, { clock: () => "2037-12-01T00:00:00.000Z" });
+  const call = (action, args = {}, actor = "Mika") => fake({ key: KEY, actor, action, args });
   call.fake = fake;
   return call;
 }
@@ -40,7 +40,7 @@ test("saveStay carries the address for forms and the phone; load shows them; His
 test("a new stay can carry them; a stay without them loads with both empty", async () => {
   const call = trip();
   const id = "stayNEW00001";
-  const r = await call("saveStay", { stay: { id, name: "Example Inn", firstNight: "2026-12-16", lastNight: "2026-12-17", phone: "+81 3 5550 0000" } });
+  const r = await call("saveStay", { stay: { id, name: "Example Inn", firstNight: "2037-12-16", lastNight: "2037-12-17", phone: "+81 3 5550 0000" } });
   assert.equal(r.ok, true, r.message);
   assert.equal((await stayIn(call, id)).phone, "+81 3 5550 0000");
   const plain = await stayIn(call, "planstay0002");
@@ -79,7 +79,7 @@ test("before migrate: a save carrying either is refused with needs_migrate, neve
     assert.equal(r.error, "needs_migrate", JSON.stringify(patch));
   }
   // A new stay too.
-  const add = await call("saveStay", { stay: { id: "stayNEW00002", name: "Example Inn", firstNight: "2026-12-16", lastNight: "2026-12-16", phone: PHONE } });
+  const add = await call("saveStay", { stay: { id: "stayNEW00002", name: "Example Inn", firstNight: "2037-12-16", lastNight: "2037-12-16", phone: PHONE } });
   assert.equal(add.error, "needs_migrate");
   // Today's saves (no such fields, or both empty) still work, and load reads them as empty.
   assert.equal((await call("saveStay", { stay: { id: STAY, note: "late" }, merge: true })).ok, true);
@@ -110,8 +110,8 @@ test("a hand-typed phone or long address in the Sheet never blocks a note or boo
   const row = rowOf(call);
   row.phone = "Tel 03-5550-0000";
   row.address_en = "x".repeat(170);
-  // A v54 phone's note edit, and a booking edit, as Ajen (merge, only the changed field).
-  const note = await call("saveStay", { stay: { id: STAY, note: "late check-in" }, merge: true }, "Ajen");
+  // A v54 phone's note edit, and a booking edit, as Aron (merge, only the changed field).
+  const note = await call("saveStay", { stay: { id: STAY, note: "late check-in" }, merge: true }, "Aron");
   assert.equal(note.ok, true, note.message);
   const room = await call("saveStay", { stay: { id: STAY, tkRoom: "Twin" }, merge: true });
   assert.equal(room.ok, true, room.message);
@@ -139,6 +139,6 @@ test("without merge (a whole stay), an unchanged hand-typed value passes too; a 
   const whole = { id: STAY, name: s.name, nameJp: s.nameJp, addressJp: s.addressJp, firstNight: s.firstNight, lastNight: s.lastNight, place: s.place, link: s.link, note: "whole", phone: "Tel 03-5550-0000" };
   const r = await call("saveStay", { stay: whole });
   assert.equal(r.ok, true, r.message);
-  const add = await call("saveStay", { stay: { id: "stayNEW00003", name: "Example Inn", firstNight: "2026-12-16", lastNight: "2026-12-16", phone: "Tel 03-5550-0000" } });
+  const add = await call("saveStay", { stay: { id: "stayNEW00003", name: "Example Inn", firstNight: "2037-12-16", lastNight: "2037-12-16", phone: "Tel 03-5550-0000" } });
   assert.deepEqual([add.ok, add.message], [false, "A phone number has only digits, spaces, +, - and brackets."]);
 });

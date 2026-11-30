@@ -22,7 +22,7 @@
 .clk-say span{font-size:12.5px;font-weight:900;line-height:1.2;color:#6FE08A;text-shadow:0 0 5px rgba(80,220,120,.45);white-space:nowrap}
 .clk-say b{font-size:14.5px;font-weight:900;line-height:1.2;color:#6FE08A;text-shadow:0 0 5px rgba(80,220,120,.45);white-space:nowrap}
 
-/* ---------- tonight's hotel, a paper key under the glass (Mo's pick C) ----------
+/* ---------- tonight's hotel, a paper key under the glass (the owner's pick C) ----------
    It fills what the clocks leave: the compass needle, "1.2 km · Hotel" over 方位 Compass. */
 .clk-key{position:relative;z-index:1;flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:9px;align-self:center;height:42px;margin:0 0 0 12px;padding:0 10px 0 8px;border:0;border-radius:3px;
   background:var(--grain), var(--paper);color:var(--print);font:inherit;text-align:left;box-shadow:0 2px 0 #000, var(--paper-edge);transition:transform .12s ease-out,box-shadow .12s}

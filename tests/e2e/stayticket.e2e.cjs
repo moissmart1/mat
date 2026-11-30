@@ -17,13 +17,13 @@ const KEY = "test-key";
 const INN = "planstay0001";
 const RIVER = "planstay0002";
 const SKY = "planstop1203";
-const D10 = "2026-12-10";
-const EVE10 = Date.parse("2026-12-10T17:05:00+09:00");
-const NOON11 = Date.parse("2026-12-11T13:00:00+09:00");
+const D10 = "2037-12-10";
+const EVE10 = Date.parse("2037-12-10T17:05:00+09:00");
+const NOON11 = Date.parse("2037-12-11T13:00:00+09:00");
 
 const STAYS = [
-  { id: INN, name: "Tsubame-so Guest House", nameJp: "つばめ荘", addressJp: "東京都台東区 つばめ町 1-2-3", firstNight: "2026-12-10", lastNight: "2026-12-12", note: "Check-in from 15:00. After 22:00 the front door wants the keypad code.", place: "Tsubame-so Guest House", link: "https://example.test/booking" },
-  { id: RIVER, name: "Ryokan by the river", firstNight: "2026-12-13", lastNight: "2026-12-15" },
+  { id: INN, name: "Tsubame-so Guest House", nameJp: "つばめ荘", addressJp: "東京都台東区 つばめ町 1-2-3", firstNight: "2037-12-10", lastNight: "2037-12-12", note: "Check-in from 15:00. After 22:00 the front door wants the keypad code.", place: "Tsubame-so Guest House", link: "https://example.test/booking" },
+  { id: RIVER, name: "Ryokan by the river", firstNight: "2037-12-13", lastNight: "2037-12-15" },
 ];
 const BOOKED = { tkRef: "TSB-4827-KQ", tkName: "M. EXAMPLE", tkPeople: "3", tkRoom: "Tatami room for 3" };
 const trip = (stays = STAYS) => ({ ...SEED, ...PLAN, stays });
@@ -68,12 +68,12 @@ async function goTickets(page) {
   await until(() => page.evaluate(() => document.getElementById("vTickets").classList.contains("is-active") && !!document.querySelector("#vTickets .pc-case")), "the pass case shows");
 }
 // A picture on the stay, added as another phone would.
-async function stayPicture(backend, id, page = 1, actor = "Ajen") {
+async function stayPicture(backend, id, page = 1, actor = "Aron") {
   const r = await backend.handle({ key: KEY, actor, action: "addTicket", args: { ticket: { id, stay: INN, who: "", seat: "", page, mime: "image/png", w: 300, h: 300, data: png(300, 300, 40 + page) } } });
   assert.equal(r.ok, true, r.message);
 }
 async function stopPicture(backend, id) {
-  const r = await backend.handle({ key: KEY, actor: "Ajen", action: "addTicket", args: { ticket: { id, stop: SKY, who: "", seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 9) } } });
+  const r = await backend.handle({ key: KEY, actor: "Aron", action: "addTicket", args: { ticket: { id, stop: SKY, who: "", seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 9) } } });
   assert.equal(r.ok, true, r.message);
 }
 // No sideways scroll anywhere, nor inside the given element.
@@ -197,8 +197,8 @@ cases.push({
     await expectText(page, line + " .tk-stay-n", "Tsubame-so Guest House");
     await expectText(page, line + " .r-fx", "券Booking · on this phone");
     await expectText(page, line + " .tk-stay-nt", "1 / 3泊");
-    await expectText(page, tk("2026-12-11") + " .tk-stay .tk-stay-nt", "2 / 3泊");
-    await expectText(page, tk("2026-12-13") + " .tk-stay", "宿泊TonightRyokan by the river");
+    await expectText(page, tk("2037-12-11") + " .tk-stay .tk-stay-nt", "2 / 3泊");
+    await expectText(page, tk("2037-12-13") + " .tk-stay", "宿泊TonightRyokan by the river");
     await page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: "end" }), line);
     await shot(page, "day.png");
 
@@ -246,7 +246,7 @@ cases.push({
     assert.equal(await other.evaluate(() => !!document.querySelector("#vTickets .pc-stay")), false);
     assert.deepEqual(await caseText(page), await caseText(other));
     // 01:00 on the morning after the last night (Dec 13): still last night's stay, night 3.
-    await advance(page, backend, Date.parse("2026-12-13T01:00:00+09:00") - NOON11);
+    await advance(page, backend, Date.parse("2037-12-13T01:00:00+09:00") - NOON11);
     await until(async () => (await text(page, "#vTickets .pc-stay-b")) === "予約票Show bookingNight 3 of 3 ›", "night 3 at 01:00");
     // 09:00 that day: tonight is the river ryokan, with no booking: no stay line.
     await advance(page, backend, 8 * 3600000);
@@ -303,12 +303,12 @@ cases.push({
     await openCard(page);
     await openEdit(page);
     await page.fill("#syTkRoom", "half typed");
-    await backend.handle({ key: KEY, actor: "Ajen", action: "deleteStay", args: { id: INN } });
+    await backend.handle({ key: KEY, actor: "Aron", action: "deleteStay", args: { id: INN } });
     await advance(page, backend, 21000);
     await atRest(page, "#staySheet", { open: false, message: "Edit stay closes" });
     assert.equal(await isOpen(page, "stay"), false, "the card does not come back for a removed stay");
     assert.equal(calls(backend, "saveStay").length, 0);
-    await backend.handle({ key: KEY, actor: "Ajen", action: "restoreStay", args: { id: INN } });
+    await backend.handle({ key: KEY, actor: "Aron", action: "restoreStay", args: { id: INN } });
     await advance(page, backend, 21000);
     await until(() => page.evaluate((sel) => !!document.querySelector(sel + " .tk-stay.has-bk"), tk(D10)), "the stay is back with its booking");
     await openCard(page);
@@ -317,7 +317,7 @@ cases.push({
     // Reference only: no pages part, the text-only line.
     assert.equal(await page.evaluate(() => !!document.querySelector("#tix .stub-f")), false);
     await expectText(page, "#tix .stub-foot", "文字Text only, always on this phone.12.10 → 12.13");
-    await backend.handle({ key: KEY, actor: "Ajen", action: "deleteStay", args: { id: INN } });
+    await backend.handle({ key: KEY, actor: "Aron", action: "deleteStay", args: { id: INN } });
     await advance(page, backend, 21000);
     await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the booking closes itself");
   },
@@ -329,8 +329,8 @@ const HEAD = "ticket_id,booking_key,start_date,start_time,end_date,end_time,type
 const COLS = HEAD.split(",");
 const csvRow = (o) => COLS.map((c) => (o[c] === undefined ? "" : String(o[c]))).join(",");
 const LIST = [HEAD,
-  csvRow({ ticket_id: "T014", start_date: "2026-12-10", start_time: "15:00", end_date: "2026-12-13", type: "lodging", title: "Tsubame-so Guest House", provider: "Agency", confirmation: "TSB-4827-KQ", traveler: "ALL", holder: "M. EXAMPLE", status: "active" }),
-  csvRow({ ticket_id: "T030", start_date: "2026-12-08", start_time: "16:00", end_date: "2026-12-09", type: "lodging", title: "Lakeside Airport Inn", traveler: "ALL", status: "active" }),
+  csvRow({ ticket_id: "T014", start_date: "2037-12-10", start_time: "15:00", end_date: "2037-12-13", type: "lodging", title: "Tsubame-so Guest House", provider: "Agency", confirmation: "TSB-4827-KQ", traveler: "ALL", holder: "M. EXAMPLE", status: "active" }),
+  csvRow({ ticket_id: "T030", start_date: "2037-12-08", start_time: "16:00", end_date: "2037-12-09", type: "lodging", title: "Lakeside Airport Inn", traveler: "ALL", status: "active" }),
 ].join("\n") + "\n";
 
 async function openBulk(page) {
@@ -380,7 +380,7 @@ cases.push({
     const reqs = backend.requests;
     const addStay = reqs.findIndex((b) => b.action === "saveStay" && b.args.stay && b.args.stay.name === "Lakeside Airport Inn");
     assert.ok(addStay >= 0, "the stay was added");
-    assert.deepEqual({ ...reqs[addStay].args.stay, id: "" }, { name: "Lakeside Airport Inn", firstNight: "2026-12-08", lastNight: "2026-12-08", id: "" });
+    assert.deepEqual({ ...reqs[addStay].args.stay, id: "" }, { name: "Lakeside Airport Inn", firstNight: "2037-12-08", lastNight: "2037-12-08", id: "" });
     const newId = reqs[addStay].args.stay.id;
     const onNew = reqs.findIndex((b) => b.action === "addTicket" && b.args.ticket.stay === newId);
     assert.ok(onNew > addStay, "its picture goes after the stay is added");

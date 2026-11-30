@@ -11,7 +11,7 @@
 // still missing, or null when this is not the owner's phone (the row is then hidden: it is not in use there).
 // phone: { model(), subscribe(fn) } says the line "This phone" (js/ready.js youRow); onPhone(): its row was tapped, to open the sheet.
 // onBulk(): 一括 Add tickets was tapped (js/views/bulkadd.js); its row is there once the trip has the ticket tabs.
-// onPapers(): 書類 Papers was tapped (issue #94 fix round 1, Mo 2026-11-30): the
+// onPapers(): 書類 Papers was tapped (issue #94 fix round 1, the owner 2026-11-30): the
 // papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
 // onListCheck(): the notice under it, "4 new tickets from the list" (auto-add,
 // the owner's phone only), was tapped; setListNotice({ text, error }) shows it

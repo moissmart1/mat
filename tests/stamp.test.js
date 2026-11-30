@@ -43,34 +43,34 @@ test("the gate stamp escapes what it prints", () => {
 });
 
 test("the settled seal prints 精算済 and the day, from digits only", () => {
-  const svg = boxSealSVG(77, "2026-12-19");
-  assert.ok(svg.startsWith("<svg") && svg.includes("精算済") && svg.includes("SETTLED 2026.12.19"));
-  assert.equal(boxSealSVG(77, "2026-12-19"), svg, "the same seed, the same seal");
+  const svg = boxSealSVG(77, "2037-12-19");
+  assert.ok(svg.startsWith("<svg") && svg.includes("精算済") && svg.includes("SETTLED 2037.12.19"));
+  assert.equal(boxSealSVG(77, "2037-12-19"), svg, "the same seed, the same seal");
   assert.ok(svg.includes('mask="url(#pmb77)"'), "its own mask, never the paid stamp's");
   assert.equal(paidStampSVG(77).includes("pmb77"), false);
-  const odd = boxSealSVG(77, "<b>2026</b>");
+  const odd = boxSealSVG(77, "<b>2037</b>");
   assert.equal(odd.includes("<b>"), false);
   assert.ok(odd.includes(">SETTLED</text>"));
 });
 
 test("a slip is settled when nothing is open and something was stamped", () => {
-  const st = (id, cad, at, o = {}) => ({ id, from: "Ajen", to: "Mo", cad, stampedAt: at, ...o });
-  assert.equal(settledOf([{ from: "Ajen", to: "Mo", cents: 100 }], [st("a", 5, "2026-12-19T12:00:00Z")]), null, "something open");
+  const st = (id, cad, at, o = {}) => ({ id, from: "Aron", to: "Mika", cad, stampedAt: at, ...o });
+  assert.equal(settledOf([{ from: "Aron", to: "Mika", cents: 100 }], [st("a", 5, "2037-12-19T12:00:00Z")]), null, "something open");
   assert.equal(settledOf([], []), null, "nobody ever owed anybody");
-  const s = settledOf([], [st("b", 250, "2026-12-19T12:00:00Z", { seed: 31 }), st("a", 250.5, "2026-12-14T12:00:00Z")]);
-  assert.deepEqual(s, { count: 2, cents: 50050, day: "2026-12-19", seed: 31 });
+  const s = settledOf([], [st("b", 250, "2037-12-19T12:00:00Z", { seed: 31 }), st("a", 250.5, "2037-12-14T12:00:00Z")]);
+  assert.deepEqual(s, { count: 2, cents: 50050, day: "2037-12-19", seed: 31 });
   assert.deepEqual(filedText(s), { head: "Settled Sat Dec 19", sub: "2 payments, $500.50 in all" });
-  assert.equal(filedText({ count: 1, cents: 7200, day: "2026-12-14" }).sub, "1 payment, $72.00 in all");
+  assert.equal(filedText({ count: 1, cents: 7200, day: "2037-12-14" }).sub, "1 payment, $72.00 in all");
 });
 
 test("Remind says who, how much and where to send it", () => {
-  const people = [{ name: "Mo", etransfer: "mo@example.com" }];
+  const people = [{ name: "Mika", etransfer: "mika@example.com" }];
   assert.equal(
-    remindText("Mo", { from: "Ajen", to: "Mo", cents: 25030 }, people),
-    "Ajen, you owe me $250.30 for the Japan trip. e-Transfer: mo@example.com",
+    remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, people),
+    "Aron, you owe me $250.30 for the Japan trip. e-Transfer: mika@example.com",
   );
-  assert.equal(remindText("Mo", { from: "Ajen", to: "Mo", cents: 25030 }, [{ name: "Mo", etransfer: "" }]), "Ajen, you owe me $250.30 for the Japan trip.");
-  assert.equal(remindText("Mo", { from: "Ajen", to: "Mo", cents: 25030 }, []), "Ajen, you owe me $250.30 for the Japan trip.");
+  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, [{ name: "Mika", etransfer: "" }]), "Aron, you owe me $250.30 for the Japan trip.");
+  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, []), "Aron, you owe me $250.30 for the Japan trip.");
 });
 
 test("what was sent is read as dollars and cents, on the string", () => {
@@ -92,28 +92,28 @@ test("what was sent is read as dollars and cents, on the string", () => {
 
 test("the routing sentence says who is paid through whom, from the viewer's side", async () => {
   const { routeSentence } = await import("../js/views/working.js");
-  const row = { from: "Mo", to: "Trenton", cents: 1000 };
-  assert.equal(routeSentence(row, "Ajen", "Mo"), "You pay Trenton because you owe Ajen and Ajen owes Trenton. Fewer payments, same totals.");
-  assert.equal(routeSentence(row, "Ajen", "Trenton"), "Mo pays you because Mo owes Ajen and Ajen owes you. Fewer payments, same totals.");
-  assert.equal(routeSentence(row, "Ajen", "Ajen"), "Mo pays Trenton because Mo owes you and you owe Trenton. Fewer payments, same totals.");
-  assert.equal(routeSentence(row, "others", "Mo"), "You pay Trenton to cover what the others owe. Fewer payments, same totals.");
+  const row = { from: "Mika", to: "Tess", cents: 1000 };
+  assert.equal(routeSentence(row, "Aron", "Mika"), "You pay Tess because you owe Aron and Aron owes Tess. Fewer payments, same totals.");
+  assert.equal(routeSentence(row, "Aron", "Tess"), "Mika pays you because Mika owes Aron and Aron owes you. Fewer payments, same totals.");
+  assert.equal(routeSentence(row, "Aron", "Aron"), "Mika pays Tess because Mika owes you and you owe Tess. Fewer payments, same totals.");
+  assert.equal(routeSentence(row, "others", "Mika"), "You pay Tess to cover what the others owe. Fewer payments, same totals.");
 });
 
 test("the working: paid, share, sent, and received only when not zero", async () => {
   const { workingLines } = await import("../js/views/working.js");
   const w = { paid: 0, share: 1000, sent: 0, received: 0 };
-  assert.deepEqual(workingLines("Mo", w, "Mo").map((l) => l.label), ["You paid", "Your share came to", "Already sent"]);
-  const other = workingLines("Ajen", { ...w, received: 400 }, "Mo");
-  assert.deepEqual(other.map((l) => [l.label, l.cents]), [["Ajen paid", 0], ["Ajen’s share came to", 1000], ["Already sent", 0], ["Already received", 400]]);
+  assert.deepEqual(workingLines("Mika", w, "Mika").map((l) => l.label), ["You paid", "Your share came to", "Already sent"]);
+  const other = workingLines("Aron", { ...w, received: 400 }, "Mika");
+  assert.deepEqual(other.map((l) => [l.label, l.cents]), [["Aron paid", 0], ["Aron’s share came to", 1000], ["Already sent", 0], ["Already received", 400]]);
   assert.equal(other[0].paid, true);
 });
 
 test("the voucher's 但 line: the trip, its dates and year, and how many people", () => {
-  const P3 = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
-  assert.equal(purposeLine({ name: "Japan", start: "2026-12-10", end: "2026-12-20" }, P3), "Japan, Dec 10 to 20, 2026. Three people.");
-  assert.equal(purposeLine({ name: "Japan 2026", start: "2026-12-10", end: "2026-12-20" }, P3), "Japan 2026, Dec 10 to 20. Three people.", "the year once");
-  assert.equal(purposeLine({ name: "", start: "2026-12-30", end: "2027-01-02" }, P3.slice(0, 1)), "Dec 30 to Jan 2, 2027. One person.");
-  assert.equal(purposeLine({ name: "<b>x</b>", start: "2026-12-10", end: "2026-12-20" }, Array(12).fill({ name: "a" })), "<b>x</b>, Dec 10 to 20, 2026. 12 people.", "plain text, set with textContent");
+  const P3 = [{ name: "Mika" }, { name: "Aron" }, { name: "Tess" }];
+  assert.equal(purposeLine({ name: "Japan", start: "2037-12-10", end: "2037-12-20" }, P3), "Japan, Dec 10 to 20, 2037. Three people.");
+  assert.equal(purposeLine({ name: "Japan 2037", start: "2037-12-10", end: "2037-12-20" }, P3), "Japan 2037, Dec 10 to 20. Three people.", "the year once");
+  assert.equal(purposeLine({ name: "", start: "2037-12-30", end: "2038-01-02" }, P3.slice(0, 1)), "Dec 30 to Jan 2, 2038. One person.");
+  assert.equal(purposeLine({ name: "<b>x</b>", start: "2037-12-10", end: "2037-12-20" }, Array(12).fill({ name: "a" })), "<b>x</b>, Dec 10 to 20, 2037. 12 people.", "plain text, set with textContent");
 });
 
 test("the voucher's number counts the stamped payments, this one included", () => {

@@ -13,9 +13,9 @@ const { png } = require("./pictures.cjs");
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
 const KEY = "test-key";
 const INN = "planstay0001";
-const D10 = "2026-12-10";
-const EVE10 = Date.parse("2026-12-10T17:05:00+09:00");
-const EVE9 = Date.parse("2026-12-09T17:05:00+09:00");
+const D10 = "2037-12-10";
+const EVE10 = Date.parse("2037-12-10T17:05:00+09:00");
+const EVE9 = Date.parse("2037-12-09T17:05:00+09:00");
 const PHOTO = "https://example.test/hotel.png";
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
 
@@ -29,8 +29,8 @@ const FIXTURE = {
   photo: PHOTO,
   note: "Booked. Apartment, no front desk. Check-in 15:00–00:00, check-out 10:00.",
   link: "https://example.test/booking",
-  firstNight: "2026-12-10",
-  lastNight: "2026-12-12",
+  firstNight: "2037-12-10",
+  lastNight: "2037-12-12",
   ...BOOKED,
 };
 const trip = (over = {}) => ({ ...SEED, ...PLAN, stays: PLAN.stays.map((s) => (s.id === INN ? { ...FIXTURE, ...over } : s)) });
@@ -51,7 +51,7 @@ async function shot(page, name) {
 }
 
 async function stayPicture(backend, id, page = 1) {
-  const r = await backend.handle({ key: KEY, actor: "Ajen", action: "addTicket", args: { ticket: { id, stay: INN, who: "", seat: "", page, mime: "image/png", w: 300, h: 300, data: png(300, 300, 40 + page) } } });
+  const r = await backend.handle({ key: KEY, actor: "Aron", action: "addTicket", args: { ticket: { id, stay: INN, who: "", seat: "", page, mime: "image/png", w: 300, h: 300, data: png(300, 300, 40 + page) } } });
   assert.equal(r.ok, true, r.message);
 }
 
@@ -328,7 +328,7 @@ cases.push({
   name: "one night",
   async run(ctx) {
     const { page } = ctx;
-    await start(ctx, { over: { lastNight: "2026-12-10" } });
+    await start(ctx, { over: { lastNight: "2037-12-10" } });
     await openCard(page);
     await expectText(page, "#stay .bk-g > div + div", "泊Night1泊1 night");
     await expectText(page, "#stay .bk-hd i", "Dec 10 → Dec 11Dec 10 to 11");

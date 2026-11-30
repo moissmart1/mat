@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The Tickets tab (定期入れ, the pass case; option A of the tickets-tab
-// mock-up, which Mo picked on 2026-11-18). From the trip's first day its key
+// mock-up, which the owner picked on 2026-11-18). From the trip's first day its key
 // stands in Before's place in the bar. A leather case: the next ticket in its
 // clear window with a paper-white 切符 Show ticket key under it, then card
 // slots for the rest of today, earlier today (still to show), later days, and
@@ -28,13 +28,13 @@
 // - A ticket's first picture, small in the window, comes from the keep (the
 //   pictures already on this phone, js/tickets.js); nothing is fetched here.
 // - Whose each ticket is (passCase's whose, js/tickets.js whoseOf; issue #83,
-//   Mo's pick B-2): the window's ticket carries a holder's line along its
+//   the owner's pick B-2): the window's ticket carries a holder's line along its
 //   foot as a commuter pass does (your seal, your name 様 and seat, the other
 //   holders' seals; 全 ALL OF US; a dashed seal NONE FOR YOU YET), Show
 //   ticket's right side says Yours / All of us / Not yours, and every slot
 //   has a whose column (a seal and Yours, All of us or None yet; a reference
 //   keeps its number). Every label says it in words too.
-// - A ticket still to come (issue #125, Mo's pick A: tkLater and no ticket
+// - A ticket still to come (issue #125, the owner's pick A: tkLater and no ticket
 //   picture, passCase's later): the window holds it on the same blue stock
 //   with a dashed, empty code window naming where the real one is (the
 //   airline's app, the counter); under it, where Show ticket stands, the
@@ -43,7 +43,7 @@
 //   here" (onAdd(stopId, button): the app opens Edit at the Ticket part). In
 //   a pocket it is a dashed slot. A tap on either opens the stub (onTicket),
 //   which says where the real ticket is (js/views/stub.js).
-// - Papers for the whole trip (issue #94, Mo's pick B): once the backend
+// - Papers for the whole trip (issue #94, the owner's pick B): once the backend
 //   sends papers (store.state.papersReady), a second slip, 書類 Papers for
 //   the whole trip · N · Open, sticks out of the top of the case, tilted the
 //   other way from 予約票 (onPapers(button): the app shows the papers sheet,
@@ -80,7 +80,7 @@ function deco(tag, cls, text) {
   return n;
 }
 
-// A ticket still to come (issue #125, Mo's pick A): its words, by kind.
+// A ticket still to come (issue #125, the owner's pick A): its words, by kind.
 const LATER = {
   boarding: { jp: "搭乗券", en: "Boarding pass", st: "Not in MAT. It’s in the airline’s app", win: ["航空会社", "アプリ"], winEn: "Airline’s app", aria: "Boarding pass, not in MAT", where: "It is in the airline’s app", say: "Check in with it in the airline’s app. Your boarding pass shows there.", add: "Add a screenshot here ›" },
   pickup: { jp: "引換", en: "Ticket to collect", st: "Not in MAT. You collect it there", win: ["窓口"], winEn: "At the counter", aria: "Ticket to collect, not in MAT", where: "You collect it at the counter", say: "Show it at the counter there.", add: "Add a screenshot here ›" },
@@ -106,9 +106,9 @@ function statusLine(st, later = "") {
 }
 const statusWords = (st) => (st.kind === "later" ? "" : st.kind === "ref" ? "reference only" + (st.ref ? ", " + st.ref : "") : st.label + (st.kind === "have" ? ", on this phone" : ", needs signal once"));
 
-// Names in a sentence: "Mo", "Mo and Trenton", "Mo, Trenton and Ajen".
+// Names in a sentence: "Mika", "Mika and Tess", "Mika, Tess and Aron".
 const names = (list) => (list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]);
-// Whose it is, for a label: ", yours, Car 7 · 10B", ", one code for all of us", ", no code for you yet, Mo and Trenton have theirs".
+// Whose it is, for a label: ", yours, Car 7 · 10B", ", one code for all of us", ", no code for you yet, Mika and Tess have theirs".
 function whoseWords(t) {
   const w = t.whose;
   if (!w || w.kind === "ref") return "";

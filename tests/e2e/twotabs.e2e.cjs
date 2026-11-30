@@ -9,7 +9,7 @@ const { geoStub } = require("./geostub.cjs");
 const STOP = "Meiji Shrine";
 const stored = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mat.")).sort());
 const body = (page) => page.evaluate(() => document.body.textContent);
-const draft = (title) => ({ day: "2026-12-11", title, amount: 14500, currency: "JPY", paidBy: "Mo", split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+const draft = (title) => ({ day: "2037-12-11", title, amount: 14500, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "" });
 
 // A second tab in the same browser context, on the same backend.
 async function secondTab(ctx, backend, opts = {}) {
@@ -24,7 +24,7 @@ async function started(page, label) {
 
 const addsFor = (backend, id) => backend.requests.filter((r) => r.action === "addExpense" && r.args && r.args.expense && r.args.expense.id === id).length;
 const onBackend = async (backend, id) => {
-  const r = await backend.handle({ key: "test-key", actor: "Ajen", action: "load", args: {} });
+  const r = await backend.handle({ key: "test-key", actor: "Aron", action: "load", args: {} });
   return r.data.expenses.filter((e) => e.id === id && !e.deleted).length;
 };
 
@@ -128,7 +128,7 @@ module.exports = [
       await page1.evaluate(() => globalThis.__matTest.store.flush());
       await page1.evaluate(() => globalThis.__matTest.store.idle());
       assert.equal(await onBackend(backend, id), 1, "one line on the backend");
-      const adds = (await backend.handle({ key: "test-key", actor: "Ajen", action: "history", args: {} })).data.entries.filter((e) => e.kind === "expense" && e.action === "add" && (e.ref === id || (e.after && e.after.id === id)));
+      const adds = (await backend.handle({ key: "test-key", actor: "Aron", action: "history", args: {} })).data.entries.filter((e) => e.kind === "expense" && e.action === "add" && (e.ref === id || (e.after && e.after.id === id)));
       assert.equal(adds.length, 1, "one add in the Log");
     },
   },
@@ -137,13 +137,13 @@ module.exports = [
     async run(ctx) {
       const { page1, page2, backend, id } = await offlineWithALine(ctx);
       await page2.evaluate(() => (window.__oldPage = true));
-      const ajen = ownKey(backend, "Ajen");
+      const aron = ownKey(backend, "Aron");
       // Tab 1: Forget (everything mat.* goes), then another person's link is kept.
       await page1.evaluate((k) => {
         for (const key of Object.keys(localStorage)) if (key.startsWith("mat.")) localStorage.removeItem(key);
         localStorage.setItem("mat.key", k);
-        localStorage.setItem("mat.me", "Ajen");
-      }, ajen);
+        localStorage.setItem("mat.me", "Aron");
+      }, aron);
       backend.failWith = null;
       await until(() => page2.evaluate(() => window.__oldPage !== true).catch(() => false), "tab 2 reloaded");
       await until(() => page2.evaluate(() => !!globalThis.__matTest), "tab 2 started again");

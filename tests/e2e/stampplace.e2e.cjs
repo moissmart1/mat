@@ -18,8 +18,8 @@ const shot = async (page, name) => {
 const HOUR = 3600000;
 const KEY = "test-key";
 const DEFS = [
-  { id: "s02", date: "2026-12-11", name_ja: "東京", name_en: "Tokyo", place: "Asakusa", motif: "lantern", ink: "shu", shape: "round" },
-  { id: "s03", date: "2026-12-12", name_ja: "渋谷", name_en: "Shibuya", place: "Shibuya", motif: "tower", ink: "ai", shape: "round" },
+  { id: "s02", date: "2037-12-11", name_ja: "東京", name_en: "Tokyo", place: "Asakusa", motif: "lantern", ink: "shu", shape: "round" },
+  { id: "s03", date: "2037-12-12", name_ja: "渋谷", name_en: "Shibuya", place: "Shibuya", motif: "tower", ink: "ai", shape: "round" },
   { id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" },
 ];
 // The day's place: 9 km south of the phone (inside 15 km), on a different longitude.
@@ -27,7 +27,7 @@ const DAY_AT = { lat: String(HERE.lat - 9000 / 111195), lng: "135.7700" };
 
 function backendWith({ dayAt = DAY_AT } = {}) {
   const seed = JSON.parse(JSON.stringify(WITH_PLAN));
-  if (dayAt) Object.assign(seed.days["2026-12-12"], { lat: dayAt.lat, lng: dayAt.lng });
+  if (dayAt) Object.assign(seed.days["2037-12-12"], { lat: dayAt.lat, lng: dayAt.lng });
   const be = makeBackend(seed, { now: NOON12 });
   for (const d of DEFS) be.fake.tables.StampDefs.push({ ...d });
   return be;
@@ -135,16 +135,16 @@ module.exports = [
       await page.click(cell("s03"));
       await until(async () => (await chops(page)) === 1, "the day's chop");
       await idle(page);
-      // Mo's stamp, seen from Ajen's phone (Ajen has no position at all).
+      // Mika's stamp, seen from Aron's phone (Aron has no position at all).
       const other = await newPhone();
       await geoStub(other, { mode: "none" });
-      await open(other, { backend: be, nowMs: NOON12, tab: "days", me: "Ajen" });
-      await until(() => other.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "Ajen's tickets");
+      await open(other, { backend: be, nowMs: NOON12, tab: "days", me: "Aron" });
+      await until(() => other.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "Aron's tickets");
       const stamps = await other.evaluate(() => globalThis.__matTest.store.state.stamps.map((s) => [s.def, s.who, s.here === true]));
-      assert.deepEqual(stamps.sort(), [["iss", "Mo", false], ["s03", "Mo", true]]);
+      assert.deepEqual(stamps.sort(), [["iss", "Mika", false], ["s03", "Mika", true]]);
       // Undo from History lifts it as always.
       const log = be.fake.tables.Log.filter((r) => r.kind === "stamp").at(-1);
-      const u = await be.fake({ key: KEY, actor: "Mo", action: "undo", args: { logId: Number(log.id) } });
+      const u = await be.fake({ key: KEY, actor: "Mika", action: "undo", args: { logId: Number(log.id) } });
       assert.equal(u.ok, true);
       assert.equal(log.summary, "stamped Dec 12");
     },

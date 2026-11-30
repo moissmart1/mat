@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { metres, walkMinutes, usable, distanceText, pointFromLink, linkProblem, DIRECTIONS_LINK, point, FRESH_MS } from "../js/geo.js";
 
 const GION = { lat: 35.0037, lng: 135.7788 };
-const NOW = Date.parse("2026-12-15T13:20:00+09:00");
+const NOW = Date.parse("2037-12-15T13:20:00+09:00");
 
 test("metres: the haversine distance", () => {
   assert.equal(metres(GION, GION), 0);

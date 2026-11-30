@@ -31,7 +31,7 @@ import { fillSeal } from "../picture.js";
 import { newLinkKey, hashOfKey, linkFor, tailOf } from "../linkkey.js";
 
 const HOLD_MS = 10 * 60 * 1000;
-// Mo mails himself the six steps (README.md, "MAT: if my phone is lost"): then this says so.
+// The owner mails himself the six steps (README.md, "MAT: if my phone is lost"): then this says so.
 const RUNBOOK_MAILED = false;
 const SHARE_TEXT = "Here’s your new link for MAT. The old one doesn’t work any more. Open it in Safari on your phone.";
 const SHARE_FIRST = "Here’s your link for MAT. Open it in Safari on your phone."; // they had none

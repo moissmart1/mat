@@ -1894,7 +1894,7 @@ function todoWasOf_(ids, left) {
 // its undo is then an ordinary one: review M1, ticksafe). Anything else (a
 // row ticked since, already owed or recorded, another item, any other
 // status, the row gone) just has it cleared; so does one kept more than
-// TODO_LEFT_MAX_AGE_MS_ before the read (Mo's planner may have been set
+// TODO_LEFT_MAX_AGE_MS_ before the read (the owner's planner may have been set
 // right and typed Booked by hand since: History's line stays the record).
 // plannerTick_ and plannerUntick_ clear it whenever they find the cell not
 // exactly Booked (review I1, ticksafe).

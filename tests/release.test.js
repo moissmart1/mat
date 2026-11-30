@@ -95,7 +95,7 @@ test("config and the stamp line are read as written", () => {
 
 test("the scan finds what must not be public and leaves examples alone", () => {
   const rules = (text, opts) => findings(text, opts).map((f) => f.rule);
-  assert.deepEqual(rules("mail mo@example.com, t@example.test, x@sub.example.org"), []);
+  assert.deepEqual(rules("mail mika@example.com, t@example.test, x@sub.example.org"), []);
   assert.deepEqual(rules('"playwright-core@1.48.0" and icon@2x.png and @google/clasp'), []);
   assert.equal(rules("write to someone" + "@" + "gmail.com").length, 1);
   const real = "AKfy" + "c".repeat(40);

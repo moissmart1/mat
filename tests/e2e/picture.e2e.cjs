@@ -88,38 +88,38 @@ const splitter = (n) => '#xSplit .seal[data-p="' + n + '"]';
 async function checkRegister(page) {
   await page.click("#ring");
   await atRest(page, "#reg", { message: "the register opens" });
-  const on = await waitSeal(page, payer("Mo"), (s) => s.pic && s.on, "Mo's paid seal shows the picture, on");
+  const on = await waitSeal(page, payer("Mika"), (s) => s.pic && s.on, "Mika's paid seal shows the picture, on");
   assert.ok(isColour(on), "on: full colour in the vermilion ring " + JSON.stringify(on));
   assert.equal(on.alt, "");
-  assert.equal(await page.getAttribute(payer("Mo"), "aria-label"), "Mo paid");
-  const aj = await sealOf(page, payer("Ajen"));
-  assert.deepEqual([aj.pic, aj.text], [false, "AJ"], "no picture: initials as before");
-  // Split seals: all on; Mo off is grey and faint in the dim ring.
-  assert.ok(isColour(await sealOf(page, splitter("Mo"))), "split, on");
-  await page.click(splitter("Mo"));
+  assert.equal(await page.getAttribute(payer("Mika"), "aria-label"), "Mika paid");
+  const ar = await sealOf(page, payer("Aron"));
+  assert.deepEqual([ar.pic, ar.text], [false, "AR"], "no picture: initials as before");
+  // Split seals: all on; Mika off is grey and faint in the dim ring.
+  assert.ok(isColour(await sealOf(page, splitter("Mika"))), "split, on");
+  await page.click(splitter("Mika"));
   // The colours ease over 120 ms (real time): wait for where they end.
-  await waitSeal(page, splitter("Mo"), (s) => !s.on && isGrey(s), "off: greyscale, faint, dim ring");
-  await page.click(splitter("Mo"));
-  await waitSeal(page, splitter("Mo"), (s) => s.on && isColour(s), "on again: colour");
-  // Payer: Ajen chosen, Mo's paid seal goes grey.
-  await page.click(payer("Ajen"));
-  await waitSeal(page, payer("Mo"), (s) => !s.on && isGrey(s), "payer not chosen: grey");
+  await waitSeal(page, splitter("Mika"), (s) => !s.on && isGrey(s), "off: greyscale, faint, dim ring");
+  await page.click(splitter("Mika"));
+  await waitSeal(page, splitter("Mika"), (s) => s.on && isColour(s), "on again: colour");
+  // Payer: Aron chosen, Mika's paid seal goes grey.
+  await page.click(payer("Aron"));
+  await waitSeal(page, payer("Mika"), (s) => !s.on && isGrey(s), "payer not chosen: grey");
   await page.click("#regDone");
   await waitClosed(page, "reg");
 }
 
 async function checkLine(page) {
   const row = '#rc .rc-row[data-id="seedexp001"] .mini';
-  const mini = await waitSeal(page, row, (s) => s.pic, "the receipt line's payer seal shows Mo's picture");
+  const mini = await waitSeal(page, row, (s) => s.pic, "the receipt line's payer seal shows Mika's picture");
   assert.equal(mini.ring, SHU);
   assert.equal(mini.filter, "none");
-  assert.equal(await page.getAttribute(row, "aria-label"), "Mo", "the seal still says whose it is");
-  assert.equal((await sealOf(page, '#rc .rc-row[data-id="seedexp002"] .mini')).text, "AJ");
+  assert.equal(await page.getAttribute(row, "aria-label"), "Mika", "the seal still says whose it is");
+  assert.equal((await sealOf(page, '#rc .rc-row[data-id="seedexp002"] .mini')).text, "AR");
   await page.click('#rc .rc-row[data-id="seedexp001"]');
   await atRest(page, "#line", { message: "the line sheet opens" });
   await waitSeal(page, "#line .ln-paid .mini", (s) => s.pic, "the line sheet's payer seal");
   const shared = await page.$$eval("#line .ln-d .mini", (els) => els.map((e) => (e.classList.contains("has-pic") ? "pic" : e.textContent)));
-  assert.deepEqual(shared, ["pic", "AJ", "TR"], "shared by: Mo's picture, the others' initials");
+  assert.deepEqual(shared, ["pic", "AR", "TE"], "shared by: Mika's picture, the others' initials");
   await page.click("#lnDone");
   await waitClosed(page, "line");
 }
@@ -137,13 +137,13 @@ module.exports = [
         paid: document.querySelector("#line .ln-paid .mini").classList.contains("has-pic"),
         shared: [...document.querySelectorAll("#line .ln-d .mini")].map((e) => (e.classList.contains("has-pic") ? "pic" : e.textContent)),
       }));
-      assert.deepEqual(await seals(), { paid: false, shared: ["MO", "AJ", "TR"] });
-      // Mo (the payer) sets a picture on this phone; Ajen (shares it) on another.
-      await page.evaluate((pic) => globalThis.__matTest.store.setPerson("Mo", { photo: pic }), JPEG);
+      assert.deepEqual(await seals(), { paid: false, shared: ["MI", "AR", "TE"] });
+      // Mika (the payer) sets a picture on this phone; Aron (shares it) on another.
+      await page.evaluate((pic) => globalThis.__matTest.store.setPerson("Mika", { photo: pic }), JPEG);
       await until(async () => (await seals()).paid, "the payer's seal shows the picture");
-      backend.fake.primitives.updateWhere_("People", "name", "Ajen", { photo: JPEG });
+      backend.fake.primitives.updateWhere_("People", "name", "Aron", { photo: JPEG });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(async () => JSON.stringify((await seals()).shared) === JSON.stringify(["pic", "pic", "TR"]), "the sharers' seals show theirs");
+      await until(async () => JSON.stringify((await seals()).shared) === JSON.stringify(["pic", "pic", "TE"]), "the sharers' seals show theirs");
       assert.equal(await page.evaluate(() => document.getElementById("line").classList.contains("is-open")), true, "the sheet stayed open");
     },
   },
@@ -153,7 +153,7 @@ module.exports = [
       const { page } = ctx;
       const backend = await ready(page);
       const b = await ctx.newPhone();
-      await ready(b, { backend, me: "Ajen" });
+      await ready(b, { backend, me: "Aron" });
 
       await openYou(page);
       assert.equal(await text(page, "#setPic > span"), "Your pictureShows in your seal, on every phone");
@@ -161,11 +161,11 @@ module.exports = [
       assert.equal(await visible(page, "#setPicSeal"), false);
       assert.equal(await visible(page, "#setPicDel"), false);
       assert.equal(await page.getAttribute("#setPicFile", "accept"), "image/*");
-      assert.equal((await sealOf(page, '#setWho [data-me="Mo"] .seal')).text, "MO");
+      assert.equal((await sealOf(page, '#setWho [data-me="Mika"] .seal')).text, "MI");
 
       await choose(page, await makePng(page));
-      await until(() => /^data:image\/jpeg;base64,/.test(photoOf(backend, "Mo")), "the picture reaches the trip sheet");
-      const stored = photoOf(backend, "Mo");
+      await until(() => /^data:image\/jpeg;base64,/.test(photoOf(backend, "Mika")), "the picture reaches the trip sheet");
+      const stored = photoOf(backend, "Mika");
       assert.ok(stored.length <= 12000, "at most 12,000 characters: " + stored.length);
       const mine = await waitSeal(page, "#setPicSeal", (s) => s.pic && s.size, "You's row shows the picture");
       assert.deepEqual(mine.size, [128, 128], "shrunk to 128 x 128");
@@ -174,9 +174,9 @@ module.exports = [
       await expectText(page, "#setPicPick", "Change");
       assert.equal(await text(page, "#setPicDel"), "Remove");
       assert.equal(await visible(page, "#setPicDel"), true);
-      // Which one are you: Mo chosen (in colour), and the others keep their initials.
-      assert.ok(isColour(await waitSeal(page, '#setWho [data-me="Mo"] .seal', (s) => s.pic, "the who seal")));
-      assert.equal((await sealOf(page, '#setWho [data-me="Ajen"] .seal')).text, "AJ");
+      // Which one are you: Mika chosen (in colour), and the others keep their initials.
+      assert.ok(isColour(await waitSeal(page, '#setWho [data-me="Mika"] .seal', (s) => s.pic, "the who seal")));
+      assert.equal((await sealOf(page, '#setWho [data-me="Aron"] .seal')).text, "AR");
       // The centre square was kept: its left half blue, its right half orange.
       const halves = await page.evaluate(() => {
         const img = document.querySelector("#setPicSeal img");
@@ -196,11 +196,11 @@ module.exports = [
       await checkLine(page);
 
       // The other phone, after its next refresh.
-      assert.equal((await sealOf(b, '#rc .rc-row[data-id="seedexp001"] .mini')).text, "MO", "not before it refreshes");
+      assert.equal((await sealOf(b, '#rc .rc-row[data-id="seedexp001"] .mini')).text, "MI", "not before it refreshes");
       await openYou(b);
       await b.click("#setFreshRow");
-      await waitSeal(b, '#setWho [data-me="Mo"] .seal', (s) => s.pic && !s.on, "Ajen's phone shows Mo's picture, off (Ajen is chosen)");
-      assert.equal(await text(b, "#setPicPick"), "Add", "Ajen's own row: no picture of his");
+      await waitSeal(b, '#setWho [data-me="Mika"] .seal', (s) => s.pic && !s.on, "Aron's phone shows Mika's picture, off (Aron is chosen)");
+      assert.equal(await text(b, "#setPicPick"), "Add", "Aron's own row: no picture of his");
       await b.click("#youDone");
       await waitClosed(b, "you");
       await waitSeal(b, '#rc .rc-row[data-id="seedexp001"] .mini', (s) => s.pic, "and on the receipt");
@@ -208,39 +208,39 @@ module.exports = [
       // Removed: initials come back everywhere.
       await openYou(page);
       await page.click("#setPicDel");
-      await until(() => photoOf(backend, "Mo") === "", "the picture is taken away");
-      await waitSeal(page, '#setWho [data-me="Mo"] .seal', (s) => !s.pic && s.text === "MO", "initials back in You");
+      await until(() => photoOf(backend, "Mika") === "", "the picture is taken away");
+      await waitSeal(page, '#setWho [data-me="Mika"] .seal', (s) => !s.pic && s.text === "MI", "initials back in You");
       await expectText(page, "#setPicPick", "Add");
       assert.equal(await visible(page, "#setPicSeal"), false);
       assert.equal(await visible(page, "#setPicDel"), false);
-      assert.equal((await sealOf(page, '#rc .rc-row[data-id="seedexp001"] .mini')).text, "MO");
+      assert.equal((await sealOf(page, '#rc .rc-row[data-id="seedexp001"] .mini')).text, "MI");
 
       // History: two sentences, Undo on the newest, and the picture is back.
       await page.click("#setHist");
       await until(() => page.evaluate(() => document.querySelectorAll("#tape .tp-row").length >= 2), "the tape loads");
       const rows = await page.$$eval("#tape .tp-row", (els) => els.map((r) => [r.querySelector(".tp-s").textContent, !!r.querySelector(".tp-undo")]));
-      assert.deepEqual(rows.slice(0, 2), [["Mo removed the picture", true], ["Mo set a picture", false]]);
+      assert.deepEqual(rows.slice(0, 2), [["Mika removed the picture", true], ["Mika set a picture", false]]);
       await page.locator("#tape .tp-row .tp-undo").first().click();
-      await until(() => photoOf(backend, "Mo") === stored, "undo puts the picture back");
+      await until(() => photoOf(backend, "Mika") === stored, "undo puts the picture back");
       await waitSeal(page, '#rc .rc-row[data-id="seedexp001"] .mini', (s) => s.pic, "the receipt shows it again");
 
-      // Ajen's History has no Undo on Mo's picture.
+      // Aron's History has no Undo on Mika's picture.
       await b.click("#histBtn");
-      await until(() => b.evaluate(() => document.querySelectorAll("#tape .tp-row").length >= 3), "Ajen's tape loads");
+      await until(() => b.evaluate(() => document.querySelectorAll("#tape .tp-row").length >= 3), "Aron's tape loads");
       const theirs = await b.$$eval("#tape .tp-row", (els) => els.map((r) => [r.querySelector(".tp-s").textContent, !!r.querySelector(".tp-undo")]));
-      assert.deepEqual(theirs.slice(0, 3), [["Mo undid: removed the picture", false], ["Mo removed the picture", false], ["Mo set a picture", false]]);
+      assert.deepEqual(theirs.slice(0, 3), [["Mika undid: removed the picture", false], ["Mika removed the picture", false], ["Mika set a picture", false]]);
     },
   },
   {
     name: "who are you: a picture replaces the initials on first open, in colour",
     async run({ page }) {
-      const backend = await open(page, { seed: { ...SEED, people: { Ajen: { photo: require("../fixtures/picture.json").jpeg } } }, me: null, nowMs: NOON12 });
-      await until(() => visible(page, '.who-pick [data-me="Ajen"] .seal'), "the picker shows");
-      const sel = '.who-pick [data-me="Ajen"] .seal';
-      const s = await waitSeal(page, sel, (x) => x.pic, "Ajen's seal shows the picture");
+      const backend = await open(page, { seed: { ...SEED, people: { Aron: { photo: require("../fixtures/picture.json").jpeg } } }, me: null, nowMs: NOON12 });
+      await until(() => visible(page, '.who-pick [data-me="Aron"] .seal'), "the picker shows");
+      const sel = '.who-pick [data-me="Aron"] .seal';
+      const s = await waitSeal(page, sel, (x) => x.pic, "Aron's seal shows the picture");
       assert.equal(s.filter, "none");
       assert.equal(s.ring, SHU);
-      assert.equal((await sealOf(page, '.who-pick [data-me="Mo"] .seal')).text, "MO");
+      assert.equal((await sealOf(page, '.who-pick [data-me="Mika"] .seal')).text, "MI");
       assert.equal(backend.requests.filter((r) => r.action === "setPerson").length, 0);
     },
   },
@@ -254,7 +254,7 @@ module.exports = [
       await choose(page, { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not really a png") });
       await until(() => page.evaluate(() => !document.getElementById("setPicPick").disabled), "the row is free again");
       assert.equal(setPersonRequests(backend), 0);
-      assert.equal(photoOf(backend, "Mo"), "");
+      assert.equal(photoOf(backend, "Mika"), "");
       assert.equal(await text(page, "#setPicPick"), "Add");
     },
   },
@@ -271,7 +271,7 @@ module.exports = [
       });
       assert.ok(box.top >= 0 && box.bottom <= box.h && box.left >= 0 && box.right <= box.w, "the row is on screen: " + JSON.stringify(box));
       await choose(page, await makePng(page));
-      await until(() => /^data:image\/jpeg/.test(photoOf(backend, "Mo")), "saved");
+      await until(() => /^data:image\/jpeg/.test(photoOf(backend, "Mika")), "saved");
       await waitSeal(page, "#setPicSeal", (s) => s.pic, "the row shows it");
       const pick = await page.evaluate(() => {
         const a = document.getElementById("setPicPick").getBoundingClientRect();

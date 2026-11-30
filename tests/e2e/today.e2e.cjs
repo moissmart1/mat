@@ -209,9 +209,9 @@ module.exports = [
     // closes (the browser itself pulls a page back up that got shorter).
     viewport: { width: 390, height: 600 },
     async run({ page }) {
-      const backend = await ready(page, { nowMs: jp("2026-12-12T13:59:00") });
+      const backend = await ready(page, { nowMs: jp("2037-12-12T13:59:00") });
       await until(async () => (await has(page, row(SKY), "is-next")) && (await has(page, row(SKY), "is-open")), "Sky is next and open");
-      await settled(page, "2026-12-12");
+      await settled(page, "2037-12-12");
       // Scrolled down a little, as someone reading the ticket would be.
       await page.evaluate(() => { document.getElementById("vDays").scrollTop = 120; });
       const mark = () => page.evaluate((ids) => ids.forEach((id) => { document.querySelector('.r[data-id="' + id + '"]').__kept = 1; }), [MEIJI, LUNCH, SKY, GLOVES]);
@@ -243,23 +243,23 @@ module.exports = [
   {
     name: "a stop opened by hand stays open when a late stop stops being next (R38, R32)",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: jp("2026-12-12T14:01:00") });
+      const backend = await ready(page, { nowMs: jp("2037-12-12T14:01:00") });
       await until(async () => (await text(page, row(SKY) + " .r-lv")) === "Now.", "Sky says Now.");
-      await settled(page, "2026-12-12");
+      await settled(page, "2037-12-12");
       await tap(page, MEIJI);
       await until(async () => JSON.stringify(await openRows(page)) === JSON.stringify([MEIJI]), "only Meiji Shrine is open");
-      await settled(page, "2026-12-12");
+      await settled(page, "2037-12-12");
       await advance(page, backend, 29 * 60000); // 14:30
       await until(() => has(page, row(DINNER), "is-next"), "Dinner is next");
       assert.deepEqual(await openRows(page), [MEIJI], "Meiji Shrine stays open");
-      assert.equal(await inView(page), "2026-12-12");
+      assert.equal(await inView(page), "2037-12-12");
     },
   },
   {
     name: "a late stop on a phone in Toronto (R38)",
     timezoneId: "America/Toronto",
     async run({ page }) {
-      await ready(page, { nowMs: jp("2026-12-12T14:20:00") });
+      await ready(page, { nowMs: jp("2037-12-12T14:20:00") });
       assert.notEqual(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), "Asia/Tokyo");
       await until(() => has(page, row(SKY), "is-next"), "Sky is next");
       assert.equal(await text(page, row(SKY) + " .r-lv"), "Now.");
@@ -277,9 +277,9 @@ module.exports = [
       await until(() => has(page, row(DINNER), "is-next"), "Dinner is next");
       assert.deepEqual(await openRows(page), [], "Dinner does not open itself");
       await page.click("#pager .sq:nth-child(4)");
-      await until(async () => (await inView(page)) === "2026-12-13", "Dec 13 is in view");
+      await until(async () => (await inView(page)) === "2037-12-13", "Dec 13 is in view");
       await page.click("#pager .sq:nth-child(3)");
-      await until(async () => (await inView(page)) === "2026-12-12", "Dec 12 is back");
+      await until(async () => (await inView(page)) === "2037-12-12", "Dec 12 is back");
       await until(async () => JSON.stringify(await openRows(page)) === JSON.stringify([DINNER]), "Dinner opens itself again");
     },
   },
@@ -291,10 +291,10 @@ module.exports = [
       await until(() => has(page, row(MEIJI), "is-open"), "Meiji Shrine opens");
       await page.focus(row(MEIJI) + ' [role="button"]');
       await advance(page, backend, 20000);
-      const env = await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "addStop", args: { stop: { id: "ajenstop0001", date: "2026-12-12", time: "16:00", title: "Tower Records" } } });
+      const env = await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "addStop", args: { stop: { id: "aronstop0001", date: "2037-12-12", time: "16:00", title: "Tower Records" } } });
       assert.equal(env.ok, true, JSON.stringify(env));
       await advance(page, backend, 20000);
-      await until(() => page.evaluate(() => !!document.querySelector('.r[data-id="ajenstop0001"]')), "Ajen’s stop is on the ticket");
+      await until(() => page.evaluate(() => !!document.querySelector('.r[data-id="aronstop0001"]')), "Aron’s stop is on the ticket");
       assert.deepEqual(await openRows(page), [MEIJI]);
       await expectText(page, "#dayCount", /^Day 3 of 11/);
       assert.equal(await page.evaluate(() => !!document.activeElement.closest('.r[data-id="planstop1201"]')), true, "focus stays on Meiji Shrine");
@@ -304,14 +304,14 @@ module.exports = [
     name: "yesterday is used",
     async run({ page }) {
       await ready(page);
-      const d11 = tk("2026-12-11");
+      const d11 = tk("2037-12-11");
       assert.equal(await count(page, d11 + " .insp"), 1);
       assert.equal(await count(page, d11 + " .punch"), 1);
       const rows = await page.evaluate((sel) => [...document.querySelectorAll(sel + " .r[data-id]")].map((r) => r.classList.contains("is-done")), d11);
       assert.ok(rows.length > 0 && rows.every(Boolean), JSON.stringify(rows));
       const { jpyOf } = await import(pathToFileURL(path.join(__dirname, "..", "..", "js", "money.js")).href);
       const { yen } = await import(pathToFileURL(path.join(__dirname, "..", "..", "js", "format.js")).href);
-      const total = SEED.expenses.filter((e) => e.day === "2026-12-11" && !e.deleted).reduce((a, e) => a + jpyOf(e), 0);
+      const total = SEED.expenses.filter((e) => e.day === "2037-12-11" && !e.deleted).reduce((a, e) => a + jpyOf(e), 0);
       assert.ok(total > 0);
       await expectText(page, d11 + " .fare", yen(total));
       await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
@@ -325,17 +325,17 @@ module.exports = [
     name: "the gate stamp is kept across redraws",
     async run({ page }) {
       const backend = await ready(page);
-      await page.evaluate(() => { document.querySelector('#rail .pg[data-date="2026-12-11"] .insp').__kept = 1; });
+      await page.evaluate(() => { document.querySelector('#rail .pg[data-date="2037-12-11"] .insp').__kept = 1; });
       await advance(page, backend, 61000);
       await until(async () => (await text(page, row(SKY) + " .r-s")).includes("in 9 min."), "the minute ticks");
-      assert.equal(await page.evaluate(() => document.querySelector('#rail .pg[data-date="2026-12-11"] .insp').__kept), 1);
+      assert.equal(await page.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-11"] .insp').__kept), 1);
     },
   },
   {
     name: "tomorrow is untouched",
     async run({ page }) {
       await ready(page);
-      const d13 = tk("2026-12-13");
+      const d13 = tk("2037-12-13");
       assert.equal(await count(page, d13 + " .insp"), 0);
       assert.equal(await count(page, d13 + " .is-done"), 0);
       assert.equal((await text(page, d13)).includes("こんど"), false);
@@ -347,7 +347,7 @@ module.exports = [
       const backend = await ready(page);
       const other = await newPhone();
       await ready(other, { backend });
-      const insp = (p) => p.evaluate(() => document.querySelector('#rail .pg[data-date="2026-12-11"] .insp').outerHTML);
+      const insp = (p) => p.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-11"] .insp').outerHTML);
       const a = await insp(page);
       assert.ok(a.includes("渋谷") && a.includes("12.11") && a.includes("MAT"), a.slice(0, 200));
       assert.equal(await insp(other), a);
@@ -366,12 +366,12 @@ module.exports = [
   {
     name: "midnight",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: jp("2026-12-12T23:40:00") });
+      const backend = await ready(page, { nowMs: jp("2037-12-12T23:40:00") });
       assert.equal(await has(page, row(DINNER), "is-done"), true);
       await expectText(page, "#dayCount", /^Day 3 of 11/);
-      assert.equal(await count(page, tk("2026-12-12") + " .insp"), 0);
+      assert.equal(await count(page, tk("2037-12-12") + " .insp"), 0);
       await advance(page, backend, 50 * 60000);
-      await until(async () => (await count(page, tk("2026-12-12") + " .insp")) === 1, "Dec 12 is used without a reload");
+      await until(async () => (await count(page, tk("2037-12-12") + " .insp")) === 1, "Dec 12 is used without a reload");
       await expectText(page, "#dayCount", /^Day 3 of 11 ?used$/);
       assert.equal(await page.evaluate(() => document.querySelector("#pager .sq:nth-child(3)").classList.contains("is-done")), true, "the third square is filled");
       await page.reload();
@@ -382,27 +382,27 @@ module.exports = [
   {
     name: "before the trip",
     async run({ page, newPhone }) {
-      await ready(page, { nowMs: jp("2026-11-15T12:00:00") });
+      await ready(page, { nowMs: jp("2037-11-15T12:00:00") });
       await expectText(page, "#dayCount", /^Day 1 of 11 ?in 25 days$/);
-      const d10 = await text(page, tk("2026-12-10") + " .tk-date");
+      const d10 = await text(page, tk("2037-12-10") + " .tk-date");
       assert.ok(d10.includes("あと25日") && d10.includes("Valid in 25 days"), d10);
       assert.equal(d10.includes("当日限り有効"), false, d10);
       assert.equal(await count(page, "#rail .insp"), 0);
       assert.equal(await count(page, "#rail .is-done"), 0);
       assert.equal((await text(page, "#rail")).includes("こんど"), false);
-      assert.ok((await text(page, tk("2026-12-11") + " .tk-date")).includes("当日限り有効"), "later days keep their line");
+      assert.ok((await text(page, tk("2037-12-11") + " .tk-date")).includes("当日限り有効"), "later days keep their line");
 
       const eve = await newPhone();
-      await ready(eve, { nowMs: jp("2026-12-09T12:00:00") });
+      await ready(eve, { nowMs: jp("2037-12-09T12:00:00") });
       await expectText(eve, "#dayCount", /^Day 1 of 11 ?tomorrow$/);
-      const d10eve = await text(eve, tk("2026-12-10") + " .tk-date");
+      const d10eve = await text(eve, tk("2037-12-10") + " .tk-date");
       assert.ok(d10eve.includes("あと1日"), d10eve);
     },
   },
   {
     name: "after the trip",
     async run({ page }) {
-      await ready(page, { nowMs: jp("2026-12-25T12:00:00") });
+      await ready(page, { nowMs: jp("2037-12-25T12:00:00") });
       await expectText(page, "#dayCount", /^Day 11 of 11/);
       assert.equal(await count(page, "#rail .tk .insp"), 11);
     },
@@ -414,7 +414,7 @@ module.exports = [
       const stop = backend.fake.tables.Stops[2];
       assert.equal(stop.id, MEIJI);
       Object.assign(stop, { link: "javascript:alert(1)", photo: "javascript:alert(2)", time: "25:00" });
-      Object.assign(backend.fake.tables.Days.find((d) => d.date === "2026-12-12"), { line_colour: "green" });
+      Object.assign(backend.fake.tables.Days.find((d) => d.date === "2037-12-12"), { line_colour: "green" });
       await ready(page, { backend });
       await page.reload();
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw again");
@@ -425,12 +425,12 @@ module.exports = [
         .map((n) => n.getAttribute("href") || n.getAttribute("src") || "")
         .filter((v) => /^\s*javascript:/i.test(v)));
       assert.deepEqual(bad, []);
-      const titles = await page.evaluate((sel) => [...document.querySelectorAll(sel + " .r[data-id] .r-n")].map((n) => n.lastChild.textContent), tk("2026-12-12"));
+      const titles = await page.evaluate((sel) => [...document.querySelectorAll(sel + " .r[data-id] .r-n")].map((n) => n.lastChild.textContent), tk("2037-12-12"));
       assert.deepEqual(titles, ["Lunch in Harajuku", "Shibuya Sky", "Dinner", "Meiji Shrine", "Buy gloves"]);
       const band = await page.evaluate((sel) => {
         const css = (el, p) => getComputedStyle(el).getPropertyValue(p).trim();
         return { line: css(document.querySelector(sel + " .tk"), "--line"), keyHi: css(document.documentElement, "--key-hi") };
-      }, tk("2026-12-12"));
+      }, tk("2037-12-12"));
       assert.equal(band.line, band.keyHi, "a neutral band");
     },
   },
@@ -462,7 +462,7 @@ module.exports = [
   {
     name: "the clock rests while Money is showing",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: jp("2026-12-12T13:20:50") });
+      const backend = await ready(page, { nowMs: jp("2037-12-12T13:20:50") });
       await until(async () => (await text(page, row(SKY) + " .r-s")).includes("in 10 min."), "Sky reads 10 min");
       await page.click('[data-tab="money"]');
       await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active")), "Money shows");
@@ -523,38 +523,38 @@ module.exports = [
   {
     name: "back after a night away, on today's ticket",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: jp("2026-12-12T23:40:00") });
+      const backend = await ready(page, { nowMs: jp("2037-12-12T23:40:00") });
       await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
       await setHidden(page, true);
       await advance(page, backend, 50 * 60000);
       await setHidden(page, false);
       await expectText(page, "#dayCount", /^Day 4 of 11 ?today$/);
-      await until(async () => (await inView(page)) === "2026-12-13", "Dec 13 is in view");
+      await until(async () => (await inView(page)) === "2037-12-13", "Dec 13 is in view");
     },
   },
   {
     name: "back on Days after a night on Money, on today's ticket",
     async run({ page }) {
-      const backend = await ready(page, { nowMs: jp("2026-12-12T23:40:00") });
+      const backend = await ready(page, { nowMs: jp("2037-12-12T23:40:00") });
       await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
       await page.click('[data-tab="money"]');
       await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active")), "Money shows");
       await advance(page, backend, 50 * 60000);
       await page.click('[data-tab="days"]');
       await expectText(page, "#dayCount", /^Day 4 of 11 ?today$/);
-      await until(async () => (await inView(page)) === "2026-12-13", "Dec 13 is in view");
+      await until(async () => (await inView(page)) === "2037-12-13", "Dec 13 is in view");
     },
   },
   {
     name: "opened on Money, Days first tapped the next day, on today's ticket",
     async run({ page }) {
-      const backend = await open(page, { seed: WITH_PLAN, tab: "money", nowMs: jp("2026-12-12T23:40:00") });
+      const backend = await open(page, { seed: WITH_PLAN, tab: "money", nowMs: jp("2037-12-12T23:40:00") });
       await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active")), "Money shows");
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
       await advance(page, backend, 50 * 60000);
       await page.click('[data-tab="days"]');
       await expectText(page, "#dayCount", /^Day 4 of 11 ?today$/);
-      await until(async () => (await inView(page)) === "2026-12-13", "Dec 13 is in view");
+      await until(async () => (await inView(page)) === "2037-12-13", "Dec 13 is in view");
     },
   },
   {
@@ -562,13 +562,13 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await page.click("#pager .sq:nth-child(6)");
-      await until(async () => (await inView(page)) === "2026-12-15", "Dec 15 is in view");
+      await until(async () => (await inView(page)) === "2037-12-15", "Dec 15 is in view");
       await setHidden(page, true);
       await advance(page, backend, 60 * 60000);
       await setHidden(page, false);
       await advance(page, backend, 1000);
       await expectText(page, "#dayCount", /^Day 6 of 11/);
-      assert.equal(await inView(page), "2026-12-15");
+      assert.equal(await inView(page), "2037-12-15");
     },
   },
 ];

@@ -1,4 +1,4 @@
-// Whose turn (mock-up 3A, reworded by Mo): one quiet line in the register
+// Whose turn (mock-up 3A, reworded by the owner): one quiet line in the register
 // under the quick chips, "Paid the most so far: <name>", and on a tap each
 // person's figures against their share. No ring on a seal, nothing that makes
 // anyone the payer. Hidden with no lines, and while everyone is within $40.00
@@ -54,7 +54,7 @@ async function ringOpen(page) {
 
 const heads = (page) => page.$$eval("#xWhy .ws-r", (rows) => rows.map((r) => r.querySelector(".ws-n").textContent));
 const subs = (page) => page.$$eval("#xWhy .ws-r", (rows) => rows.map((r) => (r.querySelector(".ws-s") || { textContent: "" }).textContent));
-const line = (o) => ({ day: "2026-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, split: ["Mo", "Ajen", "Trenton"], ...o });
+const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, split: ["Mika", "Aron", "Tess"], ...o });
 const pay = (n, from, to, cad) => ({ id: "turnpay" + n + "aaaa", from, to, cad, seed: 100 + n, rot: 2, removed: false });
 
 function sizeCase(size, mobile, tag) {
@@ -112,17 +112,17 @@ module.exports = [
       await until(() => visible(page, "#xWhy"), "the reasoning opens");
       assert.equal(await page.getAttribute("#xTurn", "aria-expanded"), "true");
       await expectText(page, "#xWhy .ws-t span", "Paid so far, against each share");
-      assert.deepEqual(await heads(page), ["You have paid $2,648.65 of a $1,305.57 share", "Ajen: $1,100.00 of $1,321.73", "Trenton: $200.36 of $1,321.71"]);
+      assert.deepEqual(await heads(page), ["You have paid $2,648.65 of a $1,305.57 share", "Aron: $1,100.00 of $1,321.73", "Tess: $200.36 of $1,321.71"]);
       assert.deepEqual(await subs(page), ["", "", ""], "nothing was sent or received yet");
-      assert.deepEqual(await page.$$eval("#xWhy .ws-r .mini", (els) => els.map((e) => e.textContent)), ["MO", "AJ", "TR"]);
-      // Ten boxes each; Mo is past his share (+10), Trenton has a box and a half.
+      assert.deepEqual(await page.$$eval("#xWhy .ws-r .mini", (els) => els.map((e) => e.textContent)), ["MI", "AR", "TE"]);
+      // Ten boxes each; Mika is past his share (+10), Tess has a box and a half.
       assert.deepEqual(await page.$$eval("#xWhy .ws-card", (cards) => cards.map((c) => [c.querySelectorAll("i.f").length, c.querySelectorAll("i.h").length, (c.querySelector("em") || { textContent: "" }).textContent])), [[10, 0, "+10"], [8, 1, ""], [1, 1, ""]]);
       assert.match(await text(page, "#xWhy .ws-x"), /^Each box is a tenth of a share\. .* A hint, not a rule: whoever pays, the slip sorts it out\.$/);
       // No ring on anyone's seal, and nothing that makes anyone the payer.
       assert.equal(await page.locator("#reg .seal.hint").count(), 0);
       assert.equal(await page.locator("#xWhy .ws-go, #xWhy [data-payer]").count(), 0);
       assert.deepEqual(await page.$$eval("#xWhy button", (els) => els.map((e) => e.textContent)), ["Close"]);
-      assert.equal(await page.evaluate(() => document.querySelector('#xPayer .seal[data-p="Mo"]').classList.contains("is-on")), true, "the payer is still you");
+      assert.equal(await page.evaluate(() => document.querySelector('#xPayer .seal[data-p="Mika"]').classList.contains("is-on")), true, "the payer is still you");
 
       await page.click("#xWhyX");
       await until(async () => !(await visible(page, "#xWhy")), "Close folds it");
@@ -138,25 +138,25 @@ module.exports = [
   {
     name: "another viewer sees the name, and the payer stays the viewer",
     async run({ page }) {
-      await ready(page, { me: "Ajen" });
+      await ready(page, { me: "Aron" });
       await ringOpen(page);
-      await expectText(page, "#xTurn", "Paid the most so far: Mo");
-      assert.equal(await page.evaluate(() => document.querySelector('#xPayer .seal[data-p="Ajen"]').classList.contains("is-on")), true);
+      await expectText(page, "#xTurn", "Paid the most so far: Mika");
+      assert.equal(await page.evaluate(() => document.querySelector('#xPayer .seal[data-p="Aron"]').classList.contains("is-on")), true);
       await page.click("#xTurn");
       await until(() => visible(page, "#xWhy"), "the reasoning opens");
-      assert.deepEqual(await heads(page), ["Mo has paid $2,648.65 of a $1,305.57 share", "You: $1,100.00 of $1,321.73", "Trenton: $200.36 of $1,321.71"]);
+      assert.deepEqual(await heads(page), ["Mika has paid $2,648.65 of a $1,305.57 share", "You: $1,100.00 of $1,321.73", "Tess: $200.36 of $1,321.71"]);
     },
   },
   {
     name: "payments on the slip count: sent adds, received takes away",
     async run({ page }) {
-      await ready(page, { seed: { ...SEED, payments: [pay(1, "Ajen", "Mo", 221.73)] } });
+      await ready(page, { seed: { ...SEED, payments: [pay(1, "Aron", "Mika", 221.73)] } });
       await ringOpen(page);
       await expectText(page, "#xTurn", "Paid the most so far: you");
       await page.click("#xTurn");
       await until(() => visible(page, "#xWhy"), "the reasoning opens");
-      assert.deepEqual(await heads(page), ["You have paid $2,426.92 of a $1,305.57 share", "Ajen: $1,321.73 of $1,321.73", "Trenton: $200.36 of $1,321.71"]);
-      assert.deepEqual(await subs(page), ["$2,648.65 for the group, $221.73 back from Ajen", "$1,100.00 for the group, $221.73 sent to you", ""]);
+      assert.deepEqual(await heads(page), ["You have paid $2,426.92 of a $1,305.57 share", "Aron: $1,321.73 of $1,321.73", "Tess: $200.36 of $1,321.71"]);
+      assert.deepEqual(await subs(page), ["$2,648.65 for the group, $221.73 back from Aron", "$1,100.00 for the group, $221.73 sent to you", ""]);
     },
   },
   {
@@ -171,12 +171,12 @@ module.exports = [
   {
     name: "hidden while everyone is within $40.00 of even, shown one cent past it",
     async run({ page }) {
-      // Mo +$40.00, Ajen -$40.00, Trenton even.
-      const backend = await ready(page, { seed: { expenses: [line({ id: "turnexp0001", title: "Bento", amount: 80, paidBy: "Mo", split: ["Mo", "Ajen"] })], payments: [] } });
+      // Mika +$40.00, Aron -$40.00, Tess even.
+      const backend = await ready(page, { seed: { expenses: [line({ id: "turnexp0001", title: "Bento", amount: 80, paidBy: "Mika", split: ["Mika", "Aron"] })], payments: [] } });
       await ringOpen(page);
       assert.equal(await visible(page, "#xTurn"), false);
       // Another phone rings up a cent more: the line comes up while the register is open.
-      await backend.handle({ key: "test-key", actor: "Trenton", via: "app", action: "addExpense", args: { expense: { id: "turnexp0002", title: "Gum", amount: 0.02, currency: "CAD", rate: 111, paidBy: "Mo", split: ["Ajen"], splitMode: "equal", splitVals: [], day: "2026-12-12", note: "", kind: "" } } });
+      await backend.handle({ key: "test-key", actor: "Tess", via: "app", action: "addExpense", args: { expense: { id: "turnexp0002", title: "Gum", amount: 0.02, currency: "CAD", rate: 111, paidBy: "Mika", split: ["Aron"], splitMode: "equal", splitVals: [], day: "2037-12-12", note: "", kind: "" } } });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
       await until(() => visible(page, "#xTurn"), "the line shows once someone is past $40.00");
       await expectText(page, "#xTurn", "Paid the most so far: you");

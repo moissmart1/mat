@@ -66,13 +66,13 @@ test("the line under the distance", () => {
 });
 
 test("tonight's hotel follows the app's night rule: last night's stay until 04:00", () => {
-  const a = { id: "a", firstNight: "2026-12-10", lastNight: "2026-12-11" };
-  const b = { id: "b", firstNight: "2026-12-12", lastNight: "2026-12-19" };
+  const a = { id: "a", firstNight: "2037-12-10", lastNight: "2037-12-11" };
+  const b = { id: "b", firstNight: "2037-12-12", lastNight: "2037-12-19" };
   const stays = [a, b];
-  assert.equal(tonightStay(stays, { date: "2026-12-12", minutes: 60 }).id, "a", "01:00 on the change night: still A");
-  assert.equal(tonightStay(stays, { date: "2026-12-12", minutes: 240 }).id, "b", "04:00: B");
-  assert.equal(tonightStay(stays, { date: "2026-12-12", minutes: 23 * 60 }).id, "b");
-  assert.equal(tonightStay(stays, { date: "2026-12-20", minutes: 90 }).id, "b", "01:30 after the last night: still B");
-  assert.equal(tonightStay(stays, { date: "2026-12-20", minutes: 300 }), null, "after 04:00 there is no hotel tonight");
-  assert.equal(tonightStay([], { date: "2026-12-12", minutes: 60 }), null);
+  assert.equal(tonightStay(stays, { date: "2037-12-12", minutes: 60 }).id, "a", "01:00 on the change night: still A");
+  assert.equal(tonightStay(stays, { date: "2037-12-12", minutes: 240 }).id, "b", "04:00: B");
+  assert.equal(tonightStay(stays, { date: "2037-12-12", minutes: 23 * 60 }).id, "b");
+  assert.equal(tonightStay(stays, { date: "2037-12-20", minutes: 90 }).id, "b", "01:30 after the last night: still B");
+  assert.equal(tonightStay(stays, { date: "2037-12-20", minutes: 300 }), null, "after 04:00 there is no hotel tonight");
+  assert.equal(tonightStay([], { date: "2037-12-12", minutes: 60 }), null);
 });

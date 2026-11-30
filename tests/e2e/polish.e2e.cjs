@@ -12,7 +12,7 @@ const { SEED, WITH_PLAN, NOON12, open, advance, until, atRest, visible } = requi
 const PORTRAIT = { width: 390, height: 844 };
 const SIDEWAYS = { width: 844, height: 390 };
 const WIDE = { width: 1100, height: 700 };
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const DINNER = "planstop1204";
 // The longest notice the store says: two lines on a phone.
 const LONG_NOTICE = "That was changed again since. Undo the newer change first.";
@@ -217,9 +217,9 @@ function held(backend, fail) {
   return log;
 }
 async function armAndStamp(page) {
-  await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+  await page.click('#slip button.spot[data-key="Aron>Mika"]');
   await until(() => page.evaluate(() => !!document.querySelector("#slip .spot.is-armed")), "armed");
-  await page.click('#slip button.spot[data-key="Ajen>Mo"]');
+  await page.click('#slip button.spot[data-key="Aron>Mika"]');
 }
 cases.push({
   name: "a money stamp on a slow network lands and thuds on the tap, not when the backend answers",
@@ -353,7 +353,7 @@ cases.push({
     await until(() => page.evaluate(() => document.getElementById("setFresh").textContent === "Up to date 13:21"), "the time moved on");
     assert.equal((await say()).text, "", "nothing said for the tick");
     // New lines from another phone: said.
-    await backend.handle({ key: "test-key", actor: "Ajen", via: "app", action: "addExpense", args: { expense: { id: "polishexp001", title: "Tea", amount: 500, currency: "JPY", rate: 111, paidBy: "Ajen", split: ["Mo", "Ajen"], splitMode: "equal", splitVals: [], day: "2026-12-12", note: "", kind: "" } } });
+    await backend.handle({ key: "test-key", actor: "Aron", via: "app", action: "addExpense", args: { expense: { id: "polishexp001", title: "Tea", amount: 500, currency: "JPY", rate: 111, paidBy: "Aron", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], day: "2037-12-12", note: "", kind: "" } } });
     await page.evaluate(() => globalThis.__matTest.store.refresh());
     await until(async () => (await say()).text === "New lines came in.", "new lines are said");
     // No signal after a tap: said.
@@ -614,7 +614,7 @@ cases.push({
     await waitOpen(page, "you");
     await until(async () => (await rect(page, "#you")).bottom < 701, "the sheet has risen");
     await page.click("#setReport");
-    await until(() => page.evaluate(() => document.getElementById("ubarT").textContent === "Copied. Paste it to Mo or Claude."), "copied");
+    await until(() => page.evaluate(() => document.getElementById("ubarT").textContent === "Copied. Paste it to Mika or Claude."), "copied");
     const note = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(note, /^Screen: Days and Money$/m);
   },
@@ -707,10 +707,10 @@ const SMALL = { width: 320, height: 568 };
 const PLANNER_ID = "fakePlannerSheet_0123456789abcdefXYZ";
 const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
 const BITEMS = [
-  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2026-11-14", Status: "Not booked", Notes: "Window seats for three, both legs." },
-  { "#": 2, Item: "Tea ceremony class", "Book by": "2026-11-18", Status: "Pending" },
+  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2037-11-14", Status: "Not booked", Notes: "Window seats for three, both legs." },
+  { "#": 2, Item: "Tea ceremony class", "Book by": "2037-11-18", Status: "Pending" },
 ];
-const stampDefs = () => ["s01", "s02", "s03", "s04"].map((id, i) => ({ id, date: "2026-12-1" + i, name_ja: "試" + i, name_en: "Testville " + i, place: "Place " + i, motif: "tower", ink: "ai", shape: "round" }));
+const stampDefs = () => ["s01", "s02", "s03", "s04"].map((id, i) => ({ id, date: "2037-12-1" + i, name_ja: "試" + i, name_en: "Testville " + i, place: "Place " + i, motif: "tower", ink: "ai", shape: "round" }));
 const walk = {
   async days(page) { await days(page); },
   async "days-stop-open"(page) {
@@ -767,10 +767,10 @@ const walk = {
   },
   async before(page) {
     const { makeBackend } = require("./helpers.cjs");
-    const now = Date.parse("2026-11-16T19:00:00Z");
+    const now = Date.parse("2037-11-16T19:00:00Z");
     const backend = makeBackend({ ...SEED, plannerId: PLANNER_ID, plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, ...BITEMS.map((o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h])))], "Change Log": [[]] } }, { now });
     backend.now = now - 5 * 60000;
-    await backend.fake({ key: "test-key", actor: "Mo", action: "syncTodos", args: {} });
+    await backend.fake({ key: "test-key", actor: "Mika", action: "syncTodos", args: {} });
     backend.now = now;
     await open(page, { backend, nowMs: now, tab: "days" });
     await until(() => visible(page, "#beforeBtn"), "the Before tab is in the bar");

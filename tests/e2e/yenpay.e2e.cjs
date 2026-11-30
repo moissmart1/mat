@@ -8,12 +8,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { NOON12, open, until, text, expectText, visible } = require("./helpers.cjs");
 
-// Mo paid $443.46 for Mo and Ajen: Ajen owes Mo $221.73, the only open row.
+// Mika paid $443.46 for Mika and Aron: Aron owes Mika $221.73, the only open row.
 const SEED = {
-  expenses: [{ id: "yenpayexp01", day: "2026-12-11", title: "Lodge deposit", amount: 443.46, currency: "CAD", rate: 111, paidBy: "Mo", split: ["Mo", "Ajen"], splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false }],
+  expenses: [{ id: "yenpayexp01", day: "2037-12-11", title: "Lodge deposit", amount: 443.46, currency: "CAD", rate: 111, paidBy: "Mika", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false }],
   payments: [],
 };
-const ROW = '#slip .s-row[data-key="Ajen>Mo"]';
+const ROW = '#slip .s-row[data-key="Aron>Mika"]';
 const idle = (page) => page.evaluate(() => globalThis.__matTest.store.idle());
 
 // MAT_YENPAY_SHOTS=<dir>: pictures of the slip, to check by eye.
@@ -26,8 +26,8 @@ async function shot(page, name) {
 }
 
 async function ready(page, opts = {}) {
-  const backend = await open(page, { seed: SEED, nowMs: NOON12, me: "Ajen", ...opts });
-  await until(() => page.evaluate((r) => !!document.querySelector(r), ROW), "the slip draws Ajen → Mo");
+  const backend = await open(page, { seed: SEED, nowMs: NOON12, me: "Aron", ...opts });
+  await until(() => page.evaluate((r) => !!document.querySelector(r), ROW), "the slip draws Aron → Mika");
   return backend;
 }
 
@@ -58,7 +58,7 @@ module.exports = [
       await page.click(ROW + " .spot");
       assert.deepEqual(await armed(page), {
         cur: "$", value: "221.73", label: "Amount sent, in dollars", mode: "decimal",
-        key: "$ → ¥", keyLabel: "Enter it in yen", conv: null, sub: "Did Mo get it? Tap again to stamp.",
+        key: "$ → ¥", keyLabel: "Enter it in yen", conv: null, sub: "Did Mika get it? Tap again to stamp.",
       });
       await shot(page, "100-dollars");
 
@@ -68,7 +68,7 @@ module.exports = [
         cur: "¥", value: "24,612", label: "Amount handed over, in yen", mode: "numeric",
         key: "¥ → $", keyLabel: "Enter it in dollars",
         conv: "Stamps $221.73¥24,612 at ¥111.00 to the dollar, today’s rate.",
-        sub: "Did Mo get it? Tap again to stamp.",
+        sub: "Did Mika get it? Tap again to stamp.",
       });
       // Back and forth keeps the figure.
       await page.click(ROW + " .s-curk");
@@ -101,12 +101,12 @@ module.exports = [
       const paid = '#slip .s-row.is-paid[data-pid="' + pays[0].id + '"]';
       await expectText(page, paid + " .s-amt", "$216.22");
       await expectText(page, paid + " .s-yen", "¥24,000 at ¥111.00");
-      await expectText(page, "#say", "You owe Mo $5.51.");
+      await expectText(page, "#say", "You owe Mika $5.51.");
       await shot(page, "100-stamped");
 
       // History says the yen.
       await page.click("#histBtn");
-      await until(async () => /Ajen stamped Ajen → Mo \$216\.22 \(¥24,000 at ¥111\.00\)/.test((await text(page, "#hist")) || ""), "History says the yen");
+      await until(async () => /Aron stamped Aron → Mika \$216\.22 \(¥24,000 at ¥111\.00\)/.test((await text(page, "#hist")) || ""), "History says the yen");
     },
   },
   {

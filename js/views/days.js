@@ -52,7 +52,7 @@
 // jump, if the screen is scrolled down past the end of the new ticket (its top
 // off screen, blank ground under it), it goes back to the top.
 // Moving through the days (a swipe, a square, the arrow keys, a click on a
-// neighbouring ticket) keeps the reader's place instead (Mo, 2026-11-28): a
+// neighbouring ticket) keeps the reader's place instead (the owner, 2026-11-28): a
 // reader at the end of a day lands at the end of the next one, however long;
 // any other place is kept, but no further down than the new day goes, and it
 // comes back when a longer day follows. It never goes to the top, and today's
@@ -593,7 +593,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   // The rail squarely on the day in view: that page's middle at the rail's.
   // The browser's snapping nearly always leaves it so, but on an iPhone a
   // glide stopped part way (a quick swipe catching the last one's glide) can
-  // stay where it stopped, between two days (Mo's recording, 2026-11-28).
+  // stay where it stopped, between two days (the owner's recording, 2026-11-28).
   function offDay() {
     const pg = rail.children[cur];
     if (!pg || !rail.clientWidth || resizing()) return 0;

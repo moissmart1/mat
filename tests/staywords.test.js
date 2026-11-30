@@ -29,13 +29,13 @@ test("nights: no total", () => {
 });
 
 test("stayArrow and stayDots", () => {
-  assert.equal(stayArrow({ firstNight: "2026-12-10", lastNight: "2026-12-12" }), "Dec 10 → Dec 13");
-  assert.equal(stayDots({ firstNight: "2026-12-10", lastNight: "2026-12-12" }), "12.10 → 12.13");
-  assert.equal(stayArrow({ firstNight: "2026-12-09", lastNight: "2026-12-09" }), "Dec 9 → Dec 10");
-  assert.equal(stayDots({ firstNight: "2026-12-09", lastNight: "2026-12-09" }), "12.09 → 12.10");
-  assert.equal(stayArrow({ firstNight: "2026-12-30", lastNight: "2027-01-01" }), "Dec 30 → Jan 2");
-  assert.equal(stayDots({ firstNight: "2026-12-30", lastNight: "2027-01-01" }), "12.30 → 1.02");
-  for (const bad of [{}, null, { firstNight: "soon", lastNight: "2026-12-12" }, { firstNight: "2026-12-12", lastNight: "2026-12-10" }]) {
+  assert.equal(stayArrow({ firstNight: "2037-12-10", lastNight: "2037-12-12" }), "Dec 10 → Dec 13");
+  assert.equal(stayDots({ firstNight: "2037-12-10", lastNight: "2037-12-12" }), "12.10 → 12.13");
+  assert.equal(stayArrow({ firstNight: "2037-12-09", lastNight: "2037-12-09" }), "Dec 9 → Dec 10");
+  assert.equal(stayDots({ firstNight: "2037-12-09", lastNight: "2037-12-09" }), "12.09 → 12.10");
+  assert.equal(stayArrow({ firstNight: "2037-12-30", lastNight: "2038-01-01" }), "Dec 30 → Jan 2");
+  assert.equal(stayDots({ firstNight: "2037-12-30", lastNight: "2038-01-01" }), "12.30 → 1.02");
+  for (const bad of [{}, null, { firstNight: "soon", lastNight: "2037-12-12" }, { firstNight: "2037-12-12", lastNight: "2037-12-10" }]) {
     assert.equal(stayArrow(bad), "");
     assert.equal(stayDots(bad), "");
   }
@@ -43,12 +43,12 @@ test("stayArrow and stayDots", () => {
 
 test("stayDayNums", () => {
   const days = [];
-  for (let d = 10; d <= 20; d++) days.push({ date: "2026-12-" + d });
-  assert.equal(stayDayNums({ firstNight: "2026-12-10", lastNight: "2026-12-12" }, days), "01–03");
-  assert.equal(stayDayNums({ firstNight: "2026-12-10", lastNight: "2026-12-10" }, days), "01");
-  assert.equal(stayDayNums({ firstNight: "2026-12-05", lastNight: "2026-12-12" }, days), "");
-  assert.equal(stayDayNums({ firstNight: "2026-12-19", lastNight: "2026-12-22" }, days), "10");
-  assert.equal(stayDayNums({ firstNight: "2026-12-19", lastNight: "2026-12-20" }, days), "10–11");
+  for (let d = 10; d <= 20; d++) days.push({ date: "2037-12-" + d });
+  assert.equal(stayDayNums({ firstNight: "2037-12-10", lastNight: "2037-12-12" }, days), "01–03");
+  assert.equal(stayDayNums({ firstNight: "2037-12-10", lastNight: "2037-12-10" }, days), "01");
+  assert.equal(stayDayNums({ firstNight: "2037-12-05", lastNight: "2037-12-12" }, days), "");
+  assert.equal(stayDayNums({ firstNight: "2037-12-19", lastNight: "2037-12-22" }, days), "10");
+  assert.equal(stayDayNums({ firstNight: "2037-12-19", lastNight: "2037-12-20" }, days), "10–11");
 });
 
 test("peopleWord", () => {

@@ -9,10 +9,10 @@ const { WITH_PLAN, makeBackend, open, until, atRest, text, expectText } = requir
 const { pngBytes, pdfBytes, SVG } = require("./pictures.cjs");
 
 const SHOTS = require("./shots.cjs")("tickets");
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const SKY = "planstop1203";
 const LUNCH = "planstop1202";
-const NOON12 = Date.parse("2026-12-12T13:20:00+09:00");
+const NOON12 = Date.parse("2037-12-12T13:20:00+09:00");
 
 const SIZES = [
   { tag: "393", viewport: { width: 393, height: 852 } },
@@ -68,7 +68,7 @@ cases.push({
   viewport: SIZES[0].viewport,
   async run({ page }) {
     const backend = makeBackend(WITH_PLAN, { now: NOON12 });
-    backend.fake.primitives.updateWhere_("People", "name", "Mo", { photo: require("../fixtures/picture.json").jpeg });
+    backend.fake.primitives.updateWhere_("People", "name", "Mika", { photo: require("../fixtures/picture.json").jpeg });
     await ready(page, { backend });
     await edit(page, SKY);
     await page.setInputFiles("#stTkFile", [1, 2, 3].map((i) => file("IMG_" + i + ".PNG", "image/png", pngBytes(400, 400, 70 + i))));
@@ -77,9 +77,9 @@ cases.push({
       label: b.getAttribute("aria-label"), pic: b.querySelector(".mini").classList.contains("has-pic"), img: !!b.querySelector(".mini img"), text: b.textContent, on: b.classList.contains("is-on"), pressed: b.getAttribute("aria-pressed"),
     })));
     assert.deepEqual(await seals(), [
-      { label: "For Mo", pic: true, img: true, text: "", on: true, pressed: "true" },
-      { label: "For Ajen", pic: false, img: false, text: "A", on: false, pressed: "false" },
-      { label: "For Trenton", pic: false, img: false, text: "T", on: false, pressed: "false" },
+      { label: "For Mika", pic: true, img: true, text: "", on: true, pressed: "true" },
+      { label: "For Aron", pic: false, img: false, text: "A", on: false, pressed: "false" },
+      { label: "For Tess", pic: false, img: false, text: "T", on: false, pressed: "false" },
     ]);
     await expectText(page, "#stTix .tkp-picked .file:nth-child(1) .file-for button:first-of-type", "All three");
     await scrollTo(page, "#stTix .tkp-picked");
@@ -102,13 +102,13 @@ for (const size of SIZES) {
       await page.setInputFiles("#stTkFile", [1, 2, 3].map((i) => file("IMG_" + i + ".PNG", "image/png", pngBytes(400, 400, 70 + i))));
       await waitPicked(page, 3);
       assert.deepEqual((await picked(page)).map((p) => p.for), ["M", "A", "T"]);
-      // One tap changes it: the third is Ajen's, then Trenton's again.
-      await page.click('#stTix .tkp-picked .file:nth-child(3) [aria-label="For Ajen"]');
+      // One tap changes it: the third is Aron's, then Tess's again.
+      await page.click('#stTix .tkp-picked .file:nth-child(3) [aria-label="For Aron"]');
       assert.deepEqual((await picked(page)).map((p) => p.for), ["M", "A", "A"]);
-      await page.click('#stTix .tkp-picked .file:nth-child(3) [aria-label="For Trenton"]');
+      await page.click('#stTix .tkp-picked .file:nth-child(3) [aria-label="For Tess"]');
       await page.fill('#stTix .tkp-picked .file:nth-child(1) [data-seat]', "Car 7 · 10A");
       await page.fill("#stTkRef", "TEST-4401");
-      await page.fill("#stTkName", "MO");
+      await page.fill("#stTkName", "MIKA");
       await page.fill("#stTkPeople", "3 adults");
       await expectText(page, "#stTix .tkp-h i", "3 pictures");
       await scrollTo(page, "#stTix .tkp-picked");
@@ -116,19 +116,19 @@ for (const size of SIZES) {
       await page.dispatchEvent("#stSave", "click");
       await sheetClosed(page);
       const rows = backend.fake.tables.Tickets;
-      assert.deepEqual(rows.map((r) => [r.who, r.seat, r.stop]), [["Mo", "Car 7 · 10A", SKY], ["Ajen", "", SKY], ["Trenton", "", SKY]]);
+      assert.deepEqual(rows.map((r) => [r.who, r.seat, r.stop]), [["Mika", "Car 7 · 10A", SKY], ["Aron", "", SKY], ["Tess", "", SKY]]);
       const sky = backend.fake.tables.Stops.find((s) => s.id === SKY);
-      assert.deepEqual([sky.tk_ref, sky.tk_name, sky.tk_people], ["TEST-4401", "MO", "3 adults"]);
-      await expectText(page, row(SKY) + " .tk-mark", "券 MOYours · Car 7 · 10A");
+      assert.deepEqual([sky.tk_ref, sky.tk_name, sky.tk_people], ["TEST-4401", "MIKA", "3 adults"]);
+      await expectText(page, row(SKY) + " .tk-mark", "券 MIYours · Car 7 · 10A");
       await shot(page, "attach-3-saved-" + size.tag);
       // History has each picture and the facts.
       const h = (await backend.fake({ key: "test-key", action: "history", args: {} })).data.entries.map((e) => e.who + " " + e.summary);
-      assert.ok(h.includes("Mo added Trenton’s ticket to Shibuya Sky"), h.join("\n"));
-      assert.ok(h.includes("Mo changed Shibuya Sky: ticket"), h.join("\n"));
+      assert.ok(h.includes("Mika added Tess’s ticket to Shibuya Sky"), h.join("\n"));
+      assert.ok(h.includes("Mika changed Shibuya Sky: ticket"), h.join("\n"));
 
       // Another phone, the same trip: it fetches the pictures and shows them.
       const other = await newPhone();
-      await ready(other, { backend, me: "Trenton" });
+      await ready(other, { backend, me: "Tess" });
       await until(() => other.evaluate((sel) => {
         const b = document.querySelector(sel + " .tk-mark b");
         return !!b && !b.classList.contains("is-dash");
@@ -139,7 +139,7 @@ for (const size of SIZES) {
         const img = document.querySelector("#tix .stub-code img");
         return !!img && img.naturalWidth > 0;
       }), "the other phone's stub shows the code");
-      await expectText(other, "#tix .pp-pg .stub-who", "TTRENTONあなたの券 Your code");
+      await expectText(other, "#tix .pp-pg .stub-who", "TTESSあなたの券 Your code");
       await expectText(other, "#tix .facts", /TEST-4401/);
 
       // Remove one on the first phone; Undo brings it back.
@@ -147,11 +147,11 @@ for (const size of SIZES) {
       await until(() => page.evaluate(() => document.querySelectorAll("#stTix .tkp-have .file").length === 3), "the three are listed");
       await scrollTo(page, "#stTix .tkp-have");
       await shot(page, "attach-4-have-" + size.tag);
-      await page.click('#stTix [aria-label="Remove Ajen’s code"]');
-      await until(() => backend.fake.tables.Tickets.find((r) => r.who === "Ajen").gone === "yes", "removed on the backend");
+      await page.click('#stTix [aria-label="Remove Aron’s code"]');
+      await until(() => backend.fake.tables.Tickets.find((r) => r.who === "Aron").gone === "yes", "removed on the backend");
       await expectText(page, "#ubarT", "Removed a ticket picture.");
       await page.click("#ubarU");
-      await until(() => backend.fake.tables.Tickets.find((r) => r.who === "Ajen").gone === "", "Undo brings it back");
+      await until(() => backend.fake.tables.Tickets.find((r) => r.who === "Aron").gone === "", "Undo brings it back");
       await until(() => page.evaluate(() => document.querySelectorAll("#stTix .tkp-have .file").length === 3), "listed again");
     },
   });

@@ -7,16 +7,16 @@ const { WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, text, visi
 const { geoStub } = require("./geostub.cjs");
 const { png } = require("./pictures.cjs");
 
-const line = (o) => ({ day: "2026-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
+const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
 const SEED = {
   ...WITH_PLAN,
-  expenses: [line({ id: "wipeexp001", title: "Izakaya", amount: 20, paidBy: "Ajen", split: ["Mo", "Ajen"] })],
+  expenses: [line({ id: "wipeexp001", title: "Izakaya", amount: 20, paidBy: "Aron", split: ["Mika", "Aron"] })],
   payments: [],
-  people: { Ajen: { etransfer: "ajen.wipe@example.test" }, Mo: { etransfer: "mo.wipe@example.test" } },
+  people: { Aron: { etransfer: "aron.wipe@example.test" }, Mika: { etransfer: "mika.wipe@example.test" } },
 };
 const STOP = "Meiji Shrine";
-const ADDRESS = "ajen.wipe@example.test";
-const MINE = "mo.wipe@example.test";
+const ADDRESS = "aron.wipe@example.test";
+const MINE = "mika.wipe@example.test";
 const WORDS = [STOP, ADDRESS, MINE, "Senso-ji", "Dinner in Shibuya", "Asakusa hotel", "Izakaya", "Temples, then the view"];
 const SIZES = [{ width: 393, height: 852 }, { width: 1440, height: 900 }];
 
@@ -26,8 +26,8 @@ async function ready(page, desktop) {
   const backend = await open(page, { seed: SEED, nowMs: NOON12, tab: "days" });
   await until(() => page.evaluate((t) => document.body.textContent.includes(t), STOP), "the stop is drawn");
   // Arm the slip row so the e-Transfer address is drawn.
-  await until(() => page.evaluate(() => !!document.querySelector('#slip .s-row[data-key="Mo>Ajen"] .spot')), "the slip row is drawn");
-  await page.dispatchEvent('#slip .s-row[data-key="Mo>Ajen"] .spot', "click");
+  await until(() => page.evaluate(() => !!document.querySelector('#slip .s-row[data-key="Mika>Aron"] .spot')), "the slip row is drawn");
+  await page.dispatchEvent('#slip .s-row[data-key="Mika>Aron"] .spot', "click");
   await until(() => page.evaluate((a) => document.body.textContent.includes(a), ADDRESS), "the address is drawn");
   // Every sheet opened and closed once, so each has drawn what it holds.
   for (const [sel, sheet] of [["#dayCount", "#allDays"], [".tk-stay", "#stay"], ["#histBtn", "#hist"], ["#rc .rc-row", "#line"], ["#ring", "#reg"], ["#youBtn", "#you"], ["#stampBtn", "#book"]]) {
@@ -127,12 +127,12 @@ cases.push({
 // ---- a stop with a ticket picture and a booking reference ----
 const MEIJI = "planstop1201";
 const REF = "WIPE-REF-7731";
-const D12 = "2026-12-12";
+const D12 = "2037-12-12";
 const mrow = '#rail .pg[data-date="' + D12 + '"] .r[data-id="' + MEIJI + '"]';
 
 async function ticketed() {
   const backend = makeBackend(WITH_PLAN, { now: NOON12 });
-  const as = (action, args) => backend.fake({ key: "test-key", actor: "Ajen", action, args });
+  const as = (action, args) => backend.fake({ key: "test-key", actor: "Aron", action, args });
   assert.equal((await as("updateStop", { id: MEIJI, patch: { tkRef: REF, tkName: "WIPE NAME", tkPeople: "3" } })).ok, true);
   const r = await as("addTicket", { ticket: { id: "tktwipe00001", stop: MEIJI, who: "", seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 51) } });
   assert.equal(r.ok, true, r.message);

@@ -67,7 +67,7 @@ module.exports = [
     name: "an open hotel card and its scrim still cover the strip, and the stamp book and History stack above it",
     async run({ page }) {
       await ready(page);
-      await page.click('#rail .pg[data-date="2026-12-12"] .tk-stay');
+      await page.click('#rail .pg[data-date="2037-12-12"] .tk-stay');
       await atRest(page, "#stay", { message: "the card opens" });
       await page.waitForTimeout(700);
       const z = await page.evaluate(() => {

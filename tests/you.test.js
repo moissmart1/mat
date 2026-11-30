@@ -3,20 +3,20 @@ import assert from "node:assert/strict";
 import { reportText, plannerWord, problemHead } from "../js/views/you.js";
 import { freshText, historySentence, localDay } from "../js/format.js";
 
-const base = { me: "Ajen", screen: "Money", version: "7", when: "Sat Dec 12, 13:20" };
+const base = { me: "Aron", screen: "Money", version: "7", when: "Sat Dec 12, 13:20" };
 
 test("reportText names who, which screen, the version, the time and the newest history sentences", () => {
-  const sentences = ["Mo rang up Ramen ¥1,200", "Ajen deleted Taxi ¥3,000"];
+  const sentences = ["Mika rang up Ramen ¥1,200", "Aron deleted Taxi ¥3,000"];
   const t = reportText({ ...base, sentences });
   assert.deepEqual(t.split("\n"), [
     "MAT: a problem to look at",
-    "Who: Ajen",
+    "Who: Aron",
     "Screen: Money",
     "App version: 7",
     "Time: Sat Dec 12, 13:20",
     "Latest changes, newest first:",
-    "- Mo rang up Ramen ¥1,200",
-    "- Ajen deleted Taxi ¥3,000",
+    "- Mika rang up Ramen ¥1,200",
+    "- Aron deleted Taxi ¥3,000",
     "What went wrong: ",
   ]);
 });
@@ -34,19 +34,19 @@ test("reportText says history unavailable with no signal, and none yet for an em
 });
 
 test("freshText and historySentence", () => {
-  assert.equal(freshText(Date.parse("2026-12-12T13:20:00")), "Up to date 13:20");
-  assert.equal(historySentence({ who: "Ajen", summary: "rang up Tempura ¥101", via: "app" }), "Ajen rang up Tempura ¥101");
-  assert.equal(historySentence({ who: "Ajen", summary: "renamed A to B", via: "claude" }), "Ajen renamed A to B (through Claude)");
-  assert.equal(historySentence({ who: "Mo", summary: "rang up Rail pass $221.52", via: "planner" }), "Mo rang up Rail pass $221.52 (from the planner)");
+  assert.equal(freshText(Date.parse("2037-12-12T13:20:00")), "Up to date 13:20");
+  assert.equal(historySentence({ who: "Aron", summary: "rang up Tempura ¥101", via: "app" }), "Aron rang up Tempura ¥101");
+  assert.equal(historySentence({ who: "Aron", summary: "renamed A to B", via: "claude" }), "Aron renamed A to B (through Claude)");
+  assert.equal(historySentence({ who: "Mika", summary: "rang up Rail pass $221.52", via: "planner" }), "Mika rang up Rail pass $221.52 (from the planner)");
 });
 
 test("localDay is the phone's own day, and empty for no time", () => {
-  assert.equal(localDay(Date.parse("2026-12-12T13:20:00")), "2026-12-12");
+  assert.equal(localDay(Date.parse("2037-12-12T13:20:00")), "2037-12-12");
   assert.equal(localDay(NaN), "");
 });
 
 test("reportText lists the ids of Sheet lines the app left out (F3)", () => {
-  const t = reportText({ ...base, sentences: [], setAside: [{ kind: "expense", id: "exp00001", title: "Lodge", reason: "name" }, { kind: "payment", id: "pay00002", title: "Ajen → Moe", reason: "name" }] });
+  const t = reportText({ ...base, sentences: [], setAside: [{ kind: "expense", id: "exp00001", title: "Lodge", reason: "name" }, { kind: "payment", id: "pay00002", title: "Aron → Mikael", reason: "name" }] });
   assert.ok(t.split("\n").includes("Lines in the Sheet the app can’t read: exp00001, pay00002"), t);
   assert.equal(reportText({ ...base, sentences: [] }).includes("can’t read"), false);
 });

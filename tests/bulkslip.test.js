@@ -6,16 +6,16 @@ import assert from "node:assert/strict";
 import { sortFiles, placeOf, placeKey } from "../js/bulk.js";
 import { slipModel, toAnswers, extrasOf, defaultPick, skipsOf, buttonText, cellsOf, questionOf, addedSlip, GUESS } from "../js/bulkslip.js";
 
-const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
+const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
 const STOPS = [
-  { id: "s-aq", date: "2026-12-11", time: "13:00", title: "Sakuragawa Aquarium" },
-  { id: "s-mu", date: "2026-12-12", time: "10:00", title: "Aonami Museum" },
-  { id: "s-kg", date: "2026-12-13", time: "18:00", title: "Kogane Garden" },
-  { id: "s-rw", date: "2026-12-14", time: "11:00", title: "Hoshizora Ropeway" },
-  { id: "s-fr", date: "2026-12-18", time: "09:40", title: "Harbour ferry" },
-  { id: "s-tw", date: "2026-12-17", time: "17:45", title: "Tsukimi Tower" },
+  { id: "s-aq", date: "2037-12-11", time: "13:00", title: "Sakuragawa Aquarium" },
+  { id: "s-mu", date: "2037-12-12", time: "10:00", title: "Aonami Museum" },
+  { id: "s-kg", date: "2037-12-13", time: "18:00", title: "Kogane Garden" },
+  { id: "s-rw", date: "2037-12-14", time: "11:00", title: "Hoshizora Ropeway" },
+  { id: "s-fr", date: "2037-12-18", time: "09:40", title: "Harbour ferry" },
+  { id: "s-tw", date: "2037-12-17", time: "17:45", title: "Tsukimi Tower" },
 ];
-const STAYS = [{ id: "y-1", name: "Mizuumi lodge", firstNight: "2026-12-10", lastNight: "2026-12-12" }];
+const STAYS = [{ id: "y-1", name: "Mizuumi lodge", firstNight: "2037-12-10", lastNight: "2037-12-12" }];
 const PEOPLE = [{ name: "A" }, { name: "B" }, { name: "C" }];
 const state = (more = {}) => ({ days: DAYS, stops: STOPS, stays: STAYS, people: PEOPLE, tickets: [], ...more });
 const R = (o) => ({ status: "active", traveler: "ALL", type: "activity", ...o });
@@ -23,18 +23,18 @@ const png = (key, name, extra = {}) => ({ key, name, kind: "image/png", pages: 1
 const pdf = (key, name, pages) => ({ key, name, kind: "application/pdf", pages, sig: { mime: "image/jpeg", w: 900, h: 1200, size: 5000 + pages, hash: "p-" + key } });
 
 const ROWS = [
-  R({ ticket_id: "T001", start_date: "2026-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "A" }),
-  R({ ticket_id: "T002", start_date: "2026-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "B" }),
-  R({ ticket_id: "T003", start_date: "2026-12-12", start_time: "10:00", title: "Aonami Museum" }),
-  R({ ticket_id: "T004", start_date: "2026-12-10", type: "lodging", title: "Mizuumi lodge" }),
-  R({ ticket_id: "T009", start_date: "2026-12-13", start_time: "18:00", title: "Kogane Garden night walk" }),
-  R({ ticket_id: "T010", start_date: "2026-12-16", start_time: "16:30", title: "Lantern boat" }),
+  R({ ticket_id: "T001", start_date: "2037-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "A" }),
+  R({ ticket_id: "T002", start_date: "2037-12-11", start_time: "13:00", title: "Sakuragawa Aquarium", traveler: "B" }),
+  R({ ticket_id: "T003", start_date: "2037-12-12", start_time: "10:00", title: "Aonami Museum" }),
+  R({ ticket_id: "T004", start_date: "2037-12-10", type: "lodging", title: "Mizuumi lodge" }),
+  R({ ticket_id: "T009", start_date: "2037-12-13", start_time: "18:00", title: "Kogane Garden night walk" }),
+  R({ ticket_id: "T010", start_date: "2037-12-16", start_time: "16:30", title: "Lantern boat" }),
 ];
 const FILES = [png("f1", "T001 a.png"), png("f2", "T002 b.png"), pdf("f3", "T003 museum.pdf", 2), png("f4", "T004 lodge.png"), png("f10", "T010 boat.png")];
 
 // A changed line's card, as js/views/bulkadd.js listCards() makes it.
 const chg = (o = {}) => ({ kind: "changed", key: "chg:T009", label: "T009 · Kogane Garden night walk", file: null, onList: true, rowIds: ["T009"], who: "", stop: "s-kg", drop: [{ id: "old1", from: "T009:aaa" }, { id: "old2", from: "T009:aaa" }], got: [{ name: "T009 new.png", tie: "T009:bbb" }], newPages: 1, choices: [], short: "file changed", slip: "replace", row: ROWS[4], lchoices: [{ act: "replace" }, { act: "keep" }], ...o });
-const off = (o = {}) => ({ kind: "cancelled", key: "off:T011", label: "T011 · Night bus", file: null, onList: true, rowIds: ["T011"], who: "", stop: "s-tw", drop: [{ id: "old3", from: "T011:ccc" }, { id: "old4", from: "T011:ccc" }], got: [], newPages: 0, choices: [], short: "cancelled in the list", slip: "cancelled", status: "Cancelled", row: R({ ticket_id: "T011", start_date: "2026-12-17", start_time: "21:00", title: "Night bus", status: "Cancelled" }), lchoices: [{ act: "off" }, { act: "keep" }], ...o });
+const off = (o = {}) => ({ kind: "cancelled", key: "off:T011", label: "T011 · Night bus", file: null, onList: true, rowIds: ["T011"], who: "", stop: "s-tw", drop: [{ id: "old3", from: "T011:ccc" }, { id: "old4", from: "T011:ccc" }], got: [], newPages: 0, choices: [], short: "cancelled in the list", slip: "cancelled", status: "Cancelled", row: R({ ticket_id: "T011", start_date: "2037-12-17", start_time: "21:00", title: "Night bus", status: "Cancelled" }), lchoices: [{ act: "off" }, { act: "keep" }], ...o });
 
 // The review as bulkadd.js sorted() works it out in list mode: the files' own
 // sorting, then the list's cards not answered, the acts done and the pictures after.
@@ -161,7 +161,7 @@ test("the likely way, per kind: a file's first choice, else Leave it out; a line
     assert.equal(defaultPick(card(kind, [{ stop: "s-aq" }, { stop: "s-mu" }])), "c0", kind);
     assert.equal(defaultPick(card(kind, [])), "out", kind + " with no choice");
   }
-  // "Which stop is it for?": the stops are a guess, so no dot is filled (Mo, fix round 1).
+  // "Which stop is it for?": the stops are a guess, so no dot is filled (the owner, fix round 1).
   for (const kind of ["close", "ref", "several", "split", "norow"]) {
     assert.ok(GUESS.includes(kind));
     assert.equal(defaultPick(card(kind, [{ stop: "s-aq" }])), "none", kind);
@@ -212,9 +212,9 @@ test("the questions word for word: the newer file and the stop to add, as C2", (
 test("the questions word for word: every other kind", () => {
   const st = state();
   const rows = ROWS.concat([
-    R({ ticket_id: "T020", start_date: "2026-12-17", start_time: "16:30", title: "Tower deck" }),
-    R({ ticket_id: "T021", start_date: "2026-12-08", start_time: "08:00", title: "Before it all" }),
-    R({ ticket_id: "T022", start_date: "2026-12-12", start_time: "10:00", title: "Museum pass", traveler: "Zed" }),
+    R({ ticket_id: "T020", start_date: "2037-12-17", start_time: "16:30", title: "Tower deck" }),
+    R({ ticket_id: "T021", start_date: "2037-12-08", start_time: "08:00", title: "Before it all" }),
+    R({ ticket_id: "T022", start_date: "2037-12-12", start_time: "10:00", title: "Museum pass", traveler: "Zed" }),
   ]);
   const q = (card) => questionOf(card, { rows, state: st });
   const far = q({ kind: "far", key: "k#0", rowIds: ["T020"], choices: [{ stop: "s-tw", who: "", rowIds: ["T020"] }], short: "check the stop on D8", file: { name: "T020 deck.png" } });
@@ -251,10 +251,10 @@ test("the questions word for word: every other kind", () => {
   assert.equal(stays.hasPicker, false);
   const two = q({ kind: "stays", key: "k#0", rowIds: ["T004"], choices: [{ stay: "y-1" }, { stay: "y-1" }], short: "2 stays start Dec 10", file: { name: "T004.png" } });
   assert.equal(two.title, "Mizuumi lodge: two stays start that night");
-  const ns = q({ kind: "newstay", key: "k#0", rowIds: ["T004"], choices: [{ newStay: { name: "Lakeside Inn", firstNight: "2026-12-14", lastNight: "2026-12-14" } }], short: "a stay with no card", file: { name: "T004.png" } });
+  const ns = q({ kind: "newstay", key: "k#0", rowIds: ["T004"], choices: [{ newStay: { name: "Lakeside Inn", firstNight: "2037-12-14", lastNight: "2037-12-14" } }], short: "a stay with no card", file: { name: "T004.png" } });
   assert.equal(ns.title, "Mizuumi lodge: no stay in MAT has that night");
   assert.deepEqual(ns.options.map((o) => [o.label, o.small]), [["Add the stay and its booking", "Lakeside Inn · night of Dec 14"], ["Leave it out", "nothing is added for T004"]]);
-  const ns2 = q({ kind: "newstay", key: "k#0", rowIds: ["T004"], choices: [{ newStay: { name: "Lakeside Inn", firstNight: "2026-12-13", lastNight: "2026-12-14" } }], short: "", file: { name: "T004.png" } });
+  const ns2 = q({ kind: "newstay", key: "k#0", rowIds: ["T004"], choices: [{ newStay: { name: "Lakeside Inn", firstNight: "2037-12-13", lastNight: "2037-12-14" } }], short: "", file: { name: "T004.png" } });
   assert.equal(ns2.options[0].small, "Lakeside Inn · Dec 13 to 15");
   // The list's lines.
   const another = q(chg({ slip: "another", drop: [], newPages: 2, lchoices: [{ act: "add" }, { act: "keep" }] }));
@@ -332,7 +332,7 @@ test("the notes: already there, filled by hand, fetched and read, not active; re
   const r = sortFiles({ files: FILES, rows: ROWS, state: st, isThere: there });
   r.out.push(...base.out.slice(-3));
   r.listDone = [];
-  const m = slipModel({ base, state: st, rows: ROWS, result: r, listAt: "2026-12-12T09:12:00+09:00", aside: { hand: [{ stop: "s-fr", label: "T050" }], failed: [{ label: "T060 a.png", why: "no signal: Check the list again later" }, { label: "T061 b.pdf", why: "couldn’t be read on this phone" }], quiet: { noFile: 1 } } });
+  const m = slipModel({ base, state: st, rows: ROWS, result: r, listAt: "2037-12-12T09:12:00+09:00", aside: { hand: [{ stop: "s-fr", label: "T050" }], failed: [{ label: "T060 a.png", why: "no signal: Check the list again later" }, { label: "T061 b.pdf", why: "couldn’t be read on this phone" }], quiet: { noFile: 1 } } });
   assert.deepEqual(m.notes.map((n) => n.text), [
     "1 already there, not added twice",
     "2 stops were filled by hand; the list’s tickets for them are left out",
@@ -342,15 +342,15 @@ test("the notes: already there, filled by hand, fetched and read, not active; re
     "On the list: 1 line has no file yet",
   ]);
   assert.equal(m.notes[2].warn, true);
-  assert.equal(m.at, "read at " + new Date(Date.parse("2026-12-12T09:12:00+09:00")).toTimeString().slice(0, 5));
+  assert.equal(m.at, "read at " + new Date(Date.parse("2037-12-12T09:12:00+09:00")).toTimeString().slice(0, 5));
 });
 
 test("cellsOf: a stay to add and a stop to add are cells of their own", () => {
   const cells = cellsOf([
-    { key: "a#0", newStop: { date: "2026-12-16", time: "", title: "Lantern boat" }, who: "" },
-    { key: "b#0", newStay: { name: "Lakeside Inn", firstNight: "2026-12-14", lastNight: "2026-12-14" }, who: "" },
+    { key: "a#0", newStop: { date: "2037-12-16", time: "", title: "Lantern boat" }, who: "" },
+    { key: "b#0", newStay: { name: "Lakeside Inn", firstNight: "2037-12-14", lastNight: "2037-12-14" }, who: "" },
   ], state());
-  assert.deepEqual(cells.map((c) => [c.key, c.small, c.title]), [["new:2026-12-14:Lakeside Inn", "D5 · stay", "Lakeside Inn"], ["newstop:2026-12-16::Lantern boat", "D7 Wed", "Lantern boat"]]);
+  assert.deepEqual(cells.map((c) => [c.key, c.small, c.title]), [["new:2037-12-14:Lakeside Inn", "D5 · stay", "Lakeside Inn"], ["newstop:2037-12-16::Lantern boat", "D7 Wed", "Lantern boat"]]);
 });
 
 test("addedSlip: one cell per place that got something, with what happened there", () => {
@@ -362,8 +362,8 @@ test("addedSlip: one cell per place that got something, with what happened there
     { key: "f4#0", stay: "y-1", who: "", saved: 1, waiting: 0, made: "stay" },
     { key: "f9#0", stop: "s-mu", who: "", saved: 0, waiting: 0, failed: 1 },
   ];
-  const st = state({ stops: STOPS.concat([{ id: "s-new", date: "2026-12-16", time: "16:30", title: "Lantern boat" }]) });
-  const d = addedSlip({ items, state: st, at: "2026-12-12T09:13:00+09:00" });
+  const st = state({ stops: STOPS.concat([{ id: "s-new", date: "2037-12-16", time: "16:30", title: "Lantern boat" }]) });
+  const d = addedSlip({ items, state: st, at: "2037-12-12T09:13:00+09:00" });
   assert.equal(d.left, "Added · 5 tickets");
   assert.equal(d.right, "on 3 stops and 1 stay");
   assert.deepEqual(d.cells.map((c) => [c.small, c.title, c.how]), [
@@ -378,8 +378,8 @@ test("addedSlip: one cell per place that got something, with what happened there
 
 test("a which-stop question opens with no dot; its ticket waits out of the count, and the key says one is left to check", () => {
   // Two stops near T020's time on Dec 18: a "close" question.
-  const st = state({ stops: STOPS.concat([{ id: "s-f2", date: "2026-12-18", time: "10:00", title: "Pier cafe" }]) });
-  const rows = ROWS.concat([R({ ticket_id: "T020", start_date: "2026-12-18", start_time: "09:50", title: "Morning pass" })]);
+  const st = state({ stops: STOPS.concat([{ id: "s-f2", date: "2037-12-18", time: "10:00", title: "Pier cafe" }]) });
+  const rows = ROWS.concat([R({ ticket_id: "T020", start_date: "2037-12-18", start_time: "09:50", title: "Morning pass" })]);
   const files = FILES.concat([png("f20", "T020 pass.png")]);
   const base = sortFiles({ files, rows, state: st });
   base.listDone = [];
@@ -410,7 +410,7 @@ test("a which-stop question opens with no dot; its ticket waits out of the count
 test("a cell whose ticket a moved dot pushed out shows a ring and says so", () => {
   // The museum holds 7; the boat is put there and sorts before the museum's own line, which no longer fits.
   const st = state({ tickets: Array.from({ length: 7 }, (_, i) => ({ id: "t" + i, stop: "s-mu" })) });
-  const rows = ROWS.concat([R({ ticket_id: "T090", start_date: "2026-12-12", start_time: "10:00", title: "Aonami Museum" })]);
+  const rows = ROWS.concat([R({ ticket_id: "T090", start_date: "2037-12-12", start_time: "10:00", title: "Aonami Museum" })]);
   const files = [png("f90", "T090 museum.png"), png("f10", "T010 boat.png")];
   const base = review({ files, rows, st });
   const picks = new Map([["f10#0", "pick:s-mu"]]);
@@ -451,8 +451,8 @@ test("fix round 2, R1: nothing to add but a choice he tapped: the key saves it; 
 });
 
 test("fix round 2, R2: the heading does not say the likely answer is picked while a question has no dot", () => {
-  const st = state({ stops: STOPS.concat([{ id: "s-f2", date: "2026-12-18", time: "10:00", title: "Pier cafe" }]) });
-  const rows = ROWS.concat([R({ ticket_id: "T020", start_date: "2026-12-18", start_time: "09:50", title: "Morning pass" })]);
+  const st = state({ stops: STOPS.concat([{ id: "s-f2", date: "2037-12-18", time: "10:00", title: "Pier cafe" }]) });
+  const rows = ROWS.concat([R({ ticket_id: "T020", start_date: "2037-12-18", start_time: "09:50", title: "Morning pass" })]);
   const files = [png("f20", "T020 pass.png")];
   const base = review({ files, rows, st });
   const result = review({ files, rows, st, ...toAnswers({ base }) });
@@ -463,8 +463,8 @@ test("fix round 2, R2: the heading does not say the likely answer is picked whil
 });
 
 test("issue 124: a card on the eve reads 前夜 on the slip, never Day 0", () => {
-  const st = state({ eves: [{ date: "2026-12-09", kind: "eve" }], stops: STOPS.concat([{ id: "s-bus", date: "2026-12-09", time: "21:00", title: "Hoshi night bus" }]) });
-  const rows = [{ ticket_id: "T060", start_date: "2026-12-09", start_time: "17:00", title: "Station lockers", status: "active", traveler: "ALL", type: "activity" }];
+  const st = state({ eves: [{ date: "2037-12-09", kind: "eve" }], stops: STOPS.concat([{ id: "s-bus", date: "2037-12-09", time: "21:00", title: "Hoshi night bus" }]) });
+  const rows = [{ ticket_id: "T060", start_date: "2037-12-09", start_time: "17:00", title: "Station lockers", status: "active", traveler: "ALL", type: "activity" }];
   const r = sortFiles({ files: [{ key: "f", name: "T060 x.png", kind: "image/png", pages: 1, sig: { mime: "image/png", w: 1, h: 1, size: 1 } }], rows, state: st });
   const q = questionOf(r.cards[0], { rows, state: st });
   assert.equal(q.head, "T060 · 前夜 Wed 17:00");

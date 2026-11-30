@@ -1,9 +1,9 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// Your next ticket in the slot above the bar (issue #83, option C, Mo's pick
+// Your next ticket in the slot above the bar (issue #83, option C, the owner's pick
 // on 2026-11-21): a paper-white stub standing in a dark lip just above the
 // bar, on Days only. One tap opens the same stub the stop's Show ticket
 // opens. The words are js/nextticket.js slotModel; this only draws them.
-// It simply shows: no rise (Mo dislikes decorative motion). An earlier stop
+// It simply shows: no rise (the owner dislikes decorative motion). An earlier stop
 // where you have no code is said in the label's place, in vermilion:
 // "No code for you at Shibuya Sky · Sat 12"; held sideways, where the slot is
 // one line, "No code: Shibuya Sky · Sat 12".

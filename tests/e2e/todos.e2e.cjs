@@ -14,17 +14,17 @@ const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"]
 const brow = (o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
 const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
 const ITEMS = [
-  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2026-11-14", Status: "Not booked", Notes: "Window seats for three, both legs.", "Booking link": "https://rail.example.test/book?leg=1" },
-  { "#": 2, Item: "Tea ceremony class", "Book by": "2026-11-18", Status: "Pending" },
+  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2037-11-14", Status: "Not booked", Notes: "Window seats for three, both legs.", "Booking link": "https://rail.example.test/book?leg=1" },
+  { "#": 2, Item: "Tea ceremony class", "Book by": "2037-11-18", Status: "Pending" },
   { "#": 3, Item: "Snow park day trip", "Book by": "Dec 5", Status: "Not booked", Notes: "Buses leave early." },
   { "#": 4, Item: "Airport bus tickets", Status: "" },
-  { "#": 5, Item: "Pocket wifi pickup", "Book by": "2026-11-10", Status: "Booked" },
+  { "#": 5, Item: "Pocket wifi pickup", "Book by": "2037-11-10", Status: "Booked" },
 ];
 // 14:00 on Mon Nov 16 in Toronto (04:00 on the 17th in Japan): before the trip.
-const BEFORE = Date.parse("2026-11-16T19:00:00Z");
+const BEFORE = Date.parse("2037-11-16T19:00:00Z");
 // A minute to midnight before the trip's first day (Dec 10) in Japan: from
 // midnight the Tickets key has Before's place (js/views/passcase.js).
-const EVE = Date.parse("2026-12-09T23:59:00+09:00");
+const EVE = Date.parse("2037-12-09T23:59:00+09:00");
 const MIN = 60000;
 
 function seedWith(items = ITEMS) {
@@ -34,7 +34,7 @@ function seedWith(items = ITEMS) {
 // A backend whose list was pulled `ago` ms before `nowMs` (null: never pulled).
 async function listBackend({ nowMs = BEFORE, items = ITEMS, ago = 5 * MIN, claims = {} } = {}) {
   const backend = makeBackend(seedWith(items), { now: nowMs });
-  const call = (action, args, actor = "Mo") => backend.fake({ key: "test-key", actor, action, args });
+  const call = (action, args, actor = "Mika") => backend.fake({ key: "test-key", actor, action, args });
   if (ago !== null) {
     backend.now = nowMs - ago;
     const r = await call("syncTodos", {});
@@ -154,7 +154,7 @@ module.exports = [
   {
     name: "before the trip the list is on the Before tab: open items by book-by date, the due lines, the seals, done folded, the fetch line; Days shows none of it",
     async run({ page }) {
-      const backend = await ready(page, { claims: { 2: "Ajen" } });
+      const backend = await ready(page, { claims: { 2: "Aron" } });
       assert.ok(await visible(page, "#todos"));
       assert.equal(await onScreen(page), "vBefore");
       assert.equal(await page.evaluate(() => document.getElementById("todos").closest("#vBefore") !== null), true, "the list is in the Before view");
@@ -174,11 +174,11 @@ module.exports = [
       await expectText(page, row(3) + " .bw-due", "by Sat Dec 5 · in 19 days");
       assert.equal(await page.$(row(3) + " .bw-due b"), null, "not heavier 19 days out");
       assert.equal(await page.$(row(4) + " .bw-due"), null, "no date, no due line");
-      // Ajen is on #2: his seal; nobody on the others: an empty ring.
+      // Aron is on #2: his seal; nobody on the others: an empty ring.
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-empty"), row(2) + " .bw-seal"), false);
       assert.ok((await text(page, row(2) + " .bw-seal")).length > 0);
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-empty"), row(1) + " .bw-seal"), true);
-      await expectText(page, row(2) + " .bw-b", /Ajen is on it/);
+      await expectText(page, row(2) + " .bw-b", /Aron is on it/);
       await expectText(page, "#bwDoneB", "済 Torn off and done (1)");
       assert.equal(await visible(page, "#bwDone"), false, "done is folded");
       await expectText(page, "#bwAt", /^From the planner · fetched \d\d:\d\d$/);
@@ -197,7 +197,7 @@ module.exports = [
   {
     name: "the Before tab: named with the count, the count matches the open rows and follows a tick, and focus and the screen are Days-like",
     async run({ page }) {
-      const backend = await ready(page, { claims: { 2: "Ajen" } });
+      const backend = await ready(page, { claims: { 2: "Aron" } });
       const bar = () =>
         page.evaluate(() => {
           const b = document.getElementById("beforeBtn");
@@ -218,7 +218,7 @@ module.exports = [
       assert.equal(await page.evaluate(() => document.getElementById("vDays").inert), true, "Days is inert while Before shows");
       await openRow(page, "3");
       await tapTick(page, "3");
-      await until(() => stored(backend, "3").ticked_by === "Mo", "ticked");
+      await until(() => stored(backend, "3").ticked_by === "Mika", "ticked");
       b = await bar();
       assert.equal(b.pill, "3");
       assert.equal(b.name, "Before we go, 3 open");
@@ -281,7 +281,7 @@ module.exports = [
       await expectText(fourth, row(2) + " .bw-due", /was due Wed Nov 18 · \d+ days late/);
       await openRow(fourth, "2");
       await tapTick(fourth, "2");
-      await until(() => stored(backend, "2").ticked_by === "Mo", "ticked");
+      await until(() => stored(backend, "2").ticked_by === "Mika", "ticked");
       assert.equal(await asSheet(fourth), true, "the stamp is seen first");
       await advance(fourth, backend, 1700);
       await until(async () => !(await asSheet(fourth)), "the sheet goes once all is done");
@@ -289,7 +289,7 @@ module.exports = [
       assert.equal(await onScreen(fourth), "vTickets", "ticking the last one leaves you on Tickets");
       assert.equal(await fourth.evaluate(() => document.activeElement && document.activeElement.id), "ticketsBtn", "focus goes to the Tickets key, not lost");
       // A later sync that brings an item back brings the slip back and does not take focus.
-      assert.equal((await backend.call("undo", { logId: Number(backend.fake.tables.Log[backend.fake.tables.Log.length - 1].id) }, "Ajen")).ok, true);
+      assert.equal((await backend.call("undo", { logId: Number(backend.fake.tables.Log[backend.fake.tables.Log.length - 1].id) }, "Aron")).ok, true);
       await fourth.evaluate(() => window.__matTest.store.checkRev());
       await until(() => visible(fourth, "#pcSlip"), "back, open again");
       assert.equal(await onScreen(fourth), "vTickets", "still on Tickets");
@@ -300,7 +300,7 @@ module.exports = [
   {
     name: "a row opens in place: the whole item, the note, the controls named with the item; the booking opens in a new tab",
     async run({ page, context }) {
-      await ready(page, { claims: { 2: "Ajen" } });
+      await ready(page, { claims: { 2: "Aron" } });
       await openRow(page, "1");
       await expectText(page, row(1) + " .bw-note", "Window seats for three, both legs.");
       const link = await page.$eval(row(1) + " a.bw-link", (a) => ({ href: a.href, target: a.target, rel: a.rel, text: a.textContent, name: a.getAttribute("aria-label") }));
@@ -336,11 +336,11 @@ module.exports = [
   {
     name: "I’ll do it, hand it back, take it over: shown at once, saved, said on the undo bar",
     async run({ page }) {
-      const backend = await ready(page, { claims: { 2: "Ajen" } });
+      const backend = await ready(page, { claims: { 2: "Aron" } });
       await openRow(page, "3");
       await page.click(row(3) + " .bw-claim");
       await expectText(page, "#ubarT", "You’re on Snow park day trip.");
-      await until(() => stored(backend, "3").claimed_by === "Mo", "saved as Mo's");
+      await until(() => stored(backend, "3").claimed_by === "Mika", "saved as Mika's");
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-empty"), row(3) + " .bw-seal"), false);
       await expectText(page, row(3) + " .bw-claim", "Hand it back");
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-open"), row(3)), true, "still open");
@@ -354,7 +354,7 @@ module.exports = [
       await openRow(page, "2");
       await page.click(row(2) + " .bw-claim");
       await expectText(page, "#ubarT", "Took over Tea ceremony class.");
-      await until(() => stored(backend, "2").claimed_by === "Mo", "taken over");
+      await until(() => stored(backend, "2").claimed_by === "Mika", "taken over");
       await expectText(page, row(2) + " .bw-claim", "Hand it back");
       assert.deepEqual(sent(backend, "claimTodo").map((r) => r.args), [{ id: "3", on: true }, { id: "3", on: false }, { id: "2", on: true }]);
 
@@ -362,16 +362,16 @@ module.exports = [
       await page.click("#youBtn");
       await page.click("#setHist");
       const tape = () => page.evaluate(() => [...document.querySelectorAll("#hist .tp-row")].map((r) => [r.querySelector(".tp-s").textContent, !!r.querySelector(".tp-undo")]));
-      await until(async () => (await tape()).some(([s]) => s.startsWith("Mo took over")), "History lists the claims");
+      await until(async () => (await tape()).some(([s]) => s.startsWith("Mika took over")), "History lists the claims");
       const got = await tape();
-      for (const want of [["Mo took over: Tea ceremony class, from Ajen", true], ["Mo handed back: Snow park day trip", true], ["Mo is on: Snow park day trip", false]]) {
+      for (const want of [["Mika took over: Tea ceremony class, from Aron", true], ["Mika handed back: Snow park day trip", true], ["Mika is on: Snow park day trip", false]]) {
         assert.ok(got.some((g) => g[0] === want[0] && g[1] === want[1]), JSON.stringify(want) + " in " + JSON.stringify(got));
       }
       await page.evaluate(() => {
-        const r = [...document.querySelectorAll("#hist .tp-row")].find((x) => x.querySelector(".tp-s").textContent.startsWith("Mo took over"));
+        const r = [...document.querySelectorAll("#hist .tp-row")].find((x) => x.querySelector(".tp-s").textContent.startsWith("Mika took over"));
         r.querySelector(".tp-undo").click();
       });
-      await until(() => stored(backend, "2").claimed_by === "Ajen", "the undo gives it back to Ajen");
+      await until(() => stored(backend, "2").claimed_by === "Aron", "the undo gives it back to Aron");
     },
   },
   {
@@ -385,9 +385,9 @@ module.exports = [
       await until(() => page.$(row(3) + ".is-landed .bw-spot .stamp.hit"), "the stamp lands on the row");
       assert.deepEqual(await rowIds(page), ["1", "2", "3", "4"], "still where it was");
       await until(() => page.evaluate(() => window.__thuds === 1), "the thud, once the tick is taken");
-      await expectText(page, row(3) + " .bw-due", "済 Mo · " + phoneDay(BEFORE));
+      await expectText(page, row(3) + " .bw-due", "済 Mika · " + phoneDay(BEFORE));
       await expectText(page, "#ubarT", "Ticked off Snow park day trip.");
-      await until(() => stored(backend, "3").ticked_by === "Mo" && stored(backend, "3").planner_written === "yes", "ticked and written to the planner");
+      await until(() => stored(backend, "3").ticked_by === "Mika" && stored(backend, "3").planner_written === "yes", "ticked and written to the planner");
       assert.deepEqual(backend.fake.planner.writes.map((w) => [w.kind, w.tab, w.cell || "", w.value || ""]), [["cell", "Book Now", "E5", "Booked"], ["append", "Change Log", "", ""]]);
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains("bw-tick")), true, "focus on the stamp");
       await expectText(page, "#bwCard .bw-band .num", "3open");
@@ -398,16 +398,16 @@ module.exports = [
       await expectText(page, "#bwDoneB", "済 Torn off and done (2)");
       assert.deepEqual(await rowIds(page, "#bwDone"), ["3", "5"], "newest first");
       await expectText(page, '#bwDone .bw-d[data-id="3"] .bw-n', "Snow park day trip");
-      await expectText(page, '#bwDone .bw-d[data-id="3"] .bw-due', "済 Mo · " + phoneDay(BEFORE));
+      await expectText(page, '#bwDone .bw-d[data-id="3"] .bw-due', "済 Mika · " + phoneDay(BEFORE));
       assert.equal(await page.evaluate(() => document.querySelector('#bwDone .bw-d[data-id="3"] .bw-seal').classList.contains("is-empty")), false, "the ticker's seal");
       assert.equal(await page.$('#bwDone .bw-d[data-id="3"] .bw-pl'), null, "written: no pending line");
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "bwDoneB");
 
       await page.click("#youBtn");
       await page.click("#setHist");
-      await until(() => page.evaluate(() => [...document.querySelectorAll("#hist .tp-row .tp-s")].some((s) => s.textContent === "Mo ticked off: Snow park day trip")), "History lists the tick");
+      await until(() => page.evaluate(() => [...document.querySelectorAll("#hist .tp-row .tp-s")].some((s) => s.textContent === "Mika ticked off: Snow park day trip")), "History lists the tick");
       await page.evaluate(() => {
-        const r = [...document.querySelectorAll("#hist .tp-row")].find((x) => x.querySelector(".tp-s").textContent === "Mo ticked off: Snow park day trip");
+        const r = [...document.querySelectorAll("#hist .tp-row")].find((x) => x.querySelector(".tp-s").textContent === "Mika ticked off: Snow park day trip");
         r.querySelector(".tp-undo").click();
       });
       await until(() => stored(backend, "3").ticked_by === "", "undone on the backend");
@@ -429,7 +429,7 @@ module.exports = [
       backend.fake.planner.cellFails = true;
       await openRow(page, "1");
       await tapTick(page, "1");
-      await until(() => stored(backend, "1").ticked_by === "Mo", "ticked");
+      await until(() => stored(backend, "1").ticked_by === "Mika", "ticked");
       await until(() => page.evaluate((s) => { const p = document.querySelector(s); return p && !p.hidden; }, row(1) + " .bw-pl"), "the pending line on the stamped row");
       await advance(page, backend, 1700);
       await until(() => page.$('#bwDone .bw-d[data-id="1"]'), "moved to done");
@@ -447,7 +447,7 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await stubSound(page);
-      assert.equal((await backend.call("tickTodo", { id: "4" }, "Ajen")).ok, true);
+      assert.equal((await backend.call("tickTodo", { id: "4" }, "Aron")).ok, true);
       await openRow(page, "4");
       await tapTick(page, "4");
       await expectText(page, "#ubarT", "That one is already done.");
@@ -510,7 +510,7 @@ module.exports = [
     name: "a first fetch of a long list asks again while more remain, then shows it all",
     async run({ page }) {
       const items = [];
-      for (let i = 1; i <= 17; i++) items.push({ "#": i, Item: "Made-up booking " + i, "Book by": "2026-12-0" + ((i % 9) + 1), Status: "Not booked" });
+      for (let i = 1; i <= 17; i++) items.push({ "#": i, Item: "Made-up booking " + i, "Book by": "2037-12-0" + ((i % 9) + 1), Status: "Not booked" });
       const backend = await ready(page, { items, ago: null });
       await until(() => page.evaluate(() => document.querySelectorAll("#bwOpen .bw-r").length === 17), "all 17 show");
       assert.deepEqual(sent(backend, "syncTodos").map((r) => r.args), [{ force: false }, { force: true }]);
@@ -565,7 +565,7 @@ module.exports = [
     name: "sideways (844 × 390): the Before tab in the rail, a row opens and its controls fit",
     viewport: { width: 844, height: 390 },
     async run({ page }) {
-      await ready(page, { claims: { 2: "Ajen" } });
+      await ready(page, { claims: { 2: "Aron" } });
       assert.ok(await visible(page, "#todos"));
       // The rail lists Days, Before, Ring up, Money, You, stacked, each 44 px or more.
       const rail = await railKeys(page);
@@ -587,7 +587,7 @@ module.exports = [
     name: "sideways (667 × 375): the five rail keys are in order, stacked and in view without scrolling",
     viewport: { width: 667, height: 375 },
     async run({ page }) {
-      await ready(page, { claims: { 2: "Ajen" } });
+      await ready(page, { claims: { 2: "Aron" } });
       const rail = await railKeys(page);
       assert.deepEqual(rail.map((r) => r.id), FIVE);
       assert.ok(rail.every((r, i) => r.vis && r.h >= 44 && (i === 0 || r.top >= rail[i - 1].bottom - 0.5)), JSON.stringify(rail));
@@ -629,8 +629,8 @@ module.exports = [
     name: "what the planner says is only ever text: markup is printed as written, a javascript: link is no link, a long word never pushes the page sideways",
     async run({ page }) {
       const items = [
-        { "#": 1, Item: "<img src=x onerror=alert(1)>", "Book by": "2026-11-20", Status: "Not booked", Notes: "<b>bold?</b>", "Booking link": "javascript:alert(1)" },
-        { "#": 2, Item: "A".repeat(300), "Book by": "2026-11-21", Status: "Not booked", "Booking link": "http://plain.example.test/x" },
+        { "#": 1, Item: "<img src=x onerror=alert(1)>", "Book by": "2037-11-20", Status: "Not booked", Notes: "<b>bold?</b>", "Booking link": "javascript:alert(1)" },
+        { "#": 2, Item: "A".repeat(300), "Book by": "2037-11-21", Status: "Not booked", "Booking link": "http://plain.example.test/x" },
       ];
       let dialogs = 0;
       page.on("dialog", (d) => {
@@ -712,7 +712,7 @@ module.exports = [
       backend.fake.planner.cellFails = true;
       await openRow(page, "1");
       await tapTick(page, "1");
-      await until(() => stored(backend, "1").ticked_by === "Mo", "ticked");
+      await until(() => stored(backend, "1").ticked_by === "Mika", "ticked");
       await advance(page, backend, 1700);
       await until(() => page.$('#bwDone .bw-d[data-id="1"]'), "done in the app");
       bookRow(backend, 1)[1] = "Rail pass return leg";
@@ -907,7 +907,7 @@ for (const width of [320, 375, 390, 430]) {
     name: "the bar at " + width + " px: Days, Before, Ring up, Money, You in that order, Ring up in the centre, equal tab keys, nothing clipped, one lamp lit on the current key",
     viewport: { width, height: 760 },
     async run({ page }) {
-      await ready(page, { claims: { 2: "Ajen" }, go: false });
+      await ready(page, { claims: { 2: "Aron" }, go: false });
       await until(() => tabIsIn(page), "the Before tab is in the bar");
       for (const tab of ["days", "before"]) {
         await page.click('#nav button[data-tab="' + tab + '"]');
@@ -1058,7 +1058,7 @@ module.exports.push({
   name: "the list's last row can be scrolled clear above the bar",
   async run({ page }) {
     const items = [];
-    for (let i = 1; i <= 14; i++) items.push({ "#": i, Item: "Made-up booking " + i, "Book by": "2026-12-0" + ((i % 9) + 1), Status: "Not booked" });
+    for (let i = 1; i <= 14; i++) items.push({ "#": i, Item: "Made-up booking " + i, "Book by": "2037-12-0" + ((i % 9) + 1), Status: "Not booked" });
     await ready(page, { items });
     const gap = await page.evaluate(() => {
       const v = document.getElementById("vBefore");
@@ -1071,7 +1071,7 @@ module.exports.push({
 });
 
 // Counts: 7, 18 (about the real list) and 99 (the most the pill is asked to hold).
-const manyItems = (n) => Array.from({ length: n }, (_, i) => ({ "#": i + 1, Item: "Made-up booking " + (i + 1), "Book by": "2026-12-0" + ((i % 9) + 1), Status: "Not booked" }));
+const manyItems = (n) => Array.from({ length: n }, (_, i) => ({ "#": i + 1, Item: "Made-up booking " + (i + 1), "Book by": "2037-12-0" + ((i % 9) + 1), Status: "Not booked" }));
 
 for (const n of [7, 18, 99]) {
   for (const width of [320, 340, 360, 375, 390, 430]) {
@@ -1125,14 +1125,14 @@ module.exports.push({
 module.exports.push({
   name: "on your own link there is no Take it over on someone else's item; I'll do it and Tick it off stay",
   async run({ page }) {
-    const backend = await ready(page, { claims: { 2: "Ajen" }, own: "Mo" });
+    const backend = await ready(page, { claims: { 2: "Aron" }, own: "Mika" });
     await page.dispatchEvent(row(2) + " .bw-b", "click");
     await until(() => page.evaluate((sel) => document.querySelector(sel).classList.contains("is-open"), row(2)), "row 2 opens");
     assert.equal(await page.$(row(2) + " .bw-claim"), null, "no Take it over");
     assert.ok(await page.$(row(2) + " .bw-tick"), "Tick it off is still there");
     await page.dispatchEvent(row(1) + " .bw-b", "click");
     await expectText(page, row(1) + " .bw-claim", "I’ll do it");
-    const r = await backend.handle({ key: backend.ownKeys.Mo, action: "claimTodo", args: { id: "2", on: true } });
+    const r = await backend.handle({ key: backend.ownKeys.Mika, action: "claimTodo", args: { id: "2", on: true } });
     assert.equal(r.ok, false, "the backend refuses it too");
   },
 });
@@ -1156,7 +1156,7 @@ module.exports.push({
     assert.equal(swapped, true, "the button was replaced between press and release");
     await releaseTick(page, "3");
     await until(() => page.evaluate((s) => document.querySelector(s).classList.contains("is-landed"), row(3)), "row 3 is stamped");
-    await until(() => stored(backend, "3").ticked_by === "Mo", "ticked");
+    await until(() => stored(backend, "3").ticked_by === "Mika", "ticked");
     assert.equal(sent(backend, "tickTodo").length, 1, "ticked once");
   },
 });
@@ -1168,7 +1168,7 @@ module.exports.push({
     const backend = await ready(page);
     await openRow(page, "3");
     await pressTick(page, "3");
-    // Mo renumbers his planner: #3 is another item now. A pull lands under the finger.
+    // Mika renumbers his planner: #3 is another item now. A pull lands under the finger.
     bookRow(backend, 3)[1] = "Buy a different thing entirely";
     // Through the store, not a click: a click would go through the list's own handler, which clears the press.
     await page.evaluate(() => { globalThis.__lt = globalThis.__matTest.store.syncTodos({ force: true }); });
@@ -1205,7 +1205,7 @@ module.exports.push({
     const backend = await ready(page);
     await stubSound(page);
     bookRow(backend, 3)[1] = "Made-up item that took #3";
-    const pulled = await backend.call("syncTodos", { force: true }, "Ajen");
+    const pulled = await backend.call("syncTodos", { force: true }, "Aron");
     assert.equal(pulled.ok, true, JSON.stringify(pulled));
     assert.equal(stored(backend, "3").item, "Made-up item that took #3");
     assert.equal(await page.$eval(row(3) + " .bw-n", (e) => e.textContent), "Snow park day trip", "this phone still shows the old #3");

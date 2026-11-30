@@ -4,9 +4,9 @@
 const assert = require("node:assert/strict");
 const { WITH_PLAN, open, advance, until, atRest, expectText, visible } = require("./helpers.cjs");
 
-const NOV15 = Date.parse("2026-11-15T12:00:00+09:00");
+const NOV15 = Date.parse("2037-11-15T12:00:00+09:00");
 // 10:00 on Mon Dec 21 in Japan: the day after the last day (the seed's trip: Dec 10 to 20).
-const DEC21 = Date.parse("2026-12-21T10:00:00+09:00");
+const DEC21 = Date.parse("2037-12-21T10:00:00+09:00");
 
 const isActive = (page, sel) => page.evaluate((s) => document.querySelector(s).classList.contains("is-active"), sel);
 const isInert = (page, sel) => page.evaluate((s) => document.querySelector(s).inert === true, sel);
@@ -73,7 +73,7 @@ module.exports = [
       assert.equal(await isActive(page, '[data-tab="money"]'), true);
       await until(() => visible(page, "#say"), "the sentence shows");
       assert.equal(await stored(page, "mat.tab"), "money");
-      assert.equal(await stored(page, "mat.tabDay"), "2026-12-12");
+      assert.equal(await stored(page, "mat.tabDay"), "2037-12-12");
       await page.click('[data-tab="days"]');
       await showing(page, "#vDays");
       await until(() => visible(page, "#rail"), "the rail shows");
@@ -83,28 +83,28 @@ module.exports = [
   {
     name: "returns to the last screen",
     async run({ page }) {
-      await open(page, { seed: WITH_PLAN, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2026-12-12" } });
+      await open(page, { seed: WITH_PLAN, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2037-12-12" } });
       await showing(page, "#vMoney");
     },
   },
   {
     name: "a new day during the trip opens on the ticket",
     async run({ page }) {
-      await open(page, { seed: WITH_PLAN, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2026-12-11" } });
+      await open(page, { seed: WITH_PLAN, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2037-12-11" } });
       await showing(page, "#vDays");
     },
   },
   {
     name: "before the trip the last screen wins",
     async run({ page }) {
-      await open(page, { seed: WITH_PLAN, nowMs: NOV15, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2026-11-14" } });
+      await open(page, { seed: WITH_PLAN, nowMs: NOV15, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2037-11-14" } });
       await showing(page, "#vMoney");
     },
   },
   {
     name: "#99 after the last day, money still open and Days kept: opens on Money, Days stays the one kept; a tap on Days is respected",
     async run({ page }) {
-      const backend = await open(page, { seed: WITH_PLAN, nowMs: DEC21, tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2026-12-21" } });
+      const backend = await open(page, { seed: WITH_PLAN, nowMs: DEC21, tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2037-12-21" } });
       await showing(page, "#vMoney");
       await until(() => visible(page, "#say"), "the sentence shows");
       assert.equal(await stored(page, "mat.tab"), "days", "Money for what is left is not kept as the choice");
@@ -119,14 +119,14 @@ module.exports = [
   {
     name: "#99 after the last day, all settled: opens on the screen kept, Days",
     async run({ page }) {
-      await open(page, { seed: { ...WITH_PLAN, expenses: [], payments: [] }, nowMs: DEC21, tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2026-12-21" } });
+      await open(page, { seed: { ...WITH_PLAN, expenses: [], payments: [] }, nowMs: DEC21, tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2037-12-21" } });
       await showing(page, "#vDays");
     },
   },
   {
     name: "#99 the last day itself with money open: opens on the screen kept, Days",
     async run({ page }) {
-      await open(page, { seed: WITH_PLAN, nowMs: Date.parse("2026-12-20T12:00:00+09:00"), tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2026-12-20" } });
+      await open(page, { seed: WITH_PLAN, nowMs: Date.parse("2037-12-20T12:00:00+09:00"), tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2037-12-20" } });
       await showing(page, "#vDays");
     },
   },
@@ -184,7 +184,7 @@ module.exports = [
       await page.click("#youBtn");
       await atRest(page, "#you", { message: "settings open" });
       await page.click("#setReport");
-      await expectText(page, "#ubarT", "Copied. Paste it to Mo or Claude.");
+      await expectText(page, "#ubarT", "Copied. Paste it to Mika or Claude.");
       assert.match(await clipboard(page), /^Screen: Days$/m);
     },
   },
