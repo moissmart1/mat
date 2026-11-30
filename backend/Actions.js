@@ -635,10 +635,11 @@ function editExpense_(id, patch, ctx, onlyChanged) {
 
   var cols = expenseToRow(editableOf_(v.value));
   var was = expenseToRow(editableOf_(cur));
-  // A yen line saved with no rate (a hand-typed row, #119) takes today's rate
-  // when a person saves it in the app, and from then on counts in dollars. A
-  // planner pull leaves the rate as it is.
-  if (!onlyChanged && v.value.currency === "JPY" && !(Number(cur.rate) > 0) && Number(ctx.rate) > 0) cols.rate = ctx.rate;
+  // A line saved with no rate (a hand-typed yen row, #119) takes today's rate
+  // when a person saves it in the app, and from then on counts in dollars (a
+  // yen line) or shows its yen (one changed to dollars, as an add gives every
+  // line a rate). A planner pull leaves the rate as it is. Undo takes it off again.
+  if (!onlyChanged && !(Number(cur.rate) > 0) && Number(ctx.rate) > 0) cols.rate = ctx.rate;
   if (same_(cols, was)) return ok_({ expense: cur, logId: null }, rev_());
   if (onlyChanged) Object.keys(was).forEach(function (k) { if (same_(cols[k], was[k])) delete cols[k]; });
   var saved = expenseFromRow(updateById_("Expenses", id, cols));
@@ -2714,7 +2715,8 @@ function undo_(args, ctx) {
   if (!curRow) return err_("not_found", plan ? plan.missing : isExpense ? MSG_.noExpense : MSG_.noPayment);
   var target = undoTarget(entry);
   var cur, patch, saved;
-  // Every editable column plus deleted_at / removed_at; never rate, added_by/at or stamped_by/at.
+  // Every editable column plus deleted_at / removed_at; never added_by/at or stamped_by/at,
+  // and a rate only as the edit that gave a line its first rate (#119, below).
   // An item that is already marked keeps its original timestamp (undefined is not written).
   // A plan item writes back every field that differs from now, blanks included.
   if (plan) {
@@ -2739,6 +2741,12 @@ function undo_(args, ctx) {
     cur = expenseFromRow(curRow);
     patch = expenseToRow(editableOf_(target));
     patch.deleted_at = target.deleted ? (cur.deleted ? undefined : nowIso_()) : "";
+    // The rate an edit gave a line saved with none (#119) goes with that edit:
+    // undone, the line has no rate again (held); that undo undone, it has it back.
+    // A rate is otherwise never written by an undo.
+    var wasRate = Number(target.rate) > 0 ? Number(target.rate) : 0;
+    var nowRate = Number(cur.rate) > 0 ? Number(cur.rate) : 0;
+    if (wasRate !== nowRate && (!wasRate || !nowRate)) patch.rate = wasRate || "";
     saved = expenseFromRow(updateById_(tab, entry.ref, patch));
   } else {
     cur = paymentFromRow(curRow);

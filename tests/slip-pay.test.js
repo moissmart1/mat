@@ -1,7 +1,7 @@
 // The 振込先 field's words (#89). Every name and address here is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { payWords, footLine, stampRate, yenDigits, yenCents, centsYen, rateText, convWords, paidYenText } from "../js/views/slip.js";
+import { payWords, footLine, stampRate, yenDigits, yenCents, centsYen, rateText, convWords, paidYenText, rateWords } from "../js/views/slip.js";
 
 test("payWords: an address gives the address and its sub-line", () => {
   assert.deepEqual(payWords("Mo", "mo@example.com"), { address: "mo@example.com", sub: "Mo’s e-Transfer address" });
@@ -32,7 +32,9 @@ test("stampRate: today's rate to two places; none with no rate (never guessed)",
 test("yenDigits: digits only, no commas, no leading zeros, at most 9", () => {
   assert.equal(yenDigits("24,000"), "24000");
   assert.equal(yenDigits("¥ 24 000"), "24000");
-  assert.equal(yenDigits("24000.50"), "2400050", "no decimals in yen: the point is dropped, as the box drops it");
+  // Yen has no decimals: a pasted figure with a point reads to the point (fix round 1).
+  for (const pasted of ["24,000.00", "24,000", "¥24,000", "24000.50", "¥ 24,000.-"]) assert.equal(yenDigits(pasted), "24000", pasted);
+  assert.equal(yenDigits(".50"), "");
   assert.equal(yenDigits("0024"), "24");
   assert.equal(yenDigits("0"), "");
   assert.equal(yenDigits(""), "");
@@ -72,4 +74,18 @@ test("paidYenText: a stamped payment's yen and rate, or nothing for dollars", ()
   assert.equal(paidYenText({ cad: 25 }), "");
   assert.equal(paidYenText({ cad: 25, jpy: 0, rate: 0 }), "");
   assert.equal(paidYenText(null), "");
+});
+
+test("rateWords: the line never says today's rate when it is not (fix round 1)", () => {
+  const noon11 = Date.parse("2026-12-11T12:00:00+09:00");
+  const noon12 = Date.parse("2026-12-12T12:00:00+09:00");
+  assert.equal(rateWords("live", noon12, noon12 + 3600000), "today’s rate");
+  // Japan's day, whatever the phone's: 23:30 on the 11th and 00:30 on the 12th are two days.
+  assert.equal(rateWords("live", Date.parse("2026-12-11T23:30:00+09:00"), Date.parse("2026-12-12T00:30:00+09:00")), "the rate of Fri Dec 11");
+  assert.equal(rateWords("live", noon11, noon12), "the rate of Fri Dec 11");
+  assert.equal(rateWords("fallback", noon12, noon12), "the stand-in rate");
+  assert.equal(rateWords("last", noon12, noon12), "the last rate fetched");
+  assert.equal(rateWords("live", null, noon12), "the last rate fetched");
+  assert.equal(rateWords(null, noon12, noon12), "the last rate fetched");
+  assert.equal(convWords("24000", 111, 22173, "the stand-in rate").small, "¥24,000 at ¥111.00 to the dollar, the stand-in rate. $5.51 stays to pay.");
 });

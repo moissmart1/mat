@@ -528,8 +528,8 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       for (const k of FIELDS) if (!same(line[k], draft.orig[k])) patch[k] = line[k];
       if (splitDiffers(line, draft.orig)) Object.assign(patch, { split: line.split, splitMode: line.splitMode, splitVals: line.splitVals });
       try {
-        // A yen line with no rate is saved even unchanged: the save gives it today's rate (#119).
-        const unrated = (store.state.noRate || []).some((x) => x.id === draft.editId) && store.state.rateToday > 0;
+        // A yen line with no rate is saved even unchanged: the backend gives it today's rate (#119).
+        const unrated = (store.state.noRate || []).some((x) => x.id === draft.editId);
         if (Object.keys(patch).length || unrated) store.updateExpense(draft.editId, patch);
       } finally {
         close();

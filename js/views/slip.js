@@ -19,6 +19,7 @@ import { wetInk, WET_MS } from "../fx.js";
 import { thud } from "../sound.js";
 import { drawWorking, routeSentence } from "./working.js";
 import { copyText } from "../clip.js";
+import { rateDay } from "../time.js";
 
 const ARM_MS = 8000;
 // Settling (mock-up 2B): the last stamp lands, SEAL_MS later the square seal
@@ -49,8 +50,21 @@ export function stampRate(rateToday) {
   return isFinite(r) && r > 0 ? Math.round(r * 100) / 100 : null;
 }
 // What was typed into the yen box, as digits only: no commas, no leading zeros, at most 9.
+// Yen has no decimals: anything from a point on is dropped ("24,000.00" is ¥24,000).
 export function yenDigits(str) {
-  return String(str ?? "").replace(/\D/g, "").replace(/^0+/, "").slice(0, 9);
+  return String(str ?? "").split(".")[0].replace(/\D/g, "").replace(/^0+/, "").slice(0, 9);
+}
+// Which rate the phone has, in the words of the line under a yen amount
+// (coordinator's ruling, fix round 1): never "today’s rate" when it is not.
+// The backend's stand-in (rateSource "fallback"): "the stand-in rate". Today's
+// rate from a load on an earlier Japan day: "the rate of Fri Dec 11". The last
+// good rate when today's could not be fetched ("last"; its day is not known),
+// or a rate with no load to date it: "the last rate fetched".
+export function rateWords(source, loadedAt, nowMs) {
+  if (source === "fallback") return "the stand-in rate";
+  if (source !== "live" || !Number.isFinite(loadedAt)) return "the last rate fetched";
+  const day = rateDay(loadedAt);
+  return day === rateDay(nowMs) ? "today’s rate" : "the rate of " + dayHead(day, []).en;
 }
 // Whole yen -> the cents it stamps: Math.round((yen / rate) * 100).
 export const yenCents = (n, rate) => Math.round((n / rate) * 100);
@@ -64,15 +78,16 @@ export function paidYenText(p) {
 }
 // The line under a yen amount, before the second tap: { stamps: "$216.22",
 // small: "¥24,000 at ¥111.00 to the dollar, today’s rate. $5.51 stays to pay." },
-// or null when the box holds no amount. owedCents: what the transfer is.
-export function convWords(digits, rate, owedCents) {
+// or null when the box holds no amount. owedCents: what the transfer is;
+// which: rateWords() for the rate.
+export function convWords(digits, rate, owedCents, which = "today’s rate") {
   const n = Number(yenDigits(digits));
   if (!(n > 0) || !(rate > 0)) return null;
   const cents = yenCents(n, rate);
   const left = owedCents - cents;
   return {
     stamps: dollars(cents),
-    small: yen(n) + " at " + rateText(rate) + " to the dollar, today’s rate." + (left > 0 ? " " + dollars(left) + " stays to pay." : ""),
+    small: yen(n) + " at " + rateText(rate) + " to the dollar, " + which + "." + (left > 0 ? " " + dollars(left) + " stays to pay." : ""),
   };
 }
 // The key beside the amount, from the register (js/views/register.js kCur).
@@ -180,7 +195,7 @@ function read(s) {
   const open = list.map((t) => ({ ...t, key: keyOf(t), via: simplify ? routedVia(t, directList, names) : null }));
   const stamps = s.payments.filter((p) => !p.removed).sort(newestFirst);
   const address = Object.fromEntries(s.people.map((p) => [p.name, p.etransfer ? String(p.etransfer).trim() : ""]));
-  return { me: s.me, simplify, provisional, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday) };
+  return { me: s.me, simplify, provisional, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
 export function mountSlip(slip, store) {
@@ -371,7 +386,7 @@ export function mountSlip(slip, store) {
 
   // "Stamps $216.22" and what it is in yen, under a yen amount; hidden while the box holds none.
   function fillConv(conv, v, t) {
-    const w = convWords(ui.amt, v.rate, t.cents);
+    const w = convWords(ui.amt, v.rate, t.cents, v.rateWords);
     conv.hidden = !w;
     if (!w) return conv.replaceChildren();
     const b = el("b");
@@ -563,7 +578,7 @@ export function mountSlip(slip, store) {
     }
     const hits = calm() ? new Set() : fresh;
     const sig = JSON.stringify([
-      v.me, v.simplify, v.open, v.address, v.purpose, v.mark, v.rate,
+      v.me, v.simplify, v.open, v.address, v.purpose, v.mark, v.rate, v.rateWords,
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
       { ...ui, amt: undefined, swap: undefined },

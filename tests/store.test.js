@@ -2595,7 +2595,7 @@ test("#119: saving a held line on the phone gives it today's rate: counted at on
   assert.match(h.entries[0].summary, /^changed Onsen entry: rate$/);
 });
 
-test("#119: an edit of a held line's note gives it the rate too; a held line edited to dollars takes none", async () => {
+test("#119: an edit of a held line's note gives it the rate too; a held line edited to dollars takes one too, so its yen shows", async () => {
   const fake = createFakeBackend(HELD_SEED);
   fake.tables.Expenses[1].rate = "";
   fake.tables.Expenses[0].rate = "";
@@ -2608,7 +2608,7 @@ test("#119: an edit of a held line's note gives it the rate too; a held line edi
   const rows = (await backend(fake)).expenses;
   assert.equal(byId(rows, "exp00012").rate, 111);
   assert.equal(byId(rows, "exp00012").note, "cash");
-  assert.ok(!(byId(rows, "exp00011").rate > 0), "a dollar line is given no rate");
+  assert.equal(byId(rows, "exp00011").rate, 111, "as an add gives every line a rate: its yen is ¥11,100, not ¥0");
   assert.deepEqual(p.store.state.noRate, []);
   assert.deepEqual(p.store.state.expenses.map((e) => e.id).sort(), ["exp00011", "exp00012"]);
 });
@@ -5851,4 +5851,26 @@ test("C2 re-review 2, m3: a busy retry that wakes after a refusal and a new link
   assert.deepEqual(await addedByOf(fake, "Retry line"), [], "never written as Mo");
   assert.deepEqual(queueOf(storage).map((q) => q.expense.title), ["Retry line"], "kept on the phone");
   assert.deepEqual([p.store.state.me, p.store.state.held], ["Mo", { n: 1, who: "Ajen" }]);
+});
+
+test("#119 fix round 1: undoing the edit that gave a held line its rate takes the rate off again; balances as before the edit", async () => {
+  const fake = createFakeBackend(HELD_SEED);
+  fake.tables.Expenses[1].rate = "";
+  const p = phone({ fake });
+  p.store.subscribe(draw);
+  await p.store.boot();
+  const names = p.store.state.people.map((x) => x.name);
+  const before = balances(names, p.store.state.expenses, p.store.state.payments);
+  const t = p.store.updateExpense("exp00012", { amount: 4000 });
+  await p.store.idle();
+  assert.equal(byId(p.store.state.expenses, "exp00012").rate, 111);
+  p.store.undo(t);
+  // Held again at once, and after the backend's answer.
+  assert.deepEqual(p.store.state.noRate.map((e) => [e.id, e.amount]), [["exp00012", 3000]]);
+  await p.store.idle();
+  await p.store.refresh();
+  assert.deepEqual(p.store.state.noRate.map((e) => [e.id, e.amount]), [["exp00012", 3000]]);
+  assert.equal(byId(p.store.state.expenses, "exp00012"), undefined);
+  assert.ok(!(Number(fake.tables.Expenses[1].rate) > 0), "the rate cell is blank again");
+  assert.deepEqual(balances(names, p.store.state.expenses, p.store.state.payments), before);
 });

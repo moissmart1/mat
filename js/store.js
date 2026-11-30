@@ -2446,8 +2446,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // Not while the picture's own add is still waiting: the backend does not have it yet (review M1).
     setTicketRole: (id, role) => (ops.some((o) => o.kind === "ticket" && o.id === id && isLiveAdd(o)) ? null : change("ticket", id, "edit", "setTicketRole", { role: role === "booking" ? "booking" : "" }, { args: { id, role: role === "booking" ? "booking" : "" } })),
     addExpense,
-    // An edit of a yen line with no rate gives it today's rate (the backend's
-    // editExpense_, #119): shown so at once when this phone knows the rate.
+    // An edit of a line with no rate gives it today's rate, whatever its
+    // currency (the backend's editExpense_, #119): shown so at once when this
+    // phone knows the rate.
     updateExpense: (id, patch) => {
       const unrated = state.noRate.some((x) => x.id === id) && positive(state.rateToday);
       return change("expense", id, "edit", "updateExpense", patch, unrated ? { extra: { rate: state.rateToday } } : {});

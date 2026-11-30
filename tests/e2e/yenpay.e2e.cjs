@@ -143,6 +143,23 @@ module.exports = [
     },
   },
   {
+    name: "#100: the line never says today's rate when it is not: the stand-in rate, or an older day's (fix round 1)",
+    async run({ page }) {
+      const { makeBackend } = require("./helpers.cjs");
+      const backend = makeBackend(SEED, { now: NOON12 });
+      backend.fake.setRate(111, "fallback");
+      await ready(page, { backend });
+      await page.click(ROW + " .spot");
+      await page.click(ROW + " .s-curk");
+      await page.fill("#stampAmt", "");
+      // Pasted with its decimals: read as ¥24,000.
+      await page.fill("#stampAmt", "24,000.00");
+      const a = await armed(page);
+      assert.equal(a.value, "24,000");
+      assert.equal(a.conv, "Stamps $216.22¥24,000 at ¥111.00 to the dollar, the stand-in rate. $5.51 stays to pay.");
+    },
+  },
+  {
     name: "#100: with no signal the yen stamp queues with its yen and is sent once when signal returns",
     async run({ page }) {
       const backend = await ready(page);

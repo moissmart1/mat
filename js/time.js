@@ -8,6 +8,12 @@ export function dateIn(tz, nowMs) {
   return get("year") + "-" + get("month") + "-" + get("day");
 }
 
+// The day a yen rate is for: Japan's date at ms, on purpose (the backend keys
+// its rate on Japan's date, backend/Rate.js rateKey_), not the Days clock's.
+export function rateDay(ms) {
+  return dateIn("Asia/Tokyo", ms);
+}
+
 // `today`: the Days clock's date (plan.js tripNow), when the caller has it;
 // else the trip zone's date at nowMs.
 export function tripDay(trip, nowMs, today = dateIn(trip.tz, nowMs)) {
