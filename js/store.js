@@ -130,16 +130,19 @@ const isName = (names, n) => typeof n === "string" && names.includes(n);
 const positive = (n) => typeof n === "number" && isFinite(n) && n > 0;
 
 // Why money.js cannot use a row from the Sheet, or null when it can: a name
-// that is not one of the people, or an amount it cannot read.
+// that is not one of the people, an amount it cannot read, or ("rate") a yen
+// line with no rate.
 function unreadable(kind, x, names) {
   if (kind === "expense") {
     if (!isName(names, x.paidBy)) return "name";
     if (!Array.isArray(x.split) || !x.split.length || !x.split.every((n) => isName(names, n))) return "name";
     if (!positive(x.amount) || (x.currency !== "JPY" && x.currency !== "CAD")) return "amount";
-    if (x.currency === "JPY" && !positive(x.rate)) return "amount";
     if (x.splitMode === "parts" || x.splitMode === "exact") {
       if (!Array.isArray(x.splitVals) || x.splitVals.length !== x.split.length || !x.splitVals.every(positive)) return "amount";
     }
+    // A yen line whose only fault is no rate: its yen is readable, its dollars
+    // are not known yet (#119). Shown on the receipt in yen, kept out of the maths.
+    if (x.currency === "JPY" && !positive(x.rate)) return "rate";
     return null;
   }
   if (!isName(names, x.from) || !isName(names, x.to)) return "name";
@@ -264,7 +267,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // roll: the owner's roll call (issue 96): [{ name, opened, ready, said, linkDay }]
     // when the load had one (the trip's first person, on their own link), else null.
     roll: null,
-    loadedAt: null, seenAt: null, lastChange: null, notice: null, setAside: [], keyRefused: false,
+    loadedAt: null, seenAt: null, lastChange: null, notice: null, setAside: [], noRate: [], keyRefused: false,
     // linkKept: a key is stored but no trip has loaded in this storage yet, and
     // the load got no answer (a link pasted with no signal, or a relaunch still
     // without it): status is "nokey" until a load lands, the no-key screen says
@@ -339,7 +342,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     for (const kind of ["expense", "payment"]) {
       lists[kind] = lists[kind].filter((x) => {
         const reason = unreadable(kind, x, names);
-        if (!reason) return true;
+        // A yen line with no rate stays through the changes below (an edit on
+        // this phone may give it a rate) and is parted out after them (#119).
+        if (!reason || reason === "rate") return true;
         aside.push({ kind, id: x.id, title: kind === "expense" ? x.title : x.from + " \u2192 " + x.to, reason });
         return false;
       });
@@ -370,6 +375,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       if (i >= 0) list[i] = shown;
       else list.push(shown);
     }
+    // Yen lines with no rate (#119): state.noRate, the live ones, for the
+    // receipt and the summary; never in state.expenses, so the money maths,
+    // the slip and Simplify see only lines with dollars.
+    state.noRate = lists.expense.filter((x) => unreadable("expense", x, names) === "rate" && !x.deleted);
+    lists.expense = lists.expense.filter((x) => unreadable("expense", x, names) !== "rate");
     for (const kind of Object.keys(LIST)) state[LIST[kind]] = lists[kind];
     // The evening before the first day (Days.kind "eve", typed in the Sheet)
     // is not a trip day: it is kept apart, in order, so nothing that counts or
@@ -401,7 +411,10 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   }
 
   function find(kind, id) {
-    return state[LIST[kind]].find((x) => keyOf(kind, x) === id) || null;
+    const hit = state[LIST[kind]].find((x) => keyOf(kind, x) === id);
+    if (hit) return hit;
+    // A yen line with no rate is on the receipt too, and can be changed (#119).
+    return (kind === "expense" && state.noRate.find((x) => x.id === id)) || null;
   }
 
   function track(promise) {
@@ -844,7 +857,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       eves: [],
       rev: null, me: null, personal: false, sheetUrl: "", plannerLinked: false, todosPulledAt: "", paymentsPulledAt: "", roll: null,
       paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 },
-      loadedAt: null, lastChange: null, notice: null, setAside: [],
+      loadedAt: null, lastChange: null, notice: null, setAside: [], noRate: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
       cleared: had ? (pictures ? { kept: mine.length, pictures } : { kept: mine.length }) : null,
       held: null,
@@ -1523,15 +1536,17 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // opts.quiet: the caller waits on store.outcome(token) and tells the
   // person itself (a stop sheet); opts.onUnsure: called when no reply came.
   // opts.args: what to send, when it is not { id } (or { id, patch } for an edit).
-  function change(kind, id, action, apiAction, patch, { quiet = false, onUnsure = null, args: given = null } = {}) {
+  // opts.extra: what the backend is known to add to this change, shown with it
+  // but not sent (a yen line with no rate takes today's rate, #119).
+  function change(kind, id, action, apiAction, patch, { quiet = false, onUnsure = null, args: given = null, extra = null } = {}) {
     const before = find(kind, id);
     if (!before) return null;
-    const after = { ...bare(before), ...patch };
+    const after = { ...bare(before), ...patch, ...(extra || {}) };
     const args = given ? copy(given) : action === "edit" ? { id, patch: copy(patch) } : { id };
     return begin({
       token: newId(), kind, id, action, api: apiAction, args, patch: copy(patch),
       before: bare(before), after,
-      view: (cur) => (cur ? { ...cur, ...patch } : null),
+      view: (cur) => (cur ? { ...cur, ...patch, ...(extra || {}) } : null),
       status: "sending", undone: false, logId: null, inFlight: false, lost: false, actor: myName,
       quiet, onUnsure,
     });
@@ -2428,7 +2443,12 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // Not while the picture's own add is still waiting: the backend does not have it yet (review M1).
     setTicketRole: (id, role) => (ops.some((o) => o.kind === "ticket" && o.id === id && isLiveAdd(o)) ? null : change("ticket", id, "edit", "setTicketRole", { role: role === "booking" ? "booking" : "" }, { args: { id, role: role === "booking" ? "booking" : "" } })),
     addExpense,
-    updateExpense: (id, patch) => change("expense", id, "edit", "updateExpense", patch),
+    // An edit of a yen line with no rate gives it today's rate (the backend's
+    // editExpense_, #119): shown so at once when this phone knows the rate.
+    updateExpense: (id, patch) => {
+      const unrated = state.noRate.some((x) => x.id === id) && positive(state.rateToday);
+      return change("expense", id, "edit", "updateExpense", patch, unrated ? { extra: { rate: state.rateToday } } : {});
+    },
     deleteExpense: (id) => takeBackLive("expense", id) || change("expense", id, "delete", "deleteExpense", { deleted: true }),
     restoreExpense: (id) => change("expense", id, "restore", "restoreExpense", { deleted: false }),
     addPayment,

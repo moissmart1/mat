@@ -282,7 +282,9 @@ function dispatch_(body, holder, pre) {
   if (action === "syncPayments") return syncPayments_(args, ctx);
   if (action === "syncTodos") return syncTodos_(args, ctx);
   // Fetching the day's rate can take a few seconds; do it before taking the lock.
-  if (action === "addExpense") ctx.rate = getRate_();
+  // An edit uses it only for a yen line saved with no rate (#119); the day's
+  // rate is almost always kept already, so this is a property read.
+  if (action === "addExpense" || action === "updateExpense") ctx.rate = getRate_();
   // A write's planner part (then_) runs after the app's lock is let go (R49).
   return thenOutsideLock_(withLock_(function () { return write(args, ctx); }));
 }
@@ -633,6 +635,10 @@ function editExpense_(id, patch, ctx, onlyChanged) {
 
   var cols = expenseToRow(editableOf_(v.value));
   var was = expenseToRow(editableOf_(cur));
+  // A yen line saved with no rate (a hand-typed row, #119) takes today's rate
+  // when a person saves it in the app, and from then on counts in dollars. A
+  // planner pull leaves the rate as it is.
+  if (!onlyChanged && v.value.currency === "JPY" && !(Number(cur.rate) > 0) && Number(ctx.rate) > 0) cols.rate = ctx.rate;
   if (same_(cols, was)) return ok_({ expense: cur, logId: null }, rev_());
   if (onlyChanged) Object.keys(was).forEach(function (k) { if (same_(cols[k], was[k])) delete cols[k]; });
   var saved = expenseFromRow(updateById_("Expenses", id, cols));

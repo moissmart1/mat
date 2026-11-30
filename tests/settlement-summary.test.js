@@ -82,3 +82,57 @@ test("the figures part ignores the time lines, so a redraw with the same figures
   state.expenses[0].amount = 16000;
   assert.notEqual(summaryFigures(summaryText(settlementSummary(state, AT))), summaryFigures(a));
 });
+
+// ---------- #119: yen lines saved with no rate ----------
+
+const onsen = { id: "h1", title: "Onsen entry", day: "2026-12-11", paidBy: "B", split: ["A", "B", "C"], currency: "JPY", amount: 3000, rate: "", addedAt: "2026-12-11T05:00:00Z" };
+
+test("#119: one held line: said after Last loaded, listed in its place in yen with no split, every figure as without it", () => {
+  const plain = summaryText(settlementSummary(trip(), AT));
+  const state = { ...trip(), noRate: [onsen] };
+  const s = settlementSummary(state, AT);
+  assert.equal(s.held, "Not counted yet: 1 line in yen with no rate (¥3,000). The dollar figures below leave it out.");
+  const text = summaryText(s);
+  assert.doesNotMatch(text, /NaN|undefined/);
+  const lines = text.split("\n");
+  assert.equal(lines[3], "Last loaded Sun Dec 20, 13:58 Japan time");
+  assert.equal(lines[4], "Not counted yet: 1 line in yen with no rate (¥3,000). The dollar figures below leave it out.");
+  // In its place, oldest first: after Ramen (Dec 11, 03:00), before Lunch (Dec 12).
+  const i = lines.indexOf("Fri Dec 11 · Onsen entry · B paid ¥3,000 (not counted yet, no rate)");
+  assert.ok(i > 0);
+  assert.equal(lines[i - 1], "  Split by parts: A $10.00, B $30.00");
+  assert.equal(lines[i + 1], "Sat Dec 12 · Lunch · B paid $45.00", "no split line under a held line");
+  // Balances, payments and transfers are those without the line.
+  const tail = (t) => t.slice(t.indexOf("\nRecorded payments"));
+  assert.equal(tail(text), tail(plain));
+  assert.deepEqual(s.balances, settlementSummary(trip(), AT).balances);
+  assert.deepEqual(s.transfers, settlementSummary(trip(), AT).transfers);
+});
+
+test("#119: two held lines are summed and said in the plural; a deleted one is not counted", () => {
+  const bus = { ...onsen, id: "h2", title: "Bus", amount: 2500, day: "pre", addedAt: "2026-12-01T00:00:00Z" };
+  const gone = { ...onsen, id: "h3", title: "Gone", amount: 900, deleted: true };
+  const s = settlementSummary({ ...trip(), noRate: [onsen, bus, gone] }, AT);
+  assert.equal(s.held, "Not counted yet: 2 lines in yen with no rate (¥5,500). The dollar figures below leave them out.");
+  const lines = summaryText(s).split("\n");
+  assert.ok(lines.includes("Before the trip · Bus · B paid ¥2,500 (not counted yet, no rate)"));
+  assert.ok(!lines.some((l) => /Gone/.test(l)));
+});
+
+test("#119: the figures part changes when a held line comes or goes, and a held line adds no dollar figure", () => {
+  const plain = summaryText(settlementSummary(trip(), AT));
+  const held = summaryText(settlementSummary({ ...trip(), noRate: [onsen] }, AT));
+  assert.notEqual(summaryFigures(held), summaryFigures(plain));
+  const dollarsIn = (t) => (t.match(/\$[\d,]+\.\d\d/g) || []).join(" ");
+  assert.equal(dollarsIn(held), dollarsIn(plain));
+  // No noRate at all (an older state): nothing said.
+  assert.equal(settlementSummary(trip(), AT).held, "");
+});
+
+test("#119: the receipt's held words", async () => {
+  const { heldWords, heldYen, heldSummaryText } = await import("../js/views/money.js");
+  assert.equal(heldWords(1), "1 line in yen not counted yet");
+  assert.equal(heldWords(2), "2 lines in yen not counted yet");
+  assert.equal(heldYen([{ amount: 3000 }, { amount: 1234 }]), 4234);
+  assert.equal(heldSummaryText([]), "");
+});

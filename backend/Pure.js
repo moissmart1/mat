@@ -1001,6 +1001,8 @@ function expenseDiff_(before, after) {
   if (!same_(before.split, after.split) || before.splitMode !== after.splitMode || !same_(before.splitVals, after.splitVals)) changed.push("split");
   if (before.day !== after.day) changed.push("day");
   if (before.note !== after.note) changed.push("note");
+  // A yen line saved with no rate that an edit gave today's rate (#119).
+  if (!(Number(before.rate) > 0) && Number(after.rate) > 0 && after.currency === "JPY") changed.push("rate");
   return "changed " + after.title + (changed.length ? ": " + changed.join(", ") : "");
 }
 

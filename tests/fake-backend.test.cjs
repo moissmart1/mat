@@ -1934,3 +1934,21 @@ test("lines already pulled as pre stay pre once Dec 9 becomes a day (the pull ne
   assert.deepEqual([r.data.added, r.data.changed, r.data.same], [0, 0, 2]);
   assert.deepEqual([day("E8"), day("N9")], ["pre", "pre"]);
 });
+
+test("#119: an edit gives a yen line saved with no rate today's rate, once; a line with a rate keeps its own", async () => {
+  const call = client({ expenses: [ramen({ rate: 100 }), ramen({ id: "exp0000002", title: "Onsen entry", amount: 3000 })] });
+  call.fake.tables.Expenses[1].rate = "";
+  call.fake.setRate(120, "live");
+  const kept = await call("updateExpense", { id: "exp0000001", patch: { note: "late" } });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.data.expense.rate, 100, "an old line is never re-rated");
+  const given = await call("updateExpense", { id: "exp0000002", patch: {} });
+  assert.equal(given.ok, true);
+  assert.equal(given.data.expense.rate, 120);
+  assert.equal(call.fake.tables.Expenses[1].rate, 120);
+  call.fake.setRate(130, "live");
+  const again = await call("updateExpense", { id: "exp0000002", patch: { note: "x" } });
+  assert.equal(again.data.expense.rate, 120, "given once, then kept");
+  const h = await historyAll(call, { ref: "exp0000002" });
+  assert.deepEqual(h.map((e) => e.summary).slice(0, 2), ["changed Onsen entry: note", "changed Onsen entry: rate"]);
+});
