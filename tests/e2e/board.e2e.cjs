@@ -1,9 +1,11 @@
 // The strip at the top of Days (#98 C, #99 A; it took the departure board's
-// place): two clocks under the board's old glass (here amber, home green), the
-// call line, and tonight's hotel on a paper key that opens the compass; after
+// place): two clocks under the board's old glass (here amber, home green) and
+// tonight's hotel on a paper key that opens the compass (Mo's pick C: the
+// needle, "1.2 km · Hotel" over 方位 Compass); before the trip "Japan is 14 h
+// ahead"; after
 // the last day 全日程 終了 and what is left to settle, a tap opening Money.
 // Nothing on it moves or closes. Held at 390x844, 320x568 and with Reduce
-// Motion. Every name, place and amount here is made up (the seed's).
+// Motion and in the computer's two panes. Every name, place and amount here is made up (the seed's).
 
 const assert = require("node:assert/strict");
 const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, visible } = require("./helpers.cjs");
@@ -37,7 +39,7 @@ async function ready(page, { nowMs = AM, seed = seedWith(), where = "off", stora
   return backend;
 }
 const up = (page) => page.evaluate(() => { const w = document.querySelector("#vDays .brd-wrap"); return !!w && !w.hidden; });
-// What the strip says: its two clocks, the call line and the key, as words.
+// What the strip says: its two clocks, the line beside them (before the trip) and the key, as words, and whether the key has its needle.
 const strip = (page) =>
   page.evaluate(() => {
     const w = document.querySelector("#vDays .brd-wrap");
@@ -47,7 +49,7 @@ const strip = (page) =>
     return {
       clocks: [...w.querySelectorAll(".clk-c")].map((c) => [c.querySelector("small").textContent, c.querySelector("b").textContent]),
       say: [t(w.querySelector(".clk-say span")), t(w.querySelector(".clk-say b"))],
-      key: key && !key.hidden ? [key.querySelector("b").textContent, key.querySelector("small").textContent] : null,
+      key: key && !key.hidden ? [key.querySelector("b").innerText, key.querySelector("small").innerText, !!key.querySelector(".clk-rose svg .n")] : null,
     };
   });
 async function expectStrip(page, want) {
@@ -58,32 +60,38 @@ async function expectStrip(page, want) {
     assert.deepEqual(got, want);
   }
 }
-// Every part of the strip inside the strip, none over another, nothing off the side.
+// Every part of the strip inside the strip, none over another, the key's words not cut short, nothing off the side.
 const fits = (page) =>
   page.evaluate(() => {
     const b = document.querySelector("#vDays .brd").getBoundingClientRect();
-    const parts = [...document.querySelectorAll("#vDays .brd .clk-c, #vDays .brd .clk-say, #vDays .brd .clk-key, #vDays .brd .clk-c small, #vDays .brd .clk-c b")].filter((n) => n.getClientRects().length);
+    const parts = [...document.querySelectorAll("#vDays .brd .clk-c, #vDays .brd .clk-say, #vDays .brd .clk-key, #vDays .brd .clk-c small, #vDays .brd .clk-c b, #vDays .brd .clk-key b, #vDays .brd .clk-key small")].filter((n) => n.getClientRects().length);
     const out = parts.filter((n) => { const r = n.getBoundingClientRect(); return r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5; }).map((n) => n.className || n.tagName);
     const top = [...document.querySelectorAll("#vDays .brd .clk-c, #vDays .brd .clk-say, #vDays .brd .clk-key")].filter((n) => n.getClientRects().length).map((n) => n.getBoundingClientRect());
     for (let i = 1; i < top.length; i++) if (top[i].left < top[i - 1].right - 0.5) out.push("overlap " + i);
     // A label or a time wider than its clock would run under the next part.
     for (const c of document.querySelectorAll("#vDays .brd .clk-c")) for (const n of c.children) if (n.scrollWidth > c.clientWidth + 0.5 && n.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5) out.push("wide " + n.textContent);
+    const k = document.querySelector("#vDays .brd .clk-key");
+    if (k && !k.hidden) {
+      for (const n of k.querySelectorAll("b, small")) if (n.scrollWidth > n.clientWidth + 0.5) out.push("cut " + n.innerText);
+      const kr = k.getBoundingClientRect();
+      for (const n of k.querySelectorAll(".clk-rose, b, small")) { const r = n.getBoundingClientRect(); if (r.right > kr.right + 0.5) out.push("out of the key " + n.className); }
+    }
     if (document.scrollingElement.scrollWidth > innerWidth) out.push("page sideways");
     return out;
   });
 
 module.exports = [
   {
-    name: "a trip day at 08:20 with a hotel tonight: Tokyo and Toronto under one glass, Good to call, the hotel's key; one button only, no ×; Location off: Hotel · Compass and nothing asks where the phone is",
+    name: "a trip day at 08:20 with a hotel tonight: Tokyo and Toronto under one glass and the hotel's key (needle, Hotel, 方位 Compass), no call line; one button only, no ×; Location off: no distance and nothing asks where the phone is",
     async run({ page }) {
       await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, permission: "granted" });
       await ready(page);
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, "Good to call"], key: ["Hotel", "Compass"] });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
       const a11y = await page.evaluate(() => {
         const g = document.querySelector("#vDays .brd.clk");
         return { role: g.getAttribute("role"), label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => b.id), key: document.getElementById("brdKey").getAttribute("aria-label"), hidden: [...g.querySelectorAll(".clk-c, .clk-sep, .clk-say")].every((n) => n.getAttribute("aria-hidden") === "true") };
       });
-      assert.deepEqual(a11y, { role: "group", label: "Tokyo, Saturday 08:20. Toronto, Friday 18:20. Evening at home, good time to call.", buttons: ["brdKey"], key: "Back to the hotel, Asakusa hotel", hidden: true });
+      assert.deepEqual(a11y, { role: "group", label: "Tokyo, Saturday 08:20. Toronto, Friday 18:20.", buttons: ["brdKey"], key: "Compass to the hotel", hidden: true });
       assert.equal(await page.$("#vDays .brd-x"), null, "no ×");
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vDays .clk-c:not(.is-home) b")).color), AMBER, "here in amber");
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vDays .clk-c.is-home b")).color), GREEN, "home in green");
@@ -97,21 +105,21 @@ module.exports = [
     name: "the strip changes on the minute, and only its words: nothing is redrawn, nothing moves",
     async run({ page }) {
       const backend = await ready(page);
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, "Good to call"], key: ["Hotel", "Compass"] });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
       await page.evaluate(() => { document.querySelector("#vDays .brd").__kept = true; document.getElementById("brdKey").__kept = true; });
       await advance(page, backend, 60000);
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:21"], ["Toronto · Fri", "18:21"]], say: [null, "Good to call"], key: ["Hotel", "Compass"] });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:21"], ["Toronto · Fri", "18:21"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
       assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd").__kept === true && document.getElementById("brdKey").__kept === true), true, "the same strip and key");
       assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest("#vDays .brd-wrap")).length), 0, "nothing on it moves");
     },
   },
   {
-    name: "Location on with a reading near the hotel: the key says 1.2 km · To the hotel",
+    name: "Location on with a reading near the hotel: the key says 1.2 km · Hotel over 方位 Compass",
     async run({ page }) {
       await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, accuracy: 25, permission: "granted" });
       await ready(page, { where: "on" });
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, "Good to call"], key: ["1.2 km", "To the hotel"] });
-      assert.equal(await page.getAttribute("#brdKey", "aria-label"), "Back to the hotel, Asakusa hotel, 1.2 km");
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km · Hotel", "方位Compass", true] });
+      assert.equal(await page.getAttribute("#brdKey", "aria-label"), "Compass to the hotel, 1.2 km");
       assert.deepEqual(await fits(page), []);
     },
   },
@@ -129,12 +137,10 @@ module.exports = [
     },
   },
   {
-    name: "a night with no stay: no key, the two clocks and the whole call line (night at home: call after 22:00, on the clock here)",
+    name: "a night with no stay: no key (the compass has no hotel to point at), the two clocks alone",
     async run({ page }) {
       await ready(page, { nowMs: NOSTAY });
-      await expectStrip(page, { clocks: [["東京 Tokyo · Thu", "20:00"], ["Toronto · Thu", "06:00"]], say: ["Night at home", "Call after 22:00"], key: null });
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .clk-say").classList.contains("is-no")), true);
-      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vDays .clk-say b")).color), AMBER, "the call-after line in amber");
+      await expectStrip(page, { clocks: [["東京 Tokyo · Thu", "20:00"], ["Toronto · Thu", "06:00"]], say: [null, null], key: null });
       assert.deepEqual(await fits(page), []);
     },
   },
@@ -149,24 +155,47 @@ module.exports = [
     },
   },
   {
-    name: "320 px with the key and a reading: the clocks and the key stay, the call line goes, nothing is cut off",
+    name: "320 px with the key and a reading: the clocks and the key (needle, 1.2 km, Compass) fit, nothing is cut off",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
       await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, accuracy: 25, permission: "granted" });
       await ready(page, { where: "on" });
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km", "To the hotel"] });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km", "Compass", true] });
       assert.deepEqual(await fits(page), []);
       const key = await page.evaluate(() => { const r = document.getElementById("brdKey").getBoundingClientRect(); return r.height; });
       assert.ok(key >= 42, "the key is 42 px tall, its touch area more");
     },
   },
   {
-    name: "320 px with no key: the clocks and the call line's short half fit",
+    name: "320 px with the key and no reading: Hotel over Compass fit",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
-      await ready(page, { nowMs: NOSTAY });
-      await expectStrip(page, { clocks: [["東京 Tokyo · Thu", "20:00"], ["Toronto · Thu", "06:00"]], say: [null, "Call after 22:00"], key: null });
+      await ready(page);
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "Compass", true] });
       assert.deepEqual(await fits(page), []);
+    },
+  },
+  {
+    name: "320 px before the trip: the clocks and 14 h ahead fit",
+    viewport: { width: 320, height: 568 },
+    timezoneId: "America/Toronto",
+    async run({ page }) {
+      await ready(page, { nowMs: BEFORE });
+      await expectStrip(page, { clocks: [["Toronto · Sat", "19:00"], ["東京 Tokyo · Sun", "09:00"]], say: [null, "14 h ahead"], key: null });
+      assert.deepEqual(await fits(page), []);
+    },
+  },
+  {
+    name: "two panes on a computer: the strip and its key inside the Days pane, nothing cut off",
+    viewport: { width: 1440, height: 900 },
+    mobile: false,
+    async run({ page }) {
+      await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, accuracy: 25, permission: "granted" });
+      await ready(page, { where: "on" });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km · Hotel", "方位Compass", true] });
+      assert.deepEqual(await fits(page), []);
+      const box = await page.evaluate(() => { const d = document.getElementById("vDays").getBoundingClientRect(); const k = document.getElementById("brdKey").getBoundingClientRect(); return { inside: k.left >= d.left && k.right <= d.right, w: Math.round(k.width) }; });
+      assert.equal(box.inside, true, "inside the Days pane");
     },
   },
   {
@@ -174,7 +203,7 @@ module.exports = [
     async run({ page }) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await ready(page);
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, "Good to call"], key: ["Hotel", "Compass"] });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
       assert.equal(await page.evaluate(() => Math.round(document.querySelector("#vDays .brd").getBoundingClientRect().height)), 56);
       assert.deepEqual(await fits(page), []);
     },
@@ -212,7 +241,7 @@ module.exports = [
     name: "#99 the last day itself: the clocks, not the end",
     async run({ page }) {
       await ready(page, { nowMs: Date.parse("2026-12-20T12:00:00+09:00") });
-      await expectStrip(page, { clocks: [["東京 Tokyo · Sun", "12:00"], ["Toronto · Sat", "22:00"]], say: ["Night at home", "Call after 22:00"], key: null });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sun", "12:00"], ["Toronto · Sat", "22:00"]], say: [null, null], key: null });
       assert.equal(await page.$("#vDays .brd.is-over"), null);
     },
   },

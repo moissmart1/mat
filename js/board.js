@@ -1,28 +1,25 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The strip at the top of Days (#98 C, #99 A; it took the departure board's
-// place): two clocks under one glass and whether it is a good time to call
-// home, tonight's hotel on a paper key, and after the last day the message
-// that the trip is over. Pure: no DOM, no storage, no clock of its own
+// place): two clocks under one glass, tonight's hotel on a paper key that
+// opens the compass, and after the last day the message that the trip is
+// over. Pure: no DOM, no storage, no clock of its own
 // (callers pass the instant). Home is Toronto (js/todos.js HOME_TZ).
 //
 // clocksFor(state, nowMs) -> null | { first, second, say, aria }
 //   a clock: { small: "東京 Tokyo · Sat", big: "08:20", home }
-//   say: { l1: "Evening at home", l2: "Good time to call", no }
+//   say: { l1: "Japan is", l2: "14 h ahead" } before the trip, else null
 // - on the trip: first is here (the Days clock's zone, js/plan.js tripNow),
-//   second is home; say by the hour at home: 08 to 11 morning, 12 to 16
-//   afternoon, 17 to 21 evening ("Good time to call"); 22 to 07 night
-//   ("Call after 22:00", no: true), the time being the clock here when it
-//   turns 08:00 at home.
+//   second is home; no line beside them (Mo, 2026-11-30: the key takes its room).
 // - before the trip: first is home, second the trip's zone; say "Japan is"
 //   "14 h ahead" (half hours "9.5 h").
 // - null: not ready, no trip, the trip over, or here at home's offset (the
 //   evening before and Day 1 in Eastern time).
-// hotelKey(state, nowMs, { here, pinOf }) -> null | { id, big, small, aria }
+// hotelKey(state, nowMs, { here, pinOf }) -> null | { id, far, aria }
 //   tonight's stay on a trip day (the compass's own rule, js/compass.js
-//   tonightStay), as the compass lists stays (not deleted, named). big: how
-//   far, when `here` (js/where.js current(): Location on and a usable
-//   reading; nothing is asked of the phone here) and the stay has a spot
-//   (pinOf(id): the pin on this phone, else the plan's); otherwise "Hotel".
+//   tonightStay), as the compass lists stays (not deleted, named). far: how
+//   far ("1.2 km"), when `here` (js/where.js current(): Location on and a
+//   usable reading; nothing is asked of the phone here) and the stay has a
+//   spot (pinOf(id): the pin on this phone, else the plan's); otherwise "".
 // overFor(state, nowMs, owed) -> null | { kind: "over", small, big, l1, l2, go, aria }
 //   the Days clock's date is after the last day on the plan (plan.js
 //   tripOver). owed(): the
@@ -30,8 +27,7 @@
 //   only then. Something open: l2 says what is left for me, go "money";
 //   all settled: l2 "", go null.
 // stripFor(state, nowMs, { here, pinOf, owed }) -> null | the over message |
-//   { kind: "clocks", first, second, say, key, aria }; with the key the
-//   call line is the short one ("Good to call").
+//   { kind: "clocks", first, second, say, key, aria }.
 
 import { tripNow, tripOver, daysToGo, stayShownFor } from "./plan.js";
 import { HOME_TZ } from "./todos.js";
@@ -76,17 +72,12 @@ export function clocksFor(s, nowMs) {
     const a = clockOf(HOME_TZ, nowMs, true);
     const b = clockOf(zone, nowMs, false);
     const ahead = (b.w.offset - home.offset) / 60;
-    const say = { l1: (zone === "Asia/Tokyo" ? "Japan" : cityOf(zone)) + " is", l2: Math.abs(ahead) + " h " + (ahead < 0 ? "behind" : "ahead"), no: false };
+    const say = { l1: (zone === "Asia/Tokyo" ? "Japan" : cityOf(zone)) + " is", l2: Math.abs(ahead) + " h " + (ahead < 0 ? "behind" : "ahead") };
     return { first: a.clock, second: b.clock, say, aria: a.aria + " " + b.aria + " " + say.l1 + " " + say.l2 + "." };
   }
   const a = clockOf(now.zone, nowMs, false);
   const b = clockOf(HOME_TZ, nowMs, true);
-  const h = Math.floor(home.minutes / 60);
-  const part = h >= 8 && h < 12 ? "Morning" : h >= 12 && h < 17 ? "Afternoon" : h >= 17 && h < 22 ? "Evening" : "";
-  // Night at home: the clock here when it is 08:00 there.
-  const callAt = (((8 * 60 + a.w.offset - home.offset) % 1440) + 1440) % 1440;
-  const say = part ? { l1: part + " at home", l2: "Good time to call", no: false } : { l1: "Night at home", l2: "Call after " + hhmm(callAt), no: true };
-  return { first: a.clock, second: b.clock, say, aria: a.aria + " " + b.aria + " " + say.l1 + ", " + say.l2.charAt(0).toLowerCase() + say.l2.slice(1) + "." };
+  return { first: a.clock, second: b.clock, say: null, aria: a.aria + " " + b.aria };
 }
 
 export function hotelKey(s, nowMs, { here = null, pinOf = () => null } = {}) {
@@ -98,8 +89,7 @@ export function hotelKey(s, nowMs, { here = null, pinOf = () => null } = {}) {
   if (!stay) return null;
   const spot = stayTarget(stay, pinOf(stay.id));
   const far = here && spot ? distanceText(distanceM(here, spot)) : "";
-  const name = str(stay.name) || str(stay.nameJp);
-  return far ? { id: stay.id, big: far, small: "To the hotel", aria: "Back to the hotel, " + name + ", " + far } : { id: stay.id, big: "Hotel", small: "Compass", aria: "Back to the hotel, " + name };
+  return { id: stay.id, far, aria: "Compass to the hotel" + (far ? ", " + far : "") };
 }
 
 export function overFor(s, nowMs, owed) {
@@ -121,7 +111,5 @@ export function stripFor(s, nowMs, { here = null, pinOf, owed = () => null } = {
   if (over) return over;
   const c = clocksFor(s, nowMs);
   if (!c) return null;
-  const key = hotelKey(s, nowMs, { here, pinOf });
-  const say = key && !c.say.no ? { ...c.say, l2: "Good to call" } : c.say;
-  return { kind: "clocks", first: c.first, second: c.second, say, key, aria: c.aria };
+  return { kind: "clocks", first: c.first, second: c.second, say: c.say, key: hotelKey(s, nowMs, { here, pinOf }), aria: c.aria };
 }

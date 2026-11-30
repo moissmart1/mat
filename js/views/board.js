@@ -1,8 +1,10 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The strip at the top of Days (#98 C, #99 A), between the top line and the
 // rail, on the old departure board's black glass and dot screen: two clocks
-// (here amber, home green) and the call line, with tonight's hotel on a paper
-// key at the end; after the last day, 全日程 終了 and what is left to settle.
+// (here amber, home green; before the trip "Japan is 14 h ahead" beside them),
+// with tonight's hotel on a paper key filling the rest (#98 C, Mo's pick C:
+// the compass needle, "1.2 km · Hotel" over 方位 Compass); after the last
+// day, 全日程 終了 and what is left to settle.
 // What it says comes from js/board.js; this only draws it.
 //
 // mountBoard({ onHotel(key), onMoney() }) -> { el, update(model), clear() }
@@ -16,6 +18,12 @@
 // - clear(): the trip was taken off the phone: out of the page with every
 //   word taken off it.
 // Every word on it is set with textContent.
+
+const ROSE =
+  '<svg viewBox="0 0 28 28" focusable="false"><circle cx="14" cy="14" r="12.2" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+  '<g stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="14" y1="2.6" x2="14" y2="5.2"/><line x1="14" y1="22.8" x2="14" y2="25.4"/><line x1="2.6" y1="14" x2="5.2" y2="14"/><line x1="22.8" y1="14" x2="25.4" y2="14"/></g>' +
+  '<path class="n" d="M14 6.2 L17 14 L11 14 Z"/><path d="M14 21.8 L17 14 L11 14 Z" fill="currentColor"/>' +
+  '<circle cx="14" cy="14" r="1.5" fill="var(--paper)" stroke="currentColor" stroke-width=".9"/></svg>';
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -54,11 +62,18 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
   const key = el("button", "clk-key");
   key.type = "button";
   key.id = "brdKey";
+  // The needle: black, its north tip vermilion (drawn, not a font glyph).
+  const rose = hide(el("span", "clk-rose"));
+  rose.innerHTML = ROSE;
   const keyWords = el("span");
   const keyBig = el("b");
+  const keyFar = el("span", "k-far");
+  const keyDot = el("span", "k-dot", " · ");
+  keyBig.append(keyFar, keyDot, el("span", "k-hotel", "Hotel"));
   const keySmall = el("small");
+  keySmall.append(hide(el("i", "", "方位")), document.createTextNode("Compass"));
   keyWords.append(keyBig, keySmall);
-  key.append(hide(el("span", "hb-seal", "宿")), keyWords);
+  key.append(rose, keyWords);
   clkIn.append(first, sep, second, say, key);
   clk.append(clkIn);
   key.addEventListener("click", () => {
@@ -148,9 +163,9 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
     if (clk.getAttribute("aria-label") !== m.aria) clk.setAttribute("aria-label", m.aria);
     drawClock(first, m.first);
     drawClock(second, m.second);
-    put(sayL1, m.say.l1);
-    put(sayL2, m.say.l2);
-    say.classList.toggle("is-no", !!m.say.no);
+    say.hidden = !m.say;
+    put(sayL1, m.say ? m.say.l1 : "");
+    put(sayL2, m.say ? m.say.l2 : "");
     clk.classList.toggle("has-key", !!m.key);
     if (!m.key) {
       if (document.activeElement === key) focusAway();
@@ -159,14 +174,15 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
     }
     key.hidden = false;
     key.dataset.stay = m.key.id;
-    put(keyBig, m.key.big);
-    put(keySmall, m.key.small);
+    put(keyFar, m.key.far);
+    keyFar.hidden = keyDot.hidden = !m.key.far;
+    keyBig.classList.toggle("has-far", !!m.key.far);
     if (key.getAttribute("aria-label") !== m.key.aria) key.setAttribute("aria-label", m.key.aria);
   }
 
   function clear() {
     update(null);
-    for (const n of [...first.children, ...second.children, sayL1, sayL2, keyBig, keySmall]) n.textContent = "";
+    for (const n of [...first.children, ...second.children, sayL1, sayL2, keyFar]) n.textContent = "";
     clk.removeAttribute("aria-label");
     key.removeAttribute("aria-label");
     delete key.dataset.stay;

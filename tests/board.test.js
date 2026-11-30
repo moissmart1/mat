@@ -15,48 +15,29 @@ const owedOf = (list, bal) => () => ({ list, bal });
 const NONE = owedOf([], { Mo: 0, Ajen: 0, Trenton: 0 });
 
 // ---- the clocks ----
-test("on the trip at 08:20 in Tokyo: here first, home second, evening at home, a good time to call", () => {
+test("on the trip at 08:20 in Tokyo: here first, home second, no call line", () => {
   const c = clocksFor(seedState(), jp("2026-12-12T08:20"));
   assert.deepEqual(c.first, { small: "東京 Tokyo · Sat", big: "08:20", home: false });
   assert.deepEqual(c.second, { small: "Toronto · Fri", big: "18:20", home: true });
-  assert.deepEqual(c.say, { l1: "Evening at home", l2: "Good time to call", no: false });
-  assert.equal(c.aria, "Tokyo, Saturday 08:20. Toronto, Friday 18:20. Evening at home, good time to call.");
+  assert.equal(c.say, null);
+  assert.equal(c.aria, "Tokyo, Saturday 08:20. Toronto, Friday 18:20.");
+  const night = clocksFor(seedState(), jp("2026-12-12T15:10"));
+  assert.deepEqual([night.first.big, night.second, night.say], ["15:10", { small: "Toronto · Sat", big: "01:10", home: true }, null]);
 });
 
-test("on the trip: morning, afternoon and evening at home are good times; night says when to call", () => {
-  const say = (toronto) => clocksFor(seedState(), to(toronto)).say;
-  assert.deepEqual(say("2026-12-11T08:00"), { l1: "Morning at home", l2: "Good time to call", no: false });
-  assert.deepEqual(say("2026-12-11T11:59"), { l1: "Morning at home", l2: "Good time to call", no: false });
-  assert.deepEqual(say("2026-12-11T12:00"), { l1: "Afternoon at home", l2: "Good time to call", no: false });
-  assert.deepEqual(say("2026-12-11T16:59"), { l1: "Afternoon at home", l2: "Good time to call", no: false });
-  assert.deepEqual(say("2026-12-11T17:00"), { l1: "Evening at home", l2: "Good time to call", no: false });
-  assert.deepEqual(say("2026-12-11T21:59"), { l1: "Evening at home", l2: "Good time to call", no: false });
-  assert.deepEqual(say("2026-12-11T22:00"), { l1: "Night at home", l2: "Call after 22:00", no: true });
-  assert.deepEqual(say("2026-12-12T07:59"), { l1: "Night at home", l2: "Call after 22:00", no: true });
-});
-
-test("15:10 in Tokyo is 01:10 in Toronto: night at home, call after 22:00 (08:00 at home, on the clock here)", () => {
-  const c = clocksFor(seedState(), jp("2026-12-12T15:10"));
-  assert.deepEqual(c.first, { small: "東京 Tokyo · Sat", big: "15:10", home: false });
-  assert.deepEqual(c.second, { small: "Toronto · Sat", big: "01:10", home: true });
-  assert.deepEqual(c.say, { l1: "Night at home", l2: "Call after 22:00", no: true });
-  assert.equal(c.aria, "Tokyo, Saturday 15:10. Toronto, Saturday 01:10. Night at home, call after 22:00.");
-});
-
-test("a day in its own zone: that place's clock, and the call-after time from the two clocks, never a fixed 22:00", () => {
+test("a day in its own zone: that place's clock first", () => {
   const s = dec9State({ days: dec9State().days.map((d) => (d.date === "2026-12-09" ? { ...d, tz: "America/Vancouver" } : d)) });
-  // 03:00 in Vancouver is 06:00 in Toronto; 08:00 in Toronto is 05:00 in Vancouver.
   const c = clocksFor(s, Date.parse("2026-12-09T03:00:00-08:00"));
   assert.deepEqual(c.first, { small: "Vancouver · Wed", big: "03:00", home: false });
   assert.deepEqual(c.second, { small: "Toronto · Wed", big: "06:00", home: true });
-  assert.deepEqual(c.say, { l1: "Night at home", l2: "Call after 05:00", no: true });
+  assert.equal(c.say, null);
 });
 
 test("before the trip: home first, Tokyo second, how far ahead Japan is (13 h in Toronto's summer)", () => {
   const c = clocksFor(seedState(), to("2026-11-21T19:00"));
   assert.deepEqual(c.first, { small: "Toronto · Sat", big: "19:00", home: true });
   assert.deepEqual(c.second, { small: "東京 Tokyo · Sun", big: "09:00", home: false });
-  assert.deepEqual(c.say, { l1: "Japan is", l2: "14 h ahead", no: false });
+  assert.deepEqual(c.say, { l1: "Japan is", l2: "14 h ahead" });
   assert.equal(c.aria, "Toronto, Saturday 19:00. Tokyo, Sunday 09:00. Japan is 14 h ahead.");
   assert.equal(clocksFor(seedState(), Date.parse("2026-07-01T12:00:00-04:00")).say.l2, "13 h ahead");
 });
@@ -65,7 +46,7 @@ test("before the trip: a half-hour difference is said as one decimal", () => {
   const s = seedState({ trip: { ...seedState().trip, tz: "Asia/Kolkata" } });
   const c = clocksFor(s, to("2026-11-21T19:00"));
   assert.deepEqual(c.second, { small: "Kolkata · Sun", big: "05:30", home: false });
-  assert.deepEqual(c.say, { l1: "Kolkata is", l2: "10.5 h ahead", no: false });
+  assert.deepEqual(c.say, { l1: "Kolkata is", l2: "10.5 h ahead" });
 });
 
 test("no clocks: the evening before and Day 1 in Eastern time, after the trip, not ready", () => {
@@ -83,13 +64,13 @@ test("no clocks: the evening before and Day 1 in Eastern time, after the trip, n
 test("the hotel key: tonight's stay, with the distance when the phone has a reading and the stay a spot", () => {
   const s = seedState({ stays: [STAY] });
   const now = jp("2026-12-12T08:20");
-  assert.deepEqual(hotelKey(s, now, { here: HERE }), { id: "stay1", big: "1.2 km", small: "To the hotel", aria: "Back to the hotel, River inn, 1.2 km" });
-  assert.deepEqual(hotelKey(s, now, {}), { id: "stay1", big: "Hotel", small: "Compass", aria: "Back to the hotel, River inn" }, "no reading");
+  assert.deepEqual(hotelKey(s, now, { here: HERE }), { id: "stay1", far: "1.2 km", aria: "Compass to the hotel, 1.2 km" });
+  assert.deepEqual(hotelKey(s, now, {}), { id: "stay1", far: "", aria: "Compass to the hotel" }, "no reading");
   const noSpot = seedState({ stays: [{ ...STAY, lat: "", lng: "" }] });
-  assert.equal(hotelKey(noSpot, now, { here: HERE }).big, "Hotel", "no spot on the plan");
+  assert.equal(hotelKey(noSpot, now, { here: HERE }).far, "", "no spot on the plan");
   // A pin on this phone is the spot when there is one.
   const pinned = hotelKey(noSpot, now, { here: HERE, pinOf: (id) => (id === "stay1" ? { lat: 35.7148, lng: 139.7967 } : null) });
-  assert.equal(pinned.big, "1.2 km");
+  assert.equal(pinned.far, "1.2 km");
 });
 
 test("the hotel key: tonight's by the app's night (until 04:00), none on a night with no stay, none before or after the trip", () => {
@@ -102,21 +83,20 @@ test("the hotel key: tonight's by the app's night (until 04:00), none on a night
   assert.equal(hotelKey(seedState({ stays: [{ ...STAY, deleted: true }] }), jp("2026-12-12T08:20"), {}), null, "deleted");
   assert.equal(hotelKey(seedState({ stays: [{ ...STAY, name: "", nameJp: "" }] }), jp("2026-12-12T08:20"), {}), null, "no name: the compass can't name it");
   assert.equal(hotelKey(seedState({ stays: [{ ...STAY, firstNight: "2026-12-20", lastNight: "2026-12-21" }] }), jp("2026-12-21T20:00"), {}), null, "after the trip");
-  assert.equal(hotelKey(seedState({ stays: [{ ...STAY, name: "", nameJp: "宿" }] }), jp("2026-12-12T08:20"), {}).aria, "Back to the hotel, 宿");
+  assert.equal(hotelKey(seedState({ stays: [{ ...STAY, name: "", nameJp: "宿" }] }), jp("2026-12-12T08:20"), {}).id, "stay1", "a Japanese name alone is enough");
 });
 
 // ---- the strip ----
-test("the strip on a trip day with a hotel tonight: both clocks, the short call line, the key", () => {
+test("the strip on a trip day with a hotel tonight: both clocks and the key, no call line", () => {
   const m = stripFor(seedState({ stays: [STAY] }), jp("2026-12-12T08:20"), { here: HERE, owed: NONE });
   assert.equal(m.kind, "clocks");
-  assert.deepEqual(m.say, { l1: "Evening at home", l2: "Good to call", no: false });
-  assert.equal(m.key.big, "1.2 km");
-  assert.equal(m.aria, "Tokyo, Saturday 08:20. Toronto, Friday 18:20. Evening at home, good time to call.");
-  const night = stripFor(seedState({ stays: [STAY] }), jp("2026-12-12T15:10"), { owed: NONE });
-  assert.equal(night.say.l2, "Call after 22:00", "the night line is short already");
+  assert.equal(m.say, null);
+  assert.equal(m.key.far, "1.2 km");
+  assert.equal(m.aria, "Tokyo, Saturday 08:20. Toronto, Friday 18:20.");
   const noStay = stripFor(seedState(), jp("2026-12-12T08:20"), { owed: NONE });
-  assert.deepEqual([noStay.key, noStay.say.l2], [null, "Good time to call"], "no stay: no key, the whole line");
-  assert.equal(stripFor(seedState(), to("2026-11-21T19:00"), { owed: NONE }).key, null, "before the trip: no key");
+  assert.deepEqual([noStay.key, noStay.say], [null, null], "no stay: the two clocks alone");
+  const before = stripFor(seedState(), to("2026-11-21T19:00"), { owed: NONE });
+  assert.deepEqual([before.key, before.say], [null, { l1: "Japan is", l2: "14 h ahead" }], "before the trip: as it was");
   assert.equal(stripFor(dec9State(), et("2026-12-09T07:00"), { owed: NONE }), null, "Day 1 in Eastern: nothing");
   assert.equal(stripFor(seedState({ status: "loading" }), jp("2026-12-12T08:20"), { owed: NONE }), null);
 });
