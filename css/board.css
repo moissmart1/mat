@@ -33,10 +33,15 @@
 .clk-key span b{font-size:14.5px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
 .clk-key span small{font-size:10.5px;font-weight:900;white-space:nowrap}
 .clk-key:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-/* With the key, the call line keeps only its short half ("Good to call"). */
-.clk.has-key .clk-say{margin:0 8px 0 10px}
+/* With the key, the call line keeps only its short half ("Good to call", on two
+   rows), and the clocks give up a little room for it. */
+.clk.has-key .led-in{padding-left:9px}
+.clk.has-key .clk-c{min-width:0}
+.clk.has-key .clk-c small{font-size:10px}
+.clk.has-key .clk-sep{margin-inline:8px}
+.clk.has-key .clk-say{flex:1 1 auto;min-width:0;margin:0 6px 0 9px}
 .clk.has-key .clk-say span{display:none}
-.clk.has-key .clk-say b{white-space:normal;font-size:13px;max-width:7.2em}
+.clk.has-key .clk-say b{white-space:normal;font-size:12.5px;max-width:6.4em}
 
 /* ---------- after the last day: 全日程 終了 ---------- */
 .led-big{flex:none;display:grid;justify-items:start;line-height:1}
