@@ -244,7 +244,7 @@ module.exports = [
     },
   },
   {
-    name: "#91 A on Mo's phone: slip 1 reads Ajen, slip 4 says who it waits on and who is doing it; the board's line ends · yours when the next booking is his",
+    name: "#91 A on Mo's phone: slip 1 reads Ajen, slip 4 says who it waits on and who is doing it",
     async run({ page }) {
       await pictureReady(page, { me: "Mo" });
       assert.deepEqual(await counterfoils(page), [
@@ -256,18 +256,6 @@ module.exports = [
       ]);
       assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "Before we go, 5 open, 2 yours", pill: "5" });
       assert.ok((await text(page, row(1) + " .bw-b")).endsWith(", waiting on Ajen"));
-      // The board on Days: the next booking (slip 1) is Ajen's, so no "yours" on Mo's phone.
-      await page.dispatchEvent('#nav button[data-tab="days"]', "click");
-      await until(() => visible(page, "#vDays .brd"), "the board shows");
-      assert.equal(await text(page, "#vDays .brd .led-2"), "By Sat Nov 28");
-    },
-  },
-  {
-    name: "#91 A: the board's line ends · yours on the phone of the person the next booking waits on",
-    async run({ page }) {
-      await pictureReady(page, { me: "Ajen", go: false });
-      await until(() => visible(page, "#vDays .brd"), "the board shows");
-      assert.equal(await text(page, "#vDays .brd .led-2"), "By Sat Nov 28 · yours");
     },
   },
   ...[["no Who column", WHEAD.filter((h) => h !== "Who"), PICTURE], ["a blank Who column", WHEAD, PICTURE.map((o) => ({ ...o, Who: "" }))]].map(([what, head, items]) => ({
@@ -283,10 +271,6 @@ module.exports = [
       assert.ok((await text(page, row(2) + " .bw-b")).endsWith(", Mo is on it"));
       assert.ok((await text(page, row(5) + " .bw-b")).endsWith(", you’re on it"));
       assert.ok((await text(page, row(1) + " .bw-b")).endsWith("in 7 days"), "no hidden words for nobody");
-      // The board as before too: the next booking is nobody's.
-      await page.dispatchEvent('#nav button[data-tab="days"]', "click");
-      await until(() => visible(page, "#vDays .brd"), "the board shows");
-      assert.equal(await text(page, "#vDays .brd .led-2"), "By Sat Nov 28");
       assert.deepEqual(await fits(page), []);
     },
   })),

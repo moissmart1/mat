@@ -58,10 +58,11 @@ const inView = (page) =>
 const has = (page, sel, cls) => page.evaluate(([s, c]) => { const n = document.querySelector(s); return !!n && n.classList.contains(c); }, [sel, cls]);
 const count = (page, sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
 const clocks = (page, pg) => page.evaluate((sel) => [...document.querySelectorAll(sel + " .zc b")].map((b) => b.textContent), pg);
+// The strip at the top of Days (#98 C): its two clocks, as [label, time], or null when it is not there.
 const board = (page) => page.evaluate(() => {
   const w = document.querySelector(".brd-wrap");
   if (!w || w.hidden) return null;
-  return { small: w.querySelector("small").textContent, big: w.querySelector(".led-big b").firstChild.data, l1: w.querySelector(".led-1").textContent, l2: w.querySelector(".led-2").textContent };
+  return [...w.querySelectorAll(".clk-c")].map((c) => [c.querySelector("small").textContent, c.querySelector("b").textContent]);
 });
 const keys = (page) => page.evaluate(() => [...document.querySelectorAll("#nav button")].filter((b) => !b.hidden && b.getClientRects().length).map((b) => b.dataset.tab || b.id));
 const noSideways = (page) => page.evaluate(() => {
@@ -77,7 +78,7 @@ async function shot(page, name, opts = {}) {
   await page.evaluate(() => document.fonts && document.fonts.ready);
   if (opts.top) await page.evaluate(() => { document.getElementById("vDays").scrollTop = 0; });
   if (opts.at) await page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: "center" }), opts.at);
-  // The board's fill and the views' fade run in real time: wait them out (not the endless glows, not the rail's scroll-driven fan).
+  // The views' fade runs in real time: wait them out (not the endless glows, not the rail's scroll-driven fan).
   const left = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.timeline === document.timeline && a.effect && a.effect.getComputedTiming().iterations !== Infinity).map((a) => (a.animationName || a.transitionProperty || "?") + "@" + (a.effect.target && a.effect.target.className) + ":" + a.currentTime));
   try {
     await until(async () => (await left()).length === 0, "the animations have finished", 3000);
@@ -100,8 +101,9 @@ async function day0700(page) {
   await expectText(page, "#dayCount", /^Day 1 of 12 ?today$/);
   assert.equal(await count(page, "#pager .sq"), 12);
   await until(async () => (await inView(page)) === "2026-12-09", "Day 1 is in view");
-  await until(async () => (await board(page)) !== null, "the board is up");
-  assert.deepEqual(await board(page), { small: "次 Next · 現地", big: "07:30", l1: "Hotel shuttle to the airport", l2: "Leave by 07:25 · in 25 min" });
+  // Eastern time is home's offset: no strip (#98 C). The ticket says what is next.
+  assert.equal(await board(page), null);
+  assert.equal(await text(page, row(SHUTTLE) + " .r-lv"), "Leave by 07:25, in 25 min.");
   assert.deepEqual(await clocks(page, D1), ["07:00", "21:00水 Wed"]);
   assert.equal(await text(page, D1 + " .zc small"), "現地Eastern");
   assert.equal(await text(page, D1 + " .zc.is-dim small"), "日本Japan");
@@ -131,7 +133,7 @@ async function day0700(page) {
 
 const cases = [
   {
-    name: "Dec 9 07:00 Eastern: Day 1 of 12, the board 次 Next · 現地, the two clocks, the 前夜 strip with two past rows",
+    name: "Dec 9 07:00 Eastern: Day 1 of 12, no strip at the top (home's offset), the two clocks, the 前夜 strip with two past rows",
     timezoneId: ET,
     async run({ page }) {
       await ready(page, et("2026-12-09T07:00"));
@@ -147,8 +149,7 @@ const cases = [
       await ready(page, et("2026-12-09T11:45"), { backend: await ticketedTwelve(et("2026-12-09T11:45")) });
       await expectText(page, "#dayCount", /^Day 1 of 12 ?today$/);
       await until(async () => (await inView(page)) === "2026-12-09", "Day 1 is in view");
-      await until(async () => (await board(page)) !== null, "the board is up");
-      assert.deepEqual(await board(page), { small: "次 Next · 現地", big: "12:20", l1: "Flight ZZ 7 to Tokyo", l2: "In 35 min" });
+      assert.equal(await board(page), null, "Eastern time: no strip");
       assert.deepEqual(await clocks(page, D1), ["11:45", "01:45木 Thu"]);
       assert.equal(await has(page, row(FLIGHT1), "is-done"), true);
       assert.equal(await has(page, row(FLIGHT2), "is-next"), true);
@@ -179,8 +180,8 @@ const cases = [
       await ready(page, et("2026-12-09T12:50"));
       await expectText(page, "#dayCount", /^Day 2 of 12 ?today$/);
       await until(async () => (await inView(page)) === "2026-12-10", "Day 2 is in view");
-      await until(async () => (await board(page)) !== null, "the board is up");
-      assert.deepEqual(await board(page), { small: "次 Next", big: "16:35", l1: "Land in Tokyo, Terminal 3", l2: "In 13 h 45 min" });
+      await until(async () => (await board(page)) !== null, "the strip is up");
+      assert.deepEqual(await board(page), [["東京 Tokyo · Thu", "02:50"], ["Toronto · Wed", "12:50"]], "Japan's clock, then home's");
       assert.equal(await has(page, "#pager .sq[data-i='0']", "is-done"), true, "Day 1 is used");
       assert.equal(await count(page, D1 + " .insp"), 1, "stamped");
       assert.equal(await count(page, D1 + " .punch"), 1, "punched");
@@ -211,10 +212,9 @@ const cases = [
       assert.equal(await has(page, row(TRAIN), "is-open"), true, "the eve's next stop is open");
       assert.equal(await has(page, row(INN), "is-done"), false);
       assert.equal(await has(page, row(SHUTTLE), "is-next"), false, "Day 1's rows wait for Day 1");
-      // No departure board that evening (nothing to book in this trip), once the
-      // three ticket pictures are on this phone (the day before, the board's face says it while they come).
-      await until(() => page.evaluate(() => document.querySelector("#vDays .rdy").dataset.kind === "ready"), "the pictures are on this phone");
-      await until(async () => (await board(page)) === null, "no board");
+      // No strip that evening: Toronto's clock is home's.
+      await until(() => page.evaluate(() => document.getElementById("rdy").dataset.kind === "ready"), "the pictures are on this phone");
+      assert.equal(await board(page), null, "no strip");
       const k = await keys(page);
       assert.ok(k.includes("tickets") && !k.includes("before"), "the Tickets key takes Before's place: " + k.join(","));
       await shot(page, "eve-1700.png", { top: true });
@@ -263,8 +263,7 @@ const cases = [
       assert.equal(await has(page, "#pager .sq[data-i='0']", "is-done"), true, "Day 1 is used");
       assert.equal(await count(page, D1 + " .insp"), 1, "Day 1 stamped");
       assert.equal(await count(page, D1 + " .zc"), 0, "no clocks once used");
-      await until(async () => (await board(page)) !== null && (await board(page)).big === "16:35", "the board says Day 2's next");
-      assert.equal((await board(page)).small, "次 Next");
+      await until(async () => JSON.stringify(await board(page)) === JSON.stringify([["東京 Tokyo · Thu", "02:50"], ["Toronto · Wed", "12:50"]]), "the strip shows Japan's clock and home's");
       assert.equal(await visible(page, "#net"), true, "the no-signal strip");
       await until(async () => (await inView(page)) === "2026-12-10", "Day 2 is in view");
     },
@@ -319,7 +318,7 @@ for (const t of SAME) {
       assert.equal(await count(page, "#rail .zs"), 0);
       assert.equal(await count(page, "#rail .eve"), 0);
       const b = await board(page);
-      assert.ok(b === null || b.small === "次 Next" || b.small === "出発まで", JSON.stringify(b));
+      assert.ok(b && b.length === 2 && /Toronto/.test(b[0][0] + b[1][0]), JSON.stringify(b));
     },
   });
 }

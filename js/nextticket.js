@@ -38,8 +38,7 @@
 
 import { passCase } from "./passcase.js";
 import { dayHead } from "./format.js";
-import { tripNow, nextLine, hereLine, minutesOf } from "./plan.js";
-import { tidyLine } from "./board.js";
+import { tripNow, nextLine, hereLine, minutesOf, tidyLine } from "./plan.js";
 
 export const LABELS = {
   mine: { jp: "あなたの切符", en: "Your next ticket" },

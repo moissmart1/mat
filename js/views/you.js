@@ -594,7 +594,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   const bulkRow = $("setBulk");
   bulkRow.addEventListener("click", () => onBulk());
   $("setPapers").addEventListener("click", () => onPapers());
-  // Trip check: the owner's second way in (the board line shows only while something is missing).
+  // Trip check: the owner's way in (since version 50 there is no line on Days).
   const checkRow = $("setCheck");
   const checkV = $("setCheckV");
   function drawCheck(s) {

@@ -7,7 +7,7 @@
 // booted), onKey(key)
 // (a trip key pasted on the no-key screen: keep it and start again).
 //
-// Never loaded (no key, nothing refused): the board's glass reads 調整中 above
+// Never loaded (no key, nothing refused): the strip's glass reads 調整中 above
 // the paper, which says nothing of the trip is here yet (issue 84).
 //
 // The no-key screen also takes a pasted trip link (or the bare key): an app
@@ -56,7 +56,7 @@ export const OTHER_LINK = "Use a different link";
 // With issue 84's glass (調整中) on this screen, its two small lines say this.
 export const GLASS_KEPT = { mark: "調整中", top: "Link kept", under: "Waiting for signal" };
 const MEMORY_KEPT = "Unsent changes are only in this app’s memory: don’t close it until the trip opens.";
-// Never loaded (issue 84): no key and nothing refused. The board's glass reads
+// Never loaded (issue 84): no key and nothing refused. The strip's glass reads
 // 調整中 (a machine not yet in service) above the paper. Its two small lines
 // come from GLASS_NEW alone, so issue 85's branch (a link kept, waiting for
 // signal) only passes other words to setGlass.

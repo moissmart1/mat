@@ -1,382 +1,249 @@
-// The departure board at the top of Days (mock-up 4B, the amber LED 発車標):
-// before the trip the days to go and the next booking to make; on a trip day
-// the next stop, its time and when to leave. It fills in once when it appears,
-// can be closed for the day, and is back the next day (only the date it was
-// closed on is kept, as mat.board). On any day or state the mock-up draws no
-// board for, there is none. Held at 393x852, 320x568, 844x390 and 1440x900.
-// Every name, place and item here is made up.
+// The strip at the top of Days (#98 C, #99 A; it took the departure board's
+// place): two clocks under the board's old glass (here amber, home green) and
+// tonight's hotel on a paper key that opens the compass (Mo's pick C: the
+// needle, "1.2 km · Hotel" over 方位 Compass); before the trip "Japan is 14 h
+// ahead"; after
+// the last day 全日程 終了 and what is left to settle, a tap opening Money.
+// Nothing on it moves or closes. Held at 390x844, 320x568 and with Reduce
+// Motion and in the computer's two panes. Every name, place and amount here is made up (the seed's).
 
 const assert = require("node:assert/strict");
-const fs = require("fs");
-const { WITH_PLAN, NOON12, makeBackend, open, advance, until, text, expectText, visible } = require("./helpers.cjs");
+const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, visible } = require("./helpers.cjs");
+const { geoStub } = require("./geostub.cjs");
 
-const SHOTS = require("./shots.cjs")("picks");
-const PLANNER_ID = "fakePlannerSheet_0123456789abcdefXYZ";
-const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
-const brow = (o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h]));
-const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
-const ITEMS = [
-  { "#": 2, Item: "Hot spring inn, two nights", "Book by": "2026-11-30", Status: "Not booked" },
-  { "#": 1, Item: "Rail pass seat reservations", "Book by": "2026-11-20", Status: "Not booked", Notes: "Window seats." },
-  { "#": 3, Item: "Pocket wifi", Status: "Booked" },
-];
-// 14:00 on Mon Nov 16 in Toronto (04:00 on the 17th in Japan): 23 days before the trip.
-const BEFORE = Date.parse("2026-11-16T19:00:00Z");
-// 13:12 on Sat Dec 12 in Japan.
-const DAY12 = Date.parse("2026-12-12T13:12:00+09:00");
-const MIN = 60000;
+// 08:20 on Sat Dec 12 in Japan: 18:20 on Fri Dec 11 in Toronto.
+const AM = Date.parse("2026-12-12T08:20:00+09:00");
+// 20:00 on Thu Dec 17 in Japan (06:00 in Toronto): no stay that night.
+const NOSTAY = Date.parse("2026-12-17T20:00:00+09:00");
+// 19:00 on Sat Nov 21 in Toronto: before the trip.
+const BEFORE = Date.parse("2026-11-21T19:00:00-05:00");
+// 10:00 on Mon Dec 21 in Japan: the day after the last day.
+const AFTER = Date.parse("2026-12-21T10:00:00+09:00");
 const AMBER = "rgb(255, 176, 74)";
 const GREEN = "rgb(111, 224, 138)";
+// The hotel's spot, and one about 1.2 km west of it.
+const HOTEL = { lat: 35.7148, lng: 139.7967 };
+const NEAR = { lat: 35.7148, lng: 139.7834 };
 
-const seedWith = (items = ITEMS, more = {}) => ({ ...WITH_PLAN, ...more, plannerId: PLANNER_ID, plannerTabs: { "Book Now": [["Before we go: bookings"], BHEAD, ...items.map(brow)], "Change Log": [CHEAD] } });
+const seedWith = (more = {}) => {
+  const s = structuredClone(WITH_PLAN);
+  for (const stay of s.stays) if (stay.id === "planstay0001") Object.assign(stay, { lat: String(HOTEL.lat), lng: String(HOTEL.lng) });
+  return { ...s, ...more };
+};
 
-// Opens Days on `nowMs` against a backend whose list was pulled just before.
-async function ready(page, { nowMs = BEFORE, seed = seedWith(), claims = {}, storage = {}, pull = true } = {}) {
+// Opens Days at `nowMs`; Location off unless `where` is given.
+async function ready(page, { nowMs = AM, seed = seedWith(), where = "off", storage = {}, tab = "days", me = "Mo" } = {}) {
   const backend = makeBackend(seed, { now: nowMs });
-  const call = (action, args, actor = "Mo") => backend.fake({ key: "test-key", actor, action, args });
-  if (pull) {
-    backend.now = nowMs - 5 * MIN;
-    assert.equal((await call("syncTodos", {})).ok, true);
-    backend.now = nowMs;
-  }
-  for (const [id, who] of Object.entries(claims)) assert.equal((await call("claimTodo", { id, on: true }, who)).ok, true);
-  backend.call = call;
-  await open(page, { backend, nowMs, tab: "days", storage });
+  await open(page, { backend, nowMs, tab, me, storage: { "mat.where": where, ...storage } });
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
   return backend;
 }
-const boardUp = (page) => visible(page, "#vDays .brd");
-const lines = (page) =>
+const up = (page) => page.evaluate(() => { const w = document.querySelector("#vDays .brd-wrap"); return !!w && !w.hidden; });
+// What the strip says: its two clocks, the line beside them (before the trip) and the key, as words, and whether the key has its needle.
+const strip = (page) =>
   page.evaluate(() => {
-    const q = (s) => {
-      const n = document.querySelector("#vDays .brd " + s);
-      return n && !n.hidden ? n.textContent : null;
+    const w = document.querySelector("#vDays .brd-wrap");
+    if (!w || w.hidden) return null;
+    const t = (n) => (n && !n.hidden && n.getClientRects().length ? n.textContent : null);
+    const key = w.querySelector(".clk-key");
+    return {
+      clocks: [...w.querySelectorAll(".clk-c")].map((c) => [c.querySelector("small").textContent, c.querySelector("b").textContent]),
+      say: [t(w.querySelector(".clk-say span")), t(w.querySelector(".clk-say b"))],
+      key: key && !key.hidden ? [key.querySelector("b").innerText, key.querySelector("small").innerText, !!key.querySelector(".clk-rose svg .n")] : null,
     };
-    return { small: q(".led-big small"), big: q(".led-big b"), l1: q(".led-1"), l2: q(".led-2") };
   });
-// The board's lines, waited for until they read as expected (the claim and the list arrive after the board first draws).
-async function expectLines(page, expected) {
+async function expectStrip(page, want) {
   let got;
   try {
-    await until(async () => JSON.stringify((got = await lines(page))) === JSON.stringify(expected), "");
+    await until(async () => JSON.stringify((got = await strip(page))) === JSON.stringify(want), "");
   } catch {
-    assert.deepEqual(got, expected);
+    assert.deepEqual(got, want);
   }
 }
-// Records the wipe's start and end events from page load, so nothing depends on when the test looks
-// (the wipe lasts 0.7 s and can be over before a slow runner's first look).
-const recordWipe = (page) =>
-  page.addInitScript(() => {
-    const log = (window.__wipe = { starts: 0, ends: 0, name: "", dur: "", timing: "" });
-    addEventListener("animationstart", (e) => {
-      if (e.animationName !== "wipe") return;
-      const cs = getComputedStyle(e.target);
-      log.starts++;
-      log.name = cs.animationName;
-      log.dur = cs.animationDuration;
-      log.timing = cs.animationTimingFunction;
-    }, true);
-    addEventListener("animationend", (e) => { if (e.animationName === "wipe") log.ends++; }, true);
-  });
-const shot = async (page, name) => {
-  fs.mkdirSync(SHOTS, { recursive: true });
-  await page.evaluate(() => (document.getElementById("vDays").scrollTop = 0));
-  await until(() => page.evaluate(() => !document.querySelector("#vDays .led-wipe")), "the fill-in has finished");
-  await page.screenshot({ path: SHOTS + "/" + name + ".png" });
-};
-
-// The board is inside the screen and the Days column, as wide as the top line, with a 44 px close, and nothing sticks out.
+// Every part of the strip inside the strip, none over another, the key's words not cut short, nothing off the side.
 const fits = (page) =>
   page.evaluate(() => {
-    const bad = [];
-    if (document.documentElement.scrollWidth > innerWidth) bad.push("sideways scroll");
-    const view = document.getElementById("vDays");
-    if (view.scrollWidth > view.clientWidth) bad.push("Days scrolls sideways");
     const b = document.querySelector("#vDays .brd").getBoundingClientRect();
-    const v = view.getBoundingClientRect();
-    const bar = document.querySelector("#vDays .bar").getBoundingClientRect();
-    if (b.left < v.left - 0.5 || b.right > v.right + 0.5) bad.push("the board leaves Days");
-    const nav = document.getElementById("nav").getBoundingClientRect();
-    if (nav.left < b.right && nav.right > b.left && nav.top < b.bottom && nav.bottom > b.top) bad.push("the board is under the bar");
-    if (b.top < bar.bottom - 0.5) bad.push("the board is over the top line");
-    const x = document.querySelector("#vDays .brd-x").getBoundingClientRect();
-    if (x.width < 43.5 || x.height < 43.5) bad.push("the close is " + Math.round(x.width) + "x" + Math.round(x.height));
-    if (x.right > b.right + 0.5) bad.push("the close leaves the board");
-    for (const s of [".led-1", ".led-2", ".led-big"]) {
-      const n = document.querySelector("#vDays .brd " + s);
-      if (!n || n.hidden) continue;
-      const r = n.getBoundingClientRect();
-      // The close's box reaches 12 px under the words' end; the × itself sits in its middle.
-      if (r.right > x.left + 14) bad.push(s + " runs into the close");
+    const parts = [...document.querySelectorAll("#vDays .brd .clk-c, #vDays .brd .clk-say, #vDays .brd .clk-key, #vDays .brd .clk-c small, #vDays .brd .clk-c b, #vDays .brd .clk-key b, #vDays .brd .clk-key small")].filter((n) => n.getClientRects().length);
+    const out = parts.filter((n) => { const r = n.getBoundingClientRect(); return r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5; }).map((n) => n.className || n.tagName);
+    const top = [...document.querySelectorAll("#vDays .brd .clk-c, #vDays .brd .clk-say, #vDays .brd .clk-key")].filter((n) => n.getClientRects().length).map((n) => n.getBoundingClientRect());
+    for (let i = 1; i < top.length; i++) if (top[i].left < top[i - 1].right - 0.5) out.push("overlap " + i);
+    // A label or a time wider than its clock would run under the next part.
+    for (const c of document.querySelectorAll("#vDays .brd .clk-c")) for (const n of c.children) if (n.scrollWidth > c.clientWidth + 0.5 && n.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5) out.push("wide " + n.textContent);
+    const k = document.querySelector("#vDays .brd .clk-key");
+    if (k && !k.hidden) {
+      for (const n of k.querySelectorAll("b, small")) if (n.scrollWidth > n.clientWidth + 0.5) out.push("cut " + n.innerText);
+      const kr = k.getBoundingClientRect();
+      for (const n of k.querySelectorAll(".clk-rose, b, small")) { const r = n.getBoundingClientRect(); if (r.right > kr.right + 0.5) out.push("out of the key " + n.className); }
     }
-    const leave = document.querySelector('#vDays .brd[data-kind="trip"] .led-2');
-    if (leave && !leave.hidden) {
-      const r = leave.getBoundingClientRect();
-      if (leave.scrollWidth > leave.clientWidth || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5) bad.push("leave line is clipped");
-    }
-    return bad;
+    if (document.scrollingElement.scrollWidth > innerWidth) out.push("page sideways");
+    return out;
   });
-
-function sizeCase(size, mobile, tag) {
-  return {
-    name: tag + ": the board fits before the trip and on a trip day, and the next stop is still reachable under it",
-    viewport: size,
-    ...(mobile ? {} : { mobile: false }),
-    async run({ page, newPhone }) {
-      await ready(page);
-      await until(() => boardUp(page), "the board shows before the trip");
-      assert.deepEqual(await fits(page), []);
-      await shot(page, "4B-" + tag + "-before");
-      const other = await newPhone();
-      await other.setViewportSize(size);
-      await ready(other, { nowMs: DAY12 });
-      await until(() => boardUp(other), "the board shows on a trip day");
-      assert.deepEqual(await fits(other), []);
-      assert.ok(await other.evaluate(() =>
-        document.querySelector("#rail").getBoundingClientRect().top >=
-        document.querySelector("#vDays .brd").getBoundingClientRect().bottom - 1
-      ), "the day rail starts below the board");
-      await shot(other, "4B-" + tag + "-trip");
-      // Today's open next stop can still be scrolled whole into view above the bar.
-      const ok = await other.evaluate(() => {
-        const view = document.getElementById("vDays");
-        view.scrollTop = view.scrollHeight;
-        const nav = document.getElementById("nav").getBoundingClientRect();
-        const tk = document.querySelector("#rail .tk").getBoundingClientRect();
-        const v = view.getBoundingClientRect();
-        const overlaps = nav.left < v.right && nav.right > v.left;
-        return !overlaps || tk.bottom <= nav.top + 0.5;
-      });
-      assert.ok(ok, "the end of the ticket scrolls clear of the bar");
-    },
-  };
-}
 
 module.exports = [
   {
-    name: "before the trip: 出発まで and the days to go, Book next with the earliest open booking, By its date and who is on it; amber lamps and a green second line",
+    name: "a trip day at 08:20 with a hotel tonight: Tokyo and Toronto under one glass and the hotel's key (needle, Hotel, 方位 Compass), no call line; one button only, no ×; Location off: no distance and nothing asks where the phone is",
     async run({ page }) {
-      await ready(page, { claims: { 1: "Mo" } });
-      await until(() => boardUp(page), "the board shows");
-      await expectLines(page, { small: "出発まで", big: "23日", l1: "Book next: Rail pass seat reservations", l2: "By Fri Nov 20 · You’re on it" });
-      const ink = await page.evaluate(() => ({
-        big: getComputedStyle(document.querySelector("#vDays .led-big b")).color,
-        l1: getComputedStyle(document.querySelector("#vDays .led-1")).color,
-        l2: getComputedStyle(document.querySelector("#vDays .led-2")).color,
-        ground: getComputedStyle(document.querySelector("#vDays .brd")).backgroundColor,
-        h: document.querySelector("#vDays .brd").getBoundingClientRect().height,
-      }));
-      assert.deepEqual(ink, { big: AMBER, l1: AMBER, l2: GREEN, ground: "rgb(9, 8, 7)", h: 52 });
-      // It sits between the top line and the first ticket.
-      const order = await page.evaluate(() => [...document.getElementById("vDays").children].filter((n) => !n.hidden).map((n) => n.className.split(" ")[0]));
-      // Nothing else stands at the top (version 50, 2A): no line "This phone" when all is well.
-      assert.deepEqual(order, ["bar", "brd-wrap", "rail"]);
+      await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, permission: "granted" });
+      await ready(page);
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
+      const a11y = await page.evaluate(() => {
+        const g = document.querySelector("#vDays .brd.clk");
+        return { role: g.getAttribute("role"), label: document.getElementById("brdSay").textContent, buttons: [...g.querySelectorAll("button")].map((b) => b.id), key: document.getElementById("brdKey").getAttribute("aria-label"), hidden: [...g.querySelectorAll(".clk-c, .clk-sep, .clk-say")].every((n) => n.getAttribute("aria-hidden") === "true") };
+      });
+      assert.deepEqual(a11y, { role: "group", label: "Tokyo, Saturday 08:20. Toronto, Friday 18:20.", buttons: ["brdKey"], key: "Compass to the hotel", hidden: true });
+      assert.equal(await page.$("#vDays .brd-x"), null, "no ×");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vDays .clk-c:not(.is-home) b")).color), AMBER, "here in amber");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vDays .clk-c.is-home b")).color), GREEN, "home in green");
+      assert.equal(await page.evaluate(() => Math.round(document.querySelector("#vDays .brd").getBoundingClientRect().height)), 56);
+      assert.deepEqual(await fits(page), []);
+      assert.equal(await page.evaluate(() => window.__geoCalls.length + window.__geoWatch), 0, "Location off: Days never asks where the phone is");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.board")), null, "nothing kept");
     },
   },
   {
-    name: "before the trip: it follows the list (someone else on it, ticked off, nothing open, no planner) and Days is as it was where there is no board",
-    async run({ page, newPhone }) {
-      const backend = await ready(page, { claims: { 1: "Ajen" } });
-      await until(() => boardUp(page), "the board shows");
-      await expectText(page, "#vDays .led-2", "By Fri Nov 20 · Ajen is on it");
-      // Ticked off on this phone: the next booking is the next one.
-      await page.dispatchEvent('#nav button[data-tab="before"]', "click");
-      await until(() => visible(page, "#todos"), "the list shows");
-      await page.dispatchEvent('#bwOpen .bw-r[data-id="1"] .bw-b', "click");
-      await page.waitForTimeout(260);
-      await page.dispatchEvent('#bwOpen .bw-r[data-id="1"] .bw-tick', "click");
-      await until(() => backend.fake.tables.Todos.find((r) => r.id === "1").ticked_by === "Mo", "ticked");
-      await page.dispatchEvent('#nav button[data-tab="days"]', "click");
-      await expectText(page, "#vDays .led-1", "Book next: Hot spring inn, two nights");
-      await expectText(page, "#vDays .led-2", "By Mon Nov 30");
-      // Nothing open, or no planner: no board, and Days has only its own parts.
-      const none = await newPhone();
-      await ready(none, { seed: seedWith([ITEMS[2]]) });
-      await until(() => none.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "tickets");
-      assert.equal(await boardUp(none), false, "nothing open: no board");
-      assert.deepEqual(await none.evaluate(() => [...document.getElementById("vDays").children].filter((n) => !n.hidden).map((n) => n.className.split(" ")[0])), ["bar", "rail"], "with no board nothing stands between (version 50, 2A)");
-      const bare = await newPhone();
-      await ready(bare, { seed: WITH_PLAN, pull: false });
-      assert.equal(await boardUp(bare), false, "no planner: no board");
-    },
-  },
-  {
-    name: "on a trip day: the next stop's time and name, and the leave line the ticket prints under it",
+    name: "the strip changes on the minute, and only its words: nothing is redrawn, nothing moves",
     async run({ page }) {
-      await ready(page, { nowMs: DAY12 });
-      await until(() => boardUp(page), "the board shows");
-      await expectLines(page, { small: "次 Next", big: "14:00", l1: "Shibuya Sky", l2: "Leave by 13:30 · in 18 min" });
-      // The same words as the ticket's own line for that stop.
-      await expectText(page, "#rail .r.is-next .r-lv", "Leave by 13:30, in 18 min.");
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd").dataset.kind), "trip");
+      const backend = await ready(page);
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
+      await page.evaluate(() => { document.querySelector("#vDays .brd").__kept = true; document.getElementById("brdKey").__kept = true; });
+      await advance(page, backend, 60000);
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:21"], ["Toronto · Fri", "18:21"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
+      assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd").__kept === true && document.getElementById("brdKey").__kept === true), true, "the same strip and key");
+      assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest("#vDays .brd-wrap")).length), 0, "nothing on it moves");
     },
   },
   {
-    name: "on a trip day: the minute moves the line in place (no new fill-in), and the board goes when no timed stop is left",
+    name: "Location on with a reading near the hotel: the key says 1.2 km · Hotel over 方位 Compass",
     async run({ page }) {
-      await recordWipe(page);
-      const backend = await ready(page, { nowMs: DAY12 });
-      await until(() => boardUp(page), "the board shows");
-      await until(() => page.evaluate(() => window.__wipe.ends > 0), "the fill-in has finished");
-      const node = await page.evaluateHandle(() => document.querySelector("#vDays .brd .led-1"));
-      await advance(page, backend, 3 * MIN);
-      await expectText(page, "#vDays .led-2", "Leave by 13:30 · in 15 min");
-      assert.equal(await page.evaluate((n) => n === document.querySelector("#vDays .brd .led-1"), node), true, "the same node, not redrawn");
-      assert.equal(await page.evaluate(() => window.__wipe.starts), 1, "no new fill-in on a minute's change");
-      // 19:00 Dinner is the last timed stop: past it (and its grace), nothing is next.
-      await advance(page, backend, 7 * 60 * MIN);
-      await until(async () => !(await boardUp(page)), "no board once nothing is left today");
-      assert.deepEqual(await page.evaluate(() => [...document.getElementById("vDays").children].filter((n) => !n.hidden).map((n) => n.className.split(" ")[0])), ["bar", "rail"], "with no board nothing stands between (version 50, 2A)");
+      await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, accuracy: 25, permission: "granted" });
+      await ready(page, { where: "on" });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km · Hotel", "方位Compass", true] });
+      assert.equal(await page.getAttribute("#brdKey", "aria-label"), "Compass to the hotel, 1.2 km");
+      assert.deepEqual(await fits(page), []);
     },
   },
   {
-    name: "no board: after the trip, on a day with no ticket, or before the plan has loaded",
-    async run({ page, newPhone }) {
-      // Dec 25: the trip is over.
-      await ready(page, { nowMs: Date.parse("2026-12-25T10:00:00+09:00") });
-      await page.waitForTimeout(300);
-      assert.equal(await boardUp(page), false, "after the trip");
-      const early = await newPhone();
-      // A trip day the plan has no ticket for (Dec 10: the plan starts on the 11th) and no stops.
-      await ready(early, { nowMs: Date.parse("2026-12-10T10:00:00+09:00") });
-      await early.waitForTimeout(300);
-      assert.equal(await boardUp(early), false, "no stops today");
-    },
-  },
-  {
-    name: "closing: × folds it away for today, it stays closed after a reload, and only the date it was closed on is kept",
+    name: "a tap on the hotel's key opens the compass on tonight's stay; Done gives focus back to the key",
     async run({ page }) {
-      await ready(page, { nowMs: DAY12 });
-      await until(() => boardUp(page), "the board shows");
-      const before = await page.evaluate(() => Object.keys(localStorage).sort());
-      assert.equal(before.includes("mat.board"), false, "nothing kept until it is closed");
-      await page.dispatchEvent("#vDays .brd-x", "click");
-      await until(async () => !(await boardUp(page)), "the board folds away");
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd-wrap").hidden), true);
-      const kept = await page.evaluate(() => ({ keys: Object.keys(localStorage).sort(), board: localStorage.getItem("mat.board") }));
-      assert.equal(kept.board, "2026-12-12");
-      assert.deepEqual(kept.keys.filter((k) => !before.includes(k)), ["mat.board"], "one new key, and it is mat.board");
-      // Closed stays closed after a reload, and the ticket is as it is without the board.
-      await page.reload();
-      await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw again");
-      await page.waitForTimeout(400);
-      assert.equal(await boardUp(page), false, "still closed after a reload");
+      await ready(page);
+      await until(() => visible(page, "#brdKey"), "the key shows");
+      await page.click("#brdKey");
+      await atRest(page, "#compass");
+      assert.equal(await text(page, "#cpName"), "浅草ホテル");
+      await page.click("#cpDone");
+      await atRest(page, "#compass", { open: false });
+      assert.equal(await page.evaluate(() => document.activeElement.id), "brdKey");
     },
   },
   {
-    name: "closed until tomorrow: the board is back when the trip's day turns over, with the next day's own words",
+    name: "a night with no stay: no key (the compass has no hotel to point at), the two clocks alone",
     async run({ page }) {
-      const stops = [...WITH_PLAN.stops, { id: "planstop1301", date: "2026-12-13", time: "09:00", title: "Breakfast by the lake" }];
-      const backend = await ready(page, { nowMs: Date.parse("2026-12-12T23:20:00+09:00"), seed: seedWith(ITEMS, { stops }) });
-      // 23:20: Dinner (19:00) is long past, so nothing is next today: no board to close yet; make one by closing at 18:00 instead.
-      assert.equal(await boardUp(page), false);
-      await page.evaluate(() => localStorage.setItem("mat.board", "2026-12-12"));
-      await advance(page, backend, 30 * MIN); // 23:50
-      await page.waitForTimeout(100);
-      assert.equal(await boardUp(page), false, "still the 12th: closed");
-      await advance(page, backend, 25 * MIN); // 00:15 on the 13th
-      await until(() => boardUp(page), "the 13th: the board is back");
-      await expectLines(page, { small: "次 Next", big: "09:00", l1: "Breakfast by the lake", l2: "In 8 h 45 min" });
-      // Closing it now keeps the 13th.
-      await page.dispatchEvent("#vDays .brd-x", "click");
-      assert.equal(await page.evaluate(() => localStorage.getItem("mat.board")), "2026-12-13");
+      await ready(page, { nowMs: NOSTAY });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Thu", "20:00"], ["Toronto · Thu", "06:00"]], say: [null, null], key: null });
+      assert.deepEqual(await fits(page), []);
     },
   },
   {
-    name: "a board closed on another date, or with something else kept, shows",
+    name: "before the trip: Toronto first, then Tokyo, Japan is 14 h ahead; no key",
+    timezoneId: "America/Toronto",
     async run({ page }) {
-      await ready(page, { nowMs: DAY12, storage: { "mat.board": "2026-12-11" } });
-      await until(() => boardUp(page), "yesterday's close does not hold today");
+      await ready(page, { nowMs: BEFORE });
+      await expectStrip(page, { clocks: [["Toronto · Sat", "19:00"], ["東京 Tokyo · Sun", "09:00"]], say: ["Japan is", "14 h ahead"], key: null });
+      assert.equal(await text(page, "#brdSay"), "Toronto, Saturday 19:00. Tokyo, Sunday 09:00. Japan is 14 h ahead.");
+      assert.deepEqual(await fits(page), []);
     },
   },
   {
-    name: "a closed board is not in the tab order, and closing leaves focus on the day counter",
-    async run({ page }) {
-      await ready(page, { nowMs: DAY12 });
-      await until(() => boardUp(page), "the board shows");
-      await page.focus("#vDays .brd-x");
-      await page.keyboard.press("Enter");
-      await until(async () => !(await boardUp(page)), "closed from the keyboard");
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "dayCount");
-      assert.equal(await page.evaluate(() => document.querySelector("#vDays .brd-wrap").inert), true);
-    },
-  },
-  {
-    name: "the lines fill in left to right once when the board appears; with reduced motion they are simply there",
-    async run({ page, newPhone }) {
-      // Record the wipe as it happens (start and end events), so nothing here depends on
-      // when the test looks: on a slow runner the 0.7 s wipe can be over before the first look.
-      await recordWipe(page);
-      await ready(page, { nowMs: DAY12 });
-      await until(() => boardUp(page), "the board shows");
-      await until(() => page.evaluate(() => window.__wipe.ends > 0), "the wipe ends");
-      const anim = await page.evaluate(() => window.__wipe);
-      assert.equal(anim.name, "wipe");
-      assert.equal(anim.dur, "0.7s");
-      assert.match(anim.timing, /steps\(28/);
-      assert.equal(anim.starts, 1, "it fills in once");
-      await until(() => page.evaluate(() => getComputedStyle(document.querySelector("#vDays .led-in")).animationName === "none"), "it ends and does not repeat");
-      assert.equal(await page.evaluate(() => window.__wipe.starts), 1, "and does not start again");
-      const calm = await newPhone();
-      await calm.emulateMedia({ reducedMotion: "reduce" });
-      await ready(calm, { nowMs: DAY12 });
-      await until(() => boardUp(calm), "the board shows");
-      assert.equal(await calm.evaluate(() => getComputedStyle(document.querySelector("#vDays .led-in")).animationName), "none");
-      assert.equal(await calm.evaluate(() => document.querySelector("#vDays .led-in").classList.contains("led-wipe")), false);
-      assert.equal(await text(calm, "#vDays .led-1"), "Shibuya Sky");
-      assert.equal(await calm.evaluate(() => getComputedStyle(document.querySelector("#vDays .brd-wrap")).transitionDuration), "0s", "no fold under reduced motion");
-      await calm.dispatchEvent("#vDays .brd-x", "click");
-      await until(async () => !(await boardUp(calm)), "gone at once");
-      assert.equal(await calm.evaluate(() => document.querySelector("#vDays .brd-wrap").hidden), true);
-    },
-  },
-  {
-    name: "what people wrote is only ever text: markup in a stop's name or a booking's name is printed as written",
-    async run({ page, newPhone }) {
-      const stops = WITH_PLAN.stops.map((s) => (s.title === "Shibuya Sky" ? { ...s, title: "<b>Sky</b> <img src=x onerror=alert(1)>" } : s));
-      await ready(page, { nowMs: DAY12, seed: seedWith(ITEMS, { stops }) });
-      await until(() => boardUp(page), "the board shows");
-      assert.equal(await text(page, "#vDays .led-1"), "<b>Sky</b> <img src=x onerror=alert(1)>");
-      assert.equal(await page.$("#vDays .brd b:not(.led-big b), #vDays .brd img"), null);
-      const other = await newPhone();
-      await ready(other, { seed: seedWith([{ "#": 1, Item: "<i>Seats</i>", "Book by": "2026-11-20", Status: "Not booked" }]) });
-      await until(() => boardUp(other), "the board shows");
-      assert.equal(await text(other, "#vDays .led-1"), "Book next: <i>Seats</i>");
-      assert.equal(await other.$("#vDays .brd i"), null);
-    },
-  },
-  {
-    name: "a long name stays on one line inside the board (clipped at a hard edge, never wrapped, never pushing the close)",
+    name: "320 px with the key and a reading: the clocks and the key (needle, 1.2 km, Compass) fit, nothing is cut off",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
-      const stop = WITH_PLAN.stops.find((s) => s.title === "Shibuya Sky");
-      const stops = WITH_PLAN.stops.map(s => s === stop ? { ...s, title: "A very long name for a place that no board could ever hold on one line" } : s);
-      await ready(page, { nowMs: DAY12, seed: seedWith(ITEMS, { stops }) });
-      await until(() => boardUp(page), "the board shows");
-      await until(() => text(page, "#vDays .led-2"), "the leave-by line appears");
+      await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, accuracy: 25, permission: "granted" });
+      await ready(page, { where: "on" });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km", "Compass", true] });
       assert.deepEqual(await fits(page), []);
-      const one = await page.evaluate(() => {
-        const n = document.querySelector("#vDays .led-1");
-        return { h: n.getBoundingClientRect().height, clipped: n.scrollWidth > n.clientWidth, ell: getComputedStyle(n).textOverflow };
-      });
-      assert.ok(one.h < 24, "one line: " + one.h);
-      assert.equal(one.clipped, true);
-      assert.equal(one.ell, "clip");
-      await shot(page, "4B-320x568-long");
+      const key = await page.evaluate(() => { const r = document.getElementById("brdKey").getBoundingClientRect(); return r.height; });
+      assert.ok(key >= 42, "the key is 42 px tall, its touch area more");
     },
   },
   {
-    name: "393x852: the board closed (Days as it was), and the board on Days beside the demo banner",
+    name: "320 px with the key and no reading: Hotel over Compass fit",
+    viewport: { width: 320, height: 568 },
     async run({ page }) {
-      await ready(page, { nowMs: DAY12, storage: { "mat.board": "2026-12-12" } });
-      await page.waitForTimeout(300);
-      assert.equal(await boardUp(page), false);
-      await shot(page, "4B-393x852-closed");
+      await ready(page);
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "Compass", true] });
+      assert.deepEqual(await fits(page), []);
     },
   },
-  sizeCase({ width: 393, height: 852 }, true, "393x852"),
-  sizeCase({ width: 375, height: 667 }, true, "375x667"),
-  sizeCase({ width: 320, height: 568 }, true, "320x568"),
-  sizeCase({ width: 844, height: 390 }, true, "844x390"),
-  sizeCase({ width: 1440, height: 900 }, false, "1440x900"),
+  {
+    name: "320 px before the trip: the clocks and 14 h ahead fit",
+    viewport: { width: 320, height: 568 },
+    timezoneId: "America/Toronto",
+    async run({ page }) {
+      await ready(page, { nowMs: BEFORE });
+      await expectStrip(page, { clocks: [["Toronto · Sat", "19:00"], ["東京 Tokyo · Sun", "09:00"]], say: [null, "14 h ahead"], key: null });
+      assert.deepEqual(await fits(page), []);
+    },
+  },
+  {
+    name: "two panes on a computer: the strip and its key inside the Days pane, nothing cut off",
+    viewport: { width: 1440, height: 900 },
+    mobile: false,
+    async run({ page }) {
+      await geoStub(page, { lat: NEAR.lat, lng: NEAR.lng, accuracy: 25, permission: "granted" });
+      await ready(page, { where: "on" });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["1.2 km · Hotel", "方位Compass", true] });
+      assert.deepEqual(await fits(page), []);
+      const box = await page.evaluate(() => { const d = document.getElementById("vDays").getBoundingClientRect(); const k = document.getElementById("brdKey").getBoundingClientRect(); return { inside: k.left >= d.left && k.right <= d.right, w: Math.round(k.width) }; });
+      assert.equal(box.inside, true, "inside the Days pane");
+    },
+  },
+  {
+    name: "Reduce Motion: the same strip, the same size",
+    async run({ page }) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await ready(page);
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
+      assert.equal(await page.evaluate(() => Math.round(document.querySelector("#vDays .brd").getBoundingClientRect().height)), 56);
+      assert.deepEqual(await fits(page), []);
+    },
+  },
+  {
+    name: "#99 after the last day with money open: 全日程 終了, what is left for me; the strip is a button that opens Money",
+    async run({ page }) {
+      await ready(page, { nowMs: AFTER, tab: "days", me: "Ajen" });
+      // It opened on Money (what is left to settle); Days still says it.
+      await page.click('#nav button[data-tab="days"]');
+      await until(() => up(page), "the strip shows");
+      const s = await page.evaluate(() => {
+        const b = document.querySelector("#vDays .brd.is-over");
+        return { tag: b.tagName, small: b.querySelector(".led-big small").textContent, big: b.querySelector(".led-big b").textContent, l1: b.querySelector(".led-1").textContent, l2: b.querySelector(".led-2").textContent, aria: b.getAttribute("aria-label"), clocks: document.querySelectorAll("#vDays .clk-c").length };
+      });
+      assert.deepEqual(s, { tag: "BUTTON", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mo $221.73 · open Money", aria: "The trip is over. You owe Mo $221.73. Open Money", clocks: 0 });
+      await page.click("#brdOver");
+      await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active") && !document.getElementById("vDays").classList.contains("is-active")), "Money shows");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "days", "Money for what is left is not kept as the choice");
+    },
+  },
+  {
+    name: "#99 after the last day, all settled: The trip is over alone, plain words; the app opens on Days",
+    async run({ page }) {
+      await ready(page, { nowMs: AFTER, seed: seedWith({ expenses: [], payments: [] }), tab: "days" });
+      await until(() => up(page), "the strip shows");
+      assert.equal(await page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), true, "on Days");
+      const s = await page.evaluate(() => {
+        const b = document.querySelector("#vDays .brd.is-over");
+        return { tag: b.tagName, l1: b.querySelector(".led-1").textContent, l2: b.querySelector(".led-2").hidden, buttons: b.querySelectorAll("button").length };
+      });
+      assert.deepEqual(s, { tag: "DIV", l1: "The trip is over.", l2: true, buttons: 0 });
+    },
+  },
+  {
+    name: "#99 the last day itself: the clocks, not the end",
+    async run({ page }) {
+      await ready(page, { nowMs: Date.parse("2026-12-20T12:00:00+09:00") });
+      await expectStrip(page, { clocks: [["東京 Tokyo · Sun", "12:00"], ["Toronto · Sat", "22:00"]], say: [null, null], key: null });
+      assert.equal(await page.$("#vDays .brd.is-over"), null);
+    },
+  },
 ];

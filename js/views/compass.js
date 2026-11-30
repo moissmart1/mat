@@ -61,6 +61,15 @@ const MARKUP = `
 
 </div>`;
 
+// The spot pinned on this phone for a stay (Pin it here), or null.
+export function pinOn(storage, id) {
+  try {
+    return storage ? JSON.parse(storage.getItem(PIN_KEY + id)) : null;
+  } catch {
+    return null;
+  }
+}
+
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -141,10 +150,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
   let faceAt = 0;
   let needleAt = 0;
 
-  function pinOf(id) {
-    try { return JSON.parse(storage.getItem(PIN_KEY + id)); }
-    catch { return null; }
-  }
+  const pinOf = (id) => pinOn(storage, id);
 
   const stays = () => liveStays(store.state);
   function blocked() {

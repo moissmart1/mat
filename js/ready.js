@@ -18,7 +18,7 @@
 // reason given.
 //
 // phoneReady(state, nowMs, env) -> null (no line anywhere) or
-//   { kind, n, total, where, toGo, mode, big, strip, l1, jp, right, key, aria, keyAria, items, sheet }
+//   { kind, n, total, where, toGo, mode, soon, strip, l1, jp, right, key, aria, keyAria, items, sheet }
 // env = { have, lasting, mode, shell, kept, standalone, online, fetching, progress, failed, noStore, queueFailed, cacheFailed }
 // noStore: this window has no lasting storage at all (no IndexedDB, or the
 // phone's storage is a stand-in in memory): a private window. Otherwise a
@@ -26,13 +26,16 @@
 // and the words say to close MAT and open it again (never, in the Home
 // Screen app, to go to Safari).
 // kind, first match wins: nokeep, fetching, wait, failed, missing, setup,
-// ready-off, ready. big: the board's face from two days before (null
-// otherwise). strip: what the strip at the top says (null: nothing of this),
-// on every tab (Days has no small line of its own, only the board's face):
-// ready-off green; wait red; missing, failed or fetching with signal from two
-// days before to the last day amber, with its key, but none at all for "Only
-// when I open one" (the person chose it); nokeep from two days before amber,
-// its own words, no key (but not for unsent changes: the strip says that already).
+// ready-off, ready. soon: one and two days before, with signal, while
+// pictures are missing, failed or fetching: { key }, what the sheet's key
+// says ("Fetch all 12 now"); null otherwise. strip: what the strip at the top
+// says (null: nothing of this), on every tab, Days too (Days has no line of
+// its own): ready-off green; wait red; missing, failed or fetching with
+// signal from two days before to the last day amber, with its key, but for
+// "Only when I open one" (the person chose it) only while soon (one and two
+// days before: the departure board said it then, #98 C moved it here);
+// nokeep from two days before amber, its own words, no key (but not for
+// unsent changes: the strip says that already).
 // track(prev, n, fetching) -> the progress { at, of, left } or null.
 
 import { tripNow, daysToGo } from "./plan.js";
@@ -48,7 +51,6 @@ const pics = (n) => (n === 1 ? "1 picture" : n + " pictures");
 const tickets = (n) => (n === 1 ? "1 ticket picture" : n + " ticket pictures");
 const ONLY_OPEN = "“Only when I open one”";
 
-export const NOTE = "Each needs signal once. Fetch them now, on Wi‑Fi, and this phone works with no signal.";
 export const KEY_JP = "取込";
 
 // Progress of a pass: when one starts, of = n; while it runs, at = of - n + 1
@@ -137,18 +139,11 @@ export function youRow(m) {
   }
 }
 
-// The board's face from two days before (section 5).
-function bigFace(kind, n, mode, toGo, progress) {
-  const fetchingText = progress ? "Fetching " + progress.at + " of " + progress.of : "";
-  if (kind === "fetching") return { l1: fetchingText, l2: "Keep MAT open", note: NOTE, key: fetchingText, busy: true };
-  if (kind === "failed") return { l1: pics(n) + " could not be fetched", l2: "Try again on Wi‑Fi", note: NOTE, key: "Try again", busy: false };
-  return {
-    l1: pics(n) + " not on this phone",
-    l2: mode === "open" ? "Set to " + ONLY_OPEN : toGo === 1 ? "Flying tomorrow" : "Flying in " + toGo + " days",
-    note: NOTE,
-    key: n === 1 ? "Fetch it now" : "Fetch all " + n + " now",
-    busy: false,
-  };
+// One and two days before (section 5): what the sheet's key says.
+function soonKey(kind, n, progress) {
+  if (kind === "fetching") return "Fetching " + progress.at + " of " + progress.of;
+  if (kind === "failed") return "Try again";
+  return n === 1 ? "Fetch it now" : "Fetch all " + n + " now";
 }
 
 // The missing pictures, one line per stop or stay, in the order they are fetched.
@@ -202,12 +197,12 @@ export function phoneReady(s, nowMs, env) {
   const why =
     kind !== "nokeep" ? "" : env.queueFailed === true ? "queue" : env.noStore === true && !env.standalone ? "private" : env.cacheFailed === true && env.kept === true ? "cache" : "fails";
   const w = lineWords(why === "fails" ? "nokeep-fails" : why === "queue" ? "nokeep-queue" : why === "cache" ? "nokeep-cache" : kind, n, mode, total, progress);
-  const big = MISSING.includes(kind) && online && (toGo === 1 || toGo === 2) ? bigFace(kind, n, mode, toGo, progress) : null;
+  const soon = MISSING.includes(kind) && online && (toGo === 1 || toGo === 2) ? { key: soonKey(kind, n, progress) } : null;
   let strip = null;
   if (kind === "ready-off") strip = { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" };
   else if (kind === "wait") strip = { tone: "red", text: "No signal. " + tickets(n) + (n === 1 ? " is" : " are") + " not on this phone." };
-  // "Only when I open one" is the person's choice: no strip for it (the board's face one and two days before still says it).
-  else if (MISSING.includes(kind) && online && toGo <= 2 && mode === "all") strip = { tone: "amber", text: w.l1, right: w.right || "", key: w.key || "" };
+  // "Only when I open one" is the person's choice: no strip for it, but one and two days before.
+  else if (MISSING.includes(kind) && online && toGo <= 2 && (mode === "all" || soon)) strip = { tone: "amber", text: w.l1, right: w.right || "", key: w.key || "" };
   // Unsent changes not saved (why "queue"): the strip already says so in full (js/views/net.js KEEP_OPEN), not twice.
   else if (kind === "nokeep" && why !== "queue" && toGo <= 2) strip = { tone: "amber", text: w.l1, right: "", key: "" };
   return {
@@ -218,7 +213,7 @@ export function phoneReady(s, nowMs, env) {
     where,
     toGo,
     mode,
-    big,
+    soon,
     strip,
     l1: w.l1,
     jp: w.jp,
@@ -287,8 +282,8 @@ export function sheetFor(m, who = {}) {
   if (m.kind === "wait") notes.push(m.mode === "open" ? "No signal now. Fetch them when it is back." : "No signal now. The missing pictures come by themselves when it is back.");
   const seen = seenNote(who);
   if (seen) notes.push(seen);
-  // The key: only when the line has one. Two days before it says what the board's paper key says.
-  const key = !m.key ? "" : m.kind === "failed" ? "Try again" : m.big ? m.big.key : "Fetch now";
+  // The key: only when the line has one. One and two days before it spells out how many.
+  const key = !m.key ? "" : m.kind === "failed" ? "Try again" : m.soon ? m.soon.key : "Fetch now";
   return { verdict: ready ? "Ready for no signal." : "Not ready for no signal yet.", rows, notes, key };
 }
 

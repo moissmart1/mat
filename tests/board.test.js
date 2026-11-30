@@ -1,218 +1,171 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// The departure board's rules: what it says and when it is there, and the
-// closed-until-tomorrow rule across midnight and time zones. Every name here
-// is made up.
+// The strip at the top of Days (#98 C, #99 A): the two clocks and whether it
+// is a good time to call home, tonight's hotel on its key, and after the last
+// day the message that the trip is over. Every name here is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { boardFor, tidyLine, closedDate, isClosed, BOARD_KEY, RUN, overBy, runMs } from "../js/board.js";
-import { tripNow } from "../js/plan.js";
-import { dec9State, et } from "./fixtures/dec9.js";
+import { clocksFor, hotelKey, overFor, stripFor, leftToSettle } from "../js/board.js";
+import { dec9State, seedState, et } from "./fixtures/dec9.js";
 
-const TZ = "Asia/Tokyo";
-const TRIP = { name: "Trip", start: "2026-12-10", end: "2026-12-20", tz: TZ };
-const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + (10 + i) }));
-const at = (iso) => Date.parse(iso);
-const todo = (o) => ({ id: "1", item: "Rail seats", bookBy: "", status: "", note: "", link: "", claimedBy: "", tickedBy: "", tickedAt: "", done: false, ...o });
-const stop = (id, time, o = {}) => ({ id, date: "2026-12-12", time, title: id, place: "", travelMin: 0, deleted: false, ...o });
-const state = (o = {}) => ({ status: "ready", me: "Mo", trip: TRIP, days: DAYS, stops: [], todos: [], plannerLinked: true, ...o });
+const jp = (iso) => Date.parse(iso + ":00+09:00");
+const to = (iso) => Date.parse(iso + ":00-05:00");
+const STAY = { id: "stay1", name: "River inn", nameJp: "川の宿", firstNight: "2026-12-10", lastNight: "2026-12-14", lat: 35.7148, lng: 139.7967, deleted: false };
+const HERE = { lat: 35.7148, lng: 139.7967 - 0.0133, at: 0, accuracy: 20 }; // about 1.2 km west
+const owedOf = (list, bal) => () => ({ list, bal });
+const NONE = owedOf([], { Mo: 0, Ajen: 0, Trenton: 0 });
 
-// ---- before the trip ----
-test("before the trip: the days to go and the next booking, earliest book-by first", () => {
-  const s = state({ todos: [todo({ id: "2", item: "Ryokan", bookBy: "2026-11-30" }), todo({ id: "1", item: "Rail seats", bookBy: "2026-11-20", claimedBy: "Mo" })] });
-  // 12:00 on Nov 17 in Japan is 22:00 on Nov 16 in Toronto.
-  assert.deepEqual(boardFor(s, at("2026-11-17T12:00:00+09:00")), { kind: "before", small: "出発まで", big: "23", unit: "日", l1: "Book next: Rail seats", l2: "By Fri Nov 20 · You’re on it" });
+// ---- the clocks ----
+test("on the trip at 08:20 in Tokyo: here first, home second, no call line", () => {
+  const c = clocksFor(seedState(), jp("2026-12-12T08:20"));
+  assert.deepEqual(c.first, { small: "東京 Tokyo · Sat", big: "08:20", home: false });
+  assert.deepEqual(c.second, { small: "Toronto · Fri", big: "18:20", home: true });
+  assert.equal(c.say, null);
+  assert.equal(c.aria, "Tokyo, Saturday 08:20. Toronto, Friday 18:20.");
+  const night = clocksFor(seedState(), jp("2026-12-12T15:10"));
+  assert.deepEqual([night.first.big, night.second, night.say], ["15:10", { small: "Toronto · Sat", big: "01:10", home: true }, null]);
 });
 
-test("before the trip: someone else on it is named; nobody on it says only the date; no date and nobody says nothing", () => {
-  const now = at("2026-11-17T12:00:00+09:00");
-  assert.equal(boardFor(state({ todos: [todo({ bookBy: "2026-11-20", claimedBy: "Ajen" })] }), now).l2, "By Fri Nov 20 · Ajen is on it");
-  assert.equal(boardFor(state({ todos: [todo({ bookBy: "2026-11-20" })] }), now).l2, "By Fri Nov 20");
-  assert.equal(boardFor(state({ todos: [todo({})] }), now).l2, "");
+test("a day in its own zone: that place's clock first", () => {
+  const s = dec9State({ days: dec9State().days.map((d) => (d.date === "2026-12-09" ? { ...d, tz: "America/Vancouver" } : d)) });
+  const c = clocksFor(s, Date.parse("2026-12-09T03:00:00-08:00"));
+  assert.deepEqual(c.first, { small: "Vancouver · Wed", big: "03:00", home: false });
+  assert.deepEqual(c.second, { small: "Toronto · Wed", big: "06:00", home: true });
+  assert.equal(c.say, null);
 });
 
-test("#91 before the trip: the next booking waiting on you with nobody on it ends · yours; on it, someone else's, or no Who: as before", () => {
-  const now = at("2026-11-17T12:00:00+09:00");
-  const people = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
-  const l2 = (o, me = "Ajen") => boardFor(state({ me, people, todos: [todo(o)] }), now).l2;
-  assert.equal(l2({ bookBy: "2026-11-28", who: "Ajen" }), "By Sat Nov 28 · yours");
-  assert.equal(l2({ bookBy: "2026-11-28", who: "everyone" }), "By Sat Nov 28 · yours");
-  assert.equal(l2({ bookBy: "2026-11-14", who: "ajen" }), "Was due Sat Nov 14 · 2 days late · yours");
-  assert.equal(l2({ who: "Ajen" }), "Yours", "no date: the word alone");
-  assert.equal(l2({ bookBy: "2026-11-28", who: "Mo" }), "By Sat Nov 28");
-  assert.equal(l2({ bookBy: "2026-11-28", who: "Ajen", claimedBy: "Ajen" }), "By Sat Nov 28 · You’re on it");
-  assert.equal(l2({ bookBy: "2026-11-28", who: "Ajen", claimedBy: "Trenton" }), "By Sat Nov 28 · Trenton is on it");
-  assert.equal(l2({ bookBy: "2026-11-28" }), "By Sat Nov 28");
-  assert.equal(boardFor(state({ me: "Ajen", todos: [todo({ bookBy: "2026-11-28", who: "Ajen" })] }), now).l2, "By Sat Nov 28", "no people loaded: nobody matched");
+test("before the trip: home first, Tokyo second, how far ahead Japan is (13 h in Toronto's summer)", () => {
+  const c = clocksFor(seedState(), to("2026-11-21T19:00"));
+  assert.deepEqual(c.first, { small: "Toronto · Sat", big: "19:00", home: true });
+  assert.deepEqual(c.second, { small: "東京 Tokyo · Sun", big: "09:00", home: false });
+  assert.deepEqual(c.say, { l1: "Japan is", l2: "14 h ahead" });
+  assert.equal(c.aria, "Toronto, Saturday 19:00. Tokyo, Sunday 09:00. Japan is 14 h ahead.");
+  assert.equal(clocksFor(seedState(), Date.parse("2026-07-01T12:00:00-04:00")).say.l2, "13 h ahead");
 });
 
-test("before the trip: a late booking says how late, counted on the Toronto calendar like the list", () => {
-  const now = at("2026-11-17T12:00:00+09:00"); // Nov 16 in Toronto
-  assert.equal(boardFor(state({ todos: [todo({ bookBy: "2026-11-14" })] }), now).l2, "Was due Sat Nov 14 · 2 days late");
+test("before the trip: a half-hour difference is said as one decimal", () => {
+  const s = seedState({ trip: { ...seedState().trip, tz: "Asia/Kolkata" } });
+  const c = clocksFor(s, to("2026-11-21T19:00"));
+  assert.deepEqual(c.second, { small: "Kolkata · Sun", big: "05:30", home: false });
+  assert.deepEqual(c.say, { l1: "Kolkata is", l2: "10.5 h ahead" });
 });
 
-test("before the trip: done items are not next; nothing open, no planner or no list: no board", () => {
-  const now = at("2026-11-17T12:00:00+09:00");
-  const s = state({ todos: [todo({ id: "1", status: "Booked", bookBy: "2026-11-18" }), todo({ id: "2", item: "Open one", bookBy: "2026-11-25" }), todo({ id: "3", tickedBy: "Ajen", bookBy: "2026-11-19" })] });
-  assert.equal(boardFor(s, now).l1, "Book next: Open one");
-  assert.equal(boardFor(state({ todos: [todo({ status: "Booked" })] }), now), null);
-  assert.equal(boardFor(state({ todos: [] }), now), null);
-  assert.equal(boardFor(state({ todos: undefined }), now), null);
-  assert.equal(boardFor(state({ plannerLinked: false, todos: [todo({})] }), now), null);
-  assert.equal(boardFor(state({ plannerLinked: undefined, todos: [todo({})] }), now), null);
+test("no clocks: the evening before and Day 1 in Eastern time, after the trip, not ready", () => {
+  assert.equal(clocksFor(dec9State(), et("2026-12-08T17:00")), null, "the eve, on Toronto's clock");
+  assert.equal(clocksFor(dec9State(), et("2026-12-09T07:00")), null, "Day 1 in New York: the same offset as home");
+  assert.notEqual(clocksFor(dec9State(), et("2026-12-09T12:50")), null, "Day 2 on Japan's clock");
+  assert.equal(clocksFor(seedState(), jp("2026-12-21T10:00")), null, "the day after the last day");
+  assert.notEqual(clocksFor(seedState(), jp("2026-12-20T23:59")), null, "the last day itself");
+  assert.equal(clocksFor(seedState({ status: "loading" }), jp("2026-12-12T08:20")), null);
+  assert.equal(clocksFor(seedState({ trip: null }), jp("2026-12-12T08:20")), null);
+  assert.equal(clocksFor(null, jp("2026-12-12T08:20")), null);
 });
 
-test("before the trip: the day count is the trip zone's, the last day before it is 1", () => {
-  const s = state({ todos: [todo({ bookBy: "2026-12-01" })] });
-  assert.equal(boardFor(s, at("2026-12-09T23:59:00+09:00")).big, "1");
-  assert.equal(boardFor(s, at("2026-12-09T00:00:00+09:00")).big, "1");
-  assert.equal(boardFor(s, at("2026-11-10T08:00:00+09:00")).big, "30");
+// ---- tonight's hotel ----
+test("the hotel key: tonight's stay, with the distance when the phone has a reading and the stay a spot", () => {
+  const s = seedState({ stays: [STAY] });
+  const now = jp("2026-12-12T08:20");
+  assert.deepEqual(hotelKey(s, now, { here: HERE }), { id: "stay1", far: "1.2 km", aria: "Compass to the hotel, 1.2 km" });
+  assert.deepEqual(hotelKey(s, now, {}), { id: "stay1", far: "", aria: "Compass to the hotel" }, "no reading");
+  const noSpot = seedState({ stays: [{ ...STAY, lat: "", lng: "" }] });
+  assert.equal(hotelKey(noSpot, now, { here: HERE }).far, "", "no spot on the plan");
+  // A pin on this phone is the spot when there is one.
+  const pinned = hotelKey(noSpot, now, { here: HERE, pinOf: (id) => (id === "stay1" ? { lat: 35.7148, lng: 139.7967 } : null) });
+  assert.equal(pinned.far, "1.2 km");
 });
 
-test("before the trip: a row with no id or no item is not a booking", () => {
-  const now = at("2026-11-17T12:00:00+09:00");
-  const s = state({ todos: [{ id: "", item: "No id" }, { id: "4", item: 5 }, null, todo({ id: "5", item: "  Padded  " })] });
-  assert.equal(boardFor(s, now).l1, "Book next: Padded");
+test("the hotel key: tonight's by the app's night (until 04:00), none on a night with no stay, none before or after the trip", () => {
+  const s = seedState({ stays: [STAY, { ...STAY, id: "stay2", name: "Snow lodge", firstNight: "2026-12-15", lastNight: "2026-12-16" }] });
+  assert.equal(hotelKey(s, jp("2026-12-14T20:00"), {}).id, "stay1");
+  assert.equal(hotelKey(s, jp("2026-12-15T03:59"), {}).id, "stay1", "before 04:00: the bed you go back to");
+  assert.equal(hotelKey(s, jp("2026-12-15T04:00"), {}).id, "stay2");
+  assert.equal(hotelKey(s, jp("2026-12-17T20:00"), {}), null, "no stay tonight");
+  assert.equal(hotelKey(s, to("2026-11-21T19:00"), {}), null, "before the trip");
+  assert.equal(hotelKey(seedState({ stays: [{ ...STAY, deleted: true }] }), jp("2026-12-12T08:20"), {}), null, "deleted");
+  assert.equal(hotelKey(seedState({ stays: [{ ...STAY, name: "", nameJp: "" }] }), jp("2026-12-12T08:20"), {}), null, "no name: the compass can't name it");
+  assert.equal(hotelKey(seedState({ stays: [{ ...STAY, firstNight: "2026-12-20", lastNight: "2026-12-21" }] }), jp("2026-12-21T20:00"), {}), null, "after the trip");
+  assert.equal(hotelKey(seedState({ stays: [{ ...STAY, name: "", nameJp: "宿" }] }), jp("2026-12-12T08:20"), {}).id, "stay1", "a Japanese name alone is enough");
 });
 
-// ---- during the trip ----
-test("on a trip day: the next stop, its time, and the leave line the ticket prints", () => {
-  const s = state({ stops: [stop("a", "09:00"), stop("b", "14:20", { title: "Yudanaka", travelMin: 30 }), stop("c", "19:00")] });
-  // 13:12 on Dec 12 in Japan.
-  assert.deepEqual(boardFor(s, at("2026-12-12T13:12:00+09:00")), { kind: "trip", small: "次 Next", big: "14:20", unit: "", l1: "Yudanaka", l2: "Leave by 13:50 · in 38 min" });
-  assert.equal(boardFor(s, at("2026-12-12T13:55:00+09:00")).l2, "Leave now");
-  assert.equal(boardFor(s, at("2026-12-12T14:25:00+09:00")).l2, "Now", "a stop just started is still next (R38)");
+// ---- the strip ----
+test("the strip on a trip day with a hotel tonight: both clocks and the key, no call line", () => {
+  const m = stripFor(seedState({ stays: [STAY] }), jp("2026-12-12T08:20"), { here: HERE, owed: NONE });
+  assert.equal(m.kind, "clocks");
+  assert.equal(m.say, null);
+  assert.equal(m.key.far, "1.2 km");
+  assert.equal(m.aria, "Tokyo, Saturday 08:20. Toronto, Friday 18:20.");
+  const noStay = stripFor(seedState(), jp("2026-12-12T08:20"), { owed: NONE });
+  assert.deepEqual([noStay.key, noStay.say], [null, null], "no stay: the two clocks alone");
+  const before = stripFor(seedState(), to("2026-11-21T19:00"), { owed: NONE });
+  assert.deepEqual([before.key, before.say], [null, { l1: "Japan is", l2: "14 h ahead" }], "before the trip: as it was");
+  assert.equal(stripFor(dec9State(), et("2026-12-09T07:00"), { owed: NONE }), null, "Day 1 in Eastern: nothing");
+  assert.equal(stripFor(seedState({ status: "loading" }), jp("2026-12-12T08:20"), { owed: NONE }), null);
 });
 
-test("on a trip day: a stop with no travel minutes counts down to its time", () => {
-  const s = state({ stops: [stop("b", "14:20")] });
-  assert.equal(boardFor(s, at("2026-12-12T14:00:00+09:00")).l2, "In 20 min");
-  assert.equal(boardFor(s, at("2026-12-12T13:20:00+09:00")).l2, "In 1 h");
+// ---- after the last day (#99 A) ----
+const PEOPLE = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
+const DEC21 = jp("2026-12-21T10:00");
+const over = (me, owed) => overFor(seedState({ me, people: PEOPLE }), DEC21, owed);
+
+test("after the last day: the trip is over, and what is left for me, opening Money", () => {
+  const oneOwe = owedOf([{ from: "Ajen", to: "Mo", cents: 22173 }], { Mo: 22173, Ajen: -22173, Trenton: 0 });
+  assert.deepEqual(over("Ajen", oneOwe), { kind: "over", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mo $221.73 · open Money", go: "money", aria: "The trip is over. You owe Mo $221.73. Open Money" });
+  assert.equal(over("Mo", oneOwe).l2, "Ajen owes you $221.73 · open Money");
+  const two = owedOf([{ from: "Ajen", to: "Mo", cents: 20000 }, { from: "Trenton", to: "Mo", cents: 2173 }], { Mo: 22173, Ajen: -20000, Trenton: -2173 });
+  assert.equal(over("Mo", two).l2, "You’re owed $221.73 in all · open Money");
+  const owesTwo = owedOf([{ from: "Mo", to: "Ajen", cents: 20000 }, { from: "Mo", to: "Trenton", cents: 2173 }], { Mo: -22173, Ajen: 20000, Trenton: 2173 });
+  assert.equal(over("Mo", owesTwo).l2, "You owe $221.73 in all · open Money");
+  assert.equal(over("Trenton", oneOwe).l2, "1 payment still open · open Money", "nothing for me, one for the others");
+  assert.equal(over("Trenton", owedOf([{ from: "Ajen", to: "Mo", cents: 100 }, { from: "Ajen", to: "Mo", cents: 200 }], { Mo: 300, Ajen: -300, Trenton: 0 })).l2, "2 payments still open · open Money");
+  assert.equal(over("Trenton", oneOwe).aria, "The trip is over. 1 payment still open. Open Money");
 });
 
-test("on a trip day: with a usable position, the line is the ticket's from-where-you-are line", () => {
-  // About 1 km away: the same rule the ticket asks (plan.js hereLine).
-  const s = state({ stops: [stop("b", "14:20", { lat: 35.68, lng: 139.77, travelMin: 5 })] });
-  const here = { lat: 35.689, lng: 139.77, at: 0, accuracy: 20 };
-  const l = boardFor(s, at("2026-12-12T13:12:00+09:00"), here).l2;
-  assert.match(l, /^Leave by \d\d:\d\d · in \d+ min$/);
-  assert.notEqual(l, boardFor(s, at("2026-12-12T13:12:00+09:00")).l2, "not the plain travel-minutes line");
-  // Too far (a train away): the plain line stands.
-  assert.equal(boardFor(s, at("2026-12-12T13:12:00+09:00"), { lat: 36.5, lng: 139.77, at: 0, accuracy: 20 }).l2, boardFor(s, at("2026-12-12T13:12:00+09:00")).l2);
+test("after the last day, all settled: the trip is over, alone, and it opens nothing", () => {
+  assert.deepEqual(over("Mo", NONE), { kind: "over", small: "全日程", big: "終了", l1: "The trip is over.", l2: "", go: null, aria: "The trip is over." });
+  assert.deepEqual(overFor(seedState({ people: PEOPLE }), jp("2027-01-30T10:00"), NONE).l1, "The trip is over.", "weeks later, still");
 });
 
-test("on a trip day: a stop without a title says Next stop; the title is trimmed", () => {
-  assert.equal(boardFor(state({ stops: [stop("b", "14:20", { title: "" })] }), at("2026-12-12T13:12:00+09:00")).l1, "Next stop");
-  assert.equal(boardFor(state({ stops: [stop("b", "14:20", { title: "  Shrine  " })] }), at("2026-12-12T13:12:00+09:00")).l1, "Shrine");
+test("not over: the last day itself, during and before the trip; the strip then shows the clocks", () => {
+  const owe = owedOf([{ from: "Ajen", to: "Mo", cents: 100 }], { Mo: 100, Ajen: -100, Trenton: 0 });
+  assert.equal(over("Ajen", owe).kind, "over");
+  assert.equal(overFor(seedState({ me: "Ajen", people: PEOPLE }), jp("2026-12-20T23:59"), owe), null, "Dec 20, the last day");
+  assert.equal(overFor(seedState({ me: "Ajen", people: PEOPLE }), to("2026-11-21T19:00"), owe), null);
+  assert.equal(overFor(seedState({ status: "loading" }), DEC21, owe), null);
+  assert.equal(overFor(seedState({ days: [] }), DEC21, owe), null, "no days on the plan: nothing to be over");
+  assert.equal(stripFor(seedState({ me: "Ajen", people: PEOPLE }), DEC21, { owed: owe }).kind, "over");
+  assert.equal(stripFor(seedState({ me: "Ajen", people: PEOPLE }), jp("2026-12-20T12:00"), { owed: owe }).kind, "clocks");
+  // The day turns by the Days clock (Japan): 23:59 on Dec 20 in Japan is not over, 00:00 on the 21st is.
+  assert.equal(overFor(seedState({ me: "Ajen", people: PEOPLE }), jp("2026-12-21T00:00"), owe).kind, "over");
 });
 
-test("on a trip day: no timed stop still to come, deleted or other days' stops, or a day with no ticket: no board", () => {
-  const now = at("2026-12-12T13:12:00+09:00");
-  assert.equal(boardFor(state({ stops: [] }), now), null);
-  assert.equal(boardFor(state({ stops: [stop("a", "09:00")] }), now), null, "the day is over");
-  assert.equal(boardFor(state({ stops: [stop("a", "")] }), now), null, "only untimed stops");
-  assert.equal(boardFor(state({ stops: [stop("a", "15:00", { deleted: true })] }), now), null);
-  assert.equal(boardFor(state({ stops: [stop("a", "15:00", { date: "2026-12-13" })] }), now), null);
-  assert.equal(boardFor(state({ days: DAYS.filter((d) => d.date !== "2026-12-12"), stops: [stop("a", "15:00")] }), now), null, "no ticket for today");
+test("the money is read only when the trip is over", () => {
+  let asked = 0;
+  const owed = () => (asked++, { list: [], bal: {} });
+  stripFor(seedState(), jp("2026-12-12T08:20"), { owed });
+  assert.equal(asked, 0);
+  stripFor(seedState(), DEC21, { owed });
+  assert.equal(asked, 1);
 });
 
-test("the trip day is the trip zone's: just after midnight in Japan it is already the next day", () => {
-  const s = state({ stops: [stop("a", "09:00", { date: "2026-12-13", title: "Breakfast" })] });
-  assert.equal(boardFor(s, at("2026-12-13T00:30:00+09:00")).l1, "Breakfast"); // Dec 12 in Toronto
-  assert.equal(boardFor(s, at("2026-12-12T23:30:00+09:00")), null);
+// ---- what Money says is not settled yet (review M2) ----
+test("after the last day with yen lines still waiting for a rate: no amount, no 'settled', the lines are said and it opens Money", () => {
+  const oneOwe = { list: [{ from: "Ajen", to: "Mo", cents: 22173 }], bal: { Mo: 22173, Ajen: -22173, Trenton: 0 } };
+  const m = over("Ajen", () => ({ ...oneOwe, held: 1 }));
+  assert.deepEqual([m.l2, m.go, m.aria], ["1 line in yen not counted yet · open Money", "money", "The trip is over. 1 line in yen not counted yet. Open Money"]);
+  assert.equal(over("Ajen", () => ({ list: [], bal: {}, held: 2 })).l2, "2 lines in yen not counted yet · open Money", "all else settled");
 });
 
-test("after the trip, and when not ready: no board", () => {
-  const s = state({ stops: [stop("a", "15:00", { date: "2026-12-21" })], todos: [todo({})] });
-  assert.equal(boardFor(s, at("2026-12-21T10:00:00+09:00")), null);
-  assert.equal(boardFor(state({ status: "loading" }), at("2026-12-12T13:12:00+09:00")), null);
-  assert.equal(boardFor(state({ trip: null }), at("2026-12-12T13:12:00+09:00")), null);
-  assert.equal(boardFor(null, 0), null);
+test("after the last day with a provisional settlement: the amount says provisional; nothing open says the balance is provisional", () => {
+  const oneOwe = { list: [{ from: "Ajen", to: "Mo", cents: 22173 }], bal: { Mo: 22173, Ajen: -22173, Trenton: 0 } };
+  const m = over("Ajen", () => ({ ...oneOwe, provisional: true }));
+  assert.deepEqual([m.l2, m.aria], ["You owe Mo $221.73, provisional · open Money", "The trip is over. You owe Mo $221.73, provisional. Open Money"]);
+  const none = over("Ajen", () => ({ list: [], bal: {}, provisional: true }));
+  assert.deepEqual([none.l2, none.go], ["Provisional balance · open Money", "money"]);
 });
 
-test("tidyLine: one line, the board's own words", () => {
-  assert.equal(tidyLine("Leave by 13:50, in 38 min."), "Leave by 13:50 · in 38 min");
-  assert.equal(tidyLine("Leave now."), "Leave now");
-  assert.equal(tidyLine("Now."), "Now");
-  assert.equal(tidyLine("Next, in 12 min."), "In 12 min");
-  assert.equal(tidyLine("Leave now. 4 min to spare."), "Leave now · 4 min to spare");
-  assert.equal(tidyLine("About 5 min late. Leave now."), "About 5 min late · Leave now");
-  assert.equal(tidyLine(""), "");
-  assert.equal(tidyLine(undefined), "");
-});
-
-// ---- closed until tomorrow ----
-// The date kept and compared is the Days clock's (tripNow): the trip's zone,
-// or a zoned day's own.
-const day = (s, ms) => tripNow(s, ms).date;
-
-test("a closed board is kept as the date it was closed on, by the Days clock", () => {
-  assert.equal(BOARD_KEY, "mat.board");
-  // 23:50 on Dec 12 in Japan is 09:50 on Dec 12 in Toronto: same date there. 00:10 on the 13th in Japan is still Dec 12 in Toronto.
-  assert.equal(closedDate(day(state(), at("2026-12-12T23:50:00+09:00"))), "2026-12-12");
-  assert.equal(closedDate(day(state(), at("2026-12-13T00:10:00+09:00"))), "2026-12-13");
-  assert.equal(closedDate(day(state({ trip: { ...TRIP, tz: "" } }), at("2026-12-13T00:10:00+09:00"))), "2026-12-13", "no zone: Japan");
-  assert.equal(closedDate(undefined), "");
-});
-
-test("closed today, back tomorrow: the board is back across the trip zone's midnight, not the phone's", () => {
-  const s = state();
-  const kept = closedDate(day(s, at("2026-12-12T22:00:00+09:00")));
-  assert.equal(isClosed(kept, day(s, at("2026-12-12T22:00:01+09:00"))), true);
-  assert.equal(isClosed(kept, day(s, at("2026-12-12T23:59:59+09:00"))), true);
-  assert.equal(isClosed(kept, day(s, at("2026-12-13T00:00:00+09:00"))), false, "midnight in Japan: back");
-  // A phone still on Toronto time at 11 am on Dec 12 (01:00 on the 13th in Japan): the trip's day has turned, so the board is back.
-  assert.equal(isClosed(kept, day(s, at("2026-12-12T11:00:00-05:00"))), false);
-  assert.equal(isClosed(kept, day(s, at("2026-12-12T08:00:00-05:00"))), true, "22:00 in Japan on the 12th, still closed");
-});
-
-test("what was kept that is not today's date never closes the board", () => {
-  const today = day(state(), at("2026-12-12T12:00:00+09:00"));
-  for (const kept of [null, undefined, "", "yes", 20261212, "2026-12-11", "2026-12-13", "2026-12-12 "]) assert.equal(isClosed(kept, today), false, String(kept));
-  assert.equal(isClosed("2026-12-12", today), true);
-  assert.equal(isClosed("", ""), false, "no date: never closed");
-});
-
-// ---- a day in its own zone (Dec 9, T1 現地時刻) ----
-test("on a day in its own zone the board says 次 Next · 現地, with that place's times", () => {
-  const s = dec9State({ todos: [], plannerLinked: true });
-  const b = boardFor(s, et("2026-12-09T07:00"));
-  assert.deepEqual(b, { kind: "trip", small: "次 Next · 現地", big: "07:30", unit: "", l1: "Hotel shuttle to the airport", l2: "Leave by 07:25 · in 25 min" });
-  const late = boardFor(s, et("2026-12-09T11:45"));
-  assert.deepEqual([late.small, late.big, late.l1, late.l2], ["次 Next · 現地", "12:20", "Flight ZZ 7 to Tokyo", "In 35 min"], "still Day 1 after Japan's midnight");
-  const after = boardFor(s, et("2026-12-09T12:50"));
-  assert.deepEqual([after.small, after.big, after.l1], ["次 Next", "16:35", "Land in Tokyo, Terminal 3"], "Day 2, on Japan's clock");
-  // The evening before: the before-the-trip board, one day to go.
-  const eve = boardFor(dec9State({ plannerLinked: true, todos: [todo({ item: "Rail seats" })] }), et("2026-12-08T17:00"));
-  assert.deepEqual([eve.kind, eve.big, eve.small], ["before", "1", "出発まで"]);
-  assert.equal(boardFor(dec9State({ plannerLinked: true }), et("2026-12-08T17:00")), null, "nothing to book: no board");
-});
-
-test("closed on Day 1 in its own zone: closed until the Days clock's day turns, not Japan's midnight", () => {
-  const s = dec9State();
-  const kept = closedDate(day(s, et("2026-12-09T07:05")));
-  assert.equal(kept, "2026-12-09");
-  assert.equal(isClosed(kept, day(s, et("2026-12-09T10:01"))), true, "Japan's midnight passed at 10:00: still Day 1, still closed");
-  assert.equal(isClosed(kept, day(s, et("2026-12-09T12:49"))), true);
-  assert.equal(isClosed(kept, day(s, et("2026-12-09T12:50"))), false, "Day 2: back");
-});
-
-// ---- a long line runs sideways (issue 75) ----
-test("overBy: words that fit, or stick out by 1 px or less, are 0; otherwise the whole px they stick out, rounded up", () => {
-  assert.equal(overBy(200, 300), 0);
-  assert.equal(overBy(300, 300), 0);
-  assert.equal(overBy(301, 300), 0, "1 px of rounding is forgiven");
-  assert.equal(overBy(300.9, 300), 0);
-  assert.equal(overBy(301.1, 300), 2, "rounded up");
-  assert.equal(overBy(396, 300), 96);
-  assert.equal(overBy(396.2, 300), 97);
-});
-
-test("runMs: 48 px a second (96 px is 2000 ms, 150 px is 3125 ms, 0 is 0)", () => {
-  assert.equal(runMs(96), 2000);
-  assert.equal(runMs(150), 3125);
-  assert.equal(runMs(0), 0);
-});
-
-test("RUN: hold 2000, end 2000, dark 250, 48 px a second", () => {
-  assert.deepEqual(RUN, { hold: 2000, pxs: 48, end: 2000, dark: 250 });
+test("leftToSettle: a payment open for anyone, or a yen line waiting for a rate", () => {
+  assert.equal(leftToSettle({ list: [{ from: "Ajen", to: "Mo", cents: 1 }], held: 0 }), true);
+  assert.equal(leftToSettle({ list: [], held: 1 }), true);
+  assert.equal(leftToSettle({ list: [], held: 0, provisional: true }), false, "provisional alone is a sync in progress, not money owed");
+  assert.equal(leftToSettle({ list: [] }), false);
+  assert.equal(leftToSettle(null), false);
 });

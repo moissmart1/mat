@@ -15,8 +15,9 @@
 // - onTicket(stopId, button): the window, Show ticket or a slot was tapped;
 //   the app opens the same stub a stop's Show ticket opens (js/views/stub.js).
 // - onBefore(button): the slip's Open; the app shows the Before pad as a sheet.
-// - onState({ on, todayLeft }): told on every change whether the key is in the
-//   bar (the trip's first day has begun, by the Days clock) and its badge.
+// - onState({ on, todayLeft, over }): told on every change whether the key is
+//   in the bar (the trip's first day has begun, by the Days clock), its badge,
+//   and whether the last day is over (plan.js tripOver: no Before slip, #99).
 // - setBefore(open): how many Before items are still open (the slip's count;
 //   no slip at 0).
 // - Tonight's stay (look A, 予約票): when tonight's stay has a booking
@@ -50,7 +51,7 @@
 // Every title, detail, seat and reference goes in with textContent.
 
 import { passCase, emptyWindowWords } from "../passcase.js";
-import { span } from "../plan.js";
+import { span, tripOver } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
 import { dayHead } from "../format.js";
@@ -536,10 +537,11 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const nowMs = clock ? clock.now() : Date.now();
     const here = where && typeof where.current === "function" ? where.current() : null;
     const c = passCase(s, nowMs, { have: (id) => !!keep && keep.have(id), here });
-    const st = JSON.stringify([c.on, c.todayLeft]);
+    const over = s.status === "ready" && tripOver(s, nowMs);
+    const st = JSON.stringify([c.on, c.todayLeft, over]);
     if (st !== lastState) {
       lastState = st;
-      onState({ on: c.on, todayLeft: c.todayLeft });
+      onState({ on: c.on, todayLeft: c.todayLeft, over });
     }
     // The trip was taken off this phone: nothing of it stays in the page.
     if (s.status === "nokey" || !c.on) {

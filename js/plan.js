@@ -163,6 +163,13 @@ export function tripNow(s, nowMs) {
   return { ...nowIn(home, nowMs), zone: home, local: false };
 }
 
+// The trip is over (#99): the Days clock's date (tripNow) is after the last
+// day on the plan. No days on the plan: never.
+export function tripOver(s, nowMs) {
+  const end = list(s && s.days).map((d) => (d && typeof d.date === "string" ? d.date : "")).filter(Boolean).sort().pop() || "";
+  return !!end && tripNow(s, nowMs).date > end;
+}
+
 export function stopsFor(stops, date) {
   const mine = stops.filter((s) => s.date === date && !s.deleted);
   const timed = mine.filter((s) => minutesOf(s.time) !== null).sort((a, b) => minutesOf(a.time) - minutesOf(b.time));
@@ -208,6 +215,13 @@ export const span = (n) => {
   return r ? h + " h " + r + " min" : h + " h";
 };
 const clock = (n) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+
+// A leave line on one line: "Leave by 13:50, in 38 min." -> "Leave by 13:50 ·
+// in 38 min". "Next, in 12 min." -> "In 12 min" (where it stands already says next).
+export function tidyLine(line) {
+  const t = str(line).replace(/\.$/, "").replace(/[.,] /g, " · ").replace(/^Next · /, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 
 export function nextLine(stop, minutes) {
   const at = minutesOf(stop.time);
