@@ -1,9 +1,10 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// First open: the gate (no key, or no backend yet), "Which one are you?" and
-// the three "how this works" lines. mountFirst(root, store, opts) adds them to
-// root and keeps them in step with the store.
+// First open: the gate (no key, or no backend yet) and "Which one are you?".
+// (The "how this works" lines are in You and no longer open by themselves,
+// #97.) mountFirst(root, store, opts) adds them to root and keeps them in step
+// with the store.
 // opts: connected (false: say the app is not connected yet; the store is never
-// booted), storage (where mat.how is kept; default localStorage), onKey(key)
+// booted), onKey(key)
 // (a trip key pasted on the no-key screen: keep it and start again).
 //
 // Never loaded (no key, nothing refused): the board's glass reads 調整中 above
@@ -17,8 +18,6 @@
 import { fillSeal } from "../picture.js";
 
 export const HOW_LINES = ["Ring up what you paid.", "The slip says who pays whom.", "Stamp it the moment you send."];
-// Under the three lines, only in Safari (not from the Home Screen).
-const HOW_HOME = "Add it to your Home Screen from You 設定. The Home Screen app asks for your link once: paste it from your email.";
 const NO_KEY = "This phone needs the trip link. Open it from your email again, or paste it here.";
 // The Home Screen app keeps its own storage, so opening the link elsewhere never signs it in.
 const HOME_STEPS = "Find the email with your own MAT link, press and hold the link, tap Copy Link, then paste it here.";
@@ -107,14 +106,6 @@ function el(tag, cls, text) {
   return n;
 }
 
-function defaultStorage() {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 // A dimmed layer with a sheet that rises from the bottom.
 function veil(id, label, title) {
   const layer = el("div", "veil");
@@ -142,22 +133,7 @@ function setOpen(v, open) {
   v.sheet.classList.add("is-open");
 }
 
-export function mountFirst(root, store, { connected = true, storage = defaultStorage(), onKey = () => {} } = {}) {
-  const get = (k) => {
-    try {
-      return storage ? storage.getItem(k) : null;
-    } catch {
-      return null;
-    }
-  };
-  const set = (k, v) => {
-    try {
-      if (storage) storage.setItem(k, v);
-    } catch {
-      // private mode: it will just ask again
-    }
-  };
-
+export function mountFirst(root, store, { connected = true, onKey = () => {} } = {}) {
   const gate = el("div", "gate");
   gate.id = "gate";
   gate.hidden = true;
@@ -251,21 +227,8 @@ export function mountFirst(root, store, { connected = true, storage = defaultSto
   const pick = el("div", "who-pick");
   first.sheet.append(pick);
 
-  const how = veil("how", "How this works", "How this works");
-  const lines = el("div", "how");
-  for (const text of HOW_LINES) lines.append(el("div", "how-l", text)); // numbered by CSS
-  const home = el("p", "how-x", HOW_HOME);
-  home.id = "howHome";
-  home.hidden = standalone();
-  lines.append(home);
-  const ok = el("button", "go-btn", "Got it");
-  ok.type = "button";
-  ok.id = "howOk";
-  how.sheet.append(lines, ok);
+  root.append(first.layer, gate);
 
-  root.append(first.layer, how.layer, gate);
-
-  // "How this works" shows once you are someone, until you tap "Got it" (R19).
   let shownPeople = "";
 
   pick.addEventListener("click", (ev) => {
@@ -273,11 +236,6 @@ export function mountFirst(root, store, { connected = true, storage = defaultSto
     if (!b) return;
     store.setMe(b.dataset.me);
   });
-  ok.addEventListener("click", () => {
-    set("mat.how", "1");
-    render(store.state);
-  });
-
   function drawPeople(people) {
     const sig = JSON.stringify(people.map((p) => [p.name, p.initials, p.photo || ""]));
     if (sig === shownPeople) return;
@@ -338,7 +296,6 @@ export function mountFirst(root, store, { connected = true, storage = defaultSto
     const needMe = !blocked && s.status === "ready" && !s.me && s.people.length > 0;
     if (needMe) drawPeople(s.people);
     setOpen(first, needMe);
-    setOpen(how, !blocked && !needMe && !!s.me && get("mat.how") !== "1");
   }
 
   render(store.state);

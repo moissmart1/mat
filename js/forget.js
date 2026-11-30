@@ -26,7 +26,7 @@
 //   its fix round 1, I3).
 
 const PREFIX = "mat.";
-export const SETTINGS = ["mat.sound", "mat.how", "mat.tixFetch"];
+export const SETTINGS = ["mat.sound", "mat.how", "mat.tixFetch", "mat.tips"];
 export const FORGET_WAIT_MS = 3000;
 
 function keysOf(storage) {

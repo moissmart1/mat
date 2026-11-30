@@ -498,53 +498,28 @@ module.exports = [
     },
   },
   {
-    name: "first open: which one are you, then how this works",
+    name: "first open: which one are you, and no how-this-works sheet after it (#97: its lines are in You)",
     async run({ page }) {
       await open(page, { seed: SEED, nowMs: NOON12, key: null, me: null, how: null, hash: "#k=test-key" });
       await until(() => visible(page, "#first"), "#first shows");
       assert.equal(await page.locator("#first [data-me]").count(), 3, "three seals");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.key")), "test-key");
-      assert.equal(await visible(page, "#how"), false);
+      assert.equal(await page.locator("#how").count(), 0, "no how-this-works sheet at all");
 
       await page.click('#first [data-me="Ajen"]');
       await until(() => page.evaluate(() => localStorage.getItem("mat.me") === "Ajen"), "mat.me stored");
       assert.equal(await page.evaluate(() => location.hash), "");
       assert.ok(!/k=/.test(await page.evaluate(() => location.href)), "key gone from the address");
-      await until(() => visible(page, "#how"), "#how shows");
-      assert.equal(await visible(page, "#first"), false);
-      const lines = await page.$$eval("#how .how-l", (els) => els.map((e) => e.textContent.trim()));
-      assert.deepEqual(lines, ["Ring up what you paid.", "The slip says who pays whom.", "Stamp it the moment you send."]);
-      // In a Safari tab (not from the Home Screen), one more line under them, dimmer.
-      assert.ok(await visible(page, "#how #howHome"));
-      assert.equal(await text(page, "#howHome"), "Add it to your Home Screen from You 設定. The Home Screen app asks for your link once: paste it from your email.");
-      const dim = await page.evaluate(() => [getComputedStyle(document.querySelector("#how .how-l")).opacity, getComputedStyle(document.getElementById("howHome")).opacity].map(Number));
-      assert.ok(dim[1] < dim[0], "dimmer than the three lines: " + dim);
-
-      await page.click("#howOk");
-      await until(() => page.evaluate(() => localStorage.getItem("mat.how") === "1"), "mat.how stored");
-      await until(async () => !(await visible(page, "#how")), "#how closes");
+      await until(async () => !(await visible(page, "#first")), "#first closes");
       await waitRows(page, 8);
       assert.ok(await visible(page, "#rc"));
+      assert.equal(await page.locator("#how, #howOk").count(), 0, "nothing opens by itself");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.how")), null, "nothing is kept for it");
 
       await page.reload();
       await waitRows(page, 8);
       assert.equal(await visible(page, "#first"), false, "no identity sheet on the next load");
-      assert.equal(await visible(page, "#how"), false, "no how-this-works on the next load");
-    },
-  },
-  {
-    name: "how this works survives a reload before Got it",
-    async run({ page }) {
-      await open(page, { seed: SEED, nowMs: NOON12, key: null, me: null, how: null, hash: "#k=test-key" });
-      await until(() => visible(page, "#first"), "#first shows");
-      await page.click('#first [data-me="Trenton"]');
-      await until(() => visible(page, "#how"), "#how shows");
-      await page.reload();
-      await waitRows(page, 8);
-      await until(() => visible(page, "#how"), "#how still shows after a reload");
-      assert.equal(await visible(page, "#first"), false);
-      await page.click("#howOk");
-      await until(async () => !(await visible(page, "#how")), "#how closes");
+      assert.equal(await page.locator("#how").count(), 0);
     },
   },
   {
