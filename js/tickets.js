@@ -550,15 +550,19 @@ const nextDay = (date) => {
 // The live pictures sorted into the order's three groups: `first` the pictures
 // of the stay you are in (from its first night to the morning after its
 // last), `ahead` upcoming stops and stays (soonest first; a stay's at its
-// first night, 15:00), `past` past ones (most recent first); none whose stop
-// or stay is removed or not on the plan, and none of this phone's own still
-// waiting to be sent.
+// first night, 15:00) and a live paper's (issue #94: always wanted, after
+// today's stops), `past` past ones (most recent first); none whose stop,
+// stay or paper is removed or not on the plan, and none of this phone's own
+// still waiting to be sent.
 function fetchGroups(s, nowMs) {
   // Today by the Days clock (a day in its own zone is that place's).
   const today = tripNow(s, nowMs).date;
   const stops = new Map((Array.isArray(s.stops) ? s.stops : []).filter((x) => x && !x.deleted).map((x) => [x.id, x]));
   const stays = new Map((Array.isArray(s.stays) ? s.stays : []).filter((x) => x && !x.deleted && /^\d{4}-\d{2}-\d{2}$/.test(String(x.firstNight || ""))).map((x) => [x.id, x]));
+  const papers = new Set((Array.isArray(s.papers) ? s.papers : []).filter((x) => x && typeof x.id === "string" && !x.deleted).map((x) => x.id));
   const when = (t) => {
+    // A paper is for the whole trip: today, after every stop of the day.
+    if (t.paper) return papers.has(t.paper) ? today + " 99:99" : null;
     if (t.stay) {
       const sy = stays.get(t.stay);
       return sy ? sy.firstNight + " 15:00" : null;
@@ -686,7 +690,7 @@ export const isFetching = (store) => running.has(store);
 // A booking page (a confirmation, an itinerary, a receipt: version 50, 1A),
 // not a ticket: only when marked, and never a stay's picture (that is its
 // booking already). Everything else is a ticket.
-export const isBooking = (t) => !!t && t.role === "booking" && !t.stay;
+export const isBooking = (t) => !!t && t.role === "booking" && !t.stay && !t.paper;
 
 // The stop's tickets (its live pictures that are not booking pages).
 export function ticketKinds(list) {
@@ -822,4 +826,31 @@ export function stayMark(stay, tickets, have) {
   const pics = stayPictures(stay, tickets);
   if (!pics.length) return hasStayFacts(stay) ? { kind: "ref", label: "Reference", saved: true } : null;
   return { kind: "pics", label: pics.length === 1 ? "1 page" : pics.length + " pages", saved: pics.every((t) => have(t.id)) };
+}
+
+// ---------- a paper for the whole trip (issue #94) ----------
+
+// A paper's live pictures, in order of person then page.
+export function paperPictures(paper, tickets) {
+  if (!paper) return [];
+  return (Array.isArray(tickets) ? tickets : [])
+    .filter((t) => live(t) && t.paper === paper.id)
+    .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || (Number(a.page) || 0) - (Number(b.page) || 0));
+}
+
+// A paper's mark: null (no picture yet), or { label, saved }: label as a
+// stop's ticket says it ("1 code", "3 codes", "2 pages"); saved when every
+// picture is on this phone.
+export function paperMark(paper, tickets, have) {
+  const pics = paperPictures(paper, tickets);
+  const k = ticketKinds(pics);
+  if (!k.kind) return null;
+  return { label: k.label, saved: pics.every((t) => have(t.id)) };
+}
+
+// Whose a paper is, for the person on this phone (me): as whoseOf says it of
+// a stop's pictures (mine, all, none), from the paper's own; null with none.
+export function paperWhose(paper, tickets, me, people = []) {
+  if (!paper) return null;
+  return whoseOf({ id: paper.id, tkSeat: "" }, paperPictures(paper, tickets).map((t) => ({ ...t, stop: paper.id })), me, people);
 }

@@ -242,9 +242,10 @@ test("a booking is not a ticket: a stop with only booking pages, or only a numbe
   assert.deepEqual([c.toCome, c.todayLeft, c.today.length, c.later.length, c.used.length], [1, 1, 0, 0, 0], "the pill counts one");
   assert.deepEqual(c.next.status, { kind: "have", label: "1 code", ref: "" }, "the booking page is not counted as a code");
   assert.equal(c.next.first, "n1", "the first picture is the ticket, not the booking page");
-  // A real ticket still to come (a boarding pass at check-in) is not a ticket yet either.
+  // A real ticket still to come (a boarding pass at check-in) has its place in the case (issue #125).
   const later = passCase(state({ stops: [stop("fl", "2026-12-12", "19:00", { tkLater: "boarding" })] }), NOON, { have: () => true });
-  assert.equal(later.empty, true, "nothing to show yet");
+  assert.equal(later.empty, false, "its place is there");
+  assert.equal(later.next.id, "fl");
   // Only bookings: nothing in the case.
   const only = passCase(state({ stops: [stop("bk", "2026-12-12", "14:00"), stop("num", "2026-12-12", "15:00", { tkRef: "TEST-1500" })], tickets: [pic("b1", "bk", { role: "booking" })] }), NOON, { have: () => true });
   assert.equal(only.empty, true);
@@ -377,4 +378,97 @@ test("#130: the empty window points at the pocket that holds tickets", () => {
   assert.equal(both.next, null);
   assert.deepEqual([both.earlier.length, both.used.length], [1, 1]);
   assert.equal(emptyWindowWords(both), "The earlier ones are in the pockets below.");
+});
+
+// ---- issue #125: a ticket with no picture (its real one is in an app, or collected there) ----
+
+const FLY = at("2026-12-13T06:30:00+09:00");
+function flightMorning(o = {}) {
+  return state({
+    me: "Ajen",
+    people: [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }],
+    stops: [
+      stop("fl", "2026-12-13", "08:10", { title: "Flight ZZ 204 to Sapporo", tkRef: "TEST-Q7RM", tkName: "AJEN T", tkLater: "boarding", ...o }),
+      stop("sky", "2026-12-12", "14:00"),
+      stop("bk", "2026-12-13", "12:00", { tkRef: "TEST-BK01" }),
+    ],
+    tickets: [pic("psky", "sky", { who: "Ajen" })],
+  });
+}
+
+test("#125: a stop whose boarding pass is in the airline's app is the next ticket, counted to come and today, with its reference and name", () => {
+  const c = passCase(flightMorning(), FLY, { have: () => true });
+  assert.equal(c.next.id, "fl");
+  assert.equal(c.next.later, "boarding");
+  assert.deepEqual(c.next.status, { kind: "later", label: "", ref: "" });
+  assert.equal(c.next.first, null);
+  assert.equal(c.next.ref, "TEST-Q7RM");
+  assert.equal(c.next.name, "AJEN T");
+  assert.deepEqual([c.toCome, c.todayLeft], [1, 1]);
+  assert.equal(c.next.whose.kind, "mine", "booked under this phone's person");
+  assert.ok(c.next.lead, "the window's leave line as for any ticket");
+  assert.ok(![c.next, ...c.today, ...c.later, ...c.earlier, ...c.used].some((x) => x.id === "bk"), "a booking alone is still absent");
+  assert.equal(c.used[0].later, "", "an ordinary ticket is not one to come");
+});
+
+test("#125: each kind, and whose: under another of us it is for all of us; no name is yours", () => {
+  for (const k of ["boarding", "pickup", "later"]) assert.equal(passCase(flightMorning({ tkLater: k }), FLY, { have: () => true }).next.later, k);
+  assert.equal(passCase(flightMorning({ tkName: "MO K" }), FLY, { have: () => true }).next.whose.kind, "all");
+  assert.equal(passCase(flightMorning({ tkName: "" }), FLY, { have: () => true }).next.whose.kind, "mine");
+  // An odd value is not one to come: the stop is a booking alone again.
+  assert.equal(passCase(flightMorning({ tkLater: "soon" }), FLY, { have: () => true }).next, null);
+});
+
+test("#125: once a ticket picture is added it is an ordinary ticket; past its time it goes to earlier, the next day to used", () => {
+  const s = flightMorning();
+  s.tickets.push(pic("pfl", "fl", { who: "Ajen" }));
+  const c = passCase(s, FLY, { have: () => true });
+  assert.equal(c.next.later, "");
+  assert.equal(c.next.status.kind, "have");
+  assert.equal(c.next.first, "pfl");
+  const past = passCase(flightMorning(), at("2026-12-13T09:00:00+09:00"), { have: () => true });
+  assert.equal(past.next, null);
+  assert.deepEqual(ids(past.earlier), ["fl"]);
+  assert.equal(past.earlier[0].later, "boarding");
+  const next = passCase(flightMorning(), at("2026-12-14T09:00:00+09:00"), { have: () => true });
+  assert.deepEqual(ids(next.used), ["fl", "sky"]);
+  assert.equal(next.toCome, 0);
+});
+
+// ---- issue #94: papers for the whole trip ----
+
+const paperOf = (id, kind, title, o = {}) => ({ id, kind, title, note: "", addedBy: "Mo", addedAt: "", deleted: false, ...o });
+
+test("#94: papers are listed in the order added, with their kanji, note, status, first picture and whose; never counted, never next", () => {
+  const s = full();
+  s.people = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
+  s.papers = [paperOf("pp-ins01", "insurance", "Travel insurance", { note: "Policy TEST-1" }), paperOf("pp-esim1", "esim", "eSIM"), paperOf("pp-none1", "passport", "Passport copy"), paperOf("pp-gone1", "pass", "Rail pass", { deleted: true })];
+  s.tickets.push(pic("pi1", "", { paper: "pp-ins01", page: 1 }), pic("pi2", "", { paper: "pp-ins01", page: 2 }), pic("pe1", "", { paper: "pp-esim1", who: "Mo" }), pic("pg1", "", { paper: "pp-gone1" }));
+  const c = passCase(s, NOON, { have: (id) => id !== "pi2" && (KEPT.has(id) || id.startsWith("p")) });
+  assert.deepEqual(c.papers.map((p) => [p.id, p.kind, p.jp, p.title, p.note]), [
+    ["pp-ins01", "insurance", "保険", "Travel insurance", "Policy TEST-1"],
+    ["pp-esim1", "esim", "通信", "eSIM", ""],
+    ["pp-none1", "passport", "旅券", "Passport copy", ""],
+  ]);
+  assert.deepEqual(c.papers[0].status, { kind: "needs", label: "2 pages", ref: "" });
+  assert.equal(c.papers[0].first, "pi1");
+  assert.equal(c.papers[0].whose.kind, "all");
+  assert.deepEqual(c.papers[1].status, { kind: "have", label: "1 code", ref: "" });
+  assert.equal(c.papers[1].whose.kind, "mine");
+  assert.equal(c.papers[2].status, null, "no picture yet");
+  assert.equal(c.papers[2].whose, null);
+  // The counts and the window are the tickets' alone.
+  const bare = passCase(full(), NOON, { have });
+  assert.deepEqual([c.toCome, c.todayLeft, c.next.id], [bare.toCome, bare.todayLeft, bare.next.id]);
+  assert.equal(passCase({ ...s, papers: [] }, NOON, { have }).papers.length, 0);
+  const jp = passCase(state({ papers: ["pass", "other"].map((k, i) => paperOf("pp-kind0" + i, k, k)) }), NOON, { have }).papers.map((p) => p.jp);
+  assert.deepEqual(jp, ["周遊券", "書類"]);
+});
+
+test("#94: with a paper and no ticket the case is not empty; before the trip the Tickets tab stays off (fix 1: Before keeps its key; papers are in You)", () => {
+  const before = at("2026-11-30T12:00:00+09:00");
+  const s = state({ papers: [paperOf("pp-esim1", "esim", "eSIM")] });
+  const c = passCase(s, before, { have });
+  assert.deepEqual([c.on, c.empty, c.next, c.toCome, c.papers.length], [false, false, null, 0, 1]);
+  assert.equal(passCase(s, at("2026-12-10T00:05:00+09:00"), { have }).on, true, "on from the first day as always");
 });

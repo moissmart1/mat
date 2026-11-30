@@ -22,6 +22,9 @@
 // (no stop), the fourth fact is Room (tkRoom) where a stop has Seats or time,
 // and the words say stay and booking. Without it every word and call is as
 // it was for a stop.
+// With { on: "paper" } it is a paper for the whole trip (issue #94,
+// js/views/papersheet.js): the pictures are those with t.paper === the
+// paper's id, sent with paper; no facts, no booking pills, no ticket to come.
 // - fill(stop): the stop's facts and pictures, nothing picked (stop is {} for a new one).
 // - read(): the facts as the backend takes them ({ tkRef, tkName, tkPeople, tkSeat }).
 // - upload(stopId) -> { saved, waiting, failed }: sends each picked picture in
@@ -76,16 +79,21 @@ export function waitingSentence(out) {
 }
 
 export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
-  const onStay = on === "stay";
-  const FACTS = onStay ? STAY_FACTS : STOP_FACTS;
-  // The words that differ on a stay.
-  const W = onStay
+  const onPaper = on === "paper";
+  // A paper is like a stay here (no booking pills, no ticket to come), with no facts at all.
+  const onStay = on === "stay" || onPaper;
+  const FACTS = onPaper ? [] : onStay ? STAY_FACTS : STOP_FACTS;
+  // The words that differ on a stay, or on a paper.
+  const W = onPaper
+    ? { none: "No picture on this paper yet.", shown: "", full: "This sheet stops at " + LIMITS.perStop + " pictures on a paper in all, so there is no room here.", holds: "a paper holds", rest: "The rest are on the paper.", file: "ppTkFile", field: "pp" }
+    : onStay
     ? { none: "No booking on this stay yet.", shown: "Shown with the booking", full: "This sheet stops at " + LIMITS.perStop + " pictures on a stay in all, so there is no room here. Add tickets counts each person’s own.", holds: "a stay holds", rest: "The rest are on the stay.", file: "syTkFile", field: "sy" }
     : { none: "No ticket on this stop yet.", shown: "Shown with the ticket", full: "This sheet stops at " + LIMITS.perStop + " pictures on a stop in all, so there is no room here. Add tickets counts each person’s own.", holds: "a stop holds", rest: "The rest are on the stop.", file: "stTkFile", field: "st" };
   box.classList.add("tkp");
   const head = el("div", "st-sec tkp-h");
   const count = el("i", "", "Optional");
-  if (onStay) head.append(el("b", "", "切符"), "Ticket", count);
+  if (onPaper) head.append(el("b", "", "写"), "Pictures", count);
+  else if (onStay) head.append(el("b", "", "切符"), "Ticket", count);
   else head.append(el("b", "", "券"), "Ticket or booking", count);
   const have = el("div", "tkp-have");
   const none = el("p", "st-none", W.none);
@@ -133,7 +141,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     }));
   }
   if (!onStay) facts.append(laterRow);
-  box.replaceChildren(head, have, none, picked, pick, say, facts);
+  box.replaceChildren(head, have, none, picked, pick, say, ...(onPaper ? [] : [facts]));
 
   let stop = null;
   let was = {};
@@ -144,9 +152,9 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   let reading = 0; // files still being turned into pictures
 
   const people = () => (store.state.people || []).map((p) => p.name).filter(Boolean);
-  // The live pictures on a stop (t.stop) or, on a stay, on that stay (t.stay).
-  const liveOn = (id) => (store.state.tickets || []).filter((t) => t && (onStay ? t.stay === id : t.stop === id) && !t.gone);
-  const placeOf = (t) => (onStay ? t.stay : t.stop);
+  // The live pictures on a stop (t.stop) or, on a stay, on that stay (t.stay), or on a paper (t.paper).
+  const liveOn = (id) => (store.state.tickets || []).filter((t) => t && (onPaper ? t.paper === id : onStay ? t.stay === id : t.stop === id) && !t.gone);
+  const placeOf = (t) => (onPaper ? t.paper : onStay ? t.stay : t.stop);
   const room = () => {
     const onStop = stop && stop.id ? liveOn(stop.id).length : 0;
     const inTrip = (store.state.tickets || []).filter((t) => t && !t.gone).length;
@@ -265,7 +273,8 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       const booking = !onStay && p.role === "booking";
       if (!booking) r.append(forRow(p));
       if (!onStay) r.append(roleRow("pick", p.key, p.role || "", busy));
-      if (p.who && !booking) {
+      // A paper's picture has no seat.
+      if (p.who && !booking && !onPaper) {
         const l = el("label", "st-f file-seat");
         const f = el("input");
         f.value = p.seat;
@@ -473,7 +482,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
 
   async function upload(stopId) {
     const out = { saved: 0, waiting: 0, failed: 0, busy: 0 };
-    stop = (store.state[onStay ? "stays" : "stops"] || []).find((s) => s && s.id === stopId) || { id: stopId };
+    stop = (store.state[onPaper ? "papers" : onStay ? "stays" : "stops"] || []).find((s) => s && s.id === stopId) || { id: stopId };
     const todo = picks.filter((p) => p.state !== "saved");
     const at = keep.gen; // a wipe meanwhile: nothing more is kept or sent
     const waitingKept = []; // the keep.put of each picture that waits on the phone
@@ -493,7 +502,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       const booking = !onStay && p.role === "booking";
       const who = booking ? "" : p.who;
       const sameWho = liveOn(stopId).filter((t) => (booking ? isBooking(t) : !isBooking(t) && (t.who || "") === who)).length;
-      const where = onStay ? { stay: stopId } : { stop: stopId };
+      const where = onPaper ? { paper: stopId } : onStay ? { stay: stopId } : { stop: stopId };
       const pic = { id, ...where, who, seat: booking ? "" : p.seat.trim(), page: Math.min(LIMITS.perStop, Math.max(p.page, sameWho + 1)), mime: p.mime, w: p.w, h: p.h, data: p.data };
       if (booking) pic.role = "booking";
       const token = store.addTicket(pic, { kept: kept.then((ok) => ok === true && keep.lasting) });

@@ -113,6 +113,8 @@ const SHELL = [
   "js/views/stopsheet.js",
   "js/views/stub.js",
   "js/views/bookingsheet.js",
+  "js/views/papers.js",
+  "js/views/papersheet.js",
   "js/views/tap.js",
   "js/views/ticketpart.js",
   "js/views/ticket.js",

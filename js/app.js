@@ -25,6 +25,8 @@ import { mountTodos } from "./views/todos.js";
 import { mountStampBook } from "./views/stampbook.js";
 import { mountStampPop } from "./views/stamppop.js";
 import { mountPassCase } from "./views/passcase.js";
+import { mountPapers } from "./views/papers.js";
+import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
 import { tabName } from "./todos.js";
 import { rollingCount } from "./fx.js";
@@ -536,7 +538,7 @@ function start() {
     if (s.status !== "ready" || !s.me || how !== "1" || clock.demoDay()) return true;
     // Never over the tickets: the Tickets tab (the pass case) is showing, or the person's next ticket is within 3 hours.
     if (tabs.tab() === "tickets" || nextTicketSoon(s)) return true;
-    const open = [register, line, history, you, bulk, driver, compass, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
+    const open = [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
     return tabs.sheet() || open.some((x) => x.isOpen());
   };
   const pop = mountStampPop(phone, store, {
@@ -547,7 +549,16 @@ function start() {
   });
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
-  const stub = mountStub(phone, store, keep, { clock: () => tripNow(store.state, clock.now()) });
+  // A ticket still to come's "Add a screenshot" opens Edit at the Ticket part (issue #125).
+  const stub = mountStub(phone, store, keep, {
+    clock: () => tripNow(store.state, clock.now()),
+    onAdd: (id) => {
+      closeForDays();
+      stopSheet.edit(id, { at: "ticket" });
+    },
+    // A paper's Edit (issue #94): its sheet, over the papers sheet.
+    onEditPaper: (id) => paperSheet.edit(id),
+  });
   // A booking (version 50, 1A): its slip on an open stop opens a sheet of the
   // reservation pad; a page tapped there is enlarged alone by the stub.
   // Mounted after the stub, so an enlarged page takes Escape first.
@@ -555,10 +566,30 @@ function start() {
     beforeOpen: () => closeForDays(),
     onPage: (id, box) => stub.openPage(id, box),
   });
+  // Papers for the whole trip (issue #94, look B): the 書類 slip on Tickets
+  // opens the papers sheet; a paper with pictures is held up by the stub over
+  // it; Add and Edit open the paper's own sheet over it, and closing that
+  // leaves the papers sheet where it was. Mounted after the stub, so the stub
+  // takes Escape first.
+  const paperSheet = mountPaperSheet(phone, store, keep, {
+    onClose: () => {
+      const back = papers.isOpen() ? document.getElementById("papersAdd") : null;
+      if (back) back.focus({ preventScroll: true });
+    },
+  });
+  const papers = mountPapers(phone, store, keep, {
+    clock,
+    beforeOpen: () => closeForDays(),
+    onPaper: (id, row) => stub.openPaper(id, row),
+    onEdit: (id) => paperSheet.edit(id),
+    onAdd: () => paperSheet.add(),
+  });
   const closeDaySheets = () => {
     compass.close(false);
     driver.close(false);
     stub.close(false);
+    paperSheet.close(false);
+    papers.close(false);
     bookingSheet.close(false);
     stayCard.close(false);
     allDays.close(false);
@@ -660,6 +691,12 @@ function start() {
     onBulk: () => {
       you.close(false);
       bulk.openStart();
+    },
+    // 書類 Papers (issue #94 fix round 1): the papers sheet, before and during the trip;
+    // Done gives focus back to the You key.
+    onPapers: () => {
+      you.close(false);
+      papers.open(document.getElementById("youBtn"));
     },
     // The notice "4 new tickets from the list": the same sheet, opened on the list's review.
     onListCheck: () => {
@@ -896,6 +933,14 @@ function start() {
       stub.openStay(id, button);
     },
     onBefore: (button) => openBeforeSheet(button),
+    onPapers: (button) => papers.open(button),
+    // A ticket still to come (issue #125): Add a screenshot opens Edit at the
+    // Ticket part; with no reference, Show booking opens the booking sheet.
+    onAdd: (id) => {
+      closeForDays();
+      stopSheet.edit(id, { at: "ticket" });
+    },
+    onBooking: (id, button) => bookingSheet.open(id, button),
     onState: (st) => {
       caseState = st;
       layBar();

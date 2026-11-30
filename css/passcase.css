@@ -24,6 +24,10 @@
 .pc-slip u{margin-left:auto;color:var(--print);font-size:13.5px;font-weight:900;text-decoration:none;border-bottom:1.5px dotted var(--print);white-space:nowrap}
 .pc-slip:focus-visible{outline-offset:3px}
 
+/* 書類 (issue #94, Mo's pick B): the papers for the whole trip, a second slip tilted the other way. */
+.pc-slip.pp-tab{transform:rotate(1.1deg);margin-left:34px;margin-right:24px}
+.pc-slip.pp-tab:active{transform:rotate(1.1deg) translateY(1.5px)}
+
 /* ---------- the case ---------- */
 .pc-case{position:relative;z-index:1;margin:0 12px;padding:12px 11px 14px;border-radius:16px;
   background:radial-gradient(120% 60% at 20% 0%, rgba(255,220,180,.09), transparent 60%), var(--grain), var(--leather);
@@ -130,6 +134,20 @@
 .wh-col i{font-size:10px;font-weight:900;line-height:1.1;white-space:nowrap}
 .pc-pk .pc-t small{white-space:nowrap}
 
+/* ---------- a ticket still to come (issue #125, Mo's pick A): the code's window empty and dashed ---------- */
+.pc-tk.is-later .pc-th0{display:grid;place-items:center;align-content:center;gap:3px;width:84px;height:84px;padding:2px;border:1.6px dashed rgba(21,18,15,.6);border-radius:2px;text-align:center;font-size:11px;font-weight:900;line-height:1.2}
+.pc-tk.is-later .pc-th0 b{font-family:var(--seal);font-weight:400;font-size:13px;line-height:1.15}
+.pc-show.is-ref0>span{display:flex;align-items:baseline;min-width:0;font-size:17px}
+.pc-show.is-ref0>span b{flex:none;font-size:12px;letter-spacing:.04em;margin-right:8px}
+.pc-show.is-ref0>span b span{font-size:inherit}
+.pc-show.is-ref0 .pc-ref{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pc-show.is-ref0 i{flex:none;min-width:44px;text-align:right;opacity:1;font-size:14px;font-weight:900}
+.pc-say{margin:-6px 6px 14px;color:var(--text);font-size:13px;font-weight:700;line-height:1.4}
+.pc-add{position:relative;display:inline;margin:0;padding:0;border:0;border-bottom:1.5px dotted currentColor;border-radius:0;background:none;color:inherit;font:inherit;font-weight:900;white-space:nowrap}
+/* A link in a line of text, tapped like a key: 44 px tall. */
+.pc-add::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
+.pc-add:focus-visible{outline-offset:3px}
+
 @media (max-width:350px){
   .wh-col{min-width:40px}
   .wh-name{gap:6px;margin:0 10px}
@@ -138,14 +156,38 @@
   .wh-name-s{font-size:12px}
   .pc-case{margin:0 8px;padding:12px 8px 14px}
   .pc-slip{margin-left:22px;margin-right:22px;width:calc(100% - 44px)}
+  .pc-slip.pp-tab{margin-left:26px;margin-right:18px}
   .pc-title{font-size:21px}
   .pc-side,.pc-th{width:72px}
   .pc-th{height:72px}
+  .pc-tk.is-later .pc-side{width:84px}
+  .pc-show.is-ref0>span b{font-size:11px;margin-right:6px}
   .pc-show{padding:0 14px}
   .pc-show span{font-size:16px}
   .pc-pk{grid-template-columns:minmax(40px,auto) minmax(0,1fr) auto;padding-left:12px;gap:6px}
 }
 @media (prefers-reduced-motion: reduce){ .pc-tk,.pc-show,.pc-slip{transition:none} }
+
+/* ---------- 書類入れ Papers (issue #94, look B): a sheet of the reservation pad, the papers as ledger rows ---------- */
+#papers .ck-sec .ck-jp,#papers .ck-sec em{white-space:nowrap}
+#papers .sheet-top button{min-width:44px}
+#papers .pps-body{padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px))}
+.pp-r{display:grid;grid-template-columns:62px minmax(0,1fr) auto;align-items:center;width:100%;min-height:60px;padding:0;border:0;border-bottom:1px solid rgba(40,64,143,.4);background:none;color:inherit;font:inherit;font-weight:700;text-align:left}
+.pp-r .ck-d i{font-family:var(--seal);font-size:14.5px;letter-spacing:.04em;white-space:nowrap}
+.pp-r .ck-b{align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+.pp-r .ck-b b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-r .wh-col{display:grid;justify-items:center;gap:2px;min-width:46px;padding:0 14px 0 6px;font-size:10.5px;font-weight:700}
+.pp-r .wh-col i{font-style:normal}
+.pp-r:focus-visible{outline-offset:-3px}
+.pp-new{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:12px 0 4px;border:1.5px dashed var(--ai);border-radius:3px;background:none;color:var(--ai);font-size:15px;font-weight:900}
+.pp-new:active{transform:scale(.98)}
+.phone.pp-open .ubar{top:calc(12px + env(safe-area-inset-top, 0px));bottom:auto}
+/* A paper held up over the sheet: the bar goes back down, off its Put it back. */
+.phone.pp-open.stub-open .ubar{top:auto;bottom:calc(86px + env(safe-area-inset-bottom, 0px))}
+@media (max-width:350px){
+  .pp-r{grid-template-columns:52px minmax(0,1fr) auto}
+  .pp-r .wh-col{padding-right:8px}
+}
 
 /* ---------- the Tickets key ---------- */
 /* "Tickets" is a little wider than "Before": set a hair tighter so it keeps its margin in a fifth of a narrow bar. */

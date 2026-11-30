@@ -5,7 +5,7 @@
 // are printed under it like a ticket's fields; Put it back, Escape or a tap
 // on the dark around it closes it.
 //
-// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
+// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
 // root is the phone (#tix is added to it; css/tickets.css puts it over Days,
 // and in the computer layout inside the Days pane). keep is js/tickets.js's
 // keep. While it is up, #phone has stub-open, so a new release waits to
@@ -39,6 +39,20 @@
 // trip's zone: { date, minutes }). It closes itself when the stay, or its
 // booking, is gone.
 //
+// A ticket still to come (issue #125, Mo's pick A): a stop with tkLater and
+// no ticket picture opens a stub with no picture (paintLater): a dashed box
+// saying where the real one is (the airline's app, the counter), the booking
+// ref with Copy, and "Add a screenshot of it" (onAdd(stopId): the app opens
+// Edit at the Ticket part). Text only: the screen is not kept awake.
+//
+// A paper for the whole trip (issue #94): openPaper(paperId, opener) draws
+// the stub as for a stop's pictures (by person, the same seals and Yours) on
+// an indigo band: 書類 Paper · whole trip, 旅行中 Whole trip and the trip's
+// dates, the kind (通信 eSIM), the name and the note, and 旅行中有効 at the
+// foot, with Edit under it (onEditPaper(paperId): the app opens the paper's
+// sheet). The screen is kept on as for a ticket. It closes itself when the
+// paper, or its last picture, is gone.
+//
 // openPage(ticketId, opener): one picture enlarged on its own (the zoom
 // layer, nothing behind it), for the booking sheet's pages. Back, Escape or a
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
@@ -47,11 +61,19 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking } from "../tickets.js";
+import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark } from "../tickets.js";
+import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
 
 const NUMBER_WORD = { 2: "TWO", 3: "THREE", 4: "FOUR", 5: "FIVE", 6: "SIX" };
+
+// A ticket still to come, taken out (issue #125, Mo's pick A): where the real one is, by kind.
+const ELSE = {
+  boarding: { kind: ["搭乗券", "Boarding pass"], jp: "航空会社アプリ", head: "Open the airline’s app", say: "Your boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.", ref: "to check in" },
+  pickup: { kind: ["引換", "Ticket to collect"], jp: "窓口", head: "Collect it at the counter", say: "Show the booking ref below. They hand you the ticket. Nothing to scan here.", sayNoRef: "They hand you the ticket there. Nothing to scan here.", ref: "to show there" },
+  later: { kind: ["切符", "Ticket"], jp: "まだ", head: "It hasn’t come yet", say: "It’s added here when it does. Until then the booking ref below is what there is.", sayNoRef: "It’s added here when it does.", ref: "" },
+};
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -157,13 +179,15 @@ export async function fetchPictures(store, keep, pics, failed, still = () => tru
 }
 
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
-export function mountStub(root, store, keep, { clock = null } = {}) {
+// onAdd(stopId): a ticket still to come's "Add a screenshot" (the app opens Edit at the Ticket part).
+// onEditPaper(paperId): a paper's Edit (the app opens the paper's sheet).
+export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, onEditPaper = () => {} } = {}) {
   const host = el("div", "tix");
   host.id = "tix";
   host.hidden = true;
   root.append(host);
 
-  let mode = "stop"; // "stop", "stay" for a stay's booking, or "page" for one picture enlarged alone
+  let mode = "stop"; // "stop", "stay" for a stay's booking, "paper" for a paper's pictures, or "page" for one picture enlarged alone
   let stopId = null;
   let opener = null;
   let urls = [];
@@ -179,7 +203,8 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   const stayOf = () => (store.state.stays || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   // A stop's ticket pictures (never its booking pages); a stay's booking.
-  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)));
+  const paperOf = () => (store.state.papers || []).find((p) => p && p.id === stopId && !p.deleted) || null;
+  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : mode === "paper" ? paperPictures(paperOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)));
   const nowHere = () => {
     const c = clock ? clock() : null;
     return c && typeof c.date === "string" ? c : { date: "", minutes: 0 };
@@ -216,8 +241,10 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     }
     lock = null;
   }
+  // Nothing to scan on a ticket still to come (issue #125): the screen may sleep.
+  const scanless = () => !!host.querySelector(".tstub.is-later");
   document.addEventListener("visibilitychange", () => {
-    if (isOpen() && document.visibilityState === "visible") wake();
+    if (isOpen() && document.visibilityState === "visible" && !scanless()) wake();
   });
   function paintWakeLine() {
     const line = host.querySelector(".oa-x");
@@ -378,6 +405,15 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
   }
 
   function signature() {
+    if (mode === "paper") {
+      const paper = paperOf();
+      return JSON.stringify([
+        paper && [paper.kind, paper.title, paper.note],
+        picsOf().map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
+        (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
+        store.state.me, online(), store.state.trip && [store.state.trip.start, store.state.trip.end],
+      ]);
+    }
     if (mode === "stay") {
       const stay = stayOf();
       const now = nowHere();
@@ -390,7 +426,7 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -499,49 +535,12 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     groupKey = null;
   }
 
-  // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
-  function paint(again = false) {
-    if (mode === "stay") {
-      paintStay();
-      return;
-    }
+  // The band and head of a stop's stub: the day's line and number, the kind and time, the title and detail.
+  function stopHead(stop, stub, kindJp, kindEn) {
     const s = store.state;
-    const stop = stopOf();
-    if (!stop) {
-      close(false);
-      return;
-    }
-    // Ticket pictures only: a stop with none (a booking) is the booking sheet's.
-    const pics = picsOf();
-    if (!pics.length) {
-      close(false);
-      return;
-    }
-    sig = signature();
-    forget();
     const days = Array.isArray(s.days) ? s.days : [];
     const i = days.findIndex((d) => d && d.date === stop.date);
-    const day = i >= 0 ? days[i] : { date: stop.date };
-    const h = header(day);
-    const people = (s.people || []).map((p) => p.name);
-    const k = ticketKinds(pics);
-
-    const ov = el("div", "ov oa");
-    ov.setAttribute("role", "dialog");
-    ov.setAttribute("aria-modal", "true");
-    ov.setAttribute("aria-label", "Ticket: " + str(stop.title));
-    const top = el("div", "oa-top");
-    const back = el("button", "", "Put it back");
-    back.type = "button";
-    back.dataset.close = "";
-    top.append(el("span", "", "切取 Torn off · " + (stop.date ? dayHead(stop.date, []).en : "")), back);
-
-    // A redraw while the stub is still tearing off (its pictures arriving)
-    // carries the tear on from where it was, rather than jumping to the end.
-    const was = again ? host.querySelector(".tstub") : null;
-    const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
-    const tearAt = tearing ? tearing.currentTime : null;
-    const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
+    const h = header(i >= 0 ? days[i] : { date: stop.date });
     if (h.colour) {
       stub.style.setProperty("--line", h.colour);
       stub.style.setProperty("--line-ink", h.ink);
@@ -554,35 +553,105 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     band.append(name, num);
     const sh = el("div", "stub-h");
     const kind = el("div", "stub-k");
-    const kk = el("span", "", "切符");
-    kk.append(el("i", "", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket"));
+    const kk = el("span", "", kindJp);
+    kk.append(el("i", "", kindEn));
     kind.append(kk, el("span", "", /^\d{2}:\d{2}$/.test(stop.time || "") ? stop.time : ""));
     sh.append(kind, el("div", "stub-t", str(stop.title)));
     if (str(stop.detail)) sh.append(el("div", "stub-w", str(stop.detail)));
+    return [band, sh];
+  }
 
-    const b = body(stop, k, people, s.me);
-    const fbox = el("div", "stub-f");
-    fbox.dataset.facts = "";
-    const f = facts(stop, b.seat);
-    if (f) fbox.append(f);
+  function topLine(stop, label) {
+    const top = el("div", "oa-top");
+    const back = el("button", "", "Put it back");
+    back.type = "button";
+    back.dataset.close = "";
+    top.append(el("span", "", label + (stop.date ? dayHead(stop.date, []).en : "")), back);
+    return top;
+  }
+
+  // A ticket still to come, taken out: no picture, so where the real one is
+  // (the airline's app, the counter), the booking ref with Copy, and the way
+  // to add a picture of it. Text only: the screen is not kept awake.
+  function paintLater(stop, later, again) {
+    sig = signature();
+    forget();
+    const w = ELSE[later];
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", w.kind[1] + ", not in MAT: " + str(stop.title));
+    const stub = el("div", "tstub is-later" + (again ? " is-up" : ""));
+    const p = el("div", "stub-p");
+    const box = el("div", "stub-else");
+    const jp = el("i", "", w.jp);
+    jp.setAttribute("aria-hidden", "true");
+    const ref = str(stop.tkRef);
+    // With no reference, nothing points at one below.
+    box.append(jp, el("b", "", w.head), el("span", "", !ref && w.sayNoRef ? w.sayNoRef : w.say));
+    p.append(box);
+    if (ref) {
+      const r = el("div", "stub-ref");
+      const l = el("span");
+      const name = str(stop.tkName);
+      const cap = el("small");
+      const cj = el("span", "", "予約番号 ");
+      cj.setAttribute("aria-hidden", "true");
+      cap.append(cj, "Booking ref" + (w.ref ? ", " + w.ref : "") + (name ? " · name " + name : ""));
+      l.append(cap, el("b", "", ref));
+      const cp = el("button", "", "Copy");
+      cp.type = "button";
+      cp.dataset.copy = "";
+      cp.setAttribute("aria-label", "Copy the booking ref " + ref);
+      r.append(l, cp);
+      p.append(r);
+    }
+    const add = el("button", "stub-add", "＋ Add a screenshot of it, so it’s here too");
+    add.type = "button";
+    add.dataset.add = "";
+    p.append(add);
     const foot = el("div", "stub-foot");
-    foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "当日限り有効"));
-    stub.append(band, sh, b.node, el("div", "stub-perf"), fbox, foot);
-    const wl = el("span", "oa-x", "Screen stays on while the stub is up.");
-    wl.hidden = !locked;
-    ov.append(top, stub, wl);
+    foot.append(keptLine(null, true), el("span", "", "当日限り有効"));
+    stub.append(...stopHead(stop, stub, w.kind[0], w.kind[1]), p, el("div", "stub-perf"), foot);
+    ov.append(topLine(stop, "切取 Torn off · "), stub);
     host.replaceChildren(ov);
-    if (tearAt !== null) for (const a of stub.getAnimations()) if (a.animationName === "tear") a.currentTime = tearAt;
+    groupKey = null;
+  }
 
-    // The per-person pages: the seals follow the swipe, the facts follow the page.
+  // Copy on a ticket still to come: "Copied ✓" for 2 s.
+  let copiedTimer = null;
+  async function copyRef(b) {
+    const stop = stopOf();
+    const ref = stop ? str(stop.tkRef) : "";
+    if (!ref || !(await copyText(ref))) return;
+    b.textContent = "Copied ✓";
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      if (b.isConnected) b.textContent = "Copy";
+    }, 2000);
+  }
+
+  // The trip's dates, short: "Dec 10 – 20", "Dec 30 – Jan 2".
+  function tripDates() {
+    const t = store.state.trip || {};
+    const eve = (store.state.eves || []).find((d) => d && typeof d.date === "string");
+    const from = eve ? eve.date : t.start;
+    if (typeof from !== "string" || typeof t.end !== "string" || !from || !t.end) return "";
+    const md = (d) => dayHead(d, []).en.split(" ").slice(1); // ["Dec", "10"]
+    const [m1, d1] = md(from);
+    const [m2, d2] = md(t.end);
+    return m1 + " " + d1 + " – " + (m1 === m2 ? d2 : m2 + " " + d2);
+  }
+
+  // The per-person pages follow the swipe: the seals light, the facts follow.
+  function swipeSeals(ov, b, again, onPage = () => {}) {
     const pp = ov.querySelector("[data-pp]");
     if (pp && b.order && b.order.length > 1) {
       const seals = [...ov.querySelectorAll(".who3 button")];
       const at = (n) => {
         seals.forEach((x, j) => x.firstElementChild.classList.toggle("is-on", j === n));
         groupKey = b.order[n];
-        const nf = facts(stop, b.seats[n]);
-        fbox.replaceChildren(...(nf ? [nf] : []));
+        onPage(n);
       };
       seals.forEach((x, n) => x.addEventListener("click", () => {
         pp.scrollTo({ left: n * pp.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -603,9 +672,132 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     } else groupKey = null;
   }
 
-  function open(id, from = null, { stay = false } = {}) {
+  // A paper for the whole trip, taken out: its pictures by person on an indigo band.
+  const PAPER_KIND = { insurance: ["保険", "Insurance"], esim: ["通信", "eSIM"], pass: ["周遊券", "Rail pass"], passport: ["旅券", "Passport copy"], other: ["書類", "Paper"] };
+  function paintPaper(again) {
+    const paper = paperOf();
+    const pics = picsOf();
+    if (!paper || !pics.length) {
+      close(false);
+      return;
+    }
+    sig = signature();
+    forget();
+    const s = store.state;
+    const people = (s.people || []).map((p) => p.name);
+    const k = ticketKinds(pics);
+    const kind = PAPER_KIND[paper.kind] || PAPER_KIND.other;
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Paper: " + str(paper.title));
+    const top = el("div", "oa-top");
+    const back = el("button", "", "Put it back");
+    back.type = "button";
+    back.dataset.close = "";
+    top.append(el("span", "", "書類 Paper · whole trip"), back);
+    const was = again ? host.querySelector(".tstub") : null;
+    const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
+    const tearAt = tearing ? tearing.currentTime : null;
+    const stub = el("div", "tstub is-doc" + (again && tearAt === null ? " is-up" : ""));
+    const band = el("div", "stub-band");
+    const name = el("span", "", "旅行中");
+    name.append(el("i", "", "Whole trip"));
+    band.append(name);
+    const dates = tripDates();
+    if (dates) band.append(el("span", "num", dates));
+    const sh = el("div", "stub-h");
+    const kk = el("div", "stub-k");
+    const kj = el("span", "", kind[0]);
+    kj.append(el("i", "", kind[1]));
+    kk.append(kj, el("span"));
+    sh.append(kk, el("div", "stub-t", str(paper.title)));
+    if (str(paper.note)) sh.append(el("div", "stub-w", str(paper.note)));
+    const b = body({ tkSeat: "" }, k, people, s.me);
+    const foot = el("div", "stub-foot");
+    foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "旅行中有効"));
+    const ed = el("div", "stub-ed");
+    const edit = el("button", "", "Edit this paper");
+    edit.type = "button";
+    edit.dataset.editPaper = "";
+    ed.append(edit);
+    stub.append(band, sh, b.node, el("div", "stub-perf"), foot, ed);
+    const wl = el("span", "oa-x", "Screen stays on while the paper is up.");
+    wl.hidden = !locked;
+    ov.append(top, stub, wl);
+    host.replaceChildren(ov);
+    if (tearAt !== null) for (const a of stub.getAnimations()) if (a.animationName === "tear") a.currentTime = tearAt;
+    swipeSeals(ov, b, again);
+  }
+
+  // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
+  function paint(again = false) {
+    if (mode === "stay") {
+      paintStay();
+      return;
+    }
+    if (mode === "paper") {
+      paintPaper(again);
+      return;
+    }
+    const s = store.state;
+    const stop = stopOf();
+    if (!stop) {
+      close(false);
+      return;
+    }
+    // Ticket pictures only: a stop with none (a booking) is the booking sheet's;
+    // one whose real ticket is still to come says where it is (paintLater).
+    const pics = picsOf();
+    if (!pics.length) {
+      const mark = ticketMark(stop, s.tickets, keep.have);
+      if (mark && mark.later && ELSE[mark.later]) paintLater(stop, mark.later, again);
+      else close(false);
+      return;
+    }
+    sig = signature();
+    forget();
+    const people = (s.people || []).map((p) => p.name);
+    const k = ticketKinds(pics);
+
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Ticket: " + str(stop.title));
+    const top = topLine(stop, "切取 Torn off · ");
+
+    // A redraw while the stub is still tearing off (its pictures arriving)
+    // carries the tear on from where it was, rather than jumping to the end.
+    const was = again ? host.querySelector(".tstub") : null;
+    const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
+    const tearAt = tearing ? tearing.currentTime : null;
+    const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
+    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket");
+
+    const b = body(stop, k, people, s.me);
+    const fbox = el("div", "stub-f");
+    fbox.dataset.facts = "";
+    const f = facts(stop, b.seat);
+    if (f) fbox.append(f);
+    const foot = el("div", "stub-foot");
+    foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "当日限り有効"));
+    stub.append(band, sh, b.node, el("div", "stub-perf"), fbox, foot);
+    const wl = el("span", "oa-x", "Screen stays on while the stub is up.");
+    wl.hidden = !locked;
+    ov.append(top, stub, wl);
+    host.replaceChildren(ov);
+    if (tearAt !== null) for (const a of stub.getAnimations()) if (a.animationName === "tear") a.currentTime = tearAt;
+
+    // The per-person pages: the seals follow the swipe, the facts follow the page.
+    swipeSeals(ov, b, again, (n) => {
+      const nf = facts(stop, b.seats[n]);
+      fbox.replaceChildren(...(nf ? [nf] : []));
+    });
+  }
+
+  function open(id, from = null, { stay = false, paper = false } = {}) {
     if (typeof id !== "string" || !id) return false;
-    mode = stay === true ? "stay" : "stop";
+    mode = paper === true ? "paper" : stay === true ? "stay" : "stop";
     stopId = id;
     opener = from;
     groupKey = null;
@@ -616,7 +808,7 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     root.classList.add("stub-open");
     const back = host.querySelector("[data-close]");
     if (back) back.focus({ preventScroll: true });
-    wake();
+    if (!scanless()) wake();
     return true;
   }
 
@@ -670,6 +862,23 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
       close();
       return;
     }
+    const cp = ev.target.closest("[data-copy]");
+    if (cp) {
+      copyRef(cp);
+      return;
+    }
+    if (ev.target.closest("[data-edit-paper]")) {
+      const id = stopId;
+      close(false);
+      onEditPaper(id);
+      return;
+    }
+    if (ev.target.closest("[data-add]")) {
+      const id = stopId;
+      close(false);
+      onAdd(id);
+      return;
+    }
     const z = ev.target.closest(".stub-code.can-zoom");
     if (z) {
       zoomIn(z);
@@ -690,6 +899,16 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     ev.preventDefault();
     if (mode === "page" || !zoomOut()) close();
   });
+  // The screen kept on follows what is up: a ticket still to come that gains a
+  // picture is a ticket now (kept on); a ticket that lost its last one is text (let sleep).
+  function followWake() {
+    if (!isOpen() || mode === "page") return;
+    if (scanless()) {
+      sleep();
+      locked = false;
+      paintWakeLine();
+    } else wake();
+  }
   const again = () => {
     if (!isOpen()) return;
     // A page enlarged alone: it goes when its picture is removed (on another phone too, review M6).
@@ -697,10 +916,13 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
       if (!(store.state.tickets || []).some((t) => t && t.id === stopId && !t.gone)) close();
       return;
     }
-    if (signature() !== sig) paint(true);
+    if (signature() !== sig) {
+      paint(true);
+      followWake();
+    }
   };
   store.subscribe(again);
   keep.subscribe(again);
 
-  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPage, close, isOpen };
+  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };
 }

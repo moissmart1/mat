@@ -94,3 +94,11 @@ test("changeText: a stay's booking edited or a stay added says the stay's name",
   assert.equal(changeText({ kind: "stay", action: "add", item: { name: "Lakeside Airport Inn" } }), "Added Lakeside Airport Inn.");
   assert.equal(changeText({ kind: "stay", action: "undo", item: { name: "x" } }), "Undone.");
 });
+
+test("#94: the undo bar's line for a paper for the whole trip", () => {
+  const item = { id: "paper0000001", title: "eSIM" };
+  assert.equal(changeText({ kind: "paper", action: "add", item }), "Added a paper: eSIM.");
+  assert.equal(changeText({ kind: "paper", action: "edit", item }), "Changed eSIM.");
+  assert.equal(changeText({ kind: "paper", action: "delete", item }), "Removed eSIM.");
+  assert.equal(changeText({ kind: "paper", action: "undo", item }), "Undone.");
+});

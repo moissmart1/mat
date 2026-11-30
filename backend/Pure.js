@@ -23,8 +23,12 @@ var TABS = {
   // stay: the stay a picture is on (a booking), set instead of stop.
   // role: "" a ticket (every picture until version 50), "booking" a booking
   // page (confirmation, itinerary, receipt); a stay's pictures are always "".
-  Tickets: ["id", "stop", "who", "seat", "page", "mime", "w", "h", "size", "chunks", "by", "at", "gone", "planner_id", "stay", "role"],
+  // paper: the paper a picture is on (issue #94), set instead of stop or stay.
+  Tickets: ["id", "stop", "who", "seat", "page", "mime", "w", "h", "size", "chunks", "by", "at", "gone", "planner_id", "stay", "role", "paper"],
   TicketData: ["ticket", "n", "data"],
+  // Papers for the whole trip (issue #94): insurance, an eSIM, a rail pass, a
+  // passport copy. Their pictures are Tickets rows with paper set.
+  Papers: ["id", "kind", "title", "note", "added_by", "added_at", "deleted_at"],
 };
 
 var KINDS = ["food", "transport", "stay", "activity", "shopping"];
@@ -465,6 +469,25 @@ function validateStay(input, kept) {
   };
 }
 
+// ---- papers for the whole trip (issue #94) ----
+// A paper as the phone sends it: { id, kind, title, note }. kind is one of
+// PAPER_KINDS; title up to 60 letters (needed); note up to 140, one line.
+var PAPER_KINDS = ["insurance", "esim", "pass", "passport", "other"];
+var PAPER_LIMITS = { title: 60, note: 140 };
+// A paper's id: the app's own ids, or a short one typed into the Sheet by hand ("p1").
+var PAPER_ID_RE_ = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+function validatePaper(input) {
+  if (!isObj_(input)) return fail_("That didn’t come through properly.");
+  if (typeof input.id !== "string" || !PAPER_ID_RE_.test(input.id)) return fail_("That paper has a bad id.");
+  if (PAPER_KINDS.indexOf(input.kind) === -1) return fail_("Pick what kind of paper it is.");
+  if (typeof input.title !== "string" || input.title.trim() === "") return fail_("Give the paper a name.");
+  var title = input.title.replace(/\s+/g, " ").trim();
+  if (title.length > PAPER_LIMITS.title) return fail_("Keep the name under " + PAPER_LIMITS.title + " letters.");
+  var note = optText_(typeof input.note === "string" ? input.note.replace(/\s+/g, " ") : input.note, PAPER_LIMITS.note, "Keep the note under " + PAPER_LIMITS.note + " letters.");
+  if (!note.ok) return note;
+  return { ok: true, value: { id: input.id, kind: input.kind, title: title, note: note.value } };
+}
+
 function validateDayPatch(patch) {
   if (!isObj_(patch)) return fail_("That didn’t come through properly.");
   var keys = Object.keys(patch);
@@ -652,6 +675,18 @@ function stayFromRow(o) {
   };
 }
 
+function paperFromRow(o) {
+  return {
+    id: cellText_(o.id),
+    kind: PAPER_KINDS.indexOf(cellText_(o.kind).trim()) !== -1 ? cellText_(o.kind).trim() : "other",
+    title: cellText_(o.title),
+    note: cellText_(o.note),
+    addedBy: cellText_(o.added_by),
+    addedAt: cellStamp_(o.added_at),
+    deleted: cellSet_(o.deleted_at),
+  };
+}
+
 function dayFromRow(o) {
   var colour = cellText_(o.line_colour).trim();
   return {
@@ -767,6 +802,18 @@ function stayToRow(s) {
   put_(o, "tk_room", s.tkRoom);
   put_(o, "address_en", s.addressEn);
   put_(o, "phone", s.phone);
+  return o;
+}
+
+// added_by and added_at only on an add (an edit never names them).
+function paperToRow(p) {
+  var o = {};
+  put_(o, "id", p.id);
+  put_(o, "kind", p.kind);
+  put_(o, "title", p.title);
+  put_(o, "note", p.note);
+  put_(o, "added_by", p.addedBy);
+  put_(o, "added_at", p.addedAt);
   return o;
 }
 
@@ -1119,6 +1166,14 @@ function summarize(action, kind, before, after) {
     }
     return "changed the stay " + stayName + (stayChanged.length ? ": " + stayChanged.join(", ") : "");
   }
+  // A paper for the whole trip: its name, never its note or its pictures.
+  if (kind === "paper") {
+    var paperName = (after || before).title;
+    if (action === "add") return "added a paper: " + paperName;
+    if (action === "delete") return "removed a paper: " + paperName;
+    if (action === "restore") return "put back a paper: " + paperName;
+    return "changed a paper: " + paperName;
+  }
   // A stamp in the book: the day it is for (a snapshot's `day`), never a place or a drawing.
   if (kind === "stamp") {
     var st = after || before;
@@ -1128,8 +1183,10 @@ function summarize(action, kind, before, after) {
   // A ticket picture on a stop: whose it is and the stop's name, never the picture.
   if (kind === "ticket") {
     var tk = after || before;
-    var whose = cellText_(tk.who) ? cellText_(tk.who) + "\u2019s ticket" : "a ticket";
-    var on = cellText_(tk.stopTitle) || (cellText_(tk.stay) ? "a stay" : "a stop");
+    // A paper's picture is a picture, not a ticket.
+    var thing = cellText_(tk.paper) ? "picture" : "ticket";
+    var whose = cellText_(tk.who) ? cellText_(tk.who) + "\u2019s " + thing : "a " + thing;
+    var on = cellText_(tk.stopTitle) || (cellText_(tk.stay) ? "a stay" : cellText_(tk.paper) ? "a paper" : "a stop");
     if (action === "remove") return "removed " + whose + " from " + on;
     // Marked a booking or a ticket (setTicketRole): the page and the stop, never the picture.
     if (action === "edit") return (tk.role === "booking" ? "made a booking: " : "made a ticket: ") + "page " + (cellNum_(tk.page) || 1) + ", " + on;
@@ -1728,12 +1785,16 @@ function wholeIn_(v, lo, hi) {
 function validateTicket(input, peopleNames) {
   if (!isObj_(input)) return fail_(TICKET_BAD_);
   if (typeof input.id !== "string" || !ID_RE_.test(input.id)) return fail_("That ticket picture has a bad id.");
-  // A picture is on a stop or on a stay (its booking): exactly one, each by the id rule.
-  var onStop = input.stop !== undefined && input.stop !== null && input.stop !== "";
-  var onStay = input.stay !== undefined && input.stay !== null && input.stay !== "";
-  if (onStop === onStay) return fail_("That didn’t say which stop it is for.");
+  // A picture is on a stop, on a stay (its booking) or on a paper (issue #94):
+  // exactly one, each by the id rule.
+  var given = function (v) { return v !== undefined && v !== null && v !== ""; };
+  var onStop = given(input.stop);
+  var onStay = given(input.stay);
+  var onPaper = given(input.paper);
+  if ((onStop ? 1 : 0) + (onStay ? 1 : 0) + (onPaper ? 1 : 0) !== 1) return fail_("That didn’t say which stop it is for.");
   if (onStop && (typeof input.stop !== "string" || !ID_RE_.test(input.stop))) return fail_("That didn’t say which stop it is for.");
   if (onStay && (typeof input.stay !== "string" || !ID_RE_.test(input.stay))) return fail_("That didn’t say which stop it is for.");
+  if (onPaper && (typeof input.paper !== "string" || !PAPER_ID_RE_.test(input.paper))) return fail_("That didn’t say which paper it is for.");
   var who = input.who === undefined || input.who === null ? "" : input.who;
   if (typeof who !== "string" || (who !== "" && peopleNames.indexOf(who) === -1)) return fail_("That person isn’t on this trip.");
   var seat = optText_(input.seat, TICKET_LIMITS.fact, "Keep the seat under " + TICKET_LIMITS.fact + " letters.");
@@ -1753,9 +1814,9 @@ function validateTicket(input, peopleNames) {
   if (typeof from !== "string" || (from !== "" && !TICKET_FROM_RE_.test(from))) return fail_("That ticket’s line on the list didn’t come through properly.");
   var role = ticketRole_(input.role);
   if (role === null) return fail_(TICKET_ROLE_BAD_);
-  // A stay's pictures are its booking already: never marked.
-  if (onStay) role = "";
-  return { ok: true, value: { id: input.id, stop: onStop ? input.stop : "", stay: onStay ? input.stay : "", who: who, seat: seat.value, page: input.page, mime: input.mime, w: input.w, h: input.h, data: data, from: from, role: role } };
+  // A stay's pictures are its booking already, a paper's are never one: never marked.
+  if (onStay || onPaper) role = "";
+  return { ok: true, value: { id: input.id, stop: onStop ? input.stop : "", stay: onStay ? input.stay : "", paper: onPaper ? input.paper : "", who: who, seat: seat.value, page: input.page, mime: input.mime, w: input.w, h: input.h, data: data, from: from, role: role } };
 }
 
 // A picture's kind: "" a ticket (the default, so nothing is ever demoted
@@ -1805,6 +1866,8 @@ function ticketFromRow(o) {
   if (cellText_(o.planner_id) !== "") t.from = cellText_(o.planner_id);
   // On a stay (its booking): only when the cell is filled, so a stop's picture reads as before.
   if (cellText_(o.stay) !== "") t.stay = cellText_(o.stay);
+  // On a paper (issue #94): the same.
+  if (cellText_(o.paper) !== "") t.paper = cellText_(o.paper);
   // A booking page (not a ticket): only when marked, so every other picture reads as before.
   // Typed in the Sheet by hand: read trimmed and in any case ("Booking ", review M3).
   if (cellText_(o.role).trim().toLowerCase() === "booking") t.role = "booking";
@@ -1924,10 +1987,11 @@ function deskFileFrom(answer, handle) {
 function ticketSnap_(t, stopTitle) {
   var snap = { id: t.id, stop: t.stop, who: t.who, seat: t.seat, page: t.page, mime: t.mime, w: t.w, h: t.h, size: t.size, chunks: t.chunks, by: t.by, at: t.at, gone: t.gone === true, stopTitle: cellText_(stopTitle) };
   if (t.stay) snap.stay = t.stay;
+  if (t.paper) snap.paper = t.paper;
   if (t.role === "booking") snap.role = "booking";
   return snap;
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
+  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
 }

@@ -519,7 +519,7 @@ test("validateTicket: a picture names a stop or a stay, exactly one", () => {
   assert.equal("stay" in P.ticketFromRow({ id: "a", stop: "planstop1203" }), false);
   assert.equal("stay" in P.ticketFromRow({ id: "a", stop: "planstop1203", stay: "" }), false);
   assert.equal(P.ticketFromRow({ id: "a", stop: "", stay: "planstay0001" }).stay, "planstay0001");
-  assert.deepEqual(P.TABS.Tickets.slice(-2), ["stay", "role"], "role (version 50) after stay, so migrate adds it at the end");
+  assert.deepEqual(P.TABS.Tickets.slice(-3), ["stay", "role", "paper"], "role (version 50) after stay, paper (issue #94) after role, so migrate adds each at the end");
   // History: the stay's name where a stop's title goes, under the same field.
   const snap = P.ticketSnap_({ id: "a", stop: "", stay: "planstay0001", who: "" }, "Tsubame-so Guest House");
   assert.equal(snap.stopTitle, "Tsubame-so Guest House");

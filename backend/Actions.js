@@ -24,6 +24,7 @@ var MSG_ = {
   noPerson: "That person isn’t on this trip.",
   noStop: "That stop isn’t there any more.",
   noStay: "That stay isn’t there any more.",
+  noPaper: "That paper isn’t there any more.",
   noDay: "That day isn’t on this trip.",
   stopPatchKey: "Only a stop’s details can be changed.",
   badLogId: "That didn’t say which change to undo.",
@@ -59,6 +60,9 @@ var MSG_ = {
   noTicket: "That ticket picture isn’t there any more.",
   ticketsPerStop: "A stop can hold at most 8 ticket pictures.",
   ticketsPerStay: "A stay can hold at most 8 ticket pictures.",
+  ticketsPerPaper: "A paper can hold at most 8 pictures.",
+  // An old phone (before papers) asking to undo a paper's line: it cannot show the answer.
+  paperUndoOld: "Open MAT again to undo that one.",
   ticketsPerTrip: "The trip can hold at most 120 ticket pictures.",
   claudeTicket: "Ticket pictures are added and removed in the app.",
   ticketNeverSent: "That ticket picture never reached the trip sheet. Add it again.",
@@ -109,6 +113,8 @@ function planKind_(kind) {
       fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone"],
     };
   }
+  // A paper for the whole trip (issue #94): only its kind, name and note change.
+  if (kind === "paper") return { tab: "Papers", key: "id", deletable: true, fromRow: paperFromRow, toRow: paperToRow, missing: MSG_.noPaper, fields: ["kind", "title", "note"] };
   if (kind === "day") return { tab: "Days", key: "date", deletable: false, fromRow: dayFromRow, toRow: dayToRow, missing: MSG_.noDay, fields: DAY_PATCH_KEYS.concat(["lat", "lng"]) };
   return null;
 }
@@ -254,6 +260,9 @@ function dispatch_(body, holder, pre) {
     case "saveStay": write = saveStay_; break;
     case "deleteStay": write = function (a, c) { return setPlanDeleted_("stay", a, c, true); }; break;
     case "restoreStay": write = function (a, c) { return setPlanDeleted_("stay", a, c, false); }; break;
+    case "addPaper": write = addPaper_; break;
+    case "updatePaper": write = updatePaper_; break;
+    case "removePaper": write = function (a, c) { return papersReady_() ? setPlanDeleted_("paper", a, c, true) : err_("needs_migrate", MSG_.needsMigrate); }; break;
     case "setDay": write = setDay_; break;
     case "undo": write = undo_; break;
     case "tickTodo": write = tickTodo_; break;
@@ -489,7 +498,21 @@ function load_(holder, pre, args) {
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
   var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
   if (isOwner) data.sheetUrl = sheetUrl_();
-  var tickets = ticketsShown_(removed, removedStays);
+  // Papers for the whole trip (issue #94): the live ones, once migrate has made the tab.
+  // A removed paper is not sent; its pictures are left out with it.
+  // One read, no probe: null when the tab is not there.
+  var paperRows = readTableOrNull_("Papers", ["id", "deleted_at"]);
+  if (paperRows !== null) paperRows = paperRows.filter(function (r) { return cellText_(r.id) !== ""; }).map(paperFromRow);
+  var removedPapers = {};
+  if (paperRows !== null) {
+    paperRows.forEach(function (pp) { if (pp.deleted) removedPapers[pp.id] = true; });
+    // The release check's key reads no note (a policy or pass number), as no booking ref.
+    data.papers = paperRows.filter(function (pp) { return !pp.deleted; }).map(function (pp) {
+      if (holder && holder.kind === "check") pp.note = "";
+      return pp;
+    });
+  }
+  var tickets = ticketsShown_(removed, removedStays, removedPapers);
   if (tickets !== null) data.tickets = tickets;
   // Tickets from the planner's list (auto-add): only the owner's own phone
   // is told it can look, once the planner, the desk and the planner_id
@@ -579,8 +602,11 @@ function history_(args) {
   var picked = all
     .filter(function (e) { return (ref === undefined || ref === null || e.ref === ref) && (before === null || e.id < before); })
     .sort(function (a, b) { return b.id - a.id; });
+  // A paper's line (issue #94) is offered for undo only to a phone that knows
+  // papers (args.papers): an older one could not show the answer.
+  var papersOk = args.papers === true;
   var entries = picked.slice(0, limit).map(function (e) {
-    e.canUndo = canUndo(e, all);
+    e.canUndo = canUndo(e, all) && (e.kind !== "paper" || papersOk);
     return e;
   });
   return ok_({ entries: entries, more: picked.length > limit }, rev);
@@ -1223,6 +1249,52 @@ function saveStay_(args, ctx) {
     v.value.lng = "";
   }
   return editPlanItem_("stay", cur.id, cur, v.value, ctx);
+}
+
+// ---- papers for the whole trip (issue #94) ----
+// addPaper { paper: { id, kind, title, note } }: a new id adds it (with who and
+// when); the same id again answers the first add. updatePaper { id, patch }:
+// the fields given laid over the row as it is, the whole validated again.
+// removePaper { id }: a soft delete (deleted_at); its pictures go with it and
+// come back with it (undo from History). Never through the connector.
+function papersReady_() {
+  return hasTab_("Papers");
+}
+
+function addPaper_(args, ctx) {
+  if (!papersReady_()) return err_("needs_migrate", MSG_.needsMigrate);
+  var v = validatePaper(args.paper);
+  if (!v.ok) return err_("bad_input", v.message);
+  v.value.addedBy = ctx.actor;
+  v.value.addedAt = nowIso_();
+  return addPlanItem_("paper", v.value, ctx);
+}
+
+function updatePaper_(args, ctx) {
+  if (!papersReady_()) return err_("needs_migrate", MSG_.needsMigrate);
+  var plan = planKind_("paper");
+  var id = idArg_(args);
+  if (!id) return err_("bad_input", MSG_.badId);
+  if (!isObj_(args.patch)) return err_("bad_input", MSG_.badRequest);
+  var row = findPlanRow_(plan, id);
+  if (!row) return err_("not_found", plan.missing);
+  var cur = plan.fromRow(row);
+  if (cur.deleted) return err_("bad_input", MSG_.editDeleted);
+  var merged = planFields_(plan, cur);
+  plan.fields.forEach(function (k) { if (args.patch[k] !== undefined) merged[k] = args.patch[k]; });
+  merged.id = cur.id;
+  var v = validatePaper(merged);
+  if (!v.ok) return err_("bad_input", v.message);
+  return editPlanItem_("paper", cur.id, cur, v.value, ctx);
+}
+
+// Putting a removed paper back: its live pictures come back with it, so the
+// trip's 120 must hold them (the refusal, or null).
+function paperBackRefusal_(id) {
+  var rows = readTable_("Tickets");
+  var live = countedTickets_(rows, removedStops_(readTable_("Stops")), removedStays_(), removedPapers_());
+  var mine = rows.filter(function (r) { return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && cellText_(r.paper) === id; }).length;
+  return live.length + mine > TICKET_LIMITS.perTrip ? err_("bad_input", MSG_.ticketsPerTrip) : null;
 }
 
 function setPlanDeleted_(kind, args, ctx, deleted) {
@@ -2349,10 +2421,12 @@ function stayFormsNeedMigrate_(stay) {
   return (stay.addressEn !== "" || stay.phone !== "") && (!hasColumn_("Stays", "address_en") || !hasColumn_("Stays", "phone"));
 }
 
-// Whether a Tickets row is on one of the removed stops or stays (a row with
-// no stay column, before migrate, is on a stop).
-function onRemoved_(r, removedStops, removedStays) {
+// Whether a Tickets row is on one of the removed stops, stays or papers (a
+// row with no stay or paper column, before migrate, is on a stop).
+function onRemoved_(r, removedStops, removedStays, removedPapers) {
   var has = Object.prototype.hasOwnProperty;
+  var paper = cellText_(r.paper);
+  if (paper !== "") return has.call(removedPapers || {}, paper);
   var stay = cellText_(r.stay);
   if (stay !== "") return has.call(removedStays || {}, stay);
   return has.call(removedStops || {}, cellText_(r.stop));
@@ -2360,11 +2434,11 @@ function onRemoved_(r, removedStops, removedStays) {
 
 // What load shows: every picture not removed, or null before migrate. One lookup and one read.
 // The stay column is not asked for: a Sheet before migrate still shows its stops' pictures.
-function ticketsShown_(removedStops, removedStays) {
+function ticketsShown_(removedStops, removedStays, removedPapers) {
   var rows = readTableOrNull_("Tickets", ["id", "stop", "chunks", "gone"]);
   if (rows === null) return null;
   return rows.filter(function (r) {
-    return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && !onRemoved_(r, removedStops, removedStays);
+    return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && !onRemoved_(r, removedStops, removedStays, removedPapers);
   }).map(ticketFromRow);
 }
 
@@ -2382,15 +2456,23 @@ function removedStays_() {
   return out;
 }
 
-// Pictures that count: not removed, and not on a removed stop or stay.
-function countedTickets_(rows, removed, removedStays) {
+// The ids of removed papers: the same for a paper's pictures ({} before migrate makes the tab).
+function removedPapers_() {
+  var out = {};
+  if (!papersReady_()) return out;
+  readTable_("Papers").forEach(function (r) { if (cellText_(r.id) !== "" && cellSet_(r.deleted_at)) out[cellText_(r.id)] = true; });
+  return out;
+}
+
+// Pictures that count: not removed, and not on a removed stop, stay or paper.
+function countedTickets_(rows, removed, removedStays, removedPapers) {
   return rows.filter(function (r) {
-    return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && !onRemoved_(r, removed, removedStays);
+    return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && !onRemoved_(r, removed, removedStays, removedPapers);
   });
 }
 
 function liveTickets_() {
-  return countedTickets_(readTable_("Tickets"), removedStops_(readTable_("Stops")), removedStays_());
+  return countedTickets_(readTable_("Tickets"), removedStops_(readTable_("Stops")), removedStays_(), removedPapers_());
 }
 
 // Whether one more live picture fits where t is (its stop, or its stay): the
@@ -2400,6 +2482,8 @@ function liveTickets_() {
 // and a picture for one person against that person only.
 function ticketRoomRefusal_(live, t) {
   var here = live.filter(function (r) {
+    if (t.paper) return cellText_(r.paper) === t.paper;
+    if (cellText_(r.paper) !== "") return false;
     return t.stay ? cellText_(r.stay) === t.stay : cellText_(r.stay) === "" && cellText_(r.stop) === t.stop;
   });
   var all = 0;
@@ -2412,7 +2496,7 @@ function ticketRoomRefusal_(live, t) {
   var load = all;
   if (t.who) load += own[t.who] || 0;
   else Object.keys(own).forEach(function (w) { load = Math.max(load, all + own[w]); });
-  if (load >= TICKET_LIMITS.perStop) return err_("bad_input", t.stay ? MSG_.ticketsPerStay : MSG_.ticketsPerStop);
+  if (load >= TICKET_LIMITS.perStop) return err_("bad_input", t.paper ? MSG_.ticketsPerPaper : t.stay ? MSG_.ticketsPerStay : MSG_.ticketsPerStop);
   return null;
 }
 
@@ -2454,7 +2538,13 @@ function addTicket_(args, ctx) {
   // On a stay (its booking): the Sheet needs the stay column first, and the stay has to be there.
   var placeTitle;
   var stops = readTable_("Stops");
-  if (t.stay !== "") {
+  if (t.paper !== "") {
+    // On a paper (issue #94): the Sheet needs the tab and the paper column first, and the paper has to be there.
+    if (!papersReady_() || !hasColumn_("Tickets", "paper")) return err_("needs_migrate", MSG_.needsMigrate);
+    var paperRow = findPlanRow_(planKind_("paper"), t.paper);
+    if (!paperRow || cellSet_(paperRow.deleted_at)) return err_("not_found", MSG_.noPaper);
+    placeTitle = cellText_(paperRow.title);
+  } else if (t.stay !== "") {
     if (!hasColumn_("Tickets", "stay")) return err_("needs_migrate", MSG_.needsMigrate);
     var stayRow = findPlanRow_(planKind_("stay"), t.stay);
     if (!stayRow || cellSet_(stayRow.deleted_at)) return err_("not_found", MSG_.noStay);
@@ -2464,7 +2554,7 @@ function addTicket_(args, ctx) {
     if (!stopRow || cellSet_(stopRow.deleted_at)) return err_("not_found", MSG_.noStop);
     placeTitle = cellText_(stopRow.title);
   }
-  var live = countedTickets_(all, removedStops_(stops), removedStays_());
+  var live = countedTickets_(all, removedStops_(stops), removedStays_(), removedPapers_());
   // From the list (auto-add): a second live picture of the same line, page,
   // person and place (a connection's other leg is another stop) is refused
   // under the lock, so two phones, or a run repeated after a lost reply,
@@ -2472,7 +2562,7 @@ function addTicket_(args, ctx) {
   // longer a twin: it is a picture on that stop.)
   if (t.from !== "") {
     if (!hasColumn_("Tickets", "planner_id")) return err_("needs_migrate", MSG_.needsMigrate);
-    var twice = live.some(function (r) { return cellText_(r.planner_id) === t.from && cellNum_(r.page) === t.page && cellText_(r.who) === t.who && cellText_(r.stop) === t.stop && cellText_(r.stay) === t.stay; });
+    var twice = live.some(function (r) { return cellText_(r.planner_id) === t.from && cellNum_(r.page) === t.page && cellText_(r.who) === t.who && cellText_(r.stop) === t.stop && cellText_(r.stay) === t.stay && cellText_(r.paper) === t.paper; });
     if (twice) return err_("bad_input", MSG_.listTwice);
   }
   if (live.length >= TICKET_LIMITS.perTrip) return err_("bad_input", MSG_.ticketsPerTrip);
@@ -2488,6 +2578,7 @@ function addTicket_(args, ctx) {
   };
   if (t.from !== "") row.planner_id = t.from;
   if (t.stay !== "") row.stay = t.stay;
+  if (t.paper !== "") row.paper = t.paper;
   // A booking page: the Sheet needs the role column first; a ticket (the default) is added as before.
   if (t.role !== "") {
     if (!hasColumn_("Tickets", "role")) return err_("needs_migrate", MSG_.needsMigrate);
@@ -2602,8 +2693,12 @@ function stopTitle_(stopId) {
   return row ? cellText_(row.title) : "";
 }
 
-// The name History gives a picture's place: its stay's name, or its stop's title.
+// The name History gives a picture's place: its paper's or stay's name, or its stop's title.
 function ticketPlaceTitle_(t) {
+  if (t.paper) {
+    var paper = papersReady_() ? findPlanRow_(planKind_("paper"), t.paper) : null;
+    return paper ? cellText_(paper.title) : "";
+  }
   if (t.stay) {
     var row = findPlanRow_(planKind_("stay"), t.stay);
     return row ? cellText_(row.name) : "";
@@ -2642,6 +2737,7 @@ function setTicketRole_(args, ctx) {
   var cur = ticketFromRow(row);
   if (cur.gone) return err_("not_found", MSG_.noTicket);
   if (cur.stay) return err_("bad_input", "A stay’s pictures are its booking already.");
+  if (cur.paper) return err_("bad_input", "A paper’s pictures are never a booking.");
   if ((cur.role || "") === role) return ok_({ ticket: cur, logId: null }, rev_());
   var saved = ticketFromRow(updateById_("Tickets", id, { role: role }));
   var title = ticketPlaceTitle_(cur);
@@ -2686,7 +2782,7 @@ function undoTicket_(entry, rows, ctx) {
   if (!gone && cur.gone) {
     var others = liveTickets_();
     if (others.length >= TICKET_LIMITS.perTrip) return err_("bad_input", MSG_.ticketsPerTrip);
-    var full = ticketRoomRefusal_(others, { stop: cur.stop, stay: cur.stay || "", who: cur.who || "" });
+    var full = ticketRoomRefusal_(others, { stop: cur.stop, stay: cur.stay || "", paper: cur.paper || "", who: cur.who || "" });
     if (full) return full;
   }
   var saved = ticketFromRow(updateById_("Tickets", entry.ref, { gone: gone ? "yes" : "" }));
@@ -2723,6 +2819,7 @@ function undo_(args, ctx) {
   if (entry.kind === "ticket") return undoTicket_(entry, rows, ctx);
   var plan = planKind_(entry.kind);
   if (entry.kind !== "expense" && entry.kind !== "payment" && !plan) return err_("stale", MSG_.cantUndo);
+  if (entry.kind === "paper" && args.papers !== true) return err_("bad_input", MSG_.paperUndoOld);
   if (entry.undoneBy !== null) return err_("stale", MSG_.undone);
   if (!canUndo(entry, rows.map(logShape_))) return err_("stale", MSG_.newer);
   if (!entry.before && !entry.after) return err_("stale", MSG_.cantUndo);
@@ -2752,6 +2849,11 @@ function undo_(args, ctx) {
         patch.lat = "";
         patch.lng = "";
       }
+    }
+    // A removed paper put back brings its pictures back: only when they fit in the trip's 120.
+    if (entry.kind === "paper" && cur.deleted && !target.deleted) {
+      var full = paperBackRefusal_(entry.ref);
+      if (full) return full;
     }
     if (plan.deletable) patch.deleted_at = target.deleted ? (cur.deleted ? undefined : nowIso_()) : "";
     saved = writePlan_(plan, entry.ref, patch);
