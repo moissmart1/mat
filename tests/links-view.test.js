@@ -8,7 +8,32 @@ const { mountLinks } = await import("../js/views/links.js");
 
 const M = (c) => c.repeat(12);
 const fault = (code, message = "words of " + code) => Object.assign(new Error(message), { code });
-const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+// The hashing runs off this thread, as long as it likes on a busy machine: settle waits for it, then for what follows it.
+// SLOW_HASH (ms) holds every hash back, to show that nothing here depends on how fast it is.
+let hashing = 0;
+const real = globalThis.crypto;
+const later = globalThis.setTimeout;
+const slow = Number(process.env.SLOW_HASH) || 0;
+const cryptoObj = {
+  getRandomValues: (a) => real.getRandomValues(a),
+  subtle: {
+    digest: async (...a) => {
+      hashing++;
+      try {
+        if (slow) await new Promise((r) => later(r, slow));
+        return await real.subtle.digest(...a);
+      } finally {
+        hashing--;
+      }
+    },
+  },
+};
+const settle = async () => {
+  do {
+    while (hashing) await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
+  } while (hashing);
+};
 
 // The sheet on a page, a store under the test's hand, its own clock and timers.
 function world(t) {
@@ -45,7 +70,7 @@ function world(t) {
       return { name, had: true };
     },
   };
-  w.sheet = mountLinks(root, store, { share: () => (d) => { w.shared.push(d); return Promise.resolve(); }, copy: async (x) => { w.copied.push(x); return true; }, now: () => w.ms, address: () => "https://example.test/mat/" });
+  w.sheet = mountLinks(root, store, { share: () => (d) => { w.shared.push(d); return Promise.resolve(); }, copy: async (x) => { w.copied.push(x); return true; }, now: () => w.ms, address: () => "https://example.test/mat/", cryptoObj });
   w.tell = () => subs.forEach((f) => f());
   const el = root.querySelector("#links");
   w.text = () => el.textContent;
