@@ -307,6 +307,58 @@ test("I1: Ajen's phone lent to Mo with Ajen's unsent line: Ajen's own link takes
   assert.deepEqual([p.store.state.held, JSON.parse(p.storage.getItem("mat.queue"))], [null, []]);
 });
 
+const KEPT = (n, who) => (n === 1 ? "1 line" : n + " lines") + " by " + who + (n === 1 ? " is" : " are") + " kept on this phone, not sent. You → Forget this phone drops " + (n === 1 ? "it." : "them.");
+
+test("R1: the sentence that lines are kept, not sent, goes when they are sent, not before, and counts only what is left", async () => {
+  const w = await trip();
+  const p = await on(w, "Ajen");
+  await offlineLine(p, "Ajen one", "Ajen");
+  await offlineLine(p, "Ajen two", "Ajen");
+  await p.store.boot({ candidate: w.keys.Mo });
+  await p.store.idle();
+  assert.deepEqual([p.store.state.notice, p.store.state.heldText], [KEPT(2, "Ajen"), KEPT(2, "Ajen")]);
+  // Still held: every check, load, change and another friend's link leave it.
+  await p.store.checkRev();
+  await p.store.refresh();
+  await p.store.flush();
+  await p.store.idle();
+  assert.deepEqual([p.store.state.notice, p.store.state.heldText, p.store.state.held], [KEPT(2, "Ajen"), KEPT(2, "Ajen"), { n: 2, who: "Ajen" }]);
+  // Ajen's link is taken but the adds get no answer: no longer held, still not sent.
+  const seen = [];
+  p.store.subscribe((s) => seen.push(s.heldText));
+  p.net.lose.add("addExpense");
+  const real = w.fake.world.addExpense_;
+  w.fake.world.addExpense_ = () => { throw new Error("boom"); };
+  await p.store.boot({ candidate: w.keys.Ajen });
+  await p.store.idle();
+  assert.equal(p.store.state.me, "Ajen");
+  assert.equal(byLine(w, "Ajen one"), undefined);
+  assert.equal(p.store.state.heldText, KEPT(2, "Ajen"), "waiting is not sent");
+  // Now they go out: the sentence counts down with them and is gone with the last.
+  w.fake.world.addExpense_ = real;
+  p.net.lose.clear();
+  await p.store.checkRev();
+  await p.store.flush();
+  await p.store.idle();
+  assert.deepEqual([byLine(w, "Ajen one"), byLine(w, "Ajen two")], ["Ajen", "Ajen"]);
+  assert.deepEqual([p.store.state.notice, p.store.state.heldText, p.store.state.held], [null, null, null]);
+  assert.ok(seen.includes(KEPT(1, "Ajen")), "put right after the first: " + JSON.stringify([...new Set(seen)]));
+});
+
+test("R1: one person's lines sent while another's are now held: the sentence is the other's", async () => {
+  const w = await trip();
+  const p = await on(w, "Ajen");
+  await offlineLine(p, "Ajen's ramen", "Ajen");
+  await p.store.boot({ candidate: w.keys.Mo });
+  await p.store.idle();
+  await offlineLine(p, "Mo's tea", "Mo");
+  assert.equal(p.store.state.notice, KEPT(1, "Ajen"));
+  await p.store.boot({ candidate: w.keys.Ajen });
+  await p.store.idle();
+  assert.equal(byLine(w, "Ajen's ramen"), "Ajen");
+  assert.deepEqual([p.store.state.notice, p.store.state.heldText, p.store.state.held], [KEPT(1, "Mo"), KEPT(1, "Mo"), { n: 1, who: "Mo" }]);
+});
+
 test("I1: the owner's own phone holding a friend's line and his own: the friend's link sends the friend's, the owner's own link comes back and sends his", async () => {
   const w = await trip();
   // Ajen's line was written here, then Mo opened his own link and wrote one with no signal.

@@ -271,6 +271,8 @@ module.exports = [
       await page.goto(ORIGIN + "/#k=" + ajen);
       await until(() => backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), "the held line is sent under Ajen's link");
       assert.equal(backend.fake.tables.Expenses.find((e) => e.title === "Held taxi").added_by, "Ajen");
+      // Sent: the bar no longer says it is kept, not sent (the page's clock stands still, so it did not just time out).
+      await until(async () => !(await visible(page, "#ubar")) || !/not sent/.test(await text(page, "#ubarT")), "the bar takes it back");
     },
   },
 ];

@@ -229,6 +229,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // The held lines last said on the bar ("n|who"), so they are said once
   // per visit and again only when they change (fix round 1).
   let heldSaid = null;
+  let heldShown = null; // the lines that sentence was about
   // How many times the trip was taken off (fix round 1, I1): a reply that
   // left before a wipe and lands after it is dropped, never drawn.
   let wipes = 0;
@@ -298,6 +299,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     personal: false, cleared: null, queueStorageFailed: false,
     // held: { n, who } while unsent lines by someone other than the key's person are kept here, never sent (wave C2 fix round 1).
     held: null,
+    // heldText: what the bar was last told of them, as it stands: corrected, or null, once they are sent (#92 review R1).
+    heldText: null,
     // cacheStorageFailed: the trip as shown could not be saved as this
     // phone's offline copy (issue #126); mat.cache still holds an older one.
     cacheStorageFailed: false,
@@ -419,11 +422,22 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function sayHeld() {
     const h = wiped ? null : heldNow();
     state.held = h;
+    // Once one of them has gone out (its own person's link was opened here), "not sent" is wrong of it:
+    // the sentence is put right, on the bar too. Never before: a line only waiting is still not sent.
+    const left = heldShown ? heldShown.filter((op) => isLiveAdd(op) || resolving.includes(op)) : null;
+    if (!wiped && left && left.length < heldShown.length) {
+      const names = [...new Set(left.map(authorOf))];
+      const text = left.length ? heldNotice(left.length, names.length === 1 ? names[0] : null) : null;
+      if (state.notice === state.heldText) state.notice = text;
+      state.heldText = text;
+      heldShown = left.length ? left : null;
+    }
     const sig = h ? h.n + "|" + (h.who || "") : null;
     if (sig === null) heldSaid = null;
     else if (sig !== heldSaid && !state.notice) {
       heldSaid = sig;
-      state.notice = heldNotice(h.n, h.who);
+      state.notice = state.heldText = heldNotice(h.n, h.who);
+      heldShown = heldOps();
     }
   }
 

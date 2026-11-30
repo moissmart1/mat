@@ -317,3 +317,28 @@ test("not the owner's phone, or the flag off: nothing of it in the page", async 
     assert.ok(root.querySelector("#links"));
   }
 });
+
+test("R1: the undo bar takes back or puts right what it says of held lines, only while that is what it says", async (t) => {
+  const w = world(t);
+  const { mountUndoBar } = await import("../js/views/ubar.js");
+  const subs = [];
+  const state = { notice: null, heldText: null, lastChange: null };
+  mountUndoBar(root, { state, subscribe: (f) => subs.push(f), clearNotice: () => { state.notice = null; }, undo() {} });
+  const tell = (patch) => { Object.assign(state, patch); subs.forEach((f) => f(state)); };
+  const bar = root.querySelector("#ubar");
+  const says = () => (bar.hidden ? null : root.querySelector("#ubarT").textContent);
+  tell({ notice: "2 kept, not sent", heldText: "2 kept, not sent" });
+  assert.deepEqual([says(), state.notice], ["2 kept, not sent", null]);
+  tell({});
+  assert.equal(says(), "2 kept, not sent", "still held: it stays");
+  tell({ heldText: "1 kept, not sent" });
+  assert.equal(says(), "1 kept, not sent");
+  tell({ heldText: null });
+  assert.equal(says(), null, "sent: gone");
+  // Another sentence on the bar is never touched by it.
+  tell({ notice: "1 kept, not sent", heldText: "1 kept, not sent" });
+  tell({ notice: "Link copied." });
+  tell({ heldText: null });
+  assert.equal(says(), "Link copied.");
+  assert.ok(w);
+});
