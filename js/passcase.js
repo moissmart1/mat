@@ -41,7 +41,7 @@
 //   this phone, else null.
 // - ago: an earlier ticket's minutes since its time (counted across midnight
 //   for yesterday's), else null.
-// - lead: the window's only: the leave line the departure board prints for
+// - lead: the window's only: the leave line, on one line (plan.js tidyLine), for
 //   today's next stop (travel minutes, or where the phone is), else null.
 // - whose: whose it is for this phone's person (js/tickets.js whoseOf):
 //   { kind: "mine" | "all" | "none", seat, holders, count }.
@@ -50,9 +50,8 @@
 //   mark } (nightOf), else null. It changes nothing else: a stay's pictures
 //   are never in the window, a pocket or a count.
 
-import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN } from "./plan.js";
+import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN, tidyLine } from "./plan.js";
 import { ticketMark, stayMark, whoseOf, openOrder } from "./tickets.js";
-import { tidyLine } from "./board.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);

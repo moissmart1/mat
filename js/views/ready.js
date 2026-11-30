@@ -1,24 +1,22 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// Is this phone ready for no signal (issue 84, look A: the departure board
-// says it). What is said comes from js/ready.js; this draws it.
+// Is this phone ready for no signal (issue 84). What is said comes from
+// js/ready.js; the strip at the top of the phone says it (js/views/net.js,
+// model().strip, on every tab, Days too); this holds the sheet "This phone".
 //
 // mountReady(phone, store, { keep, clock, storage, durable, onFetch, beforeOpen, refillShell })
 //   refillShell(): ask the worker to keep the offline copy again (app.js); called on the minute while it is not kept.
-//   -> { el, update(quiet), model(), subscribe(fn), passStarted(forced), passSettled(again, started), checkShell(), open(from), close(restoreFocus), isOpen() }
-// - el: the board's tall foot (div role=group "This phone", data-kind the
-//   model's kind even while it is hidden). Days puts it
-//   right after the board (js/views/days.js). It shows only one and two days
-//   before, while pictures are missing with signal: the board gives its face
-//   to it (model().big), and under the glass are the sentence (a button, it
-//   opens the sheet) and a paper key 取込 (onFetch). Otherwise there is no
-//   line on Days at all (version 50, 2A): when this phone is not ready the
-//   strip at the top says so (js/views/net.js, model().strip), on every tab.
+//   -> { update(quiet), model(), subscribe(fn), passStarted(forced), passSettled(again, started), checkShell(), open(from), close(restoreFocus), isOpen() }
+// - Nothing of it stands on Days (version 50, 2A; the board's face and its
+//   foot left with the board, #98 C): when this phone is not ready the strip
+//   at the top says so, its words open the sheet and its key 取込 fetches.
+//   The sheet (#rdy) carries data-kind: the model's kind ("" before it is
+//   decided), whether it is open or not.
 // - update(quiet): read everything again and redraw; listeners hear of it when
 //   what is said changed (unless quiet: Days' own redraw asks that way).
 //   Also on its own: the store, a picture kept, a minute, the worker taking
 //   the page (controllerchange), online/offline, and a pass starting or
 //   settling (passStarted, passSettled, from app.js's one fetch helper).
-// - The sheet "This phone" (a tap on the sentence or on the strip's words): the app's
+// - The sheet "This phone" (a tap on the strip's words): the app's
 //   dark sheet, rows in the You sheet's row style. Done, Escape and the
 //   scrim close it; focus goes back to what opened it. #phone has rdy-open
 //   while it is up. It redraws while open.
@@ -85,24 +83,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     }
   };
 
-  // ---- the board's tall foot, one and two days before ----
-  const line = el("div", "rdy is-big");
-  line.setAttribute("role", "group");
-  line.setAttribute("aria-label", "This phone");
-  line.hidden = true;
-  // The sentence under the glass is the way to the sheet while the face shows (fix round I4).
-  const note = el("button", "rdy-note");
-  note.type = "button";
-  note.id = "rdyNote";
-  const bigKey = el("button", "rdy-bigkey");
-  bigKey.type = "button";
-  bigKey.id = "rdyBigKey";
-  const bigJp = el("i", "", KEY_JP);
-  bigJp.setAttribute("aria-hidden", "true");
-  const bigT = el("span");
-  bigKey.append(bigJp, bigT);
-  line.append(note, bigKey);
-
   // Said to a screen reader only, once at the start and once at the end of a pass someone asked for.
   const say = el("span", "rdy-say");
   say.id = "rdySay";
@@ -119,6 +99,7 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   sheet.setAttribute("aria-modal", "true");
   sheet.setAttribute("aria-label", "This phone");
   sheet.inert = true;
+  sheet.dataset.kind = "";
   const top = el("div", "sheet-top");
   const title = el("span");
   const titleJp = el("i", "rdy-tjp", "端末");
@@ -151,7 +132,7 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   let asked = false; // the pass running was asked for by a person (Fetch now)
   let passing = false; // a pass that has sent a request is running (fix round I2)
   let keepSettled = false; // the keep has answered once (fix round I1): nothing is said before
-  const subs = new Set(); // what the line says changed (Days, the strip)
+  const subs = new Set(); // what the line says changed (the strip, the store, the trip check)
   const env = () => ({
     have: (id) => keep.have(id),
     lasting: keep.lasting === true,
@@ -217,28 +198,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     }
   };
 
-  // Only the board's face (m.big) is on Days: no small line, nothing held in its place.
-  function drawLine(m) {
-    const on = !!(m && m.big);
-    const hadFocus = line.contains(document.activeElement);
-    // What is said, even while nothing shows (data-kind: the model's kind, "" before it is decided).
-    line.dataset.kind = m ? m.kind : "";
-    line.hidden = !on;
-    if (!on) {
-      // The face went (the pictures came, or the day turned): focus that was in it goes to the strip's words, if they show.
-      if (hadFocus) {
-        const go = document.getElementById("netWords");
-        if (go && !go.hidden && go.getClientRects().length) go.focus({ preventScroll: true });
-      }
-      return;
-    }
-    put(note, m.big.note);
-    note.setAttribute("aria-label", m.big.note + " Details");
-    put(bigT, m.big.key);
-    bigKey.setAttribute("aria-disabled", m.big.busy ? "true" : "false");
-    bigKey.setAttribute("aria-label", m.big.busy ? m.big.key + " ticket pictures" : m.kind === "failed" ? m.keyAria : "Fetch " + (m.n === 1 ? "1 ticket picture" : m.n + " ticket pictures") + " now");
-  }
-
   function drawSheet(m) {
     if (!opened) return;
     if (!m) {
@@ -298,7 +257,8 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     }
     if (m && m.n === 0) failed = false;
     current = m;
-    drawLine(m);
+    // What is said, even while the sheet is closed ("" before it is decided).
+    sheet.dataset.kind = m ? m.kind : "";
     drawSheet(m);
     const next = JSON.stringify(m) + (keepSettled && shellKnown ? "" : "?");
     if (next === sig) return m;
@@ -335,7 +295,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     opener = null;
     if (restoreFocus && back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
   }
-  note.addEventListener("click", () => open(note));
   done.addEventListener("click", () => close());
   scrim.addEventListener("click", () => close());
   document.addEventListener("keydown", (ev) => {
@@ -345,7 +304,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     if (ev.currentTarget.getAttribute("aria-disabled") === "true") return;
     onFetch();
   };
-  bigKey.addEventListener("click", fetchKey);
   sheetKey.addEventListener("click", fetchKey);
 
   // ---- a pass, from app.js's helper ----
@@ -385,8 +343,8 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   }
   checkShell();
   // Decided after 4 s whatever has answered (review round 4): a stalled IndexedDB or worker check
-  // must not hold back "No signal", "1 to send" or the storage warning, nor keep the line's place
-  // empty. What has not answered reads as not kept.
+  // must not hold back "No signal", "1 to send" or the storage warning. What has not answered
+  // reads as not kept.
   setTimeout(() => {
     if (keepSettled && shellKnown) return;
     keepSettled = true;
@@ -410,7 +368,6 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   });
 
   return {
-    el: line,
     update: (quiet) => update(quiet),
     model: () => current,
     subscribe(fn) {

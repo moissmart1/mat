@@ -1,51 +1,21 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// The departure board (発車標) between Days' top line and its rail: amber LED
-// lettering on black, the second line green (mock-up 4B). What it says comes
-// from js/board.js; this only draws it.
+// The strip at the top of Days (#98 C, #99 A), between the top line and the
+// rail, on the old departure board's black glass and dot screen: two clocks
+// (here amber, home green) and the call line, with tonight's hotel on a paper
+// key at the end; after the last day, 全日程 終了 and what is left to settle.
+// What it says comes from js/board.js; this only draws it.
 //
-// mountBoard({ storage, onToggle(shown) }) -> { el, update(model, today), clear(), foot(on), isShown() }
-// - el: the board's box (place it in Days, between the bar and the rail).
-// - update(model, today): model is what boardFor gives, or null (no board);
-//   today: the Days clock's date (plan.js tripNow, by the real clock). The
-//   board is there when there is a model and it was not closed on that date
-//   (mat.board keeps only the date it was closed on). Called on every Days redraw: a text that is the same is left
-//   alone, so the lines fill in once, when the board appears, and never on a
-//   minute's change. Under reduced motion there is no fill and no fold.
-//   A model may say red (line 2 in red, class is-red) and open (shown even if
-//   it was closed today, and the × hidden: the board from two days before
-//   while this phone is not ready for no signal, issue 84; mat.board is not
-//   touched). foot(on): the line "This phone" stands under it (has-foot: no
-//   bottom margin or corners). onToggle(shown): it appeared or went.
-// - clear(): the trip was taken off the phone: out of the page at once with
-//   every word taken off it (update(null) leaves the last words in the page).
-// - The × closes it for today (44 px wide). A closed board is not in the
-//   page's tab order.
-// - A line whose words are wider than its window runs sideways, as on a
-//   platform board (issue 75, look B). Each line holds one strip (.led-run)
-//   with its words, once; a line that fits is never touched. With one or two
-//   long lines the board runs, forever, while it can be seen: every line
-//   stands at its first word (RUN.hold), the first long line (amber before
-//   green) slides left at RUN.pxs, linear, until its last letter is at the
-//   window's edge, stands there (RUN.end), goes dark (RUN.dark, opacity 0, so
-//   the words stay in the page for a screen reader), and is back at its
-//   first word at once, lit; after RUN.hold the next long line has its turn,
-//   and after the last the first again. Only one line moves at a time.
-//   Every step is a setTimeout (the tests' clock drives timers; a hidden tab
-//   drops transition events). data-phase on the line (run, end, dark, or
-//   absent) and is-long are what the tests read.
-//   It is measured when a line's words change, the fonts arrive, the line's
-//   box changes size (rotation, the desktop window) and Reduce Motion is
-//   switched; it is stopped (everything at rest, first word, lit) when the
-//   board is closed, cleared, hidden, scrolled out of sight or on another tab
-//   of the app (its screen goes inert), and starts again from the hold when
-//   seen. Under Reduce Motion nothing runs: the CSS wraps the words onto more
-//   rows. Fonts arriving in pieces and the line box resizing only re-measure:
-//   a line that is running carries on unless its overhang really changed.
-//   mountBoard is called once per page, so the listeners on document and
-//   matchMedia are never removed.
+// mountBoard({ onHotel(key), onMoney() }) -> { el, update(model), clear() }
+// - update(model): stripFor's model, or null (nothing at the top of Days).
+//   A word that is the same is left alone, so the strip changes only on the
+//   minute. Nothing moves, nothing closes it, nothing is kept.
+// - The clocks are one group whose label is the whole reading; the key is a
+//   button (onHotel: the compass on tonight's stay; focus is on the key
+//   first, so Done gives it back). The over message is a button when there
+//   is something left to settle (onMoney), else plain words.
+// - clear(): the trip was taken off the phone: out of the page with every
+//   word taken off it.
 // Every word on it is set with textContent.
-
-import { BOARD_KEY, closedDate, isClosed, RUN, overBy, runMs } from "../board.js";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -53,272 +23,158 @@ function el(tag, cls, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
-const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const FOLD_MS = 220;
+const put = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+const hide = (node) => {
+  node.setAttribute("aria-hidden", "true");
+  return node;
+};
 
-export function mountBoard({ storage = null, onToggle = () => {} } = {}) {
-  const store = storage || (() => {
-    try {
-      return globalThis.localStorage;
-    } catch {
-      return null;
-    }
-  })();
-  const get = () => {
-    try {
-      return store ? store.getItem(BOARD_KEY) : null;
-    } catch {
-      return null;
-    }
-  };
-  const set = (v) => {
-    try {
-      if (store) store.setItem(BOARD_KEY, v);
-    } catch {
-      // nowhere to keep it: it is closed for this visit only
-    }
-  };
-
+export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
   const wrap = el("div", "brd-wrap");
   wrap.hidden = true;
-  wrap.inert = true;
-  const clip = el("div");
-  const brd = el("div", "brd led");
-  brd.setAttribute("role", "group");
-  brd.setAttribute("aria-label", "Departure board");
-  const inner = el("div", "led-in");
-  const small = el("small");
-  const big = el("b");
-  const bigN = document.createTextNode("");
-  const unit = el("em");
-  big.append(bigN, unit);
-  const lamp = el("div", "led-big");
-  lamp.append(small, big);
-  const txt = el("div", "led-txt");
-  const l1 = el("span", "led-1");
-  const l2 = el("span", "led-2");
-  const s1 = el("span", "led-run");
-  const s2 = el("span", "led-run");
-  l1.append(s1);
-  l2.append(s2);
-  txt.append(l1, l2);
-  inner.append(lamp, txt);
-  const x = el("button", "brd-x", "×");
-  x.type = "button";
-  x.setAttribute("aria-label", "Close the board for today");
-  brd.append(inner, x);
-  clip.append(brd);
-  wrap.append(clip);
 
-  let shown = false;
-  let seen = true; // on screen (an IntersectionObserver, when there is one)
-  let view = null; // the app screen the board is in: another tab of the app makes it inert
-  let todayNow = ""; // the Days clock's date at the last update
-  let foldTimer = null;
-
-  function fill() {
-    inner.classList.remove("led-wipe");
-    if (calm()) return;
-    void inner.offsetWidth;
-    inner.classList.add("led-wipe");
-  }
-  inner.addEventListener("animationend", () => inner.classList.remove("led-wipe"));
-
-  // ---- the long line's run ----
-  const lines = [
-    { line: l1, strip: s1, over: 0 },
-    { line: l2, strip: s2, over: 0 },
-  ];
-  let timer = null;
-  const after = (ms, fn) => {
-    clearTimeout(timer);
-    timer = setTimeout(fn, ms);
+  // ---- the clocks and the key ----
+  const clk = el("div", "brd led clk");
+  clk.setAttribute("role", "group");
+  const clkIn = el("div", "led-in");
+  const clock = () => {
+    const c = hide(el("div", "clk-c"));
+    c.append(el("small"), el("b"));
+    return c;
   };
-  function rest() {
-    clearTimeout(timer);
-    timer = null;
-    for (const { line, strip } of lines) {
-      strip.style.transition = "none";
-      strip.style.transform = "";
-      strip.classList.remove("is-dark");
-      delete line.dataset.phase;
+  const first = clock();
+  const second = clock();
+  const sep = hide(el("i", "clk-sep"));
+  const say = hide(el("div", "clk-say"));
+  const sayL1 = el("span");
+  const sayL2 = el("b");
+  say.append(sayL1, sayL2);
+  const key = el("button", "clk-key");
+  key.type = "button";
+  key.id = "brdKey";
+  const keyWords = el("span");
+  const keyBig = el("b");
+  const keySmall = el("small");
+  keyWords.append(keyBig, keySmall);
+  key.append(hide(el("span", "hb-seal", "宿")), keyWords);
+  clkIn.append(first, sep, second, say, key);
+  clk.append(clkIn);
+  key.addEventListener("click", () => {
+    key.focus({ preventScroll: true });
+    onHotel(key);
+  });
+
+  // ---- after the last day ----
+  let over = null;
+  let overBig = null;
+  let overSmall = null;
+  let overL1 = null;
+  let overL2 = null;
+  // A button while there is something to settle, plain words once settled.
+  function overEl(button) {
+    if (over && (over.tagName === "BUTTON") === button) return over;
+    const had = !!over && over.contains(document.activeElement);
+    const n = el(button ? "button" : "div", "brd led is-over");
+    n.id = "brdOver";
+    if (button) {
+      n.type = "button";
+      n.addEventListener("click", () => onMoney());
     }
-  }
-  // Measures every line (layout sizes: a transform or opacity never changes them, so a
-  // moving line can be measured as it is). True when any line's overhang changed.
-  function measure() {
-    let changed = false;
-    for (const L of lines) {
-      const over = L.line.hidden || !shown ? 0 : overBy(L.strip.offsetWidth, L.line.clientWidth);
-      if (over !== L.over) changed = true;
-      L.over = over;
-      L.line.classList.toggle("is-long", over > 0);
-    }
-    return changed;
-  }
-  function run(longs, i) {
-    const L = longs[i];
-    const ms = runMs(L.over);
-    L.line.dataset.phase = "run";
-    void L.strip.offsetWidth; // the transition below takes from the first word
-    L.strip.style.transition = "transform " + ms + "ms linear";
-    L.strip.style.transform = "translateX(-" + L.over + "px)";
-    after(ms, () => {
-      L.line.dataset.phase = "end";
-      after(RUN.end, () => {
-        L.line.dataset.phase = "dark";
-        L.strip.classList.add("is-dark");
-        after(RUN.dark, () => {
-          L.strip.style.transition = "none";
-          L.strip.style.transform = "";
-          L.strip.classList.remove("is-dark");
-          delete L.line.dataset.phase;
-          after(RUN.hold, () => run(longs, (i + 1) % longs.length));
-        });
-      });
-    });
-  }
-  function start() {
-    rest();
-    if (calm() || !shown || !seen || document.hidden || (view && view.inert)) return;
-    const longs = lines.filter((L) => L.over > 0);
-    if (!longs.length) return;
-    after(RUN.hold, () => run(longs, 0));
-  }
-  // From the hold, at the first word: new words, the board appearing, Reduce Motion switched.
-  const restart = () => {
-    measure();
-    start();
-  };
-  // Fonts arriving in pieces and the line box resizing: a line that is running is left
-  // running unless its overhang really changed (or nothing is going and something should be).
-  const remeasure = () => {
-    if (measure() || (timer === null && lines.some((L) => L.over > 0))) start();
-  };
-  document.addEventListener("visibilitychange", () => (document.hidden ? rest() : start()));
-  if (document.fonts) {
-    document.fonts.ready.then(remeasure).catch(() => {});
-    if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", remeasure);
-  }
-  if (typeof ResizeObserver === "function") new ResizeObserver(remeasure).observe(txt);
-  if (typeof matchMedia === "function") {
-    const mq = matchMedia("(prefers-reduced-motion: reduce)");
-    if (mq.addEventListener) mq.addEventListener("change", restart);
-  }
-  if (typeof IntersectionObserver === "function") {
-    new IntersectionObserver((entries) => {
-      const now = entries[entries.length - 1].isIntersecting;
-      if (now === seen) return;
-      seen = now;
-      if (seen) start();
-      else rest();
-    }).observe(brd);
+    const inner = el("div", "led-in");
+    const lamp = hide(el("div", "led-big"));
+    overSmall = el("small");
+    overBig = el("b");
+    lamp.append(overSmall, overBig);
+    const txt = el("div", "led-txt");
+    overL1 = el("span", "led-1");
+    overL2 = el("span", "led-2");
+    txt.append(overL1, overL2);
+    inner.append(lamp, txt);
+    if (button) inner.append(hide(el("i", "led-go", "▸")));
+    n.append(inner);
+    if (over) over.replaceWith(n);
+    else wrap.append(n);
+    over = n;
+    if (had) focusAway();
+    return n;
   }
 
-  // Another tab of the app keeps this screen laid out but inert (and clear), so the
-  // observer above does not see it go: watch the screen's inert.
-  function watchView() {
-    if (view || typeof MutationObserver !== "function") return;
-    view = wrap.closest(".view");
-    if (!view) return;
-    new MutationObserver(() => (view.inert ? rest() : start())).observe(view, { attributes: true, attributeFilter: ["inert"] });
+  // Focus in something that went: Days' own first control.
+  function focusAway() {
+    const view = wrap.closest("section, .view");
+    const count = view && view.querySelector("#dayCount");
+    if (count && !count.hidden) count.focus({ preventScroll: true });
   }
 
-  function show(on) {
-    if (on === shown) return;
-    shown = on;
-    onToggle(on);
-    clearTimeout(foldTimer);
-    if (on) {
-      watchView();
-      wrap.hidden = false;
-      wrap.inert = false;
-      wrap.classList.remove("is-shut");
-      fill();
-      restart();
-      return;
-    }
-    rest();
-    wrap.inert = true;
-    if (calm()) {
+  function drawClock(node, c) {
+    node.classList.toggle("is-home", !!c.home);
+    put(node.firstChild, c.small);
+    put(node.lastChild, c.big);
+  }
+
+  function update(m) {
+    if (!m) {
+      if (wrap.contains(document.activeElement)) focusAway();
       wrap.hidden = true;
       return;
     }
-    wrap.classList.add("is-shut");
-    // Out of the page once folded: when the fold ends, or soon after if it never reports.
-    foldTimer = setTimeout(() => {
-      if (!shown) wrap.hidden = true;
-    }, FOLD_MS + 200);
-  }
-  wrap.addEventListener("transitionend", (ev) => {
-    if (ev.target === wrap && !shown) wrap.hidden = true;
-  });
-
-  // Returns whether the words really changed.
-  const put = (node, text) => {
-    if (node.textContent === text) return false;
-    node.textContent = text;
-    return true;
-  };
-
-  function update(model, today) {
-    todayNow = typeof today === "string" ? today : "";
-    // open: shown even if it was closed today, and with no × (nothing is written to mat.board).
-    if (!model || (!model.open && isClosed(get(), todayNow))) {
-      show(false);
+    wrap.hidden = false;
+    if (m.kind === "over") {
+      if (clk.isConnected) {
+        if (clk.contains(document.activeElement)) focusAway();
+        clk.remove();
+      }
+      const n = overEl(!!m.go);
+      wrap.dataset.kind = "over";
+      put(overSmall, m.small);
+      put(overBig, m.big);
+      put(overL1, m.l1);
+      put(overL2, m.l2);
+      overL2.hidden = !m.l2;
+      if (m.go) {
+        if (n.getAttribute("aria-label") !== m.aria) n.setAttribute("aria-label", m.aria);
+      }
       return;
     }
-    brd.dataset.kind = model.kind;
-    l2.classList.toggle("is-red", !!model.red);
-    if (x.hidden !== !!model.open) {
-      if (model.open && document.activeElement === x) {
-        const count = wrap.closest("section, .view") && wrap.closest("section, .view").querySelector("#dayCount");
-        if (count && !count.hidden) count.focus({ preventScroll: true });
-      }
-      x.hidden = !!model.open;
+    if (over) {
+      if (over.contains(document.activeElement)) focusAway();
+      over.remove();
+      over = null;
     }
-    put(small, model.small);
-    if (bigN.data !== model.big) bigN.data = model.big;
-    put(unit, model.unit);
-    unit.hidden = !model.unit;
-    const was = l2.hidden;
-    let changed = put(s1, model.l1);
-    changed = put(s2, model.l2) || changed;
-    l2.hidden = !model.l2;
-    if (was !== l2.hidden) changed = true;
-    const wasShown = shown;
-    show(true);
-    // show() measured when the board appeared; otherwise only when a line changed.
-    if (changed && wasShown) restart();
+    if (!clk.isConnected) wrap.append(clk);
+    wrap.dataset.kind = "clocks";
+    if (clk.getAttribute("aria-label") !== m.aria) clk.setAttribute("aria-label", m.aria);
+    drawClock(first, m.first);
+    drawClock(second, m.second);
+    put(sayL1, m.say.l1);
+    put(sayL2, m.say.l2);
+    say.classList.toggle("is-no", !!m.say.no);
+    clk.classList.toggle("has-key", !!m.key);
+    if (!m.key) {
+      if (document.activeElement === key) focusAway();
+      key.hidden = true;
+      return;
+    }
+    key.hidden = false;
+    key.dataset.stay = m.key.id;
+    put(keyBig, m.key.big);
+    put(keySmall, m.key.small);
+    if (key.getAttribute("aria-label") !== m.key.aria) key.setAttribute("aria-label", m.key.aria);
   }
-
-  x.addEventListener("click", () => {
-    set(closedDate(todayNow));
-    // Focus goes to Days' own first control, not into the page's end.
-    const next = wrap.closest("section, .view");
-    const count = next && next.querySelector("#dayCount");
-    if (count && !count.hidden) count.focus({ preventScroll: true });
-    show(false);
-  });
 
   function clear() {
-    clearTimeout(foldTimer);
-    if (shown) onToggle(false);
-    shown = false;
-    wrap.inert = true;
-    wrap.hidden = true;
-    wrap.classList.add("is-shut");
-    for (const n of [small, unit, s1, s2]) n.textContent = "";
-    bigN.data = "";
-    rest();
-    for (const L of lines) {
-      L.over = 0;
-      L.line.classList.remove("is-long");
+    update(null);
+    for (const n of [...first.children, ...second.children, sayL1, sayL2, keyBig, keySmall]) n.textContent = "";
+    clk.removeAttribute("aria-label");
+    key.removeAttribute("aria-label");
+    delete key.dataset.stay;
+    if (over) {
+      over.remove();
+      over = null;
     }
   }
 
-  // The line "This phone" (js/views/ready.js) under the board: the board gives up its foot to it.
-  const foot = (on) => brd.classList.toggle("has-foot", !!on);
-
-  return { el: wrap, update, clear, foot, isShown: () => shown };
+  return { el: wrap, update, clear };
 }

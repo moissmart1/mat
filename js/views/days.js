@@ -11,6 +11,9 @@
 // - where: the phone's position (js/where.js), or null. While its choice is
 //   unset, today's ticket with a next stop asks once (.tk-ask): Use it asks
 //   the phone, Not now turns it off for good (You can turn it on).
+// - onHotel(key): the strip's hotel key was tapped (the compass on tonight's
+//   stay, js/app.js openCompass). onMoney(): the strip's 全日程 終了 was
+//   tapped while something is left to settle.
 // - onAllDays(): the counter was tapped. onStay(stayId): a ticket's stay row
 //   was tapped. onAddStop(date): a ticket's ＋ Add a stop was tapped.
 //   onStop(stopId, hint): an open stop's Edit was tapped; hint { at: "ticket" }
@@ -64,7 +67,9 @@ import { copyText } from "../clip.js";
 import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
 import { mountBoard } from "./board.js";
-import { boardFor } from "../board.js";
+import { stripFor } from "../board.js";
+import { viewerOwed } from "./slip.js";
+import { pinOn } from "./compass.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -204,7 +209,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, ready = null, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {} } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {} } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -237,19 +242,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   demo.append(demoText, demoStop);
   demo.hidden = true;
   demoStop.addEventListener("click", () => clock.stop());
-  // The departure board (js/views/board.js): between the top line and the rail.
-  // Right after it, the tall foot "This phone" (js/views/ready.js, issue 84),
-  // only one and two days before while pictures are missing: the board gives
-  // it its face and the two are one piece of glass. Nothing else stands at the
-  // top of Days (version 50, 2A): the strip at the top says when this phone
-  // is not ready, and the trip check is in You.
-  const board = mountBoard({ storage, onToggle: (on) => joinFoot(on) });
-  function joinFoot(on = board.isShown()) {
-    if (!ready) return;
-    const readyOn = !ready.el.hidden;
-    board.foot(on && readyOn);
-  }
-  root.replaceChildren(demo, bar, board.el, ...(ready ? [ready.el] : []), rail);
+  // The strip (js/views/board.js, #98 C, #99 A): between the top line and the
+  // rail. Nothing else stands at the top of Days (version 50, 2A): the strip
+  // at the very top of the phone (js/views/net.js) says when this phone is
+  // not ready, and the trip check is in You.
+  const board = mountBoard({ onHotel, onMoney });
+  root.replaceChildren(demo, bar, board.el, rail);
 
   let dates = []; // the dates of the drawn tickets, in order
   let states = []; // each one's dayState
@@ -873,8 +871,6 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   // loading or offline is not this: those keep what is drawn.
   function wipe() {
     board.clear();
-    if (ready) ready.update(true);
-    joinFoot();
     dates = [];
     states = [];
     ahead = [];
@@ -903,10 +899,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     }
     const stampToday = showStamps(s);
     const ok = s.status === "ready" && s.trip && s.trip.start && list(s.days).length;
-    if (ready) ready.update(true);
     if (!ok) {
       board.update(null);
-      joinFoot();
       if (!dates.length) {
         count.hidden = true;
         rail.replaceChildren();
@@ -930,12 +924,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     const home = zoneOf(s.trip, null);
     // Where the phone is, when usable (js/where.js): memory only.
     const here = where ? where.current() : null;
-    // Closed until the Days clock's next day; during a demo, the real one's.
-    // From two days before, a phone not ready for no signal takes the board's face (issue 84, section 5).
-    const rm = ready ? ready.model() : null;
-    const face = rm && rm.big ? { kind: "ready", small: "出発まで", big: String(rm.toGo), unit: "日", l1: rm.big.l1, l2: rm.big.l2, red: true, open: true } : null;
-    board.update(face || boardFor(s, nowMs, here), clock.demoDay() ? tripNow(s, Date.now()).date : now.date);
-    joinFoot();
+    // The settlement is read only after the last day (js/board.js overFor); the pin is this phone's own.
+    board.update(stripFor(s, nowMs, { here, pinOf: (id) => pinOn(storage, id), owed: () => viewerOwed({ ...s, people: list(s.people), expenses: list(s.expenses), payments: list(s.payments) }) }));
     const left = rail.scrollLeft;
     const spot = focusSpot();
 
@@ -1144,8 +1134,6 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
 
   render(store.state);
   store.subscribe(render);
-  // What the line says changed (a picture kept, signal, a pass): the board may give or take back its face.
-  if (ready) ready.subscribe(() => render(store.state));
   if (where) where.subscribe(() => render(store.state));
   // A picture reaching this phone turns its 券 box solid.
   if (tickets && tickets.subscribe) tickets.subscribe(() => render(store.state));
@@ -1170,7 +1158,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
 
   // A stop found by name (js/find.js): its day, as a jump that names the day,
   // with that stop open (any other closed) and all of it on screen under the
-  // board. The view's place afterwards is the reader's place (v48). False when
+  // strip. The view's place afterwards is the reader's place (v48). False when
   // the stop is not on the plan.
   function goStop(id) {
     const stop = list(store.state.stops).find((x) => x && x.id === id && !x.deleted);

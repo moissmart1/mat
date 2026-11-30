@@ -1,99 +1,127 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-// The departure board at the top of Days (発車標): what it says, and when it
-// is closed. Pure: no DOM, no storage, no clock of its own (callers pass the
-// instant). It reads only what the phone already holds (the store's state and,
-// when there is one, where the phone is); nothing is asked of the backend.
+// The strip at the top of Days (#98 C, #99 A; it took the departure board's
+// place): two clocks under one glass and whether it is a good time to call
+// home, tonight's hotel on a paper key, and after the last day the message
+// that the trip is over. Pure: no DOM, no storage, no clock of its own
+// (callers pass the instant). Home is Toronto (js/todos.js HOME_TZ).
 //
-// boardFor(state, nowMs, here) -> null, or one of
-//   { kind: "before", small: "出発まで", big: "23", unit: "日", l1: "Book next: <item>", l2: "By Fri Nov 20 · You’re on it" }
-//   (nobody on it and the planner says it waits on you, #91: "By Sat Nov 28 · yours")
-//   { kind: "trip",   small: "次 Next",  big: "14:20", unit: "", l1: "<next stop's title>", l2: "Leave by 13:50 · in 38 min" }
-// - before the trip: the days to go (the trip's zone) and the next booking
-//   still open on the Before list (earliest book-by date; the same order and
-//   the same date line as that list, counted on the Toronto calendar). No
-//   planner linked or nothing open: no board.
-// - on a trip day: today's next stop (plan.js nextStopId, R38), its time and
-//   the leave line the ticket prints for it (from where the phone is when
-//   that is usable, else from its travel minutes), tidied to one line. No
-//   timed stop still to come today, a day the trip has no ticket for, or the
-//   trip over: no board.
-// - anything not ready (no trip, still loading): no board.
-// l2 may be "" (a booking with no date and nobody on it): the line is left out.
-//
-// A closed board stays closed for the rest of that day by the Days clock (the
-// trip's zone, or a zoned day's own) and is there again the next: the only
-// thing kept is the date it was closed on.
-// On a day in its own zone (plan.js tripNow) the small label is "次 Next · 現地".
+// clocksFor(state, nowMs) -> null | { first, second, say, aria }
+//   a clock: { small: "東京 Tokyo · Sat", big: "08:20", home }
+//   say: { l1: "Evening at home", l2: "Good time to call", no }
+// - on the trip: first is here (the Days clock's zone, js/plan.js tripNow),
+//   second is home; say by the hour at home: 08 to 11 morning, 12 to 16
+//   afternoon, 17 to 21 evening ("Good time to call"); 22 to 07 night
+//   ("Call after 22:00", no: true), the time being the clock here when it
+//   turns 08:00 at home.
+// - before the trip: first is home, second the trip's zone; say "Japan is"
+//   "14 h ahead" (half hours "9.5 h").
+// - null: not ready, no trip, the trip over, or here at home's offset (the
+//   evening before and Day 1 in Eastern time).
+// hotelKey(state, nowMs, { here, pinOf }) -> null | { id, big, small, aria }
+//   tonight's stay on a trip day (the compass's own rule, js/compass.js
+//   tonightStay), as the compass lists stays (not deleted, named). big: how
+//   far, when `here` (js/where.js current(): Location on and a usable
+//   reading; nothing is asked of the phone here) and the stay has a spot
+//   (pinOf(id): the pin on this phone, else the plan's); otherwise "Hotel".
+// overFor(state, nowMs, owed) -> null | { kind: "over", small, big, l1, l2, go, aria }
+//   the Days clock's date is after the last day on the plan (plan.js
+//   tripOver). owed(): the
+//   settlement as Money's slip reads it (js/views/slip.js viewerOwed), asked
+//   only then. Something open: l2 says what is left for me, go "money";
+//   all settled: l2 "", go null.
+// stripFor(state, nowMs, { here, pinOf, owed }) -> null | the over message |
+//   { kind: "clocks", first, second, say, key, aria }; with the key the
+//   call line is the short one ("Good to call").
 
-import { tripNow, daysToGo, stopsFor, nextStopId, nextLine, hereLine } from "./plan.js";
-import { homeToday, dueLine, openTodos, isMine } from "./todos.js";
+import { tripNow, tripOver, daysToGo, stayShownFor } from "./plan.js";
+import { HOME_TZ } from "./todos.js";
+import { stayTarget, distanceM, distanceText } from "./compass.js";
+import { standing } from "./money.js";
+import { dollars } from "./format.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
+const list = (v) => (Array.isArray(v) ? v : []);
+const two = (n) => String(n).padStart(2, "0");
+const hhmm = (min) => two(Math.floor(min / 60)) + ":" + two(min % 60);
 
-// "Leave by 13:50, in 38 min." -> "Leave by 13:50 · in 38 min". "Next, in 12
-// min." -> "In 12 min" (the board's own label already says next).
-export function tidyLine(line) {
-  const t = str(line).replace(/\.$/, "").replace(/[.,] /g, " · ").replace(/^Next · /, "");
-  return t.charAt(0).toUpperCase() + t.slice(1);
+// The wall clock in a zone: minutes past midnight, the weekday, and the offset from UTC in minutes.
+function wallOf(zone, ms) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", weekday: "long", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms));
+  const get = (type) => parts.find((p) => p.type === type).value;
+  const n = (type) => Number(get(type));
+  const minutes = (n("hour") % 24) * 60 + n("minute");
+  const offset = Math.round((Date.UTC(n("year"), n("month") - 1, n("day"), n("hour") % 24, n("minute")) - Math.floor(ms / 60000) * 60000) / 60000);
+  return { minutes, day: get("weekday"), offset };
 }
 
-const onIt = (t, me) => (!str(t.claimedBy) ? "" : t.claimedBy === me ? "You’re on it" : t.claimedBy + " is on it");
+// The place a zone names: Tokyo with its kanji; any other, the city in the zone's id.
+const cityOf = (zone) => String(zone || "").split("/").pop().replace(/_/g, " ");
+const markOf = (zone) => (zone === "Asia/Tokyo" ? "東京 " : "") + cityOf(zone);
 
-// "By Fri Nov 20 · You’re on it"; late: "Was due Fri Nov 20 · 2 days late · …";
-// nobody on it and it waits on you (#91): "By Sat Nov 28 · yours" ("Yours" alone with no date).
-function bookLine(t, me, today, people) {
-  const d = dueLine(t.bookBy, today);
-  const due = !d ? "" : d.state === "late" ? "Was due " + d.date + " · " + d.tail : "By " + d.date;
-  const yours = !str(t.claimedBy) && isMine(t, me, people) ? (due ? "yours" : "Yours") : "";
-  return [due, onIt(t, me), yours].filter(Boolean).join(" · ");
+function clockOf(zone, ms, home) {
+  const w = wallOf(zone, ms);
+  return { clock: { small: markOf(zone) + " · " + w.day.slice(0, 3), big: hhmm(w.minutes), home }, aria: cityOf(zone) + ", " + w.day + " " + hhmm(w.minutes) + ".", w };
 }
 
-export function boardFor(s, nowMs, here = null) {
-  if (!s || s.status !== "ready" || !s.trip || !s.trip.start) return null;
-  const tz = s.trip.tz || "Asia/Tokyo";
-  // The Days clock: on a day in its own zone, that place's date and time.
+const ready = (s) => !!(s && s.status === "ready" && s.trip && s.trip.start);
+const onTrip = (s, nowMs, now) => daysToGo({ ...s.trip, tz: s.trip.tz || "Asia/Tokyo" }, nowMs, now.date) <= 0;
+
+export function clocksFor(s, nowMs) {
+  if (!ready(s) || tripOver(s, nowMs)) return null;
   const now = tripNow(s, nowMs);
-  const toGo = daysToGo({ ...s.trip, tz }, nowMs, now.date);
-  if (toGo > 0) {
-    if (s.plannerLinked !== true) return null;
-    const todos = (Array.isArray(s.todos) ? s.todos : []).filter((t) => t && typeof t.id === "string" && t.id && typeof t.item === "string");
-    const next = openTodos(todos)[0];
-    if (!next) return null;
-    return { kind: "before", small: "出発まで", big: String(toGo), unit: "日", l1: "Book next: " + next.item.trim(), l2: bookLine(next, s.me, homeToday(nowMs), s.people) };
+  const home = wallOf(HOME_TZ, nowMs);
+  if (wallOf(now.zone, nowMs).offset === home.offset) return null;
+  if (!onTrip(s, nowMs, now)) {
+    const zone = s.trip.tz || "Asia/Tokyo";
+    const a = clockOf(HOME_TZ, nowMs, true);
+    const b = clockOf(zone, nowMs, false);
+    const ahead = (b.w.offset - home.offset) / 60;
+    const say = { l1: (zone === "Asia/Tokyo" ? "Japan" : cityOf(zone)) + " is", l2: Math.abs(ahead) + " h " + (ahead < 0 ? "behind" : "ahead"), no: false };
+    return { first: a.clock, second: b.clock, say, aria: a.aria + " " + b.aria + " " + say.l1 + " " + say.l2 + "." };
   }
-  const days = Array.isArray(s.days) ? s.days : [];
-  if (!days.some((d) => d && d.date === now.date)) return null;
-  const stops = (Array.isArray(s.stops) ? s.stops : []).filter((x) => x && typeof x.id === "string" && x.id && typeof x.date === "string");
-  const day = stopsFor(stops, now.date);
-  const id = nextStopId(day, now.minutes);
-  const stop = id ? day.find((x) => x.id === id) : null;
-  if (!stop) return null;
-  const h = here ? hereLine(stop, now.minutes, here) : null;
-  return { kind: "trip", small: now.local ? "次 Next · 現地" : "次 Next", big: stop.time, unit: "", l1: str(stop.title) || "Next stop", l2: tidyLine(h ? h.lead : nextLine(stop, now.minutes)) };
+  const a = clockOf(now.zone, nowMs, false);
+  const b = clockOf(HOME_TZ, nowMs, true);
+  const h = Math.floor(home.minutes / 60);
+  const part = h >= 8 && h < 12 ? "Morning" : h >= 12 && h < 17 ? "Afternoon" : h >= 17 && h < 22 ? "Evening" : "";
+  // Night at home: the clock here when it is 08:00 there.
+  const callAt = (((8 * 60 + a.w.offset - home.offset) % 1440) + 1440) % 1440;
+  const say = part ? { l1: part + " at home", l2: "Good time to call", no: false } : { l1: "Night at home", l2: "Call after " + hhmm(callAt), no: true };
+  return { first: a.clock, second: b.clock, say, aria: a.aria + " " + b.aria + " " + say.l1 + ", " + say.l2.charAt(0).toLowerCase() + say.l2.slice(1) + "." };
 }
 
-// ---- a long line runs sideways (issue 75, look B) ----
-
-// The long line's run: ms and px a second.
-export const RUN = { hold: 2000, pxs: 48, end: 2000, dark: 250 };
-
-// How far a line's words stick out of its window, in whole px; 0 when they fit (1 px of rounding is forgiven).
-export function overBy(wordsPx, windowPx) {
-  const d = Math.ceil(wordsPx - windowPx);
-  return d > 1 ? d : 0;
+export function hotelKey(s, nowMs, { here = null, pinOf = () => null } = {}) {
+  if (!ready(s) || tripOver(s, nowMs)) return null;
+  const now = tripNow(s, nowMs);
+  if (!onTrip(s, nowMs, now)) return null;
+  const stays = list(s.stays).filter((x) => x && x.id && !x.deleted && (str(x.name) || str(x.nameJp)));
+  const stay = stayShownFor(stays, now.date, { today: now.date, minutes: now.minutes });
+  if (!stay) return null;
+  const spot = stayTarget(stay, pinOf(stay.id));
+  const far = here && spot ? distanceText(distanceM(here, spot)) : "";
+  const name = str(stay.name) || str(stay.nameJp);
+  return far ? { id: stay.id, big: far, small: "To the hotel", aria: "Back to the hotel, " + name + ", " + far } : { id: stay.id, big: "Hotel", small: "Compass", aria: "Back to the hotel, " + name };
 }
 
-// How long the run takes for that distance.
-export function runMs(over) {
-  return Math.round((over / RUN.pxs) * 1000);
+export function overFor(s, nowMs, owed) {
+  if (!ready(s) || !tripOver(s, nowMs)) return null;
+  const head = { kind: "over", small: "全日程", big: "終了", l1: "The trip is over." };
+  const o = owed();
+  const open = list(o && o.list);
+  if (!open.length) return { ...head, l2: "", go: null, aria: head.l1 };
+  const st = standing(s.me, open, (o && o.bal) || {});
+  const left =
+    st.kind === "owe" ? (st.who ? "You owe " + st.who + " " + dollars(st.cents) : "You owe " + dollars(st.cents) + " in all")
+    : st.kind === "owed" ? (st.who ? st.who + " owes you " + dollars(st.cents) : "You’re owed " + dollars(st.cents) + " in all")
+    : open.length + (open.length === 1 ? " payment" : " payments") + " still open";
+  return { ...head, l2: left + " · open Money", go: "money", aria: head.l1 + " " + left + ". Open Money" };
 }
 
-// ---- closed until tomorrow ----
-
-export const BOARD_KEY = "mat.board";
-
-// What to keep when the board is closed now: the Days clock's date (tripNow).
-export const closedDate = (today) => (typeof today === "string" ? today : "");
-
-// Whether what was kept says the board is closed on `today` (the Days clock's date).
-export const isClosed = (kept, today) => typeof kept === "string" && kept !== "" && kept === closedDate(today);
+export function stripFor(s, nowMs, { here = null, pinOf, owed = () => null } = {}) {
+  const over = overFor(s, nowMs, owed);
+  if (over) return over;
+  const c = clocksFor(s, nowMs);
+  if (!c) return null;
+  const key = hotelKey(s, nowMs, { here, pinOf });
+  const say = key && !c.say.no ? { ...c.say, l2: "Good to call" } : c.say;
+  return { kind: "clocks", first: c.first, second: c.second, say, key, aria: c.aria };
+}

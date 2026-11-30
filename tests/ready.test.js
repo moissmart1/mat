@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneReady, sheetFor, track, NOTE, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote, youRow } from "../js/ready.js";
+import { phoneReady, sheetFor, track, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote, youRow } from "../js/ready.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2026-12-" + String(10 + i).padStart(2, "0") }));
@@ -137,22 +137,22 @@ test("where: Safari or the Home Screen app", () => {
   assert.equal(phoneReady(state(), WEEKS, env({ standalone: true })).where, "home");
 });
 
-test("the board's face: only two days and one day before, with signal, and missing, failed or fetching", () => {
+test("soon: only two days and one day before, with signal, and missing, failed or fetching; the sheet's key", () => {
   const three = lacking("s1", "s2", "s3");
-  const big = (now, s, e) => phoneReady(state(s), now, env({ have: three, ...e })).big;
-  assert.deepEqual(big(TWO, {}, {}), { l1: "3 pictures not on this phone", l2: "Flying in 2 days", note: NOTE, key: "Fetch all 3 now", busy: false });
-  assert.equal(big(ONE, {}, {}).l2, "Flying tomorrow");
-  assert.equal(big(TWO, {}, { have: lacking("s1") }).key, "Fetch it now");
-  assert.equal(big(TWO, {}, { have: lacking("s1") }).l1, "1 picture not on this phone");
-  assert.equal(big(TWO, {}, { mode: "open" }).l2, "Set to “Only when I open one”");
-  assert.deepEqual(big(TWO, {}, { failed: true }), { l1: "3 pictures could not be fetched", l2: "Try again on Wi‑Fi", note: NOTE, key: "Try again", busy: false });
-  assert.deepEqual(big(TWO, {}, { fetching: true, progress: { at: 2, of: 3, left: 2 } }), { l1: "Fetching 2 of 3", l2: "Keep MAT open", note: NOTE, key: "Fetching 2 of 3", busy: true });
-  assert.equal(big(THREE, {}, {}), null, "three days before: the small line only");
-  assert.equal(big(DAY12, {}, {}), null, "on the trip: never");
-  assert.equal(big(TWO, { online: false }, {}), null, "no signal: wait, the small line");
-  assert.equal(big(TWO, {}, { kept: false }), null, "nokeep never takes the face");
-  assert.equal(phoneReady(state(), TWO, env({ shell: false })).big, null, "setup never takes the face");
+  const soon = (now, s, e) => phoneReady(state(s), now, env({ have: three, ...e })).soon;
+  assert.deepEqual(soon(TWO, {}, {}), { key: "Fetch all 3 now" });
+  assert.deepEqual(soon(ONE, {}, {}), { key: "Fetch all 3 now" });
+  assert.deepEqual(soon(TWO, {}, { have: lacking("s1") }), { key: "Fetch it now" });
+  assert.deepEqual(soon(TWO, {}, { mode: "open" }), { key: "Fetch all 3 now" });
+  assert.deepEqual(soon(TWO, {}, { failed: true }), { key: "Try again" });
+  assert.deepEqual(soon(TWO, {}, { fetching: true, progress: { at: 2, of: 3, left: 2 } }), { key: "Fetching 2 of 3" });
+  assert.equal(soon(THREE, {}, {}), null, "three days before");
+  assert.equal(soon(DAY12, {}, {}), null, "on the trip: never");
+  assert.equal(soon(TWO, { online: false }, {}), null, "no signal: wait");
+  assert.equal(soon(TWO, {}, { kept: false }), null, "nokeep");
+  assert.equal(phoneReady(state(), TWO, env({ shell: false })).soon, null, "setup");
   assert.equal(phoneReady(state(), TWO, env()).toGo, 2);
+  assert.equal(sheetFor(phoneReady(state(), TWO, env({ have: three }))).key, "Fetch all 3 now");
 });
 
 test("the strip: green with no signal when ready, the red sentence when missing, amber from two days before", () => {
@@ -188,13 +188,13 @@ test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only wh
   assert.deepEqual(strip(DAY12, {}, { kept: false, noStore: true }), { tone: "amber", text: "Nothing is kept in this window", right: "", key: "" });
   assert.equal(strip(THREE, {}, { lasting: false }), null, "nokeep three days before: no strip");
   assert.equal(strip(DAY12, {}, { queueFailed: true }), null, "unsent changes not saved: the strip's own warning says it, not twice");
-  // Only when I open one: no strip, whatever the kind; the board's face one and two days before still says it.
+  // Only when I open one: no strip on the trip, whatever the kind; one and two days before the amber line says it (the board's face did, #98 C).
   assert.equal(strip(DAY12, {}, { have: three, mode: "open" }), null, "missing, on the trip");
   assert.equal(strip(DAY12, {}, { have: three, mode: "open", failed: true }), null, "failed");
   assert.equal(strip(DAY12, {}, { have: three, mode: "open", fetching: true }), null, "fetching");
-  assert.notEqual(m(TWO, {}, { have: three, mode: "open" }).big, null, "two days before: the face");
-  assert.notEqual(m(ONE, {}, { have: three, mode: "open" }).big, null, "one day before: the face");
-  assert.equal(m(TWO, {}, { have: three, mode: "open" }).strip, null);
+  assert.deepEqual(strip(TWO, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" }, "two days before");
+  assert.deepEqual(strip(ONE, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" }, "one day before");
+  assert.equal(strip(THREE, {}, { have: three, mode: "open" }), null, "three days before");
   // setup, ready, and anything three days out: no strip.
   assert.equal(strip(DAY12, {}, { shell: false }), null, "setup");
   assert.equal(strip(DAY12, {}, {}), null, "ready");

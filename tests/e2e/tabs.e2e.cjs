@@ -2,9 +2,11 @@
 // which one the app opens on.
 
 const assert = require("node:assert/strict");
-const { WITH_PLAN, open, until, atRest, expectText, visible } = require("./helpers.cjs");
+const { WITH_PLAN, open, advance, until, atRest, expectText, visible } = require("./helpers.cjs");
 
 const NOV15 = Date.parse("2026-11-15T12:00:00+09:00");
+// 10:00 on Mon Dec 21 in Japan: the day after the last day (the seed's trip: Dec 10 to 20).
+const DEC21 = Date.parse("2026-12-21T10:00:00+09:00");
 
 const isActive = (page, sel) => page.evaluate((s) => document.querySelector(s).classList.contains("is-active"), sel);
 const isInert = (page, sel) => page.evaluate((s) => document.querySelector(s).inert === true, sel);
@@ -97,6 +99,35 @@ module.exports = [
     async run({ page }) {
       await open(page, { seed: WITH_PLAN, nowMs: NOV15, tab: null, storage: { "mat.tab": "money", "mat.tabDay": "2026-11-14" } });
       await showing(page, "#vMoney");
+    },
+  },
+  {
+    name: "#99 after the last day, money still open and Days kept: opens on Money, Days stays the one kept; a tap on Days is respected",
+    async run({ page }) {
+      const backend = await open(page, { seed: WITH_PLAN, nowMs: DEC21, tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2026-12-21" } });
+      await showing(page, "#vMoney");
+      await until(() => visible(page, "#say"), "the sentence shows");
+      assert.equal(await stored(page, "mat.tab"), "days", "Money for what is left is not kept as the choice");
+      await page.click('[data-tab="days"]');
+      await showing(page, "#vDays");
+      // A sync and the minute go by: it stays on Days for this visit.
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await advance(page, backend, 60000);
+      await showing(page, "#vDays");
+    },
+  },
+  {
+    name: "#99 after the last day, all settled: opens on the screen kept, Days",
+    async run({ page }) {
+      await open(page, { seed: { ...WITH_PLAN, expenses: [], payments: [] }, nowMs: DEC21, tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2026-12-21" } });
+      await showing(page, "#vDays");
+    },
+  },
+  {
+    name: "#99 the last day itself with money open: opens on the screen kept, Days",
+    async run({ page }) {
+      await open(page, { seed: WITH_PLAN, nowMs: Date.parse("2026-12-20T12:00:00+09:00"), tab: null, storage: { "mat.tab": "days", "mat.tabDay": "2026-12-20" } });
+      await showing(page, "#vDays");
     },
   },
   {

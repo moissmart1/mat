@@ -318,6 +318,22 @@ cases.push({
 });
 
 cases.push({
+  name: "#99 after the last day: no Before slip on the Tickets tab though two are still open; on the last day it is there",
+  async run(ctx) {
+    const { page } = ctx;
+    await ready(page, { nowMs: Date.parse("2026-12-21T10:00:00+09:00"), tickets: false });
+    await goTickets(page);
+    await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case")), "the case draws");
+    assert.equal(await visible(page, "#pcSlip"), false, "no 予約票 slip after the trip");
+    const last = await ctx.newPhone();
+    await ready(last, { nowMs: Date.parse("2026-12-20T10:00:00+09:00"), tickets: false });
+    await goTickets(last);
+    await until(() => visible(last, "#pcSlip"), "the slip on the last day");
+    await expectText(last, "#pcSlip", "予約票2 still to bookOpen");
+  },
+});
+
+cases.push({
   name: "the Before slip: the count, Open shows the pad as a sheet over the tab, Done and Escape close it, it goes when the last is ticked",
   async run({ page }) {
     const backend = await ready(page);

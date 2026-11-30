@@ -12,7 +12,7 @@
 // ready (issue 84, js/views/ready.js): { model(), subscribe(fn),
 // decided(), onFetch(), onOpen(button) }. Until decided() the strip shows nothing. Without it the strip is exactly as before.
 // With it:
-// - no signal and this phone ready (kind ready-off): the board's green line
+// - no signal and this phone ready (kind ready-off): a green line in the Days strip's glass
 //   (is-led), "圏外 No signal · everything is on this phone", on every screen;
 // - no signal with pictures missing (wait): the red ring, "No signal. 3
 //   ticket pictures are not on this phone.";

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine } from "../js/plan.js";
+import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, tidyLine } from "../js/plan.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { start: "2026-12-10", end: "2026-12-20", tz: TZ };
@@ -460,4 +460,25 @@ test("openDayIndex and daysToGo take the Days clock's date when given", () => {
   assert.equal(daysToGo(T12, eve, "2026-12-08"), 1);
   assert.equal(daysToGo({ start: "2026-12-12", tz: TZ }, eve, "2026-12-08"), 4);
   assert.equal(daysToGo(T12, eve, undefined), 0, "undefined: the trip zone's date");
+});
+
+test("tidyLine: a leave line on one line", () => {
+  assert.equal(tidyLine("Leave by 13:50, in 38 min."), "Leave by 13:50 · in 38 min");
+  assert.equal(tidyLine("Leave now."), "Leave now");
+  assert.equal(tidyLine("Now."), "Now");
+  assert.equal(tidyLine("Next, in 12 min."), "In 12 min");
+  assert.equal(tidyLine("Leave now. 4 min to spare."), "Leave now · 4 min to spare");
+  assert.equal(tidyLine("About 5 min late. Leave now."), "About 5 min late · Leave now");
+  assert.equal(tidyLine(""), "");
+  assert.equal(tidyLine(undefined), "");
+});
+
+test("tripOver: after the last day on the plan by the Days clock; no days, never", async () => {
+  const { tripOver } = await import("../js/plan.js");
+  const s = { trip: { start: "2026-12-10", tz: "Asia/Tokyo" }, days: [{ date: "2026-12-20" }, { date: "2026-12-10" }, null, { date: 5 }] };
+  assert.equal(tripOver(s, Date.parse("2026-12-20T23:59:00+09:00")), false, "the last day itself");
+  assert.equal(tripOver(s, Date.parse("2026-12-21T00:00:00+09:00")), true);
+  assert.equal(tripOver(s, Date.parse("2026-12-20T10:30:00-05:00")), true, "a phone on Toronto time: Japan's day has turned");
+  assert.equal(tripOver({ ...s, days: [] }, Date.parse("2027-01-01T00:00:00Z")), false);
+  assert.equal(tripOver(null, Date.parse("2027-01-01T00:00:00Z")), false);
 });

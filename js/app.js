@@ -9,6 +9,7 @@ import { createClock } from "./clock.js";
 import { defaultRingDay, tripDay } from "./time.js";
 import { mountDays } from "./views/days.js";
 import { mountMoney } from "./views/money.js";
+import { viewerOwed } from "./views/slip.js";
 import { mountFirst } from "./views/first.js";
 import { mountRegister } from "./views/register.js";
 import { mountLine } from "./views/line.js";
@@ -142,6 +143,14 @@ function withKey(storage, keyHere) {
   };
 }
 
+// The settlement still lists a payment for anyone (the list Money's slip
+// draws, js/views/slip.js viewerOwed).
+function unsettled(s) {
+  if (!s || s.status !== "ready" || !Array.isArray(s.people) || !s.people.length) return false;
+  return viewerOwed({ ...s, expenses: Array.isArray(s.expenses) ? s.expenses : [], payments: Array.isArray(s.payments) ? s.payments : [] }).list.length > 0;
+}
+const OWED = "money:owed";
+
 // The screens. showTab(tab) shows one, marks its button and makes the
 // others inert; with `remember` it keeps the choice (mat.tab) and the trip day
 // it was made on (mat.tabDay, by the real time, never the demo clock).
@@ -210,21 +219,26 @@ function mountTabs(store, storage) {
   }
 
   // The stored screen, except that on a new day of the trip it is the ticket;
-  // with nothing stored it is the ticket.
+  // with nothing stored it is the ticket. After the last day, while the
+  // settlement still lists a payment for anyone, Money (#99), whatever was kept.
   function opening(trip) {
-    if (!keptTab) return "days";
     if (trip && trip.start) {
       const at = Date.now();
       const today = tripDay({ ...trip, tz: trip.tz || "Asia/Tokyo" }, at, tripNow(store.state, at).date);
+      if (today === "post" && unsettled(store.state)) return OWED;
+      if (!keptTab) return "days";
       if (today !== "pre" && today !== "post" && keptDay !== today) return "days";
     }
-    return keptTab;
+    return keptTab || "days";
   }
 
   function settle(s) {
     if (settled || !(s.trip && s.trip.start)) return;
     settled = true;
-    showTab(opening(s.trip));
+    const t = opening(s.trip);
+    // Money for what is left to settle is not kept as the person's choice.
+    if (t === OWED) showTab("money", false);
+    else showTab(t);
   }
 
   showTab(opening(null), false);
@@ -387,9 +401,8 @@ function start() {
     return p;
   }
   const background = () => pass({ allowed: () => fetchesAll(raw) });
-  // Fetch now (the line's key, the board's paper key, the strip's key, the
-  // sheet's key): every missing picture once, soonest first, whatever the You
-  // setting says. The setting is not changed. A second tap while a pass runs does nothing.
+  // Fetch now (the strip's key 取込, the sheet's key): every missing picture
+  // once, soonest first, whatever the You setting says. The setting is not changed. A second tap while a pass runs does nothing.
   function fetchNow() {
     if (isFetching(store) || store.state.online === false || !store.state.ticketsReady) return;
     pass({ force: true, allowed: () => true }, true);
@@ -416,8 +429,8 @@ function start() {
   const tabs = mountTabs(store, raw);
 
   const phone = document.getElementById("phone");
-  // Is this phone ready for no signal (issue 84): the line under the board on
-  // Days, its sheet, and what the strip at the top says (js/views/ready.js).
+  // Is this phone ready for no signal (issue 84): its sheet, and what the
+  // strip at the top says (js/views/ready.js).
   ready = readyView = mountReady(phone, store, {
     keep,
     clock,
@@ -774,7 +787,7 @@ function start() {
   const pillRoll = rollingCount(beforeN); // a change after the count has settled rolls in
   const tixRoll = rollingCount(ticketsN);
   let listState = { show: false, open: 0, mine: 0 }; // what the Before list last said (mine: how many are yours, #91)
-  let caseState = { on: false, todayLeft: 0 }; // what the pass case last said
+  let caseState = { on: false, todayLeft: 0, over: false }; // what the pass case last said
   let passCase = null;
   // A key that goes while it has focus hands it on: the Days key, or in WIDE
   // (where it is hidden) the rail's first key that shows.
@@ -817,8 +830,8 @@ function start() {
     if (tripOn && left > 0) tixRoll.set(left);
     else tixRoll.reset();
     ticketsBtn.setAttribute("aria-label", left > 0 ? "Tickets, " + left + " still to come today" : "Tickets");
-    // The slip on the Tickets tab: the items still open, from the first day on.
-    if (passCase) passCase.setBefore(tripOn && listState.show ? open : 0);
+    // The slip on the Tickets tab: the items still open, from the first day on, until the last day is over (#99).
+    if (passCase) passCase.setBefore(tripOn && listState.show && !caseState.over ? open : 0);
     // The list has gone (all ticked): its sheet goes with it, and focus that was in it goes to the Tickets key.
     if (!listState.show && tabs.sheet()) closeBeforeSheet(document.getElementById("vBefore").contains(document.activeElement));
     if (!showBefore && tabs.tab() === "before") tabs.showTab("days", false);
@@ -974,7 +987,10 @@ function start() {
     clock,
     where,
     storage: raw,
-    ready,
+    // The strip's hotel key: the compass on tonight's stay (focus goes back to the key).
+    onHotel: () => openCompass(),
+    // The strip's 全日程 終了 while something is left to settle (#99).
+    onMoney: () => tabs.showTab("money"),
     onStay: (id, row) => {
       closeForDays();
       stayCard.open(id, row);

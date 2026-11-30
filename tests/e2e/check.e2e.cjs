@@ -1,7 +1,7 @@
 // The owner's trip check (issue 86): the row in You with its count, the sheet
 // it opens, and what each row opens. Owner's phone only: the first person, on
-// their own link. Since version 50 (2A) there is no line on the Days board:
-// nothing stands at the top of Days.
+// their own link. Since version 50 (2A) there is no line on Days: only the
+// strip (#98 C) stands at the top of Days.
 // The plan is tests/fixtures/plan.json over the seed; the clock is 13:20 on
 // Sat Dec 12 in Japan (the trip: Dec 10 to 20). Every name and place is made
 // up. On that day the plan is missing 8 things:
@@ -55,8 +55,6 @@ async function shot(page, name) {
   }
   const cdp = scaled.get(page);
   await page.evaluate(() => document.fonts && document.fonts.ready);
-  // The board's lines have filled in (a CSS animation).
-  await until(() => page.evaluate(() => [...document.querySelectorAll(".led-wipe")].every((n) => !n.getClientRects().length)), "the board has filled in");
   // Through the protocol, so the picture is at the override's device scale (page.screenshot would be at 1).
   const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 90 });
   fs.writeFileSync(path.join(SHOTS, name + ".jpg"), Buffer.from(data, "base64"));
@@ -81,8 +79,8 @@ async function owner(page, over = {}) {
   await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
   return backend;
 }
-// "This phone" has decided what it says (its foot carries the kind even while hidden).
-const thisPhone = (page) => until(() => page.evaluate(() => { const n = document.querySelector("#vDays .rdy"); return !!n && !!n.dataset.kind; }), "This phone has decided");
+// "This phone" has decided what it says (its sheet carries the kind even while closed).
+const thisPhone = (page) => until(() => page.evaluate(() => { const n = document.getElementById("rdy"); return !!n && !!n.dataset.kind; }), "This phone has decided");
 const rowIds = (page) => page.evaluate(() => [...document.querySelectorAll("#ckRows .ck-r")].map((r) => r.dataset.id));
 const focusId = (page) => page.evaluate(() => document.activeElement && document.activeElement.id);
 // The way in: You, Trip check.
@@ -115,14 +113,13 @@ const tk = (date) => '#rail .pg[data-date="' + date + '"]';
 const cases = [];
 
 cases.push({
-  name: "the owner's phone: no line on Days and no foot under the board; You's row says 8 missing; a friend's and the shared link's have none of it",
+  name: "the owner's phone: no line on Days, only the strip; You's row says 8 missing; a friend's and the shared link's have none of it",
   async run(ctx) {
     const { page } = ctx;
     const backend = await owner(page);
     await thisPhone(page);
     assert.equal(await noLine(page), true, "no trip check line on Days");
-    assert.equal(await page.evaluate(() => !!document.querySelector("#vDays .has-foot")), false, "the board has no foot");
-    assert.deepEqual(await page.evaluate(() => [...document.querySelector("#vDays").children].filter((n) => !n.hidden).map((n) => (n.classList.contains("brd-wrap") ? "board" : n.id === "rail" ? "rail" : n.className.split(" ")[0]))), ["bar", "board", "rail"]);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelector("#vDays").children].filter((n) => !n.hidden).map((n) => (n.classList.contains("brd-wrap") ? "strip" : n.id === "rail" ? "rail" : n.className.split(" ")[0]))), ["bar", "strip", "rail"]);
     assert.equal(await youCount(page), "8 missing");
 
     for (const who of ["Ajen", null]) {
@@ -456,8 +453,8 @@ const shotPng = async (page, name) => {
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await page.screenshot({ path: path.join(SPOP_SHOTS, "built-" + name + ".png") });
 };
-// What "This phone" says on a page (its model's kind, on its foot even while hidden).
-const kindOf = (page) => page.evaluate(() => { const n = document.querySelector("#vDays .rdy"); return n && n.dataset.kind ? n.dataset.kind : null; });
+// What "This phone" says on a page (its model's kind, on its sheet even while closed).
+const kindOf = (page) => page.evaluate(() => { const n = document.getElementById("rdy"); return n && n.dataset.kind ? n.dataset.kind : null; });
 const seen = (backend) => JSON.parse(backend.fake.props.SEEN || "{}");
 // Mo's phone loads again (as after a change of rev, or Fetch): the roll call is what that load answered.
 const moLoads = (page) => page.evaluate(() => globalThis.__matTest.store.refresh());
@@ -622,7 +619,7 @@ cases.push({
     assert.equal(await ajen.evaluate(() => JSON.parse(localStorage.getItem("mat.cache")).data.roll === undefined), true, "not in the saved copy");
     assert.equal(await ajen.evaluate(() => document.querySelectorAll("#ckRoll, .ck-roll, .ck-rf, #check").length), 0);
     assert.equal(await ajen.evaluate(() => /Roll call|点呼/.test(document.body.innerText)), false);
-    // Opened as the strip's words or the board's sentence open it (all is well here, so neither shows).
+    // Opened as the strip's words open it (all is well here, so they do not show).
     await ajen.evaluate(() => globalThis.__matTest.ready.open());
     await atRest(ajen, "#rdy");
     const notes = await ajen.evaluate(() => [...document.querySelectorAll("#rdy .rdy-note-r")].map((n) => n.textContent));
