@@ -181,7 +181,7 @@ module.exports = [
   {
     name: "Planner payments: Added 2, then Fetch; Nothing new; a failed pull says Not fetched; a second tap while busy does nothing",
     async run({ page }) {
-      const backend = await ready(page, { seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
+      const backend = await ready(page, { own: "Mo", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       assert.equal(await page.getAttribute("#setPlannerV", "aria-live"), "polite");
       const h = hold(backend, "syncPayments");
       await page.click("#setPlanner");
@@ -213,7 +213,7 @@ module.exports = [
   {
     name: "a row that throws never stays busy",
     async run({ page }) {
-      const backend = await ready(page, { seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
+      const backend = await ready(page, { own: "Mo", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       await page.evaluate(() => {
         globalThis.__matTest.store.syncPayments = () => Promise.reject(new Error("test"));
         globalThis.__matTest.store.refresh = () => Promise.reject(new Error("test"));

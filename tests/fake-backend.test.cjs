@@ -59,7 +59,7 @@ test("load returns the trip, three people with Simplify on and no email, no expe
   assert.deepEqual(d.stops, []);
   assert.deepEqual(d.stays, []);
   assert.equal(d.rateToday, 111);
-  assert.equal(d.sheetUrl, "https://example.test/sheet");
+  assert.equal(d.sheetUrl, "", "the shared key is not the owner: no Sheet address (issue 101)");
   assert.equal(d.days.length, 11);
   assert.equal(d.days[0].date, "2026-12-10");
   assert.equal(d.days[10].date, "2026-12-20");

@@ -19,8 +19,9 @@ const TWO = {
 };
 
 async function openYou(page, paymentProblems, extra = {}) {
+  // The owner's own link: Planner payments is theirs only (issue 101).
   // paymentsPulledAt: as if a phone pulled a moment ago, so opening does not pull again.
-  await open(page, { seed: { ...SEED, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED, paymentProblems }, nowMs: NOON12, ...extra });
+  await open(page, { seed: { ...SEED, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED, paymentProblems }, nowMs: NOON12, own: "Mo", ...extra });
   await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length > 0), "the receipt draws");
   await page.click("#youBtn");
   await atRest(page, "#you", { message: "the settings sheet opens" });

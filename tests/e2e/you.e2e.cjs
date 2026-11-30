@@ -362,9 +362,9 @@ module.exports = [
     },
   },
   {
-    name: "Google Sheet is a real link that opens in a new tab; with no sheet address the row is hidden",
+    name: "Google Sheet is a real link that opens in a new tab on the owner's own link; with no sheet address the row is hidden",
     async run({ page }) {
-      const backend = await ready(page);
+      const backend = await ready(page, { own: "Mo" });
       await openYou(page);
       assert.equal(await page.getAttribute("#setSheet", "href"), "https://example.test/sheet");
       assert.equal(await page.getAttribute("#setSheet", "target"), "_blank");
@@ -559,9 +559,42 @@ module.exports = [
     },
   },
   {
+    name: "Issue 101: on a friend's own link neither Planner payments nor Google Sheet is in the sheet, and no Sheet address is on the phone; on the owner's both are, at 320 wide",
+    viewport: { width: 320, height: 640 },
+    async run({ page, newPhone }) {
+      const seed = { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED };
+      const backend = await ready(page, { own: "Ajen", seed });
+      await openYou(page);
+      const rowState = (p) => p.evaluate(() => ["setPlanner", "setPlannerP", "setSheet"].map((id) => {
+        const n = document.getElementById(id);
+        return [id, n.hidden, getComputedStyle(n).display, n.getAttribute("href")];
+      }));
+      assert.deepEqual(await rowState(page), [["setPlanner", true, "none", null], ["setPlannerP", true, "none", null], ["setSheet", true, "none", null]]);
+      // Out of the tab order: Tab from Report a problem backwards never lands on them.
+      const reachable = await page.evaluate(() => [...document.querySelectorAll("#you button, #you a[href], #you input")].filter((n) => n.offsetParent !== null).map((n) => n.id));
+      assert.equal(reachable.includes("setPlanner") || reachable.includes("setSheet"), false, "neither can take focus: " + reachable);
+      const ids = await page.$$eval("#you .set-r", (els) => els.filter((e) => !e.hidden).map((e) => e.id));
+      assert.deepEqual(ids.slice(-3), ["setInstall", "setReport", "setForget"], "a friend's list ends Add to Home Screen, Report a problem, Forget this phone");
+      const onPhone = await page.evaluate(() => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify(globalThis.__matTest.store.state)].join("|"));
+      assert.equal(onPhone.includes("example.test/sheet"), false, "the Sheet's address is nowhere on a friend's phone");
+      const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+      assert.ok(w[0] <= w[1], "no sideways scroll at 320: " + w);
+
+      // The owner, on the same trip, has both, and both work.
+      const mo = await newPhone();
+      await ready(mo, { own: "Mo", backend });
+      await openYou(mo);
+      assert.equal(await mo.isVisible("#setPlanner"), true);
+      assert.equal(await mo.isVisible("#setSheet"), true);
+      assert.equal(await mo.getAttribute("#setSheet", "href"), "https://example.test/sheet");
+      await mo.click("#setPlanner");
+      await expectText(mo, "#setPlanner b", "Added 2");
+    },
+  },
+  {
     name: "Planner payments: a tap brings the planner's payments onto the receipt and says so; a second tap finds nothing new; History says from the planner",
     async run({ page }) {
-      const backend = await ready(page, { seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
+      const backend = await ready(page, { own: "Mo", seed: { ...SEED, planner: PLANNER, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       await openYou(page);
       assert.equal(await page.isVisible("#setPlanner"), true);
       assert.equal(await page.evaluate(() => document.querySelector("#setPlanner > span").firstChild.textContent), "Planner payments");
@@ -612,7 +645,7 @@ module.exports = [
     async run({ page }) {
       const rows = [PHEAD];
       for (let i = 1; i <= 12; i++) rows.push(prow({ payment_id: "R" + i, date_paid: "2026-12-11", payer: "Mo", description: "Ticket " + i, category: "activity", amount: 1000 + i, currency: "JPY", split_between: "Mo, Ajen, Trenton", split_type: "equal", include_in_split: true }));
-      const backend = await ready(page, { seed: { ...SEED, planner: rows, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
+      const backend = await ready(page, { own: "Mo", seed: { ...SEED, planner: rows, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       await openYou(page);
       await page.click("#setPlanner");
       await expectText(page, "#ubarT", "Added 10 payments from the planner. More to bring in: tap Fetch again.");

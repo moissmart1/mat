@@ -584,8 +584,26 @@ test("C1 R1-12: the check key's load carries no person's picture and no Sheet ad
   assert.ok(check.days.length > 0 && Array.isArray(check.stops), "what ship's live check waits for is still there");
   const mine = (await w.as(w.keys.Ajen, "load")).data;
   assert.equal(mine.people[0].photo, JPEG, "a person's own load is unchanged");
-  assert.notEqual(mine.sheetUrl, "");
-  assert.notEqual((await w.as(SHARED, "load")).data.sheetUrl, "", "the shared key's load is unchanged");
+  assert.equal(mine.sheetUrl, "", "issue 101: a friend's load carries no Sheet address");
+  assert.notEqual((await w.as(w.keys.Mo, "load")).data.sheetUrl, "", "the owner's does");
+  assert.equal((await w.as(SHARED, "load")).data.sheetUrl, "", "issue 101: nor does the retired shared key's");
+});
+
+test("issue 101: only the owner's own load carries the Sheet's address; nothing else differs", async () => {
+  const w = world();
+  const mo = (await w.as(w.keys.Mo, "load")).data;
+  const ajen = (await w.as(w.keys.Ajen, "load")).data;
+  const trenton = (await w.as(w.keys.Trenton, "load")).data;
+  assert.equal(mo.sheetUrl, "https://example.test/sheet");
+  assert.equal(ajen.sheetUrl, "");
+  assert.equal(trenton.sheetUrl, "");
+  assert.equal(JSON.stringify(ajen).includes("example.test/sheet"), false);
+  assert.equal(ajen.plannerLinked, mo.plannerLinked, "plannerLinked still goes to everyone");
+  // The owner's answer has its own extras (the roll call, the ticket list); the rest is the same.
+  const rest = (d) => { const c = { ...d }; for (const k of ["me", "sheetUrl", "roll", "ticketList", "readyKept"]) delete c[k]; return c; };
+  assert.deepEqual(rest(ajen), rest(mo));
+  const viaClaude = w.fake.mcp(rpc("get_trip", {}), { ...T, as: "Ajen" });
+  assert.equal(JSON.stringify(viaClaude).includes("example.test/sheet"), false, "nor does the connector on a friend's behalf");
 });
 
 test("C1 F-5: one unusable entry in PERSON_KEYS: a key that matches nothing answers the plain server sentence, not bad_key, until it is mended", async () => {

@@ -465,8 +465,10 @@ function load_(holder, pre, args) {
     payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
-    // Not for the check key: the Sheet's address holds its id.
-    sheetUrl: holder && holder.kind === "check" ? "" : sheetUrl_(),
+    // The Sheet's address holds its id: only the owner's own link is sent
+    // it (issue 101). Friends, the check key, the retired shared key and
+    // the connector get "", so it is on no other phone or cache.
+    sheetUrl: "",
     plannerLinked: plannerLinked,
     todos: todosShown_(),
     todosPulledAt: props.TODOS_PULLED_AT || "",
@@ -483,12 +485,14 @@ function load_(holder, pre, args) {
   data.stops.forEach(function (st) { if (st.deleted) removed[st.id] = true; });
   var removedStays = {};
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
+  var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
+  if (isOwner) data.sheetUrl = sheetUrl_();
   var tickets = ticketsShown_(removed, removedStays);
   if (tickets !== null) data.tickets = tickets;
   // Tickets from the planner's list (auto-add): only the owner's own phone
   // is told it can look, once the planner, the desk and the planner_id
   // column are there. Everyone else's load has no such key.
-  if (tickets !== null && holder && holder.kind === "person" && data.people.length && data.people[0].name === holder.name &&
+  if (tickets !== null && isOwner &&
       plannerLinked && deskReady && hasColumn_("Tickets", "planner_id")) data.ticketList = true;
   // Issue 96: a load on a person's own link notes that they have opened MAT
   // (the day, once) and what their phone says about no signal. Never the
