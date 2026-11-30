@@ -44,6 +44,7 @@ import { slotModel } from "./nextticket.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
+import { createPlanKeep } from "./plankeep.js";
 
 // How often a visible phone asks the backend whether anything changed.
 const CHECK_MS = 20000;
@@ -275,7 +276,14 @@ function start() {
   // A start with no key holds no trip: any ticket pictures left in the keep
   // (a refused key whose deletion was held up, or the page closed before it
   // finished) are deleted now (wave C2, V-4). A pasted link restarts it.
-  if (!storage.getItem("mat.key")) keep.wipe();
+  // The plan, when it does not fit in localStorage (issue #133): kept whole
+  // in IndexedDB ("mat-plan"). The store saves to it, reads it at a start and
+  // takes it off with the trip; a start with no key deletes any left behind.
+  const planKeep = createPlanKeep();
+  if (!storage.getItem("mat.key")) {
+    keep.wipe();
+    planKeep.wipe();
+  }
   // A Forget this phone still finishing (its deletions): a link pasted
   // meanwhile is kept only after it (wave C2, V-1).
   let forgetting = null;
@@ -315,6 +323,7 @@ function start() {
     api,
     storage,
     durableStorage,
+    planKeep,
     isHidden: () => document.visibilityState === "hidden",
     clear: (queue, opts) => {
       keyHere = null;
@@ -659,7 +668,7 @@ function start() {
     // then the ticket pictures: their open database would hold up its deletion.
     store.forgot();
     stub.close(false);
-    await keep.wipe();
+    await Promise.all([keep.wipe(), planKeep.wipe()]);
     let session = null;
     try {
       session = window.sessionStorage;

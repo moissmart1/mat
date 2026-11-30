@@ -157,7 +157,8 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     lasting: keep.lasting === true,
     mode: fetchMode(storage),
     shell,
-    kept: durable && read("mat.key") !== null && read("mat.cache") !== null,
+    // The plan is saved in mat.cache, or (too big for it, issue #133) in IndexedDB, as mat.cacheIn says.
+    kept: durable && read("mat.key") !== null && (read("mat.cache") !== null || read("mat.cacheIn") !== null),
     // Unsent changes this phone could not save (review round 4, R4-2): never "everything is on this phone".
     queueFailed: store.state.queueStorageFailed === true,
     // The plan as shown could not be saved here (issue #126): mat.cache is an older copy.

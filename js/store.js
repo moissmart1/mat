@@ -195,7 +195,7 @@ export function heldNotice(n, who) {
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null }) {
+export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null, planKeep = null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
@@ -433,21 +433,134 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const m = staleRev();
     return m === null || m === -Infinity || (typeof rev === "number" && rev >= m);
   }
-  function saveCache() {
-    if (!base) return;
-    const saved = setItem("mat.cache", JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt }));
-    if (wiped) return;
-    if (!saved) {
-      const m = staleRev();
-      // The mark keeps the newest revision that failed.
-      if (!(m !== null && typeof state.rev === "number" && m > state.rev)) setItem(STALE_KEY, typeof state.rev === "number" ? String(state.rev) : "");
-      state.cacheStorageFailed = true;
-      return;
-    }
-    if (newEnough(state.rev)) {
+  // The plan as saved, when it does not fit in mat.cache (issue #133, Mo:
+  // "full plan"): the whole plan goes to IndexedDB (js/plankeep.js, given as
+  // planKeep), and mat.cacheIn says so ({ in: "idb", rev }, a few bytes),
+  // written once IndexedDB has it; the older mat.cache then goes. Every save
+  // tries mat.cache first; once one fits again, the mark and the IndexedDB
+  // copy go. A save still on its way to IndexedDB when a newer one is made
+  // changes nothing after it (saveSeq). The mark changing is what another tab
+  // hears (storageEvent), as it would hear mat.cache.
+  const PLAN_IN = "mat.cacheIn";
+  let saveSeq = 0;
+  let planJob = null; // the newest save or removal waiting for IndexedDB
+  let planRunning = null;
+  let planWritten = false; // this copy put a plan in IndexedDB (a removal is then worth making)
+  function planMark() {
+    const m = getJson(PLAN_IN);
+    return m && typeof m === "object" && m.in === "idb" ? m : null;
+  }
+  // The plan is saved on this phone, in either place.
+  const planSaved = () => getItem("mat.cache") !== null || getItem(PLAN_IN) !== null;
+  // The saved copy's revision, wherever it is (null: none, or not known).
+  function savedRev() {
+    const m = planMark();
+    if (m) return typeof m.rev === "number" ? m.rev : null;
+    const stored = getJson("mat.cache");
+    return stored && typeof stored.rev === "number" ? stored.rev : null;
+  }
+  function markStale(rev) {
+    const m = staleRev();
+    // The mark keeps the newest revision that failed.
+    if (!(m !== null && typeof rev === "number" && m > rev)) setItem(STALE_KEY, typeof rev === "number" ? String(rev) : "");
+  }
+  // A plan at revision rev was saved: all is well when it is at least as new as the one that failed.
+  function settleSaved(rev) {
+    if (newEnough(rev)) {
       removeItem(STALE_KEY);
       state.cacheStorageFailed = false;
     } else state.cacheStorageFailed = true; // saved, but older than the plan that failed (a boot from the older copy)
+  }
+  function toPlanKeep(job) {
+    planJob = job;
+    if (!planRunning) planRunning = track(runPlanJobs());
+  }
+  async function runPlanJobs() {
+    try {
+      while (planJob) {
+        const job = planJob;
+        planJob = null;
+        if (job.drop) {
+          // A mark that appeared since (another tab kept a plan there) is left
+          // alone; nor is a record newer than the plan that fitted (review I2).
+          if (getItem(PLAN_IN) === null) await planKeep.drop(job.upTo);
+          planWritten = false;
+          continue;
+        }
+        // Never over a newer plan another tab kept there ("newer", review I1).
+        const out = await planKeep.put(job.text, job.rev);
+        const ok = out === true;
+        if (ok) planWritten = true;
+        // A wipe since (nothing more is written), or a newer save since (it decides).
+        if (wiped || job.wipes !== wipes || job.seq !== saveSeq) {
+          if (ok && !wiped && job.wipes === wipes && !planJob && getItem(PLAN_IN) === null) planJob = { drop: true, upTo: job.rev };
+          continue;
+        }
+        const was = state.cacheStorageFailed;
+        const mark = planMark();
+        const marked = getItem(PLAN_IN) !== null;
+        let newMark = false;
+        // A copy as new or newer another tab saved meanwhile (in mat.cache, or
+        // marked) is never replaced by this one, and the mark never goes down
+        // (as #126 M1; review I1, I2): it is the offline copy.
+        const there = marked ? null : getJson("mat.cache");
+        const known = (r) => typeof r === "number" && typeof job.rev === "number";
+        if (out === "newer" || (ok && mark && known(mark.rev) && mark.rev > job.rev)) {
+          adoptSaved();
+        } else if (ok && there && known(there.rev) && there.rev >= job.rev) {
+          adoptSaved();
+          planJob = planJob || { drop: true, upTo: job.rev };
+        } else if (ok && getItem("mat.key") === heldKey && setItem(PLAN_IN, JSON.stringify({ in: "idb", rev: job.rev }))) {
+          // The key this copy works under is still the stored one (another tab
+          // may have taken the trip off, and this tab not heard yet): only then
+          // is the mark written, and the older copy removed after it.
+          removeItem("mat.cache");
+          settleSaved(job.rev);
+          newMark = !marked;
+        } else state.cacheStorageFailed = true;
+        // The views look again: the flag, or where the plan is kept (This phone reads the mark).
+        if (state.cacheStorageFailed !== was || newMark) emit();
+      }
+    } finally {
+      planRunning = null;
+    }
+  }
+  function saveCache() {
+    if (!base) return;
+    // A newer plan another tab kept in IndexedDB is never replaced by an
+    // older one here (the mark says its revision; review I1).
+    const kept = planKeep ? planMark() : null;
+    if (kept && typeof kept.rev === "number" && typeof state.rev === "number" && kept.rev > state.rev && !wiped) {
+      ++saveSeq; // a save of this copy's still on its way changes nothing after this
+      if (state.cacheStorageFailed && adoptSaved()) emit();
+      return;
+    }
+    const seq = ++saveSeq;
+    const text = JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt });
+    const saved = setItem("mat.cache", text);
+    if (wiped) return;
+    if (!saved) {
+      markStale(state.rev);
+      // The whole plan goes to IndexedDB; until it has it, nothing changes (#133).
+      if (planKeep) toPlanKeep({ seq, text, rev: state.rev, wipes });
+      else state.cacheStorageFailed = true;
+      return;
+    }
+    // It fits again: the mark goes first (it would point past the newer copy), then the IndexedDB copy.
+    const marked = getItem(PLAN_IN) !== null;
+    if (marked) removeItem(PLAN_IN);
+    if (planKeep && (marked || planWritten || planRunning)) toPlanKeep({ drop: true, upTo: state.rev });
+    settleSaved(state.rev);
+  }
+  // A plan saved elsewhere (another tab) at least as new as what failed here,
+  // and as new as this copy's: this copy's out-of-date state ends, with nothing
+  // written. Says whether it did.
+  function adoptSaved() {
+    const stored = savedRev();
+    if (stored === null || typeof state.rev !== "number" || stored < state.rev || !newEnough(stored)) return false;
+    removeItem(STALE_KEY);
+    state.cacheStorageFailed = false;
+    return true;
   }
   // The check's second try at the offline copy (issue #126). Nothing newer
   // than what failed to save here (a boot from the older copy): it waits for
@@ -458,8 +571,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function retryCache() {
     const was = state.cacheStorageFailed;
     if (!newEnough(state.rev)) return false;
-    const stored = getJson("mat.cache");
-    const storedRev = stored && typeof stored.rev === "number" ? stored.rev : null;
+    const storedRev = savedRev();
     if (storedRev !== null && typeof state.rev === "number" && storedRev > state.rev) {
       if (newEnough(storedRev)) {
         removeItem(STALE_KEY);
@@ -643,7 +755,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     if (wiped || state.status === "boot") return;
     // The trip was taken off this storage in the other tab (Forget, or its key
     // refused): nothing is put back.
-    if (getItem("mat.key") === null || getItem("mat.cache") === null) return;
+    if (getItem("mat.key") === null || !planSaved()) return;
     dropTakenBack();
     const own = ownQueue();
     if (!own.length) return;
@@ -673,6 +785,19 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
     if (ev.key === "mat.queue" && ev.newValue !== null && ev.newValue !== undefined) queueChanged();
     else if (ev.key === "mat.taken" && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status !== "boot") dropTakenBack();
+    // Another tab saved the plan (#133: the mark, when it went to IndexedDB):
+    // when this copy's own save failed, a newer one saved there ends that.
+    else if ((ev.key === PLAN_IN || ev.key === "mat.cache") && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status === "ready") {
+      // A mark older than the plan this copy shows (review I1): what is saved
+      // is not it, and the check saves it again.
+      const m = ev.key === PLAN_IN ? planMark() : null;
+      if (m && typeof m.rev === "number" && typeof state.rev === "number" && m.rev < state.rev) {
+        if (!state.cacheStorageFailed) {
+          state.cacheStorageFailed = true;
+          emit();
+        }
+      } else if (state.cacheStorageFailed && adoptSaved()) emit();
+    }
   }
 
   // What storage now says of the key (an event about mat.key, or the whole
@@ -819,7 +944,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const pictures = !Array.isArray(queue) ? 0 : queue.filter((q) => q && typeof q === "object" && q.ticket && typeof q.ticket === "object" && q.undo !== true && (!myName || queuedBy(q) === myName)).length;
     // Only say the trip was taken off when there was one here (a wrong key
     // pasted on an empty phone has nothing to take off).
-    const had = base !== null || getItem("mat.cache") !== null || (Array.isArray(queue) && queue.length > 0);
+    const had = base !== null || planSaved() || (Array.isArray(queue) && queue.length > 0);
     wiped = true;
     wipes++;
     const kept = keptLines.length ? JSON.stringify(keptLines) : null;
@@ -829,7 +954,21 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     } catch {
       // storage that cannot be cleared: memory is cleared all the same
     }
-    if (!memoryOnly) removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
+    if (!memoryOnly) {
+      removeItem(STALE_KEY); // with the trip it was about (clear takes it too)
+      removeItem(PLAN_IN);
+    }
+    // The plan kept in IndexedDB goes as mat.cache does (#133): deleted, or,
+    // heard from another tab (which deletes it), only let go of.
+    planJob = null;
+    planWritten = false;
+    if (planKeep) {
+      try {
+        track(Promise.resolve(planKeep.wipe({ memoryOnly })).catch(() => {}));
+      } catch {
+        // nothing more can be done
+      }
+    }
     memoryQueue = kept && (!durableStorage || getItem("mat.queue") !== kept) ? keptLines : null;
     base = null;
     ops = [];
@@ -1246,6 +1385,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
+    const before = myName;
     // Who this is, before the key is stored (re-review m2): never a moment
     // with the new key and the old person (whose lines would then go out).
     takeIdentity(r.data);
@@ -1258,6 +1398,14 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // the saved trip says who this is even if the next load fails (else the
     // old shared link could replace the key again from a stale saved trip).
     if (isData(r.data)) {
+      // Another person's link: the previous person's saved plan goes from
+      // both places first, so a save that fails never leaves it to open with
+      // no signal as theirs (review M4).
+      if (before !== myName) {
+        removeItem("mat.cache");
+        removeItem(PLAN_IN);
+        if (planKeep) toPlanKeep({ drop: true, upTo: Infinity });
+      }
       base = copy(r.data);
       takeIdentity(base);
       state.rev = r.rev;
@@ -1288,7 +1436,40 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       changed();
       return;
     }
-    const cache = getJson("mat.cache");
+    if (planKeep) planKeep.restart();
+    let cache = getJson("mat.cache");
+    // Nothing saved here and no save tried (no mark, no mat.cache, no
+    // failed-save mark): a plan database left behind (a tab that wrote after
+    // a Forget elsewhere, review M3) is deleted.
+    if (planKeep && getItem(PLAN_IN) === null && cache === null && getItem(STALE_KEY) === null) {
+      planKeep.wipe();
+      planKeep.restart();
+    }
+    // The newest plan is in IndexedDB (#133): read from there, within the
+    // keep's time limit. No answer: as before, the older copy (said to be
+    // older) or none.
+    const mark = planKeep ? planMark() : null;
+    let unread = null; // the revision of a plan IndexedDB holds but did not give
+    if (mark) {
+      let text = null;
+      try {
+        text = await planKeep.get();
+      } catch {
+        text = null;
+      }
+      if (mine !== boots || wiped) return;
+      let kept = null;
+      try {
+        kept = text === null ? null : JSON.parse(text);
+      } catch {
+        kept = null;
+      }
+      if (kept && typeof kept === "object" && isData(kept.data)) {
+        cache = kept;
+        // Older than the mark says (a write that landed late, review M1): opened, and said to be older.
+        if (typeof mark.rev === "number" && !(typeof kept.rev === "number" && kept.rev >= mark.rev)) unread = mark.rev;
+      } else unread = typeof mark.rev === "number" ? mark.rev : Infinity;
+    }
     state.cacheStorageFailed = false;
     if (cache && typeof cache === "object" && isData(cache.data)) {
       base = cache.data;
@@ -1297,7 +1478,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       state.status = "ready";
       // A newer plan failed to save before this phone was closed (review I1):
       // the copy it opens with is older, and says so, with no signal too.
-      state.cacheStorageFailed = !newEnough(state.rev);
+      state.cacheStorageFailed = !newEnough(state.rev) || (unread !== null && !(typeof state.rev === "number" && state.rev >= unread));
     }
     // Who you are, from the saved trip, until the load says again.
     if (base) takeIdentity(base);

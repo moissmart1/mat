@@ -16,7 +16,8 @@
 //   clearTrip on each storage, then deletes only this app's own things: caches
 //   named mat-*, the service worker registrations whose scope is exactly
 //   `scope` (this app's base URL, with the trailing slash), then IndexedDB
-//   databases named mat-* or mat.*. A sibling app on the same host (another
+//   databases named mat-* or mat.* (the ticket pictures' mat-tickets, and
+//   mat-plan, the plan when it did not fit in mat.cache: issue #133). A sibling app on the same host (another
 //   path) keeps its databases, caches and worker. No scope: no worker is
 //   touched. Each step is best effort: resolves when all have been tried.
 //   Every step is waited on at most waitMs (FORGET_WAIT_MS): IndexedDB can
