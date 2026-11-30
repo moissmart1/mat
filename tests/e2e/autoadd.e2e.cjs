@@ -600,6 +600,11 @@ cases.push({
     await listSorted(page);
     const said = await page.evaluate(() => document.getElementById("bulk").textContent);
     assert.doesNotMatch(said, /is full/, said);
+    // The count line: 8 on the trip now, 8 - 8 old + 12 new = 12 after; the same once the reset is answered.
+    assert.match(said, /Pictures: 8 now, 12 after/, said);
+    await page.click('#bulk [data-lchoice="chg:T050|first"]');
+    await page.click('#bulk [data-lchoice="chg:T052|first"]');
+    assert.match(await page.evaluate(() => document.getElementById("bulk").textContent), /Pictures: 8 now, 12 after/);
     await page.click("#bulkPunch");
     await added(page);
     const rows = backend.fake.tables.Tickets;

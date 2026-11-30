@@ -238,7 +238,10 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
   // cards after the files' own.
   function sorted() {
     const cards = mode === "list" ? listCards() : [];
-    const r = sortedFiles(cards.filter((c) => c.reset && (lanswers.has(c.key) ? lanswers.get(c.key) : "first") === "first"));
+    const resets = cards.filter((c) => c.reset && (lanswers.has(c.key) ? lanswers.get(c.key) : "first") === "first");
+    const r = sortedFiles(resets);
+    // The trip's own count: the sort ran with a reset's old pictures out of the state (so out of the room count).
+    r.now = (store.state.tickets || []).filter((t) => t && !t.gone).length;
     // By hand: as before, never a stop to add (bulk C is the list's only).
     if (mode !== "list") {
       r.cards = r.cards.map((c) => (c.choices.some((ch) => ch.newStop) ? { ...c, choices: c.choices.filter((ch) => !ch.newStop) } : c));
@@ -255,6 +258,8 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       if (!card.reset && (act === "replace" || act === "first" || act === "add")) after += card.newPages * (card.keyPage ? Math.max(1, (card.places || []).length) : 1);
       if (act === "replace" || act === "first" || act === "off") after -= card.drop.length;
     }
+    // A reset not answered yet counts as "first" (its items are in): its old pictures come off too.
+    for (const c of resets) if (!lanswers.has(c.key)) after -= c.drop.length;
     r.after = after;
     return r;
   }
