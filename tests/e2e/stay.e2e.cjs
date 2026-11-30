@@ -287,11 +287,12 @@ module.exports = [
         document.querySelector("#pager .sq:nth-child(4)").click();
         rail.dispatchEvent(new Event("scroll"));
         const pg = document.querySelector(sel);
-        const state = { moved: rail.scrollLeft !== from, neighbor: pg.classList.contains("is-neighbor") };
+        const state = { moved: rail.scrollLeft !== from, selected: document.querySelector("#pager .sq:nth-child(4)").getAttribute("aria-current") };
         pg.querySelector(".tk-stay").dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType: "mouse" }));
         return state;
       }, tk("2026-12-13"));
-      assert.equal(at.neighbor, true, "the click came while Day 4 was marked a neighbor: " + JSON.stringify(at));
+      assert.equal(at.moved, false, "the click came before the glide moved the rail");
+      assert.equal(at.selected, "date", "the requested day stays selected during the glide");
       await atRest(page, "#stay", { message: "the hotel card opens" });
       assert.equal(await text(page, "#stay .sy-name"), "Niseko lodge");
     },

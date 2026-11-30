@@ -478,6 +478,11 @@ cases.push(
       await ready(page, et("2026-12-09T02:00"), { seed: withStay({ lastNight: "2026-12-09" }) });
       assert.equal(await count(page, D1 + " .tk-stay"), 2);
       assert.equal(await count(page, EVE_STAY), 1, "one in the strip");
+      const night = D1 + " .tk > .tk-stay";
+      await page.click(night);
+      await atRest(page, "#stay");
+      await page.click("#stayDone");
+      assert.ok(await page.locator(night).evaluate(row => row === document.activeElement), "focus returns to the night that opened the card");
     },
   },
   {

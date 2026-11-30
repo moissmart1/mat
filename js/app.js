@@ -951,9 +951,9 @@ function start() {
     where,
     storage: raw,
     ready,
-    onStay: (id) => {
+    onStay: (id, row) => {
       closeForDays();
-      stayCard.open(id);
+      stayCard.open(id, row);
     },
     onAllDays: () => {
       closeForDays();

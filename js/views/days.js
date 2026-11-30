@@ -415,17 +415,25 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (!dates.length) return;
     const was = cur;
     const moves = clamp(index) !== cur;
-    goDay(index, smooth);
+    // A second tap on the day already being glided to (a double-click, an
+    // arrow at the first or last day) leaves that glide alone: a scroll
+    // issued again to where the rail already stands sends no scrollend, and
+    // only that rest ends the glide's protection.
+    const again = !moves && smooth && aim === cur;
+    if (again) showDay();
+    else goDay(index, smooth);
     // A scroll the view has made but not yet told of (its event comes with
     // the next frame) is the reader's place, on the day it was made on. Read
     // only now: reading the view's layout before the squares change makes
     // the current one fade in when the app opens.
     if (was >= 0 && steer === null && Math.abs(root.scrollTop - want) > 1) noteReader(was);
-    aim = smooth && !calm() ? cur : null;
+    // The repeat keeps the glide's protection only while the rail is still
+    // off that day; once it is there, the protection ends as for any tap.
+    aim = moves && smooth && !calm() ? cur : again && offDay() ? aim : null;
     settle(named, smooth);
     // The rail does not move (the day's own square, an arrow at either end):
     // no rest will come to end the re-measure, so none is started.
-    if (!moves) recheck = false;
+    if (!moves && !again) recheck = false;
   }
 
   // 伝言: copy a stop's meeting details and pin a note showing exactly what went.
@@ -572,7 +580,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   rail.addEventListener("scroll", () => {
     if (!dates.length || resizing()) return;
     const i = clamp(Math.round(rail.scrollLeft / step()));
-    if (i !== cur) {
+    if (aim === null && i !== cur) {
       setCur(i);
       showDay();
     }
@@ -614,9 +622,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
       restLate = true;
       return;
     }
-    aim = null;
-    if (!dates.length) return;
+    if (!dates.length) {
+      aim = null;
+      return;
+    }
     if (toDay()) return;
+    aim = null;
     if (cur !== settledOn) settle(false, true);
     else if (recheck) keepPlace(true);
     // Rows slide only while the day in view changes: later ones (a minute
@@ -634,6 +645,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (touching) restLate = true;
     else atRest();
   }
+  // A deliberate swipe or horizontal wheel gesture takes control of the rail.
+  rail.addEventListener("touchmove", () => { aim = null; }, { passive: true });
+  rail.addEventListener("wheel", ev => {
+    if (ev.deltaX || ev.shiftKey) aim = null;
+  }, { passive: true });
   rail.addEventListener("touchstart", () => (touching = touched = true), { passive: true });
   const lift = (ev) => {
     if (ev && ev.touches && ev.touches.length) return; // another finger is still on it
@@ -700,10 +716,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   }
   // A mouse press on a neighboring control must not focus it and scroll
   // the strip before the click has a chance to select its day.
-  // The day a jump is gliding to is never a neighbor: until the strip is half
-  // way there, the scroll above puts cur back on the day it left, which marks
-  // the chosen day a neighbor again, and a click on its stay row or a stop
-  // only selected the day it was already going to (CI 2026-11-27, stay.e2e).
+  // The day a jump is gliding to is never a neighbor: while the glide holds
+  // aim, cur stays on that day, and this guard keeps it so should cur ever
+  // fall back to the day the glide left, where a click on the chosen day's
+  // stay row or a stop only selected the day it was already going to (CI
+  // 2026-11-27, stay.e2e).
   const neighborPaper = (ev) => {
     const paper = ev.target.closest(".pg.is-neighbor .tk");
     return paper && !(aim !== null && paper.closest(".pg").dataset.date === dates[aim]) ? paper : null;
@@ -734,7 +751,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     }
     const stay = ev.target.closest(".tk-stay");
     if (stay) {
-      onStay(stay.dataset.stay);
+      onStay(stay.dataset.stay, stay);
       return;
     }
     const add = ev.target.closest(".tk-add");
