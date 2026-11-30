@@ -282,7 +282,9 @@ function dispatch_(body, holder, pre) {
   if (action === "syncPayments") return syncPayments_(args, ctx);
   if (action === "syncTodos") return syncTodos_(args, ctx);
   // Fetching the day's rate can take a few seconds; do it before taking the lock.
-  if (action === "addExpense") ctx.rate = getRate_();
+  // An edit uses it only for a yen line saved with no rate (#119); the day's
+  // rate is almost always kept already, so this is a property read.
+  if (action === "addExpense" || action === "updateExpense") ctx.rate = getRate_();
   // A write's planner part (then_) runs after the app's lock is let go (R49).
   return thenOutsideLock_(withLock_(function () { return write(args, ctx); }));
 }
@@ -633,6 +635,11 @@ function editExpense_(id, patch, ctx, onlyChanged) {
 
   var cols = expenseToRow(editableOf_(v.value));
   var was = expenseToRow(editableOf_(cur));
+  // A line saved with no rate (a hand-typed yen row, #119) takes today's rate
+  // when a person saves it in the app, and from then on counts in dollars (a
+  // yen line) or shows its yen (one changed to dollars, as an add gives every
+  // line a rate). A planner pull leaves the rate as it is. Undo takes it off again.
+  if (!onlyChanged && !(Number(cur.rate) > 0) && Number(ctx.rate) > 0) cols.rate = ctx.rate;
   if (same_(cols, was)) return ok_({ expense: cur, logId: null }, rev_());
   if (onlyChanged) Object.keys(was).forEach(function (k) { if (same_(cols[k], was[k])) delete cols[k]; });
   var saved = expenseFromRow(updateById_("Expenses", id, cols));
@@ -822,6 +829,9 @@ function plannerPatch_(cur, v) {
 function addPayment_(args, ctx) {
   var v = validatePayment(args.payment, ctx.names);
   if (!v.ok) return err_("bad_input", v.message);
+  // A payment in yen (#100) needs the jpy and rate columns migrate adds; one
+  // in dollars works on an older Sheet as before.
+  if (v.value.jpy !== undefined && (!hasColumn_("Settlements", "jpy") || !hasColumn_("Settlements", "rate"))) return err_("needs_migrate", MSG_.needsMigrate);
   var id = v.value.id;
   var existing = findRow_("Settlements", id);
   if (existing) return ok_({ payment: paymentFromRow(existing), logId: firstLogId_("payment", id, "stamp") }, rev_());
@@ -2709,7 +2719,8 @@ function undo_(args, ctx) {
   if (!curRow) return err_("not_found", plan ? plan.missing : isExpense ? MSG_.noExpense : MSG_.noPayment);
   var target = undoTarget(entry);
   var cur, patch, saved;
-  // Every editable column plus deleted_at / removed_at; never rate, added_by/at or stamped_by/at.
+  // Every editable column plus deleted_at / removed_at; never added_by/at or stamped_by/at,
+  // and a rate only as the edit that gave a line its first rate (#119, below).
   // An item that is already marked keeps its original timestamp (undefined is not written).
   // A plan item writes back every field that differs from now, blanks included.
   if (plan) {
@@ -2734,6 +2745,12 @@ function undo_(args, ctx) {
     cur = expenseFromRow(curRow);
     patch = expenseToRow(editableOf_(target));
     patch.deleted_at = target.deleted ? (cur.deleted ? undefined : nowIso_()) : "";
+    // The rate an edit gave a line saved with none (#119) goes with that edit:
+    // undone, the line has no rate again (held); that undo undone, it has it back.
+    // A rate is otherwise never written by an undo.
+    var wasRate = Number(target.rate) > 0 ? Number(target.rate) : 0;
+    var nowRate = Number(cur.rate) > 0 ? Number(cur.rate) : 0;
+    if (wasRate !== nowRate && (!wasRate || !nowRate)) patch.rate = wasRate || "";
     saved = expenseFromRow(updateById_(tab, entry.ref, patch));
   } else {
     cur = paymentFromRow(curRow);

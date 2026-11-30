@@ -228,7 +228,7 @@ test("the setup seed rows are the trip, three people and one day per date", () =
 });
 
 test("every column is plain text except the numbers and the on/off flags", () => {
-  const numbers = { Expenses: ["amount", "rate"], Settlements: ["cad", "seed", "rot"], Stamps: ["seed"], People: ["order"], Stops: ["travel_min"], Log: ["id", "undoes", "undone_by"] };
+  const numbers = { Expenses: ["amount", "rate"], Settlements: ["cad", "seed", "rot", "jpy", "rate"], Stamps: ["seed"], People: ["order"], Stops: ["travel_min"], Log: ["id", "undoes", "undone_by"] };
   const flags = { People: ["simplify"], Stops: ["fixed", "booked"] };
   for (const [tab, headers] of Object.entries(P.TABS)) {
     for (const h of headers) {

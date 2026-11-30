@@ -13,12 +13,13 @@
 // import time, so tests import this module in Node.
 
 import { owedList, direct, routedVia, balances } from "../money.js";
-import { dollars, pt, dayHead, localDay, tripSpan, issuer } from "../format.js";
+import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer } from "../format.js";
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk, WET_MS } from "../fx.js";
 import { thud } from "../sound.js";
 import { drawWorking, routeSentence } from "./working.js";
 import { copyText } from "../clip.js";
+import { rateDay } from "../time.js";
 
 const ARM_MS = 8000;
 // Settling (mock-up 2B): the last stamp lands, SEAL_MS later the square seal
@@ -40,6 +41,59 @@ export function sentCents(str) {
   const cents = Number(m[1]) * 100 + Number((m[2] || "").padEnd(2, "0"));
   return cents > 0 && cents <= MAX_CENTS ? cents : null;
 }
+
+// ---- a payment handed over in yen (#100) ----
+// The rate a yen payment is stamped at: today's, to two places (what the line
+// says, and what is saved), or null with no rate on the phone (never guessed).
+export function stampRate(rateToday) {
+  const r = Number(rateToday);
+  return isFinite(r) && r > 0 ? Math.round(r * 100) / 100 : null;
+}
+// What was typed into the yen box, as digits only: no commas, no leading zeros, at most 9.
+// Yen has no decimals: anything from a point on is dropped ("24,000.00" is ¥24,000).
+export function yenDigits(str) {
+  return String(str ?? "").split(".")[0].replace(/\D/g, "").replace(/^0+/, "").slice(0, 9);
+}
+// Which rate the phone has, in the words of the line under a yen amount
+// (coordinator's ruling, fix round 1): never "today’s rate" when it is not.
+// The backend's stand-in (rateSource "fallback"): "the stand-in rate". Today's
+// rate from a load on an earlier Japan day: "the rate of Fri Dec 11". The last
+// good rate when today's could not be fetched ("last"; its day is not known),
+// or a rate with no load to date it: "the last rate fetched".
+export function rateWords(source, loadedAt, nowMs) {
+  if (source === "fallback") return "the stand-in rate";
+  if (source !== "live" || !Number.isFinite(loadedAt)) return "the last rate fetched";
+  const day = rateDay(loadedAt);
+  return day === rateDay(nowMs) ? "today’s rate" : "the rate of " + dayHead(day, []).en;
+}
+// Whole yen -> the cents it stamps: Math.round((yen / rate) * 100).
+export const yenCents = (n, rate) => Math.round((n / rate) * 100);
+// Cents -> whole yen at the rate: the other way.
+export const centsYen = (cents, rate) => Math.round((cents * rate) / 100);
+// "¥111.00": a rate as the slip says it.
+export const rateText = (rate) => "¥" + rate.toFixed(2);
+// "¥24,000 at ¥111.00": a stamped payment's yen, or "" for one in dollars.
+export function paidYenText(p) {
+  return p && Number(p.jpy) > 0 && Number(p.rate) > 0 ? yen(p.jpy) + " at " + rateText(Number(p.rate)) : "";
+}
+// The line under a yen amount, before the second tap: { stamps: "$216.22",
+// small: "¥24,000 at ¥111.00 to the dollar, today’s rate. $5.51 stays to pay." },
+// or null when the box holds no amount. owedCents: what the transfer is;
+// which: rateWords() for the rate.
+export function convWords(digits, rate, owedCents, which = "today’s rate") {
+  const n = Number(yenDigits(digits));
+  if (!(n > 0) || !(rate > 0)) return null;
+  const cents = yenCents(n, rate);
+  const left = owedCents - cents;
+  return {
+    stamps: dollars(cents),
+    small: yen(n) + " at " + rateText(rate) + " to the dollar, " + which + "." + (left > 0 ? " " + dollars(left) + " stays to pay." : ""),
+  };
+}
+// The key beside the amount, from the register (js/views/register.js kCur).
+const CUR_KEY = { CAD: ["$ → ¥", "Enter it in yen"], JPY: ["¥ → $", "Enter it in dollars"] };
+// "24000" -> "24,000" for the yen box.
+const grouped = (digits) => (digits ? yen(Number(digits)).slice(1) : "");
 
 // The words of the 振込先 field: the address and its sub-line, or, with no
 // address saved (empty or spaces), the sentence that says so.
@@ -141,13 +195,16 @@ function read(s) {
   const open = list.map((t) => ({ ...t, key: keyOf(t), via: simplify ? routedVia(t, directList, names) : null }));
   const stamps = s.payments.filter((p) => !p.removed).sort(newestFirst);
   const address = Object.fromEntries(s.people.map((p) => [p.name, p.etransfer ? String(p.etransfer).trim() : ""]));
-  return { me: s.me, simplify, provisional, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people) };
+  return { me: s.me, simplify, provisional, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
 export function mountSlip(slip, store) {
   // What this phone is doing on the slip; never saved.
   // typed: the amount was changed by hand, so a sync must not overwrite it.
-  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false };
+  // cur: what the armed amount is in, "CAD" (always on arming) or "JPY" (#100;
+  // amt is then whole yen, digits only). swap: { cur, amt, shown } from the
+  // last press of the key, so pressing it back gives the figure that was there.
+  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null };
   let fresh = new Set(); // payment ids to draw with the hit, once
   let armTimer = null;
   const notice = el("p", "slip-provisional", "Provisional. Some changes haven’t synced. Check the amount again before sending money.");
@@ -263,16 +320,31 @@ export function mountSlip(slip, store) {
     const left = el("div", "s-l");
     left.append(el("div", "s-who", who(v, t.from, true) + " → " + who(v, t.to)));
     if (armed) {
+      const inYen = ui.cur === "JPY";
       const amt = el("label", "s-amt is-edit");
       const input = el("input");
       input.id = "stampAmt";
       input.type = "text";
-      input.inputMode = "decimal";
+      input.inputMode = inYen ? "numeric" : "decimal";
       input.autocomplete = "off";
-      input.setAttribute("aria-label", "Amount sent, in dollars");
-      input.value = ui.amt;
-      amt.append(el("span", "s-cur", "$"), input);
+      input.setAttribute("aria-label", inYen ? "Amount handed over, in yen" : "Amount sent, in dollars");
+      input.value = inYen ? grouped(ui.amt) : ui.amt;
+      amt.append(el("span", "s-cur", inYen ? "¥" : "$"), input);
+      // The register's key: only with a rate on the phone (never guessed).
+      if (v.rate) {
+        const [label, aria] = CUR_KEY[ui.cur];
+        const key = button("s-curk", label);
+        key.setAttribute("aria-label", aria);
+        amt.append(key);
+        amt.classList.add("has-key");
+      }
       left.append(amt);
+      if (inYen) {
+        const conv = el("div", "s-conv");
+        conv.setAttribute("aria-live", "polite");
+        fillConv(conv, v, t);
+        left.append(conv);
+      }
       const sub = el("div", "s-sub");
       if (ui.err) sub.append(el("span", "s-err", ENTER));
       else sub.textContent = "Did " + (t.to === v.me ? "it land" : t.to + " get it") + "? Tap again to stamp.";
@@ -312,6 +384,16 @@ export function mountSlip(slip, store) {
     return row;
   }
 
+  // "Stamps $216.22" and what it is in yen, under a yen amount; hidden while the box holds none.
+  function fillConv(conv, v, t) {
+    const w = convWords(ui.amt, v.rate, t.cents, v.rateWords);
+    conv.hidden = !w;
+    if (!w) return conv.replaceChildren();
+    const b = el("b");
+    b.innerHTML = pt(w.stamps); // pt() escapes before adding its spans
+    conv.replaceChildren("Stamps ", b, el("small", "", w.small));
+  }
+
   function paidRow(v, p, hit) {
     // A stamp the backend has not confirmed yet is drawn faded, "Sending…".
     const row = el("div", "s-row is-paid" + (p.pending ? " is-pending" : ""));
@@ -319,7 +401,11 @@ export function mountSlip(slip, store) {
     const left = el("div", "s-l");
     const amt = el("div", "s-amt");
     amt.innerHTML = pt(dollars(centsOf(p)));
-    left.append(el("div", "s-who", who(v, p.from, true) + " → " + who(v, p.to)), amt, el("div", "s-sub", paidSub(v, p)));
+    left.append(el("div", "s-who", who(v, p.from, true) + " → " + who(v, p.to)), amt);
+    // Handed over in yen (#100): what and at which rate, under the dollars.
+    const inYen = paidYenText(p);
+    if (inYen) left.append(el("div", "s-yen", inYen));
+    left.append(el("div", "s-sub", paidSub(v, p)));
     const spot = button("spot");
     spot.dataset.pid = p.id;
     spot.setAttribute("aria-label", "Stamped paid. Remove this stamp?");
@@ -474,8 +560,13 @@ export function mountSlip(slip, store) {
     }
     // Drop what no longer exists.
     if (ui.armed && !v.open.some((t) => t.key === ui.armed)) disarm();
+    // Yen with no rate any more: back to the owed amount in dollars.
+    if (ui.armed && ui.cur === "JPY" && !v.rate) Object.assign(ui, { cur: "CAD", typed: false, swap: null });
     // Untouched, the armed amount follows the transfer as syncs change it.
-    if (ui.armed && !ui.typed) ui.amt = plain(v.open.find((t) => t.key === ui.armed).cents);
+    if (ui.armed && !ui.typed) {
+      const owed = v.open.find((t) => t.key === ui.armed).cents;
+      ui.amt = ui.cur === "JPY" ? String(centsYen(owed, v.rate)) : plain(owed);
+    }
     if (ui.work && !v.open.some((t) => t.key === ui.work)) ui.work = null;
     if (ui.rm && !v.stamps.some((p) => p.id === ui.rm)) ui.rm = null;
     if (!v.me) ui.ask = false;
@@ -487,10 +578,10 @@ export function mountSlip(slip, store) {
     }
     const hits = calm() ? new Set() : fresh;
     const sig = JSON.stringify([
-      v.me, v.simplify, v.open, v.address, v.purpose, v.mark,
-      v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, paidDay(v, p)]),
+      v.me, v.simplify, v.open, v.address, v.purpose, v.mark, v.rate, v.rateWords,
+      v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
-      { ...ui, amt: undefined },
+      { ...ui, amt: undefined, swap: undefined },
       seal.phase === "sealed" || seal.phase === "filed",
     ]);
     fresh = new Set();
@@ -538,7 +629,11 @@ export function mountSlip(slip, store) {
   function stamp(key) {
     const t = view && view.open.find((x) => x.key === key);
     if (!t) return;
-    const cents = sentCents(ui.amt);
+    // In yen: the dollars it stamps at today's rate, and every check on those.
+    const inYen = ui.cur === "JPY" && view.rate ? Number(yenDigits(ui.amt)) : 0;
+    const rate = view.rate;
+    let cents = inYen > 0 ? yenCents(inYen, rate) : ui.cur === "JPY" ? null : sentCents(ui.amt);
+    if (cents !== null && !(cents > 0 && cents <= MAX_CENTS)) cents = null;
     if (cents === null) {
       ui.err = true;
       startTimer();
@@ -548,7 +643,7 @@ export function mountSlip(slip, store) {
     // Disarmed before the store draws anything, so a second tap finds no
     // armed spot: one payment per stamp.
     disarm();
-    store.addPayment({ from: t.from, to: t.to, cad: cents / 100 });
+    store.addPayment(inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 });
     const lc = store.state.lastChange;
     if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
     draw(true);
@@ -565,6 +660,35 @@ export function mountSlip(slip, store) {
     ui.typed = false;
     ui.err = false;
     ui.rm = null;
+    ui.cur = "CAD";
+    ui.swap = null;
+    startTimer();
+    draw();
+  }
+
+  // The key beside the armed amount (#100): what is in the box, in the other
+  // currency at today's rate (whole yen, or cents). Untouched, it is what is
+  // owed there, exactly. Pressed back before anything is typed, the figure
+  // that was there comes back as it was.
+  function swapCur() {
+    const t = view && view.open.find((x) => x.key === ui.armed);
+    const rate = view && view.rate;
+    if (!t || !rate) return;
+    const to = ui.cur === "CAD" ? "JPY" : "CAD";
+    let amt;
+    if (ui.swap && ui.swap.cur === to && ui.swap.shown === ui.amt) amt = ui.swap.amt;
+    else if (!ui.typed) amt = to === "JPY" ? String(centsYen(t.cents, rate)) : plain(t.cents);
+    else if (to === "JPY") {
+      const c = sentCents(ui.amt);
+      amt = c === null ? "" : String(centsYen(c, rate));
+    } else {
+      const n = Number(yenDigits(ui.amt));
+      amt = n > 0 ? plain(yenCents(n, rate)) : "";
+    }
+    ui.swap = { cur: ui.cur, amt: ui.amt, shown: amt };
+    ui.cur = to;
+    ui.amt = amt;
+    ui.err = false;
     startTimer();
     draw();
   }
@@ -606,6 +730,7 @@ export function mountSlip(slip, store) {
     if (!view) return;
     const t = ev.target;
     if (t.closest("#stampAmt")) return;
+    if (t.closest("button.s-curk")) return swapCur();
     if (t.closest("#unfile")) {
       seal.unfiled = true;
       fileClasses();
@@ -671,9 +796,28 @@ export function mountSlip(slip, store) {
   });
   slip.addEventListener("input", (ev) => {
     if (ev.target.id !== "stampAmt") return;
-    ui.amt = ev.target.value;
     ui.typed = true;
     startTimer(); // typing is not leaving it alone
+    if (ui.cur !== "JPY") {
+      ui.amt = ev.target.value;
+      return;
+    }
+    // Yen: digits only, shown with thousands commas; the caret keeps its
+    // place among the digits. The line under it follows as it is typed.
+    const input = ev.target;
+    const caret = input.selectionStart ?? input.value.length;
+    const before = yenDigits(input.value.slice(0, caret)).length;
+    ui.amt = yenDigits(input.value);
+    const shown = grouped(ui.amt);
+    if (input.value !== shown) {
+      input.value = shown;
+      let at = 0;
+      for (let seen = 0; at < shown.length && seen < before; at++) if (/\d/.test(shown[at])) seen++;
+      input.setSelectionRange(at, at);
+    }
+    const t = view && view.open.find((x) => x.key === ui.armed);
+    const conv = input.closest(".s-l") && input.closest(".s-l").querySelector(".s-conv");
+    if (t && conv) fillConv(conv, view, t);
   });
   slip.addEventListener("keydown", (ev) => {
     if (ev.target.id === "stampAmt" && ev.key === "Enter" && ui.armed) {

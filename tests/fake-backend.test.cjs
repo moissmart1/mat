@@ -1934,3 +1934,111 @@ test("lines already pulled as pre stay pre once Dec 9 becomes a day (the pull ne
   assert.deepEqual([r.data.added, r.data.changed, r.data.same], [0, 0, 2]);
   assert.deepEqual([day("E8"), day("N9")], ["pre", "pre"]);
 });
+
+test("#119: an edit gives a yen line saved with no rate today's rate, once; a line with a rate keeps its own", async () => {
+  const call = client({ expenses: [ramen({ rate: 100 }), ramen({ id: "exp0000002", title: "Onsen entry", amount: 3000 })] });
+  call.fake.tables.Expenses[1].rate = "";
+  call.fake.setRate(120, "live");
+  const kept = await call("updateExpense", { id: "exp0000001", patch: { note: "late" } });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.data.expense.rate, 100, "an old line is never re-rated");
+  const given = await call("updateExpense", { id: "exp0000002", patch: {} });
+  assert.equal(given.ok, true);
+  assert.equal(given.data.expense.rate, 120);
+  assert.equal(call.fake.tables.Expenses[1].rate, 120);
+  call.fake.setRate(130, "live");
+  const again = await call("updateExpense", { id: "exp0000002", patch: { note: "x" } });
+  assert.equal(again.data.expense.rate, 120, "given once, then kept");
+  const h = await historyAll(call, { ref: "exp0000002" });
+  assert.deepEqual(h.map((e) => e.summary).slice(0, 2), ["changed Onsen entry: note", "changed Onsen entry: rate"]);
+});
+
+// ---------- #100: a payment handed over in yen ----------
+
+test("#100: a payment with jpy and rate is stored, loaded and logged with its yen; cad is what counts", async () => {
+  const call = client();
+  const a = await call("addPayment", { payment: stampOf({ cad: 216.22, jpy: 24000, rate: 111 }) }, { actor: "Ajen" });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual([a.data.payment.cad, a.data.payment.jpy, a.data.payment.rate], [216.22, 24000, 111]);
+  const row = call.fake.tables.Settlements[0];
+  assert.deepEqual([Number(row.cad), Number(row.jpy), Number(row.rate)], [216.22, 24000, 111]);
+  const load = await call("load");
+  assert.deepEqual([load.data.payments[0].jpy, load.data.payments[0].rate], [24000, 111]);
+  const hist = await historyAll(call);
+  assert.equal(hist[0].summary, "stamped Ajen → Mo $216.22 (¥24,000 at ¥111.00)");
+  // ¥1 at 111 is a cent.
+  const one = await call("addPayment", { payment: stampOf({ id: "pay0000002", cad: 0.01, jpy: 1, rate: 111 }) });
+  assert.equal(one.ok, true);
+  // A rate with more figures: shown to two places, checked in full.
+  const odd = await call("addPayment", { payment: stampOf({ id: "pay0000003", cad: 211.53, jpy: 24000, rate: 113.4567 }) });
+  assert.equal(odd.ok, true);
+  assert.match((await historyAll(call))[0].summary, /\(¥24,000 at ¥113\.46\)$/);
+});
+
+test("#100: yen that doesn't match its dollars, or one without the other, is refused; nothing is saved", async () => {
+  const call = client();
+  const refused = "That yen amount doesn’t match its dollars.";
+  for (const bad of [
+    { cad: 216.24, jpy: 24000, rate: 111 },
+    { cad: 216.22, jpy: 24000 },
+    { cad: 216.22, rate: 111 },
+    { cad: 216.22, jpy: 24000.5, rate: 111 },
+    { cad: 216.22, jpy: "24000", rate: 111 },
+    { cad: 216.22, jpy: 0, rate: 111 },
+    { cad: 216.22, jpy: 24000, rate: 0 },
+    { cad: 216.22, jpy: 24000, rate: -111 },
+  ]) {
+    const r = await call("addPayment", { payment: stampOf(bad) });
+    assert.deepEqual([r.ok, r.error, r.message], [false, "bad_input", refused], JSON.stringify(bad));
+  }
+  // A cent either way of the exact figure is the rounding, and is taken.
+  assert.equal((await call("addPayment", { payment: stampOf({ cad: 216.21, jpy: 24000, rate: 111 }) })).ok, true);
+  assert.equal(call.fake.tables.Settlements.length, 1);
+});
+
+test("#100: an older Sheet with no jpy or rate on Settlements: a yen payment says migrate, a dollar payment works as before", async () => {
+  const call = client({ missingColumns: ["Settlements.jpy", "Settlements.rate"] });
+  const early = await call("addPayment", { payment: stampOf({ cad: 216.22, jpy: 24000, rate: 111 }) });
+  assert.deepEqual([early.ok, early.error, early.message], [false, "needs_migrate", "The trip sheet needs updating first. Ask Mo to run migrate."]);
+  assert.equal(call.fake.tables.Settlements.length, 0);
+  assert.equal(call.fake.tables.Log.length, 0);
+  const plain = await call("addPayment", { payment: stampOf() });
+  assert.equal(plain.ok, true);
+  assert.equal("jpy" in plain.data.payment, false);
+  assert.equal("rate" in plain.data.payment, false);
+  assert.equal((await historyAll(call))[0].summary, "stamped Ajen → Mo $25.00");
+  // migrate adds the two headers at the end of Settlements, then the yen payment saves.
+  const m = await call("migrate", {}, AS(undefined));
+  assert.deepEqual(m.data.added, ["Settlements.jpy", "Settlements.rate"]);
+  assert.deepEqual(TABS.Settlements.slice(-2), ["jpy", "rate"]);
+  const after = await call("addPayment", { payment: stampOf({ id: "pay0000002", cad: 216.22, jpy: 24000, rate: 111 }) });
+  assert.equal(after.ok, true, JSON.stringify(after));
+  assert.equal(after.data.payment.jpy, 24000);
+  // The dollar payment from before still reads with no yen.
+  assert.equal("jpy" in (await call("load")).data.payments.find((p) => p.id === "pay0000001"), false);
+});
+
+test("#119 fix round 1: undo of the edit that gave a line its rate blanks it; undoing that undo gives it back; other undos never touch a rate", async () => {
+  const call = client({ expenses: [ramen({ rate: 100 }), ramen({ id: "exp0000002", title: "Onsen entry", amount: 3000 })] });
+  call.fake.tables.Expenses[1].rate = "";
+  call.fake.setRate(120, "live");
+  const given = await call("updateExpense", { id: "exp0000002", patch: { amount: 4000 } });
+  assert.equal(given.data.expense.rate, 120);
+  const back = await call("undo", { logId: given.data.logId });
+  assert.equal(back.ok, true, JSON.stringify(back));
+  assert.deepEqual([back.data.expense.amount, back.data.expense.rate], [3000, 0]);
+  assert.equal(call.fake.tables.Expenses[1].rate, "");
+  const again = await call("undo", { logId: back.data.logId });
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.deepEqual([again.data.expense.amount, again.data.expense.rate], [4000, 120]);
+  // A line with its own rate: an edit and its undo leave the rate as it is.
+  call.fake.setRate(130, "live");
+  const edit = await call("updateExpense", { id: "exp0000001", patch: { amount: 5000 } });
+  const undone = await call("undo", { logId: edit.data.logId });
+  assert.deepEqual([undone.data.expense.amount, undone.data.expense.rate], [4200, 100]);
+  // A held line changed to dollars takes a rate too, so its yen is not ¥0.
+  const cad = client({ expenses: [ramen({ id: "exp0000003", title: "Bus", amount: 500 })] });
+  cad.fake.tables.Expenses[0].rate = "";
+  const toCad = await cad("updateExpense", { id: "exp0000003", patch: { currency: "CAD", amount: 27 } });
+  assert.deepEqual([toCad.data.expense.currency, toCad.data.expense.rate], ["CAD", 111]);
+});

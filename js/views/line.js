@@ -97,7 +97,9 @@ export function mountLine(root, store, { onEdit = () => {} } = {}) {
   let shownSig = "";
   let fetchNo = 0;
 
-  const current = () => store.state.expenses.find((x) => x.id === lineId && !x.deleted) || null;
+  // A yen line with no rate (store.state.noRate, #119) opens here too.
+  const current = () => store.state.expenses.find((x) => x.id === lineId && !x.deleted) || (store.state.noRate || []).find((x) => x.id === lineId && !x.deleted) || null;
+  const isHeld = (e) => (store.state.noRate || []).includes(e);
 
   function drawLine(e) {
     const s = store.state;
@@ -106,8 +108,9 @@ export function mountLine(root, store, { onEdit = () => {} } = {}) {
 
     title.textContent = e.title;
     amount.replaceChildren(fig("span", "", typed(e)));
-    const other = e.currency === "CAD" ? yen(jpyOf(e)) : dollars(cadCents(e));
-    amount.append(el("i", "", "about " + other));
+    const held = isHeld(e);
+    if (held) amount.append(el("i", "", "No rate yet. Not in the dollar totals"));
+    else amount.append(el("i", "", "about " + (e.currency === "CAD" ? yen(jpyOf(e)) : dollars(cadCents(e)))));
 
     paid.replaceChildren(seal(e.paidBy), el("b", "", e.paidBy + " paid"));
 
@@ -126,7 +129,12 @@ export function mountLine(root, store, { onEdit = () => {} } = {}) {
       row("Shared by", ...e.split.map(seal), ...(everyone ? [el("span", "", "all three")] : []), ...(uneven ? [el("span", "", "uneven")] : [])),
     );
 
-    if (s.me) {
+    if (s.me && held) {
+      // No dollars yet, so no share in dollars: said plainly instead.
+      share.hidden = false;
+      share.textContent = "Your share counts once it has a rate. Edit, then Save, gives it today’s rate.";
+      share.classList.add("is-none");
+    } else if (s.me) {
       const mine = e.split.includes(s.me) ? expenseShares(e)[s.me] : 0;
       share.hidden = false;
       if (e.split.includes(s.me)) {

@@ -236,7 +236,9 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   }
 
   const kindNow = () => (draft.tagged && what.value.trim() === draft.tagged.label ? draft.tagged.kind : "");
-  const rate = () => (draft.orig ? draft.orig.rate : store.state.rateToday);
+  // A line being changed keeps its own rate; one with none (a yen line saved
+  // with no rate, #119) takes today's when it is saved, as the backend does.
+  const rate = () => (draft.orig && draft.orig.rate > 0 ? draft.orig.rate : store.state.rateToday);
 
   function drawSeals() {
     const people = store.state.people;
@@ -526,7 +528,9 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       for (const k of FIELDS) if (!same(line[k], draft.orig[k])) patch[k] = line[k];
       if (splitDiffers(line, draft.orig)) Object.assign(patch, { split: line.split, splitMode: line.splitMode, splitVals: line.splitVals });
       try {
-        if (Object.keys(patch).length) store.updateExpense(draft.editId, patch);
+        // A yen line with no rate is saved even unchanged: the backend gives it today's rate (#119).
+        const unrated = (store.state.noRate || []).some((x) => x.id === draft.editId);
+        if (Object.keys(patch).length || unrated) store.updateExpense(draft.editId, patch);
       } finally {
         close();
       }
@@ -600,7 +604,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   }
 
   function edit(id) {
-    const e = store.state.expenses.find((x) => x.id === id && !x.deleted);
+    const e = store.state.expenses.find((x) => x.id === id && !x.deleted) || (store.state.noRate || []).find((x) => x.id === id && !x.deleted);
     if (!e) return false;
     resetLine();
     const mode = e.splitMode === "parts" || e.splitMode === "exact" ? e.splitMode : null;

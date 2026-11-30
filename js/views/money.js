@@ -8,7 +8,7 @@
 import { standing, jpyOf, cadCents, shares, expenseShares } from "../money.js";
 import { tripDay } from "../time.js";
 import { tripNow } from "../plan.js";
-import { mountSlip, viewerOwed } from "./slip.js";
+import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
 import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime } from "../format.js";
 import { copyText } from "../clip.js";
 import { fillSeal } from "../picture.js";
@@ -23,6 +23,19 @@ export function setAsideText(list) {
   return list.length === 1
     ? "1 line in the Sheet can’t be read (" + why + "). It’s left out of the totals. Tell Mo."
     : list.length + " lines in the Sheet can’t be read (" + why + "). They’re left out of the totals. Tell Mo.";
+}
+
+// Yen lines saved with no rate (store.state.noRate, #119): shown in yen,
+// left out of every dollar figure, and said so. heldYen: their yen together.
+const heldOf = (s) => (Array.isArray(s.noRate) ? s.noRate.filter((e) => !e.deleted) : []);
+export const heldYen = (list) => list.reduce((a, e) => a + e.amount, 0);
+const linesIn = (n) => (n === 1 ? "1 line" : n + " lines");
+// Under a subtotal or the total: "1 line in yen not counted yet".
+export const heldWords = (n) => linesIn(n) + " in yen not counted yet";
+// The top of the settlement summary.
+export function heldSummaryText(list) {
+  if (!list.length) return "";
+  return "Not counted yet: " + linesIn(list.length) + " in yen with no rate (" + yen(heldYen(list)) + "). The dollar figures below leave " + (list.length === 1 ? "it" : "them") + " out.";
 }
 
 // The settlement summary under the receipt: plain text to paste into the
@@ -40,6 +53,8 @@ const byDay = (a, b) => (a.day === b.day ? 0 : a.day === "pre" ? -1 : b.day === 
 
 export function settlementSummary(state, nowMs) {
   const { live, list, bal, simplify, provisional } = viewerOwed(state);
+  const held = heldOf(state);
+  const isHeld = new Set(held);
   return {
     trip: state.trip.name,
     preparedAt: nowMs,
@@ -47,13 +62,19 @@ export function settlementSummary(state, nowMs) {
     simplified: simplify,
     provisional,
     excluded: setAsideText(state.setAside),
-    expenses: live.slice().sort(byDay).map((e) => ({
-      day: e.day, description: e.title, paidBy: e.paidBy, amount: e.amount,
-      currency: e.currency, rate: e.rate, cadCents: cadCents(e),
-      splitMode: e.splitMode || "equal", sharesCadCents: expenseShares(e),
-    })),
+    held: heldSummaryText(held),
+    // A held line sits in its place with its yen only: no dollars, no split.
+    expenses: live.concat(held).sort(byDay).map((e) => (isHeld.has(e)
+      ? { day: e.day, description: e.title, paidBy: e.paidBy, amount: e.amount, currency: e.currency, held: true }
+      : {
+          day: e.day, description: e.title, paidBy: e.paidBy, amount: e.amount,
+          currency: e.currency, rate: e.rate, cadCents: cadCents(e),
+          splitMode: e.splitMode || "equal", sharesCadCents: expenseShares(e),
+        })),
     payments: state.payments.filter((p) => !p.removed).map((p) => ({
       from: p.from, to: p.to, cadCents: Math.round(p.cad * 100),
+      // Handed over in yen (#100): "¥24,000 at ¥111.00", else "".
+      yen: paidYenText(p),
     })),
     balances: bal,
     transfers: list.map(({ from, to, cents }) => ({ from, to, cents })),
@@ -69,10 +90,15 @@ export function summaryText(summary) {
   const lines = [summary.trip + " — Settlement summary", "Dollar amounts are CAD.",
     "Prepared " + japanTime(summary.preparedAt),
     "Last loaded " + (summary.loadedAt === null ? "unknown" : japanTime(summary.loadedAt))];
+  if (summary.held) lines.push(summary.held);
   if (summary.provisional) lines.push(PROVISIONAL);
   if (summary.excluded) lines.push(summary.excluded);
   lines.push("", "Expenses");
   for (const e of summary.expenses) {
+    if (e.held) {
+      lines.push(dayHead(e.day).en + " · " + e.description + " · " + e.paidBy + " paid " + typed(e) + " (not counted yet, no rate)");
+      continue;
+    }
     const yenLine = e.currency !== "CAD";
     lines.push(dayHead(e.day).en + " · " + e.description + " · " + e.paidBy + " paid " + typed(e) +
       (yenLine ? " (" + dollars(e.cadCents) + " at " + e.rate + " JPY/CAD)" : ""));
@@ -80,7 +106,7 @@ export function summaryText(summary) {
   }
   if (!summary.expenses.length) lines.push("None");
   lines.push("", "Recorded payments");
-  for (const p of summary.payments) lines.push(p.from + " → " + p.to + "  " + dollars(p.cadCents));
+  for (const p of summary.payments) lines.push(p.from + " → " + p.to + "  " + dollars(p.cadCents) + (p.yen ? " (" + p.yen + ")" : ""));
   if (!summary.payments.length) lines.push("None");
   lines.push("", "Balances");
   for (const [who, cents] of Object.entries(summary.balances)) {
@@ -147,7 +173,8 @@ function receiptDays(s, live, nowMs) {
 }
 
 function drawLine(e, ctx) {
-  const row = el("div", "rc-row");
+  const held = ctx.held.has(e);
+  const row = el("div", held ? "rc-row is-hold" : "rc-row");
   row.dataset.id = e.id;
   row.setAttribute("role", "button");
   row.tabIndex = 0;
@@ -169,6 +196,16 @@ function drawLine(e, ctx) {
     }
     if (uneven) small.append((only ? " · " : "") + "uneven");
     t.append(small);
+  }
+  if (held) {
+    // 保留, held: its yen counts on the receipt, its dollars are not known yet (#119).
+    const why = el("small", "rc-why");
+    const mark = el("i", "rc-hold", "保留");
+    mark.lang = "ja";
+    mark.setAttribute("aria-hidden", "true");
+    why.append(mark, "No rate yet. Not in the dollar totals");
+    t.append(why);
+    row.setAttribute("aria-label", e.title + ", " + typed(e) + ", held: no rate yet, not in the dollar totals");
   }
   if (e.failed) t.append(el("small", "rc-fail", "not saved, tap to retry"));
   else if (e.pending && !ctx.online) t.append(el("small", "rc-wait", "will send when signal returns"));
@@ -193,21 +230,40 @@ function drawDay(day, lines, ctx) {
     group.append(empty);
   } else {
     for (const e of lines) group.append(drawLine(e, ctx));
+    // The yen is every line's; the dollars are the counted lines' only.
+    const held = lines.filter((e) => ctx.held.has(e));
+    const counted = lines.filter((e) => !ctx.held.has(e));
     const sub = el("div", "rc-sub");
-    sub.append(el("span", "", "小計 subtotal"), fig("b", "rc-cad", dollars(sum(lines, cadCents))), fig("b", "", yen(sum(lines, jpyOf))));
+    sub.append(el("span", "", "小計 subtotal"), fig("b", "rc-cad", dollars(sum(counted, cadCents))), fig("b", "", yen(sum(counted, jpyOf) + heldYen(held))));
     group.append(sub);
+    if (held.length) group.append(heldLine(held));
   }
   group.append(el("div", "rule"));
   return group;
 }
 
+// "保留 1 line in yen not counted yet ¥3,000", under a subtotal or the total.
+function heldLine(held) {
+  const row = el("div", "rc-held");
+  const words = el("span");
+  const mark = el("i", "rc-hold", "保留");
+  mark.lang = "ja";
+  mark.setAttribute("aria-hidden", "true");
+  words.append(mark, heldWords(held.length));
+  row.append(words, fig("b", "", yen(heldYen(held))));
+  return row;
+}
+
 // parts = { head, find }: two nodes built once in mountMoney. The header is
 // refilled on every draw; the find line (with the real input) is never rebuilt,
 // moved or re-appended, so the keyboard and caret survive every redraw.
+// live: the counted lines; held lines (no rate, #119) are in ctx.held.
 function drawReceipt(rc, s, live, ctx, parts, query) {
+  const held = [...ctx.held];
+  const all = live.concat(held);
   const head = parts.head;
   head.replaceChildren(el("b", "", issuer(s.people)), document.createTextNode([s.trip.name, tripSpan(s.trip)].filter(Boolean).join(", ")));
-  head.append(el("div", "rc-no", "レシート No." + String(live.length).padStart(4, "0")));
+  head.append(el("div", "rc-no", "レシート No." + String(all.length).padStart(4, "0")));
   if (s.loadedAt !== null) {
     const fresh = el("button", "rc-fresh", freshText(s.loadedAt));
     fresh.type = "button";
@@ -217,10 +273,10 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
 
   // Newest line first. Sorted oldest first (the sort is stable) and then turned
   // over, so lines with the same time also flip: a later Sheet row sits higher.
-  const newestFirst = live.slice().sort((a, b) => ((a.addedAt || "") < (b.addedAt || "") ? -1 : (a.addedAt || "") > (b.addedAt || "") ? 1 : 0)).reverse();
+  const newestFirst = all.slice().sort((a, b) => ((a.addedAt || "") < (b.addedAt || "") ? -1 : (a.addedAt || "") > (b.addedAt || "") ? 1 : 0)).reverse();
   const matches = findLines(newestFirst, query);
   const matchDays = new Set(matches.map((e) => e.day));
-  const days = receiptDays(s, live, ctx.nowMs)
+  const days = receiptDays(s, all, ctx.nowMs)
     .filter((day) => !query || matchDays.has(day))
     .map((day) => drawDay(day, matches.filter((e) => e.day === day), ctx));
   if (query && !matches.length) {
@@ -232,11 +288,12 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
     days.push(none, el("div", "rule"));
   }
 
-  const totalYen = sum(live, jpyOf);
+  const totalYen = sum(live, jpyOf) + heldYen(held);
   const tot = el("div", "rc-tot");
   tot.append(el("span", "", query ? "合計 Trip total" : "合計 Total"), fig("b", "", yen(totalYen)));
   const inDollars = el("div", "rc-sub");
   inDollars.append(el("span", "", "in dollars"), fig("b", "", dollars(sum(live, cadCents))));
+  const heldTotal = held.length ? [heldLine(held)] : [];
   const each = el("div", "rc-sub");
   each.append(el("span", "", "1人あたり each, about"), fig("b", "", yen(shares(totalYen, ctx.names)[ctx.names[0]])));
   const foot = el("div", "rc-f");
@@ -248,8 +305,8 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   if (parts.find.parentNode !== rc) rc.replaceChildren(parts.head, el("div", "rule"), parts.find, el("div", "rule"));
   const mark = parts.find.nextSibling;
   while (mark.nextSibling) mark.nextSibling.remove();
-  rc.append(...days, tot, inDollars, each, el("div", "rule"), foot);
-  return { shown: matches.length, total: live.length };
+  rc.append(...days, tot, inDollars, ...heldTotal, each, el("div", "rule"), foot);
+  return { shown: matches.length, total: all.length };
 }
 
 export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, onHistory = () => {}, now = () => Date.now() } = {}) {
@@ -437,15 +494,18 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
     // The words stay dim; the three figures are bold and bright.
     sayP.replaceChildren("The trip so far is ", el("b", "", dollars(sum(live, cadCents))), ", about ", el("b", "", yen(sum(live, jpyOf))),
       ", across ", el("b", "", String(live.length)), live.length === 1 ? " receipt." : " receipts.");
+    // Yen lines with no rate are not in those figures (#119).
+    const held = heldOf(s);
+    if (held.length) sayP.append(" " + held.length + " more in yen " + (held.length === 1 ? "is" : "are") + " not counted yet.");
     rateNote.hidden = s.rateSource !== "fallback";
     rateNote.textContent = rateNote.hidden ? "" : STAND_IN_RATE;
     const aside = setAsideText(s.setAside);
     asideNote.hidden = !aside;
     if (asideNote.textContent !== aside) asideNote.textContent = aside;
 
-    const ctx = { me: s.me, online: s.online, seenAt: s.seenAt, people: s.people, names, days: s.days, nowMs: now() };
+    const ctx = { me: s.me, online: s.online, seenAt: s.seenAt, people: s.people, names, days: s.days, nowMs: now(), held: new Set(held) };
     // The one count of what is new: lines and stamps by someone else since you looked.
-    const fresh = live.filter((e) => isNewLine(e, s.me, s.seenAt)).length + s.payments.filter((p) => isNewStamp(p, s.me, s.seenAt)).length;
+    const fresh = live.concat(held).filter((e) => isNewLine(e, s.me, s.seenAt)).length + s.payments.filter((p) => isNewStamp(p, s.me, s.seenAt)).length;
     histN.textContent = String(fresh);
     histN.hidden = fresh === 0;
 
