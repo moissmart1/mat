@@ -2741,6 +2741,39 @@ test("a stamp that never left, restored after a reload, is sent once (N2)", asyn
   assert.equal(p.fake.tables.Settlements.length, 1);
 });
 
+test("#100: a stamp in yen sends cad, jpy and rate; shown at once with its yen; no signal, it is kept with its yen and sent once after a reload", async () => {
+  const p = phone({ seed: LODGE, me: "Ajen" });
+  await p.store.boot();
+  p.net.knownOffline = true;
+  p.store.addPayment({ from: "Ajen", to: "Mo", cad: 216.22, jpy: 24000, rate: 111 });
+  const shown = p.store.state.payments[0];
+  assert.deepEqual([shown.cad, shown.jpy, shown.rate, shown.pending], [216.22, 24000, 111, true]);
+  await p.store.idle();
+  assert.deepEqual([queueOf(p.storage)[0].payment.jpy, queueOf(p.storage)[0].payment.rate], [24000, 111]);
+  const q = phone({ fake: p.fake, storage: p.storage, me: "Ajen" });
+  await q.store.boot();
+  await q.store.idle();
+  assert.equal(p.fake.tables.Settlements.length, 1);
+  const row = p.fake.tables.Settlements[0];
+  assert.deepEqual([Number(row.cad), Number(row.jpy), Number(row.rate)], [216.22, 24000, 111]);
+  assert.deepEqual(q.store.state.payments.map((x) => [x.cad, x.jpy, x.rate, "pending" in x]), [[216.22, 24000, 111, false]]);
+  // Balances read cad only: as a plain $216.22 stamp.
+  const names = q.store.state.people.map((x) => x.name);
+  const plain = q.store.state.payments.map((x) => ({ from: x.from, to: x.to, cad: x.cad }));
+  assert.deepEqual(balances(names, q.store.state.expenses, q.store.state.payments), balances(names, q.store.state.expenses, plain));
+});
+
+test("#100: yen without a rate (or a rate without yen) is not sent: the stamp goes as dollars only", async () => {
+  const p = phone({ seed: LODGE, me: "Ajen" });
+  await p.store.boot();
+  p.store.addPayment({ from: "Ajen", to: "Mo", cad: 25, jpy: 2775 });
+  p.store.addPayment({ from: "Ajen", to: "Mo", cad: 30, rate: 111 });
+  await p.store.idle();
+  const sentPays = p.net.sent.filter((b) => b.action === "addPayment").map((b) => b.args.payment);
+  assert.deepEqual(sentPays.map((x) => ["jpy" in x, "rate" in x]), [[false, false], [false, false]]);
+  assert.equal(p.fake.tables.Settlements.length, 2);
+});
+
 test("an undo from History whose reply is lost says it is checking and reloads on the next contact (N6)", async () => {
   const p = phone({ seed: SEED });
   await p.store.boot();

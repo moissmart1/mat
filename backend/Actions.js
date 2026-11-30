@@ -828,6 +828,9 @@ function plannerPatch_(cur, v) {
 function addPayment_(args, ctx) {
   var v = validatePayment(args.payment, ctx.names);
   if (!v.ok) return err_("bad_input", v.message);
+  // A payment in yen (#100) needs the jpy and rate columns migrate adds; one
+  // in dollars works on an older Sheet as before.
+  if (v.value.jpy !== undefined && (!hasColumn_("Settlements", "jpy") || !hasColumn_("Settlements", "rate"))) return err_("needs_migrate", MSG_.needsMigrate);
   var id = v.value.id;
   var existing = findRow_("Settlements", id);
   if (existing) return ok_({ payment: paymentFromRow(existing), logId: firstLogId_("payment", id, "stamp") }, rev_());

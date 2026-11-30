@@ -378,3 +378,15 @@ button.s-wl > span{text-decoration:underline dotted rgba(21,18,15,.5) 1.5px;text
 .rc-held{display:flex;justify-content:flex-end;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding-top:6px;font-size:13px;font-weight:700}
 .rc-held span{min-width:0}
 .rc-held b{font-weight:900;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* #100: a payment handed over in yen. The register's key beside the armed
+   amount, the line that says what it stamps, and the yen on a stamped row.
+   At 320 px the key drops under the amount (the label wraps). */
+.s-amt.is-edit{align-items:center;flex-wrap:wrap;row-gap:6px}
+.s-curk{flex:none;margin-left:8px;height:40px;padding:0 10px;border:0;border-radius:8px;background:var(--key);color:var(--text);font-family:var(--f);font-size:15px;font-weight:900;box-shadow:var(--key-edge)}
+.s-curk:active{transform:scale(.97)}
+.s-amt.has-key #stampAmt{width:4em}
+.s-conv{margin:4px 0 3px;font-size:15px;font-weight:900;line-height:1.3}
+.s-conv[hidden]{display:none}
+.s-conv b{font-weight:900;font-size:19px;font-variant-numeric:tabular-nums}
+.s-conv small{display:block;font-size:12.5px;font-weight:500}
+.s-yen{margin:-1px 0 2px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}

@@ -8,7 +8,7 @@
 import { standing, jpyOf, cadCents, shares, expenseShares } from "../money.js";
 import { tripDay } from "../time.js";
 import { tripNow } from "../plan.js";
-import { mountSlip, viewerOwed } from "./slip.js";
+import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
 import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime } from "../format.js";
 import { copyText } from "../clip.js";
 import { fillSeal } from "../picture.js";
@@ -73,6 +73,8 @@ export function settlementSummary(state, nowMs) {
         })),
     payments: state.payments.filter((p) => !p.removed).map((p) => ({
       from: p.from, to: p.to, cadCents: Math.round(p.cad * 100),
+      // Handed over in yen (#100): "¥24,000 at ¥111.00", else "".
+      yen: paidYenText(p),
     })),
     balances: bal,
     transfers: list.map(({ from, to, cents }) => ({ from, to, cents })),
@@ -104,7 +106,7 @@ export function summaryText(summary) {
   }
   if (!summary.expenses.length) lines.push("None");
   lines.push("", "Recorded payments");
-  for (const p of summary.payments) lines.push(p.from + " → " + p.to + "  " + dollars(p.cadCents));
+  for (const p of summary.payments) lines.push(p.from + " → " + p.to + "  " + dollars(p.cadCents) + (p.yen ? " (" + p.yen + ")" : ""));
   if (!summary.payments.length) lines.push("None");
   lines.push("", "Balances");
   for (const [who, cents] of Object.entries(summary.balances)) {

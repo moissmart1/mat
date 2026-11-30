@@ -1605,7 +1605,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     return op && op.outcome ? op.outcome : Promise.resolve(null);
   }
 
-  function addPayment({ from, to, cad }) {
+  // jpy, rate: a payment handed over in yen (#100), both or neither; cad is
+  // still the amount that counts (the yen at that rate, to the cent).
+  function addPayment({ from, to, cad, jpy, rate }) {
     const rnd = new Uint32Array(2);
     globalThis.crypto.getRandomValues(rnd);
     const payment = {
@@ -1614,6 +1616,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       rot: (rnd[1] % 201) / 10 - 13, // -13.0 to 7.0
     };
     payment.rot = Math.round(payment.rot * 10) / 10;
+    if (positive(jpy) && positive(rate)) Object.assign(payment, { jpy, rate });
     return begin(stampOp(payment, { stampedBy: myName }));
   }
 

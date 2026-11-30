@@ -136,3 +136,14 @@ test("#119: the receipt's held words", async () => {
   assert.equal(heldYen([{ amount: 3000 }, { amount: 1234 }]), 4234);
   assert.equal(heldSummaryText([]), "");
 });
+
+test("#100: a payment handed over in yen says its yen in Recorded payments; its dollars are what count", () => {
+  const state = trip();
+  state.payments = [{ id: "p1", from: "B", to: "A", cad: 216.22, jpy: 24000, rate: 111, stampedAt: "2026-12-13T00:00:00Z" }];
+  const lines = summaryText(settlementSummary(state, AT)).split("\n");
+  assert.ok(lines.includes("B → A  $216.22 (¥24,000 at ¥111.00)"));
+  const dollarsOnly = trip();
+  dollarsOnly.payments = [{ id: "p1", from: "B", to: "A", cad: 216.22, stampedAt: "2026-12-13T00:00:00Z" }];
+  assert.deepEqual(settlementSummary(state, AT).balances, settlementSummary(dollarsOnly, AT).balances);
+  assert.ok(summaryText(settlementSummary(dollarsOnly, AT)).split("\n").includes("B → A  $216.22"));
+});

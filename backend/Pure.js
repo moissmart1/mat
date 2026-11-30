@@ -10,7 +10,7 @@ var TABS = {
   Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"],
   Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room"],
   Expenses: ["id", "day", "title", "amount", "currency", "rate", "paid_by", "split", "split_mode", "split_vals", "note", "kind", "receipt", "added_by", "added_at", "deleted_at", "planner_id"],
-  Settlements: ["id", "from", "to", "cad", "stamped_by", "stamped_at", "seed", "rot", "removed_at"],
+  Settlements: ["id", "from", "to", "cad", "stamped_by", "stamped_at", "seed", "rot", "removed_at", "jpy", "rate"],
   Log: ["id", "at", "who", "via", "action", "kind", "ref", "summary", "before", "after", "undoes", "undone_by"],
   Todos: ["id", "item", "book_by", "status", "note", "link", "claimed_by", "ticked_by", "ticked_at", "ticked_item", "planner_written", "planner_was", "gone"],
   StampDefs: ["id", "date", "name_ja", "name_en", "place", "motif", "ink", "shape"],
@@ -30,7 +30,7 @@ var KINDS = ["food", "transport", "stay", "activity", "shopping"];
 
 // Every column is plain text (so Sheets never turns "1/2" into a date or
 // "0012" into 12) except these numbers and booleans.
-var NUMBER_COLUMNS_ = ["amount", "rate", "cad", "seed", "rot", "order", "travel_min"];
+var NUMBER_COLUMNS_ = ["amount", "rate", "cad", "seed", "rot", "order", "travel_min", "jpy"];
 var LOG_NUMBER_COLUMNS_ = ["id", "undoes", "undone_by"];
 var BOOLEAN_COLUMNS_ = ["simplify", "fixed", "booked"];
 
@@ -164,8 +164,24 @@ function validatePayment(input, peopleNames) {
   if (cad > 100000) return fail_("That amount is too big.");
   if (typeof input.seed !== "number" || input.seed % 1 !== 0 || input.seed < 1) return fail_("That payment is missing its stamp.");
   if (typeof input.rot !== "number" || !isFinite(input.rot)) return fail_("That payment is missing its stamp.");
-  return { ok: true, value: { id: input.id, from: input.from, to: input.to, cad: cad, seed: input.seed, rot: input.rot } };
+  var value = { id: input.id, from: input.from, to: input.to, cad: cad, seed: input.seed, rot: input.rot };
+  // A payment handed over in yen (#100): the yen (whole, above zero) and the
+  // rate it was turned into dollars at, both or neither. cad is still what
+  // counts, and must be the yen at that rate to the cent.
+  var hasJpy = input.jpy !== undefined && input.jpy !== null;
+  var hasRate = input.rate !== undefined && input.rate !== null;
+  if (hasJpy || hasRate) {
+    var jpy = input.jpy;
+    var rate = input.rate;
+    if (!hasJpy || !hasRate || typeof jpy !== "number" || typeof rate !== "number" || !isFinite(jpy) || !isFinite(rate) || jpy % 1 !== 0 || !(jpy > 0) || !(rate > 0) || Math.abs(cad - jpy / rate) > 0.01 + 1e-9) {
+      return fail_(PAYMENT_YEN_MISMATCH_);
+    }
+    value.jpy = jpy;
+    value.rate = rate;
+  }
+  return { ok: true, value: value };
 }
+var PAYMENT_YEN_MISMATCH_ = "That yen amount doesn\u2019t match its dollars.";
 
 // A person's picture (Task 16): a square JPEG the phone has already shrunk,
 // as a data address, or "" for none. Nothing else is ever stored or drawn.
@@ -503,7 +519,7 @@ function expenseFromRow(o) {
 }
 
 function paymentFromRow(o) {
-  return {
+  var p = {
     id: cellText_(o.id),
     from: cellText_(o.from),
     to: cellText_(o.to),
@@ -514,6 +530,14 @@ function paymentFromRow(o) {
     rot: cellNum_(o.rot),
     removed: cellSet_(o.removed_at),
   };
+  // Handed over in yen (#100): only when both cells hold a figure.
+  var jpy = cellNum_(o.jpy);
+  var rate = cellNum_(o.rate);
+  if (jpy > 0 && rate > 0) {
+    p.jpy = jpy;
+    p.rate = rate;
+  }
+  return p;
 }
 
 function personFromRow(o) {
@@ -666,6 +690,8 @@ function paymentToRow(p) {
   put_(o, "stamped_by", p.stampedBy);
   put_(o, "seed", p.seed);
   put_(o, "rot", p.rot);
+  put_(o, "jpy", p.jpy);
+  put_(o, "rate", p.rate);
   return o;
 }
 
@@ -981,6 +1007,12 @@ function shouldFetchRate(todayKeyValue, failAtIso, nowIso) {
 
 // ---- history and undo ----
 
+// " (¥24,000 at ¥111.00)" for a payment handed over in yen (#100), else "".
+function paymentYen_(p) {
+  if (!(Number(p.jpy) > 0 && Number(p.rate) > 0)) return "";
+  return " (" + money_(p.jpy, "JPY") + " at \u00a5" + Number(p.rate).toFixed(2) + ")";
+}
+
 function money_(n, currency) {
   var neg = n < 0;
   var s = currency === "JPY" ? String(Math.round(Math.abs(n))) : Math.abs(n).toFixed(2);
@@ -1032,7 +1064,7 @@ function summarize(action, kind, before, after) {
   }
   if (kind === "payment") {
     var pay = after || before;
-    var what = pay.from + " \u2192 " + pay.to + " " + money_(pay.cad, "CAD");
+    var what = pay.from + " \u2192 " + pay.to + " " + money_(pay.cad, "CAD") + paymentYen_(pay);
     if (action === "stamp") return "stamped " + what;
     if (action === "unstamp") return "removed the stamp " + what;
     if (action === "restamp") return "put back the stamp " + what;
