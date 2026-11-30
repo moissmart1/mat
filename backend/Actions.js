@@ -106,7 +106,7 @@ function planKind_(kind) {
   if (kind === "stay") {
     return {
       tab: "Stays", key: "id", deletable: true, fromRow: stayFromRow, toRow: stayToRow, missing: MSG_.noStay,
-      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom"],
+      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone"],
     };
   }
   if (kind === "day") return { tab: "Days", key: "date", deletable: false, fromRow: dayFromRow, toRow: dayToRow, missing: MSG_.noDay, fields: DAY_PATCH_KEYS.concat(["lat", "lng"]) };
@@ -467,8 +467,10 @@ function load_(holder, pre, args) {
     payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
-    // Not for the check key: the Sheet's address holds its id.
-    sheetUrl: holder && holder.kind === "check" ? "" : sheetUrl_(),
+    // The Sheet's address holds its id: only the owner's own link is sent
+    // it (issue 101). Friends, the check key, the retired shared key and
+    // the connector get "", so it is on no other phone or cache.
+    sheetUrl: "",
     plannerLinked: plannerLinked,
     todos: todosShown_(),
     todosPulledAt: props.TODOS_PULLED_AT || "",
@@ -485,12 +487,14 @@ function load_(holder, pre, args) {
   data.stops.forEach(function (st) { if (st.deleted) removed[st.id] = true; });
   var removedStays = {};
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
+  var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
+  if (isOwner) data.sheetUrl = sheetUrl_();
   var tickets = ticketsShown_(removed, removedStays);
   if (tickets !== null) data.tickets = tickets;
   // Tickets from the planner's list (auto-add): only the owner's own phone
   // is told it can look, once the planner, the desk and the planner_id
   // column are there. Everyone else's load has no such key.
-  if (tickets !== null && holder && holder.kind === "person" && data.people.length && data.people[0].name === holder.name &&
+  if (tickets !== null && isOwner &&
       plannerLinked && deskReady && hasColumn_("Tickets", "planner_id")) data.ticketList = true;
   // Issue 96: a load on a person's own link notes that they have opened MAT
   // (the day, once) and what their phone says about no signal. Never the
@@ -1188,22 +1192,27 @@ function saveStay_(args, ctx) {
   var plan = planKind_("stay");
   if (args.merge !== undefined && typeof args.merge !== "boolean") return err_("bad_input", MSG_.badRequest);
   var input = args.stay;
+  // The row as it is now, for an edit: its address for forms and phone pass
+  // unchecked when the save leaves them as they are (fix round 1, I1).
+  var now = isObj_(input) && typeof input.id === "string" && input.id !== "" ? findPlanRow_(plan, input.id) : null;
+  var kept = now ? plan.fromRow(now) : null;
   if (args.merge === true && isObj_(input) && typeof input.id === "string") {
-    var found = input.id === "" ? null : findPlanRow_(plan, input.id);
-    if (!found) return err_("not_found", plan.missing);
-    var was = plan.fromRow(found);
+    if (!kept) return err_("not_found", plan.missing);
+    var was = kept;
     if (was.deleted) return err_("bad_input", MSG_.editDeleted);
     var merged = planFields_(plan, was);
     plan.fields.forEach(function (k) { if (input[k] !== undefined) merged[k] = input[k]; });
     merged.id = was.id;
     input = merged;
   }
-  var v = validateStay(input);
+  var v = validateStay(input, kept);
   if (!v.ok) return err_("bad_input", v.message);
   // An older Sheet has no photo column until migrate: refuse a photo rather than drop it.
   if (v.value.photo !== "" && !hasColumn_("Stays", "photo")) return err_("needs_migrate", MSG_.needsMigrate);
   // The same for the booking's four facts.
   if (stayFactsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
+  // The same for the address for forms and the phone (issue 88).
+  if (stayFormsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
   var row = findPlanRow_(plan, v.value.id);
   if (!row) return addPlanItem_("stay", v.value, ctx);
   var cur = plan.fromRow(row);
@@ -2333,6 +2342,11 @@ function driverNeedsMigrate_(stop) {
 function stayFactsNeedMigrate_(stay) {
   var any = stay.tkRef !== "" || stay.tkName !== "" || stay.tkPeople !== "" || stay.tkRoom !== "";
   return any && !hasColumn_("Stays", "tk_room");
+}
+
+// A stay's address for forms or phone (issue 88) on a Sheet whose Stays tab lacks the columns: refused rather than dropped.
+function stayFormsNeedMigrate_(stay) {
+  return (stay.addressEn !== "" || stay.phone !== "") && (!hasColumn_("Stays", "address_en") || !hasColumn_("Stays", "phone"));
 }
 
 // Whether a Tickets row is on one of the removed stops or stays (a row with

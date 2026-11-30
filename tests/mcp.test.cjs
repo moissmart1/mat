@@ -183,7 +183,7 @@ test("tools/list names the twelve tools in order, each schema listing its own ar
   assert.deepEqual(props.add_expense, ["amount", "currency", "day", "kind", "note", "paid_by", "split", "title"]);
   assert.deepEqual(props.add_stop, ["address_jp", "booked", "date", "detail", "fixed", "getting_there", "link", "name_jp", "note", "photo", "place", "sign_jp", "time", "title", "travel_min"]);
   assert.deepEqual(props.change_stop, [...props.add_stop, "id"].sort());
-  assert.deepEqual(props.save_stay, ["address_jp", "first_night", "id", "last_night", "link", "name", "name_jp", "note", "photo", "place", "tk_name", "tk_people", "tk_ref", "tk_room"]);
+  assert.deepEqual(props.save_stay, ["address_en", "address_jp", "first_night", "id", "last_night", "link", "name", "name_jp", "note", "phone", "photo", "place", "tk_name", "tk_people", "tk_ref", "tk_room"]);
   assert.deepEqual(props.set_day, ["city", "date", "from_en", "from_jp", "line_colour", "line_en", "line_jp", "title", "to_en", "to_jp"]);
   assert.deepEqual(props.undo, ["log_id"]);
   assert.deepEqual(props.sync_payments, []);

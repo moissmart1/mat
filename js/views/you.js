@@ -2,8 +2,8 @@
 // Settings (the "You 設定" sheet): who you are, your e-Transfer address, your
 // picture (it shows in your seal; js/picture.js shrinks it first), the stamp
 // sound, History, when the figures were last fetched, how this works,
-// the invite link, the Claude link, planner payments (only once a planner
-// sheet is linked), the Google Sheet and "Report a problem".
+// the invite link, the Claude link, planner payments (the owner only, once a planner
+// sheet is linked), the Google Sheet (the owner only) and "Report a problem".
 // One sheet, no sub-pages.
 //
 // mountYou(root, store, { onHistory(), onBulk(), onDemo(date), getKey(), screen(), where, onForget() }) -> { open(), close(restoreFocus), isOpen() }
@@ -359,11 +359,12 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   // row. Planner text is untrusted: textContent only. Redrawn only when the
   // list changes, so a screen reader is not read it again on every store change.
   let shownProblems = null;
-  function drawProblems(s) {
+  // owner: whether this is the owner's own link (the Planner payments row is theirs only).
+  function drawProblems(s, owner) {
     const pp = s.paymentProblems && typeof s.paymentProblems === "object" ? s.paymentProblems : {};
     const list = Array.isArray(pp.list) ? pp.list : [];
     const more = Number.isFinite(pp.more) && pp.more > 0 ? pp.more : 0;
-    const show = s.plannerLinked === true && list.length > 0;
+    const show = owner && s.plannerLinked === true && list.length > 0;
     const key = show ? JSON.stringify([pp.at, list, more]) : "";
     plannerP.hidden = !show;
     if (key === shownProblems) return;
@@ -401,13 +402,15 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     drawDemoDays(s);
     setDemo(!demoDays.hidden);
     if (!fetching && !saying.has(fresh)) fresh.textContent = freshWord(s);
-    planner.hidden = s.plannerLinked !== true;
-    // Your own link is yours: no invite row. The Claude link: the owner only.
+    // Your own link is yours: no invite row. The Claude link, Planner
+    // payments and the Google Sheet: the owner only (issue 101).
     inviteRow.hidden = s.personal === true;
-    const owner = s.people.length ? s.people[0].name : null;
-    claudeRow.hidden = !(s.personal === true && s.me && s.me === owner);
-    drawProblems(s);
-    const url = typeof s.sheetUrl === "string" && /^https?:\/\//i.test(s.sheetUrl) ? s.sheetUrl : "";
+    const first = s.people.length ? s.people[0].name : null;
+    const owner = s.personal === true && !!s.me && s.me === first;
+    claudeRow.hidden = !owner;
+    planner.hidden = !(owner && s.plannerLinked === true);
+    drawProblems(s, owner);
+    const url = owner && typeof s.sheetUrl === "string" && /^https?:\/\//i.test(s.sheetUrl) ? s.sheetUrl : "";
     sheetLink.hidden = !url;
     if (url) sheetLink.href = url;
     else sheetLink.removeAttribute("href");

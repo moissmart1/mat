@@ -4,7 +4,7 @@
 // fix round 1, I4). Made-up data only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { privateStrings } from "../scripts/private.mjs";
+import { privateStrings, loadProblem } from "../scripts/private.mjs";
 
 const trip = {
   people: [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }],
@@ -35,4 +35,19 @@ test("a stay's booking reference, name on the booking and room are on the privat
   assert.ok(out.has("M. EXAMPLE"));
   assert.ok(out.has("Room 204 east"));
   assert.equal([...out].some((s) => s.toLowerCase() === "ajen"), false);
+});
+
+test("#88: a stay's address for forms and its phone are on the private list", () => {
+  const out = privateStrings({ people: trip.people, stays: [{ id: "y1", name: "Example Inn", addressEn: "9-9-9 Example-cho, Sample-ku", phone: "03-5550-0000" }, { id: "y2", addressEn: "", phone: "" }] }, {});
+  assert.ok(out.has("9-9-9 Example-cho, Sample-ku"));
+  assert.ok(out.has("03-5550-0000"));
+  assert.equal(out.has(""), false);
+});
+
+test("#101: a load with no Sheet address (not the owner's key) is refused, so the Sheet's id is never quietly left off the list", () => {
+  assert.match(loadProblem({ ok: true, data: { sheetUrl: "" } }), /not the owner’s/);
+  assert.match(loadProblem({ ok: true, data: {} }), /not the owner’s/);
+  assert.match(loadProblem({ ok: false, error: "bad_key" }), /did not answer \(bad_key\)/);
+  assert.match(loadProblem(null), /did not answer \(no answer\)/);
+  assert.equal(loadProblem({ ok: true, data: { sheetUrl: "https://example.test/spreadsheets/d/" + "a".repeat(30) + "/edit" } }), "");
 });

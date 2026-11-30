@@ -108,7 +108,7 @@ cases.push({
     assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("staysheet-open")), true);
     await expectText(page, "#staySheet .sheet-top", "Edit stay宿泊Done");
     await expectText(page, "#staySheet .st-day", "Tsubame-so Guest HouseDec 10 to 13 · 3 nights");
-    await expectText(page, "#staySheet .st-say", "The name, address and nights come from the planner. Here you add the booking.");
+    await expectText(page, "#staySheet .st-say", "The name, Japanese address and nights come from the planner. Here you add the booking and the details for forms.");
     await expectText(page, "#staySheet .st-none", "No booking on this stay yet.");
     await expectText(page, "#staySheet .tkp-fh", "控Shown with the booking");
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#staySheet .tkp-facts .st-f span")].map((s) => s.textContent)), ["Booking ref", "Name on booking", "People", "Room"]);
