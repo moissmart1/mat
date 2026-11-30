@@ -542,6 +542,8 @@ function start() {
       return false;
     }
   };
+  // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
+  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
@@ -549,8 +551,7 @@ function start() {
     if (s.status !== "ready" || !s.me || clock.demoDay()) return true;
     // Never over the tickets: the Tickets tab (the pass case) is showing, or the person's next ticket is within 3 hours.
     if (tabs.tab() === "tickets" || nextTicketSoon(s)) return true;
-    const open = [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
-    return tabs.sheet() || open.some((x) => x.isOpen());
+    return sheetOpen();
   };
   const pop = mountStampPop(phone, store, {
     where,
@@ -1126,7 +1127,6 @@ function start() {
   // The paper tags (#97, js/views/tips.js): each beside its thing, the first time that thing comes up.
   // Tests that are not about them switch them off (MAT_TEST_NOTIPS, beside the fake backend only).
   const tipsOff = typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOTIPS === true;
-  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck].some((x) => x !== skip && x.isOpen());
   const tips = mountTips(phone, { storage: raw, busy: (id) => sheetOpen(id === "findStop" ? allDays : null) });
   const tip = (id, anchor, side, host) => tipsOff || tips.offer(id, anchor, { side, host });
   // A tag never arrives mid-scroll or mid-touch: it waits for the page to have been still a moment.

@@ -224,6 +224,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // The key this copy is working under (set by boot, null once the trip is taken off): another
   // tab storing a different one is told apart from this copy's own (storageEvent, #110).
   let heldKey = null;
+  // Another tab took the key off this storage and this one signed out with it (keyMoved): a key stored there since starts it again.
+  let signedOutThere = false;
   // The held lines last said on the bar ("n|who"), so they are said once
   // per visit and again only when they change (fix round 1).
   let heldSaid = null;
@@ -835,10 +837,18 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // - another key: another tab holds another link now. This tab drops its
   //   trip and its waiting lines from memory without sending them, and
   //   reloads, so it starts from what storage says.
+  // - gone, then a key again: the two can arrive as two events. This tab
+  //   signed out at the first and reloads at the second. It sends nothing in
+  //   between (wiped), and only a sign-out another tab caused counts.
   // The same key again (a link pasted twice) is nothing.
   function keyMoved() {
-    if (wiped || heldKey === null) return;
     const v = getItem("mat.key");
+    if (wiped && signedOutThere && v !== null) {
+      signedOutThere = false;
+      reloadPage();
+      return;
+    }
+    if (wiped || heldKey === null) return;
     if (v === heldKey) return;
     takeTripOff({ keep: false, memoryOnly: true });
     state.keyRefused = false;
@@ -846,6 +856,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     state.status = "nokey";
     emit();
     if (v !== null) reloadPage();
+    else signedOutThere = true;
   }
 
   // ---- talking to the backend ----
@@ -1455,6 +1466,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     state.linkFault = null;
     state.linkChecking = false;
     wiped = false;
+    signedOutThere = false;
     state.cleared = null;
     const key = getItem("mat.key");
     heldKey = key || null;

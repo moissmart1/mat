@@ -146,17 +146,21 @@ function soonKey(kind, n, progress) {
   return n === 1 ? "Fetch it now" : "Fetch all " + n + " now";
 }
 
-// The missing pictures, one line per stop or stay, in the order they are fetched.
+// The missing pictures, one line per stop, stay or paper, in the order they are fetched.
 function missingItems(s, missing) {
   const stops = new Map((Array.isArray(s.stops) ? s.stops : []).filter((x) => x && x.id).map((x) => [x.id, x]));
   const stays = new Map((Array.isArray(s.stays) ? s.stays : []).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const papers = new Map((Array.isArray(s.papers) ? s.papers : []).filter((x) => x && x.id).map((x) => [x.id, x]));
   const seen = new Set();
   const out = [];
   for (const t of missing) {
-    const k = t.stay ? "y:" + t.stay : "s:" + t.stop;
+    const k = t.paper ? "p:" + t.paper : t.stay ? "y:" + t.stay : "s:" + t.stop;
     if (seen.has(k)) continue;
     seen.add(k);
-    if (t.stay) {
+    if (t.paper) {
+      const pp = papers.get(t.paper);
+      if (pp) out.push("Papers · " + (String(pp.title || "").trim() || "Paper"));
+    } else if (t.stay) {
       const sy = stays.get(t.stay);
       if (sy) out.push(dayHead(sy.firstNight).en + " · " + (String(sy.name || "").trim() || "Stay") + ", booking");
     } else {

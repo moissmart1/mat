@@ -5938,6 +5938,43 @@ test("the key changed in another tab reloads this one (#110)", async () => {
   assert.equal(reloads, 1);
 });
 
+test("the key gone in another tab and then another one stored, heard as two events: this tab signs out, sends nothing, and reloads at the second", async () => {
+  const c = twoCopies();
+  let reloads = 0;
+  const one = phone({ storage: c.a, seed: SEED });
+  await one.store.boot();
+  const storage = c.b;
+  const sent = [];
+  const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => "Mo", fetchImpl: async (u, init) => { sent.push(JSON.parse(init.body).action); return { ok: true, status: 200, text: async () => JSON.stringify(await one.fake(JSON.parse(init.body))) }; } });
+  const store = createStore({ api, storage, now: () => NOW, wait: async () => {}, reloadPage: () => { reloads++; } });
+  await store.boot();
+  // Another key heard first while signed in elsewhere is covered above; here the removal is heard on its own.
+  storage.removeItem("mat.key");
+  store.storageEvent({ key: "mat.key", newValue: null });
+  assert.equal(store.state.status, "nokey");
+  assert.equal(reloads, 0, "signed out, not reloaded");
+  store.storageEvent({ key: "mat.key", newValue: null });
+  assert.equal(reloads, 0, "still no key: nothing");
+  const n = sent.length;
+  storage.setItem("mat.key", "another");
+  await store.flush();
+  await store.idle();
+  assert.equal(sent.length, n, "nothing is sent while signed out, whatever key is stored");
+  store.storageEvent({ key: "mat.key", newValue: "another" });
+  assert.equal(reloads, 1, "reloaded at the second event");
+  store.storageEvent({ key: "mat.key", newValue: "another" });
+  assert.equal(reloads, 1, "once");
+  // A tab whose own link was refused keeps its screen: another tab's key is not a reason to reload it.
+  let other = 0;
+  const bad = memStorage({ "mat.key": "wrong", "mat.me": "Mo" });
+  const p = phone({ storage: bad, seed: SEED, reloadPage: () => { other++; } });
+  await p.store.boot();
+  assert.equal(p.store.state.status, "nokey");
+  bad.setItem("mat.key", "another");
+  p.store.storageEvent({ key: "mat.key", newValue: "another" });
+  assert.equal(other, 0);
+});
+
 test("a refused key in tab 1 that kept lines: tab 2 ends on the plain signed-out screen and leaves the kept lines in storage as they are (#110 fix round 1, I1)", async () => {
   const { c, one, two, a, b } = await twoTabsEachWithALine();
   one.net.offline = false;

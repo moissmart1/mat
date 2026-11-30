@@ -77,6 +77,14 @@ test("rule 3 on the trip: a past stop is not counted, the stay you are in is, an
   assert.equal(phoneReady(state(), DAY12, env({ have: lacking("p1", "g1", "w1", "f1") })).kind, "ready", "a past, deleted, pending or failed picture missing is no matter");
 });
 
+test("the missing list names a paper whose pictures are not here, once", () => {
+  const papers = [{ id: "paperPASS001", kind: "pass", title: "Rail pass" }];
+  const tickets = [T("pp1", { stop: "", stay: "", paper: "paperPASS001" }), T("pp2", { stop: "", stay: "", paper: "paperPASS001" }, { page: 2 })];
+  const m = phoneReady(state({ papers, tickets }), WEEKS, env({ have: () => false }));
+  assert.deepEqual(m.items, ["Papers · Rail pass"]);
+  assert.equal(m.n, 2);
+});
+
 test("the kind table, first match wins", () => {
   const two = lacking("s1", "s2");
   const k = (s, e, now = WEEKS) => phoneReady(state(s), now, env(e)).kind;

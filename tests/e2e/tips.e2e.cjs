@@ -246,6 +246,29 @@ module.exports = [
     },
   },
   {
+    name: "never over Papers (You > Papers, before and over the Add form): the squares tag comes when it has closed",
+    async run({ page }) {
+      const backend = await days(page);
+      await top(page);
+      await page.dispatchEvent("#youBtn", "click");
+      await until(() => visible(page, "#setPapers"), "You shows the Papers row");
+      await page.click("#setPapers");
+      await atRest(page, "#papers", { message: "Papers is open" });
+      await none(page, backend, 4000);
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await none(page, backend, 4000);
+      await page.click("#papersAdd");
+      await atRest(page, "#paperSheet", { message: "the form is open" });
+      await none(page, backend, 4000);
+      await page.click("#ppDone");
+      await atRest(page, "#paperSheet", { open: false });
+      await page.click("#papersDone");
+      await atRest(page, "#papers", { open: false });
+      assert.equal(await kept(page), null, "no showing was used up");
+      await tag(page, backend, SQUARES);
+    },
+  },
+  {
     name: "a second tag waits: with the squares tag up, going offline brings no second one",
     async run({ page }) {
       const backend = await days(page);
