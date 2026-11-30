@@ -421,11 +421,14 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     // only now: reading the view's layout before the squares change makes
     // the current one fade in when the app opens.
     if (was >= 0 && steer === null && Math.abs(root.scrollTop - want) > 1) noteReader(was);
-    aim = moves && smooth && !calm() ? cur : null;
+    // A second tap on the day already being glided to (a double-click) keeps
+    // the glide's protection: that glide's own rest still ends it.
+    const again = !moves && aim !== null && aim === clamp(index);
+    aim = moves && smooth && !calm() ? cur : again ? aim : null;
     settle(named, smooth);
     // The rail does not move (the day's own square, an arrow at either end):
     // no rest will come to end the re-measure, so none is started.
-    if (!moves) recheck = false;
+    if (!moves && !again) recheck = false;
   }
 
   // 伝言: copy a stop's meeting details and pin a note showing exactly what went.
