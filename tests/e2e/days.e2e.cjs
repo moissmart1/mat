@@ -58,6 +58,49 @@ const place = (page, date) => page.evaluate((sel) => {
   const pg = document.querySelector(sel);
   return { top: v.scrollTop, gap: Math.round(v.getBoundingClientRect().bottom - pg.getBoundingClientRect().bottom) };
 }, tk(date));
+// The rail's scrollend held back from Days from now on (a glide that has
+// arrived but not yet told of its rest), and every rail.scrollTo counted.
+const holdRest = (page) => page.evaluate(() => {
+  const rail = document.getElementById("rail");
+  Object.assign(globalThis, { __holding: true, __held: 0, __scrolls: 0 });
+  window.addEventListener("scrollend", (ev) => {
+    if (!globalThis.__holding || ev.target !== rail) return;
+    ev.stopPropagation();
+    globalThis.__held++;
+  }, true);
+  const scroll = rail.scrollTo.bind(rail);
+  rail.scrollTo = (...a) => {
+    globalThis.__scrolls++;
+    return scroll(...a);
+  };
+});
+// A second tap (repeat) on the day being glided to, landing after the glide
+// reached it but before its scrollend (#123 review, 2026-11-29). The held
+// rest is then sent only if the repeat left the glide alone: a scroll issued
+// again to where the rail already stands sends no scrollend at all in
+// Chromium. Returns how many scrolls the repeat issued.
+async function lateRepeat(page, date, repeat) {
+  await until(async () => (await inView(page)) === date && (await page.evaluate(() => globalThis.__held > 0)), "the glide reaches " + date);
+  const before = await page.evaluate(() => globalThis.__scrolls);
+  await repeat();
+  return page.evaluate((before) => {
+    globalThis.__holding = false;
+    const issued = globalThis.__scrolls - before;
+    if (!issued) document.getElementById("rail").dispatchEvent(new Event("scrollend"));
+    return issued;
+  }, before);
+}
+// The rail moved to a day by a plain scroll (not a jump): the counter follows.
+async function railFollows(page, i) {
+  await page.evaluate((i) => {
+    const rail = document.getElementById("rail");
+    const pg = rail.firstElementChild;
+    rail.scrollTo({ left: i * (pg.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0)), behavior: "auto" });
+  }, i);
+  await expectText(page, "#dayCount", new RegExp("^Day " + (i + 1) + " of 11"));
+  await page.waitForTimeout(400); // not pulled back to the earlier day afterwards
+  await expectText(page, "#dayCount", new RegExp("^Day " + (i + 1) + " of 11"));
+}
 const toBottom = (page) => page.evaluate(() => { const v = document.getElementById("vDays"); v.scrollTop = v.scrollHeight; });
 // From now on, the highest the view goes (the least scrollTop).
 const watchTop = (page) => page.evaluate(() => {
@@ -231,6 +274,64 @@ module.exports = [
       });
       await until(async () => (await inView(page)) === "2026-12-15", "the chosen day comes into view");
       await expectText(page, "#dayCount", /^Day 6 of 11/);
+    },
+  },
+  {
+    name: "a double-click on a square keeps the counter on the chosen day for the whole glide (#114)",
+    async run({ page }) {
+      await ready(page);
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await page.evaluate(() => {
+        const rail = document.getElementById("rail");
+        globalThis.__counts = [];
+        rail.addEventListener("scroll", () => globalThis.__counts.push(document.querySelector("#dayCount span").textContent));
+      });
+      await tapSquare(page, 5);
+      await page.waitForTimeout(60);
+      const second = await page.$eval('#pager .sq[data-i="5"]', (b) => {
+        const at = document.getElementById("rail").scrollLeft;
+        b.click();
+        return at;
+      });
+      await until(async () => (await inView(page)) === "2026-12-15", "the chosen day comes into view");
+      const glide = await page.evaluate(() => {
+        const rail = document.getElementById("rail");
+        const pg = rail.firstElementChild;
+        return { far: 5 * (pg.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0)), counts: [...new Set(globalThis.__counts)] };
+      });
+      assert.ok(second < glide.far - 10, "the second click came mid-glide");
+      assert.deepEqual(glide.counts, ["Day 6 of 11"]);
+      await page.waitForTimeout(300);
+      await railFollows(page, 7);
+    },
+  },
+  {
+    name: "a second tap on the square as its glide arrives leaves the rail free (#123)",
+    async run({ page }) {
+      await ready(page);
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await holdRest(page);
+      await tapSquare(page, 3);
+      const issued = await lateRepeat(page, "2026-12-13", () => tapSquare(page, 3));
+      await expectText(page, "#dayCount", /^Day 4 of 11/);
+      await railFollows(page, 7);
+      assert.equal(issued, 0, "the second tap leaves the running glide alone");
+    },
+  },
+  {
+    name: "the right arrow at the last day as its glide arrives leaves the rail free (#123)",
+    viewport: { width: 1440, height: 900 },
+    mobile: false,
+    async run({ page }) {
+      await ready(page);
+      await until(async () => (await inView(page)) === "2026-12-12", "today is in view");
+      await page.evaluate(() => document.activeElement && document.activeElement.blur());
+      await holdRest(page);
+      await tapSquare(page, 10);
+      const issued = await lateRepeat(page, "2026-12-20", () => page.keyboard.press("ArrowRight"));
+      await expectText(page, "#dayCount", /^Day 11 of 11/);
+      await railFollows(page, 6);
+      assert.equal(issued, 0, "the arrow leaves the running glide alone");
     },
   },
   {

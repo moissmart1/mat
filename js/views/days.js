@@ -415,16 +415,21 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
     if (!dates.length) return;
     const was = cur;
     const moves = clamp(index) !== cur;
-    goDay(index, smooth);
+    // A second tap on the day already being glided to (a double-click, an
+    // arrow at the first or last day) leaves that glide alone: a scroll
+    // issued again to where the rail already stands sends no scrollend, and
+    // only that rest ends the glide's protection.
+    const again = !moves && smooth && aim === cur;
+    if (again) showDay();
+    else goDay(index, smooth);
     // A scroll the view has made but not yet told of (its event comes with
     // the next frame) is the reader's place, on the day it was made on. Read
     // only now: reading the view's layout before the squares change makes
     // the current one fade in when the app opens.
     if (was >= 0 && steer === null && Math.abs(root.scrollTop - want) > 1) noteReader(was);
-    // A second tap on the day already being glided to (a double-click) keeps
-    // the glide's protection: that glide's own rest still ends it.
-    const again = !moves && aim !== null && aim === clamp(index);
-    aim = moves && smooth && !calm() ? cur : again ? aim : null;
+    // The repeat keeps the glide's protection only while the rail is still
+    // off that day; once it is there, the protection ends as for any tap.
+    aim = moves && smooth && !calm() ? cur : again && offDay() ? aim : null;
     settle(named, smooth);
     // The rail does not move (the day's own square, an arrow at either end):
     // no rest will come to end the re-measure, so none is started.
@@ -711,10 +716,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, re
   }
   // A mouse press on a neighboring control must not focus it and scroll
   // the strip before the click has a chance to select its day.
-  // The day a jump is gliding to is never a neighbor: until the strip is half
-  // way there, the scroll above puts cur back on the day it left, which marks
-  // the chosen day a neighbor again, and a click on its stay row or a stop
-  // only selected the day it was already going to (CI 2026-11-27, stay.e2e).
+  // The day a jump is gliding to is never a neighbor: while the glide holds
+  // aim, cur stays on that day, and this guard keeps it so should cur ever
+  // fall back to the day the glide left, where a click on the chosen day's
+  // stay row or a stop only selected the day it was already going to (CI
+  // 2026-11-27, stay.e2e).
   const neighborPaper = (ev) => {
     const paper = ev.target.closest(".pg.is-neighbor .tk");
     return paper && !(aim !== null && paper.closest(".pg").dataset.date === dates[aim]) ? paper : null;
