@@ -1,0 +1,66 @@
+// The arithmetic behind Back to the hotel (js/compass.js).
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, norm, isSpot } from "../js/compass.js";
+
+const near = (a, b, tol) => assert.ok(Math.abs(a - b) < tol);
+
+test("target prefers a local pin, then the stay coordinates, then a destination pin accepted by geo", () => {
+  const stay = { lat: "1", lng: "2", place: "https://example.test/place/hotel/data=!3d3!4d4" };
+  assert.deepEqual(stayTarget(stay, { lat: 5, lng: 6 }), { lat: 5, lng: 6, from: "pin" });
+  assert.deepEqual(stayTarget(stay, null), { lat: 1, lng: 2, from: "stay" });
+  assert.deepEqual(stayTarget({ place: stay.place }, null), { lat: 3, lng: 4, from: "place" });
+  for (const place of ["https://example.test/maps/dir/@1,2", "https://example.test/@1,2", "1,2"]) {
+    assert.equal(stayTarget({ place }, null), null);
+  }
+});
+
+test("bearing and distance between synthetic points", () => {
+  const a = {lat: 0, lng: 0}, b = {lat: 0, lng: 1};
+  near(distanceM(a, b), 111195, 1);
+  assert.equal(bearing(a, b), 90);
+  assert.equal(distanceM(a, a), 0);
+});
+
+test("the phone's heading, iPhone and Android, upright and sideways", () => {
+  assert.equal(headingOf({ webkitCompassHeading: 30 }), 30);
+  assert.equal(headingOf({ webkitCompassHeading: 350 }, 90), 80, "sideways adds the screen's turn");
+  assert.equal(headingOf({ webkitCompassHeading: -1 }), null, "an iPhone not calibrated yet");
+  assert.equal(headingOf({ absolute: true, alpha: 90 }), 270, "Android's alpha turns the other way");
+  assert.equal(headingOf({ absolute: true, alpha: 0 }, 270), 270);
+  assert.equal(headingOf({ absolute: false, alpha: 90 }), null, "a relative alpha is no compass");
+  assert.equal(headingOf({ alpha: null, absolute: true }), null);
+  assert.equal(headingOf(null), null);
+});
+
+test("turns take the short way round", () => {
+  assert.equal(turn(350, 10), 20);
+  assert.equal(turn(10, 350), -20);
+  assert.equal(turn(0, 180), 180);
+  assert.equal(norm(-90), 270);
+  assert.equal(norm(720), 0);
+});
+
+test("directions and distances in words", () => {
+  assert.deepEqual(pointOf(0), { jp: "北", en: "north" });
+  assert.deepEqual(pointOf(112), { jp: "東", en: "east" }, "just short of southeast");
+  assert.deepEqual(pointOf(125), { jp: "南東", en: "southeast" });
+  assert.deepEqual(pointOf(359), { jp: "北", en: "north" });
+  assert.deepEqual(pointOf(-45), { jp: "北西", en: "northwest" });
+  assert.equal(distanceText(3), "10 m");
+  assert.equal(distanceText(347), "350 m");
+  assert.equal(distanceText(1360), "1.4 km");
+  assert.equal(distanceText(9990), "10 km");
+  assert.equal(distanceText(23456), "23 km");
+  assert.equal(distanceText(NaN), "");
+});
+
+test("the line under the distance", () => {
+  assert.equal(wayText(25, 90), "You’re there.");
+  assert.equal(wayText(120, 90, 300), "Close. The phone can only tell to about 300 m.");
+  assert.equal(wayText(1360, 125, 15), "Southeast, about 22 min on foot.");
+  assert.equal(wayText(80, 0, null), "North, about 1 min on foot.");
+  assert.equal(wayText(40000, 270), "West, in a straight line. Take a train or a taxi.");
+});

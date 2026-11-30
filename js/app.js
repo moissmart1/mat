@@ -14,6 +14,7 @@ import { mountRegister } from "./views/register.js";
 import { mountLine } from "./views/line.js";
 import { mountHistory } from "./views/history.js";
 import { mountYou } from "./views/you.js";
+import { mountCompass } from "./views/compass.js";
 import { mountStayCard } from "./views/staycard.js";
 import { mountDriver } from "./views/driver.js";
 import { mountAllDays } from "./views/alldays.js";
@@ -254,6 +255,13 @@ function mountTabs(store, storage) {
   return { showTab, tab: () => tab, onShown: (f) => shownHooks.push(f), setSheet, sheet: () => sheet, onSheet: (f) => sheetHooks.push(f) };
 }
 
+let showTonight = () => false;
+
+// Entry point for the Days hotel key.
+export function openCompass() {
+  return showTonight();
+}
+
 function start() {
   const { storage: raw, durableStorage } = phoneStorage();
   const taken = takeKey(raw);
@@ -262,6 +270,7 @@ function start() {
 
   const connected = !!API_URL || typeof globalThis.MAT_FAKE_API === "function";
   let store;
+  let compass;
   const api = createApi({
     url: API_URL,
     getKey: () => storage.getItem("mat.key"),
@@ -317,6 +326,7 @@ function start() {
     durableStorage,
     isHidden: () => document.visibilityState === "hidden",
     clear: (queue, opts) => {
+      compass?.close(false);
       keyHere = null;
       resetWhere();
       // A wipe heard from another tab is memory only: that tab emptied the storage.
@@ -442,11 +452,24 @@ function start() {
   // The driver's screen (js/views/driver.js), mounted once: the hotel card's
   // 運転手さんへ and an open stop's 行先 (#95) both hold it up.
   const driver = mountDriver(phone);
+  compass = mountCompass(phone, store, { clock, storage: raw, where });
+  showTonight = () => {
+    if (store.state.status !== "ready") return false;
+    const opener = document.activeElement;
+    closeForDays();
+    return compass.open(null, () => opener?.focus({ preventScroll: true }));
+  };
   const stayCard = mountStayCard(phone, store, {
     driver,
     where,
     keep,
     clock,
+    onCompass: id => {
+      stayCard.close(false);
+      compass.open(id, () => {
+        if (stayCard.open(id)) phone.querySelector("#stay .sy-cp")?.focus({ preventScroll: true });
+      });
+    },
     onEdit: (id) => {
       stayCard.close(false);
       staySheet.open(id);
@@ -504,7 +527,7 @@ function start() {
     if (s.status !== "ready" || !s.me || how !== "1" || clock.demoDay()) return true;
     // Never over the tickets: the Tickets tab (the pass case) is showing, or the person's next ticket is within 3 hours.
     if (tabs.tab() === "tickets" || nextTicketSoon(s)) return true;
-    const open = [register, line, history, you, bulk, driver, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
+    const open = [register, line, history, you, bulk, driver, compass, stub, bookingSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck];
     return tabs.sheet() || open.some((x) => x.isOpen());
   };
   const pop = mountStampPop(phone, store, {
@@ -524,6 +547,7 @@ function start() {
     onPage: (id, box) => stub.openPage(id, box),
   });
   const closeDaySheets = () => {
+    compass.close(false);
     driver.close(false);
     stub.close(false);
     bookingSheet.close(false);
