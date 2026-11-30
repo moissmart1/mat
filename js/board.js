@@ -22,10 +22,15 @@
 //   spot (pinOf(id): the pin on this phone, else the plan's); otherwise "".
 // overFor(state, nowMs, owed) -> null | { kind: "over", small, big, l1, l2, go, aria }
 //   the Days clock's date is after the last day on the plan (plan.js
-//   tripOver). owed(): the
-//   settlement as Money's slip reads it (js/views/slip.js viewerOwed), asked
-//   only then. Something open: l2 says what is left for me, go "money";
-//   all settled: l2 "", go null.
+//   tripOver). owed(): what is left to settle as Money reads it
+//   (js/views/slip.js settleState: viewerOwed's { list, bal, provisional }
+//   and held, the yen lines still waiting for a rate), asked only then.
+//   Worded as Money words it: yen lines held, "1 line in yen not counted
+//   yet" (no amount, it is not firm); else something open, what is left for
+//   me (", provisional" while the settlement is); else provisional,
+//   "Provisional balance"; each with go "money". All settled: l2 "", go null.
+// leftToSettle(o) -> whether a payment is open for anyone or a yen line is
+//   held (the app opens on Money after the trip while it is, js/app.js).
 // stripFor(state, nowMs, { here, pinOf, owed }) -> null | the over message |
 //   { kind: "clocks", first, second, say, key, aria }.
 
@@ -95,16 +100,24 @@ export function hotelKey(s, nowMs, { here = null, pinOf = () => null } = {}) {
 export function overFor(s, nowMs, owed) {
   if (!ready(s) || !tripOver(s, nowMs)) return null;
   const head = { kind: "over", small: "全日程", big: "終了", l1: "The trip is over." };
-  const o = owed();
-  const open = list(o && o.list);
-  if (!open.length) return { ...head, l2: "", go: null, aria: head.l1 };
-  const st = standing(s.me, open, (o && o.bal) || {});
-  const left =
-    st.kind === "owe" ? (st.who ? "You owe " + st.who + " " + dollars(st.cents) : "You owe " + dollars(st.cents) + " in all")
-    : st.kind === "owed" ? (st.who ? st.who + " owes you " + dollars(st.cents) : "You’re owed " + dollars(st.cents) + " in all")
-    : open.length + (open.length === 1 ? " payment" : " payments") + " still open";
+  const o = owed() || {};
+  const open = list(o.list);
+  const held = o.held > 0 ? o.held : 0;
+  let left = "";
+  if (held) left = (held === 1 ? "1 line" : held + " lines") + " in yen not counted yet";
+  else if (open.length) {
+    const st = standing(s.me, open, o.bal || {});
+    left =
+      st.kind === "owe" ? (st.who ? "You owe " + st.who + " " + dollars(st.cents) : "You owe " + dollars(st.cents) + " in all")
+      : st.kind === "owed" ? (st.who ? st.who + " owes you " + dollars(st.cents) : "You’re owed " + dollars(st.cents) + " in all")
+      : open.length + (open.length === 1 ? " payment" : " payments") + " still open";
+    if (o.provisional) left += ", provisional";
+  } else if (o.provisional) left = "Provisional balance";
+  if (!left) return { ...head, l2: "", go: null, aria: head.l1 };
   return { ...head, l2: left + " · open Money", go: "money", aria: head.l1 + " " + left + ". Open Money" };
 }
+
+export const leftToSettle = (o) => !!o && (list(o.list).length > 0 || o.held > 0);
 
 export function stripFor(s, nowMs, { here = null, pinOf, owed = () => null } = {}) {
   const over = overFor(s, nowMs, owed);

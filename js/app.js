@@ -9,7 +9,8 @@ import { createClock } from "./clock.js";
 import { defaultRingDay, tripDay } from "./time.js";
 import { mountDays } from "./views/days.js";
 import { mountMoney } from "./views/money.js";
-import { viewerOwed } from "./views/slip.js";
+import { settleState } from "./views/slip.js";
+import { leftToSettle } from "./board.js";
 import { mountFirst } from "./views/first.js";
 import { mountRegister } from "./views/register.js";
 import { mountLine } from "./views/line.js";
@@ -41,7 +42,7 @@ import { mountStub } from "./views/stub.js";
 import { mountStaySheet } from "./views/staysheet.js";
 import { mountCheck } from "./views/check.js";
 import { mountBookingSheet } from "./views/bookingsheet.js";
-import { tripNow, zoneOf, daySpan, instantOf, minutesOf } from "./plan.js";
+import { tripNow, tripOver, zoneOf, daySpan, instantOf, minutesOf } from "./plan.js";
 import { slotModel } from "./nextticket.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
@@ -143,11 +144,12 @@ function withKey(storage, keyHere) {
   };
 }
 
-// The settlement still lists a payment for anyone (the list Money's slip
-// draws, js/views/slip.js viewerOwed).
+// Something is left to settle: a payment open for anyone (the list Money's
+// slip draws) or a yen line still waiting for a rate (js/board.js leftToSettle,
+// the strip's own rule).
 function unsettled(s) {
   if (!s || s.status !== "ready" || !Array.isArray(s.people) || !s.people.length) return false;
-  return viewerOwed({ ...s, expenses: Array.isArray(s.expenses) ? s.expenses : [], payments: Array.isArray(s.payments) ? s.payments : [] }).list.length > 0;
+  return leftToSettle(settleState(s));
 }
 const OWED = "money:owed";
 
@@ -219,13 +221,14 @@ function mountTabs(store, storage) {
   }
 
   // The stored screen, except that on a new day of the trip it is the ticket;
-  // with nothing stored it is the ticket. After the last day, while the
-  // settlement still lists a payment for anyone, Money (#99), whatever was kept.
+  // with nothing stored it is the ticket. After the last day (plan.js
+  // tripOver, the strip's own rule), while something is left to settle, Money
+  // (#99), whatever was kept.
   function opening(trip) {
     if (trip && trip.start) {
       const at = Date.now();
       const today = tripDay({ ...trip, tz: trip.tz || "Asia/Tokyo" }, at, tripNow(store.state, at).date);
-      if (today === "post" && unsettled(store.state)) return OWED;
+      if (tripOver(store.state, at) && unsettled(store.state)) return OWED;
       if (!keptTab) return "days";
       if (today !== "pre" && today !== "post" && keptDay !== today) return "days";
     }
@@ -989,8 +992,8 @@ function start() {
     storage: raw,
     // The strip's hotel key: the compass on tonight's stay (focus goes back to the key).
     onHotel: () => openCompass(),
-    // The strip's 全日程 終了 while something is left to settle (#99).
-    onMoney: () => tabs.showTab("money"),
+    // The strip's 全日程 終了 while something is left to settle (#99): not kept as the person's choice.
+    onMoney: () => tabs.showTab("money", false),
     onStay: (id, row) => {
       closeForDays();
       stayCard.open(id, row);

@@ -175,6 +175,16 @@ const centsOf = (p) => Math.round(p.cad * 100);
 const calm = () => !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
 const newestFirst = (a, b) => (a.stampedAt === b.stampedAt ? 0 : String(b.stampedAt || "") < String(a.stampedAt || "") ? -1 : 1);
 
+// What is left to settle, for the Days strip and the app's opening screen
+// (#99): viewerOwed on a state whose lists may not be loaded yet, plus held,
+// the yen lines still waiting for a rate (store.state.noRate: Money says they
+// are not counted yet). Reads only; changes nothing.
+export function settleState(s) {
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const held = arr(s.noRate).filter((e) => e && !e.deleted).length;
+  return { ...viewerOwed({ ...s, people: arr(s.people), expenses: arr(s.expenses), payments: arr(s.payments) }), held };
+}
+
 // The viewer's reading of who owes whom, under their own Simplify setting:
 // { names, live, simplify, provisional, list, bal }. The one source for both the slip and
 // the sentence at the top of Money (#say), so they cannot disagree.

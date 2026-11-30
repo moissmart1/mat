@@ -11,7 +11,7 @@
 // - update(model): stripFor's model, or null (nothing at the top of Days).
 //   A word that is the same is left alone, so the strip changes only on the
 //   minute. Nothing moves, nothing closes it, nothing is kept.
-// - The clocks are one group whose label is the whole reading; the key is a
+// - The clocks are one group holding the whole reading as hidden words; the key is a
 //   button (onHotel: the compass on tonight's stay; focus is on the key
 //   first, so Done gives it back). The over message is a button when there
 //   is something left to settle (onMoney), else plain words.
@@ -47,6 +47,10 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
   const clk = el("div", "brd led clk");
   clk.setAttribute("role", "group");
   const clkIn = el("div", "led-in");
+  // The whole reading for a screen reader, as words in the page (VoiceOver does not
+  // reliably speak a group's label while swiping); the lit words are hidden from it.
+  const reading = el("span", "clk-vh");
+  reading.id = "brdSay";
   const clock = () => {
     const c = hide(el("div", "clk-c"));
     c.append(el("small"), el("b"));
@@ -74,7 +78,7 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
   keySmall.append(hide(el("i", "", "方位")), document.createTextNode("Compass"));
   keyWords.append(keyBig, keySmall);
   key.append(rose, keyWords);
-  clkIn.append(first, sep, second, say, key);
+  clkIn.append(reading, first, sep, second, say, key);
   clk.append(clkIn);
   key.addEventListener("click", () => {
     key.focus({ preventScroll: true });
@@ -160,7 +164,7 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
     }
     if (!clk.isConnected) wrap.append(clk);
     wrap.dataset.kind = "clocks";
-    if (clk.getAttribute("aria-label") !== m.aria) clk.setAttribute("aria-label", m.aria);
+    put(reading, m.aria);
     drawClock(first, m.first);
     drawClock(second, m.second);
     say.hidden = !m.say;
@@ -183,7 +187,7 @@ export function mountBoard({ onHotel = () => {}, onMoney = () => {} } = {}) {
   function clear() {
     update(null);
     for (const n of [...first.children, ...second.children, sayL1, sayL2, keyFar]) n.textContent = "";
-    clk.removeAttribute("aria-label");
+    reading.textContent = "";
     key.removeAttribute("aria-label");
     delete key.dataset.stay;
     if (over) {

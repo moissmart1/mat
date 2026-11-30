@@ -4,7 +4,7 @@
 // day the message that the trip is over. Every name here is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clocksFor, hotelKey, overFor, stripFor } from "../js/board.js";
+import { clocksFor, hotelKey, overFor, stripFor, leftToSettle } from "../js/board.js";
 import { dec9State, seedState, et } from "./fixtures/dec9.js";
 
 const jp = (iso) => Date.parse(iso + ":00+09:00");
@@ -144,4 +144,28 @@ test("the money is read only when the trip is over", () => {
   assert.equal(asked, 0);
   stripFor(seedState(), DEC21, { owed });
   assert.equal(asked, 1);
+});
+
+// ---- what Money says is not settled yet (review M2) ----
+test("after the last day with yen lines still waiting for a rate: no amount, no 'settled', the lines are said and it opens Money", () => {
+  const oneOwe = { list: [{ from: "Ajen", to: "Mo", cents: 22173 }], bal: { Mo: 22173, Ajen: -22173, Trenton: 0 } };
+  const m = over("Ajen", () => ({ ...oneOwe, held: 1 }));
+  assert.deepEqual([m.l2, m.go, m.aria], ["1 line in yen not counted yet · open Money", "money", "The trip is over. 1 line in yen not counted yet. Open Money"]);
+  assert.equal(over("Ajen", () => ({ list: [], bal: {}, held: 2 })).l2, "2 lines in yen not counted yet · open Money", "all else settled");
+});
+
+test("after the last day with a provisional settlement: the amount says provisional; nothing open says the balance is provisional", () => {
+  const oneOwe = { list: [{ from: "Ajen", to: "Mo", cents: 22173 }], bal: { Mo: 22173, Ajen: -22173, Trenton: 0 } };
+  const m = over("Ajen", () => ({ ...oneOwe, provisional: true }));
+  assert.deepEqual([m.l2, m.aria], ["You owe Mo $221.73, provisional · open Money", "The trip is over. You owe Mo $221.73, provisional. Open Money"]);
+  const none = over("Ajen", () => ({ list: [], bal: {}, provisional: true }));
+  assert.deepEqual([none.l2, none.go], ["Provisional balance · open Money", "money"]);
+});
+
+test("leftToSettle: a payment open for anyone, or a yen line waiting for a rate", () => {
+  assert.equal(leftToSettle({ list: [{ from: "Ajen", to: "Mo", cents: 1 }], held: 0 }), true);
+  assert.equal(leftToSettle({ list: [], held: 1 }), true);
+  assert.equal(leftToSettle({ list: [], held: 0, provisional: true }), false, "provisional alone is a sync in progress, not money owed");
+  assert.equal(leftToSettle({ list: [] }), false);
+  assert.equal(leftToSettle(null), false);
 });

@@ -89,7 +89,7 @@ module.exports = [
       await expectStrip(page, { clocks: [["東京 Tokyo · Sat", "08:20"], ["Toronto · Fri", "18:20"]], say: [null, null], key: ["Hotel", "方位Compass", true] });
       const a11y = await page.evaluate(() => {
         const g = document.querySelector("#vDays .brd.clk");
-        return { role: g.getAttribute("role"), label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => b.id), key: document.getElementById("brdKey").getAttribute("aria-label"), hidden: [...g.querySelectorAll(".clk-c, .clk-sep, .clk-say")].every((n) => n.getAttribute("aria-hidden") === "true") };
+        return { role: g.getAttribute("role"), label: document.getElementById("brdSay").textContent, buttons: [...g.querySelectorAll("button")].map((b) => b.id), key: document.getElementById("brdKey").getAttribute("aria-label"), hidden: [...g.querySelectorAll(".clk-c, .clk-sep, .clk-say")].every((n) => n.getAttribute("aria-hidden") === "true") };
       });
       assert.deepEqual(a11y, { role: "group", label: "Tokyo, Saturday 08:20. Toronto, Friday 18:20.", buttons: ["brdKey"], key: "Compass to the hotel", hidden: true });
       assert.equal(await page.$("#vDays .brd-x"), null, "no ×");
@@ -150,7 +150,7 @@ module.exports = [
     async run({ page }) {
       await ready(page, { nowMs: BEFORE });
       await expectStrip(page, { clocks: [["Toronto · Sat", "19:00"], ["東京 Tokyo · Sun", "09:00"]], say: ["Japan is", "14 h ahead"], key: null });
-      assert.equal(await page.getAttribute("#vDays .brd.clk", "aria-label"), "Toronto, Saturday 19:00. Tokyo, Sunday 09:00. Japan is 14 h ahead.");
+      assert.equal(await text(page, "#brdSay"), "Toronto, Saturday 19:00. Tokyo, Sunday 09:00. Japan is 14 h ahead.");
       assert.deepEqual(await fits(page), []);
     },
   },
@@ -222,6 +222,7 @@ module.exports = [
       assert.deepEqual(s, { tag: "BUTTON", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mo $221.73 · open Money", aria: "The trip is over. You owe Mo $221.73. Open Money", clocks: 0 });
       await page.click("#brdOver");
       await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active") && !document.getElementById("vDays").classList.contains("is-active")), "Money shows");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "days", "Money for what is left is not kept as the choice");
     },
   },
   {

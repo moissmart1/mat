@@ -68,7 +68,7 @@ import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
 import { mountBoard } from "./board.js";
 import { stripFor } from "../board.js";
-import { viewerOwed } from "./slip.js";
+import { settleState } from "./slip.js";
 import { pinOn } from "./compass.js";
 
 const TICK_MS = 15000;
@@ -925,7 +925,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     // Where the phone is, when usable (js/where.js): memory only.
     const here = where ? where.current() : null;
     // The settlement is read only after the last day (js/board.js overFor); the pin is this phone's own.
-    board.update(stripFor(s, nowMs, { here, pinOf: (id) => pinOn(storage, id), owed: () => viewerOwed({ ...s, people: list(s.people), expenses: list(s.expenses), payments: list(s.payments) }) }));
+    board.update(stripFor(s, nowMs, { here, pinOf: (id) => pinOn(storage, id), owed: () => settleState(s) }));
     const left = rail.scrollLeft;
     const spot = focusSpot();
 
