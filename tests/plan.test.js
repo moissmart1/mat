@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine } from "../js/plan.js";
+import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain } from "../js/plan.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { start: "2026-12-10", end: "2026-12-20", tz: TZ };
@@ -460,4 +460,104 @@ test("openDayIndex and daysToGo take the Days clock's date when given", () => {
   assert.equal(daysToGo(T12, eve, "2026-12-08"), 1);
   assert.equal(daysToGo({ start: "2026-12-12", tz: TZ }, eve, "2026-12-08"), 4);
   assert.equal(daysToGo(T12, eve, undefined), 0, "undefined: the trip zone's date");
+});
+
+// ---------- #102: the day's main thing, for All days ----------
+const ms = (id, time, title, more = {}) => ({ id, date: "2026-12-14", time, title, deleted: false, ...more });
+const pic = (stop, more = {}) => ({ id: "tkt" + stop, stop, who: "", page: 1, role: "", gone: "", ...more });
+
+test("mainStop: a ticketed or fixed stop beats an earlier plain one; travel, meals and check-in are left out", () => {
+  const plain = ms("a", "09:00", "Morning walk");
+  const ticketed = ms("b", "14:00", "Shibuya Sky");
+  assert.equal(mainStop([plain, ticketed], [pic("b")]).id, "b", "a ticket picture");
+  assert.equal(mainStop([plain, ms("c", "15:00", "Tea house", { tkRef: "ZX81", booked: true })], []).id, "c", "a booking (its facts)");
+  assert.equal(mainStop([plain, ms("d", "16:00", "Museum", { fixed: true })], []).id, "d", "fixed");
+  assert.equal(mainStop([plain, ticketed], [pic("b", { gone: "yes" })]).id, "a", "a picture taken off is no ticket");
+  // A fixed train is travel: left out, so the plain stop is picked.
+  assert.equal(mainStop([ms("t", "08:10", "Train north", { fixed: true }), ms("w", "11:00", "Lantern workshop")], []).id, "w");
+  for (const t of ["Snow park bus", "Flight ZZ 8 home", "Fly to Osaka", "Airport shuttle", "TAXI to hotel", "Ferry", "Hotel check-in", "Checkout", "Check out", "Ramen at Ichiran", "Coffee", "Breakfast", "Kyoto station", "Drive north", "Transfer"]) {
+    assert.equal(mainStop([ms("x", "09:00", t, { fixed: true })], []), null, t);
+  }
+  // Whole words only: "Busan market" and "Trainspotting" are not travel.
+  assert.equal(mainStop([ms("x", "09:00", "Busan market")], []).id, "x");
+  assert.equal(mainStop([ms("x", "09:00", "Trainspotting bar")], []).id, "x");
+  // Deleted or untitled stops are never picked.
+  assert.equal(mainStop([ms("x", "09:00", "Gone", { deleted: true }), ms("y", "10:00", "  ")], []), null);
+});
+
+test("mainStop: else the earliest with a time, else the first; only meals: no pick", () => {
+  assert.equal(mainStop([ms("l", "12:00", "Later thing"), ms("e", "09:30", "Early thing"), ms("u", "", "Untimed")], []).id, "e");
+  assert.equal(mainStop([ms("u1", "", "Buy gloves"), ms("u2", "", "Look around")], []).id, "u1", "untimed only: the first");
+  assert.equal(mainStop([ms("b", "08:00", "Breakfast"), ms("l", "12:30", "Lunch in Harajuku"), ms("d", "19:00", "Dinner")], []), null);
+  assert.equal(mainStop([], []), null);
+  assert.equal(mainStop(undefined, undefined), null);
+  // The earliest ticketed one, not the first in the Sheet.
+  assert.equal(mainStop([ms("p", "15:00", "Late show", { fixed: true }), ms("q", "10:00", "Early show", { fixed: true })], []).id, "q");
+});
+
+test("dayMain: Mo's line, then the picked stop with its time, then the title, then nothing", () => {
+  const day = { date: "2026-12-14", city: "Niseko", title: "A slow day in the village", main: "" };
+  const stops = [ms("w", "10:30", "Lantern workshop"), ms("o", "09:00", "Other day", { date: "2026-12-15", fixed: true })];
+  assert.deepEqual(dayMain({ ...day, main: "  Lanterns and snow " }, stops, []), { text: "Lanterns and snow", time: "", from: "sheet" });
+  assert.deepEqual(dayMain(day, stops, []), { text: "Lantern workshop", time: "10:30", from: "stop" });
+  assert.deepEqual(dayMain(day, [ms("u", "", "Look around")], []), { text: "Look around", time: "", from: "stop" }, "an untimed pick has no time");
+  assert.deepEqual(dayMain(day, [ms("b", "08:45", "Snow park bus", { fixed: true })], []), { text: "A slow day in the village", time: "", from: "title" });
+  assert.deepEqual(dayMain({ date: "2026-12-14", city: "Niseko" }, [], []), { text: "", time: "", from: "" });
+  assert.deepEqual(dayMain(undefined, undefined, undefined), { text: "", time: "", from: "" });
+  // A day from an older backend (no main field) or a hand-typed number reads as not written.
+  assert.equal(dayMain({ ...day, main: 7 }, stops, []).from, "stop");
+});
+
+// Fix round 1 (#102 review I1): the live trip's shape, every name made up.
+// With main blank, each day must lead with a real activity, or its title
+// when the day is all travel and filler; ticketed transit never beats a sight.
+test("mainStop on a trip shaped like the real one: travel, arrows, flight codes, plurals and filler are passed over", () => {
+  let n = 0;
+  const st = (date, time, title, more = {}) => ({ id: "rt" + ++n, date, time, title, deleted: false, ...more });
+  const D = (d) => "2026-12-" + String(d).padStart(2, "0");
+  const stops = [
+    st(D(9), "05:30", "Uber to the airport"), st(D(9), "08:15", "ZZ6157 Lakeport → Riverton", { fixed: true }), st(D(9), "13:05", "QX 9 Riverton → Capital", { fixed: true }),
+    st(D(10), "15:40", "Land at Terminal 9", { fixed: true }), st(D(10), "17:00", "Monorail → the city"), st(D(10), "18:30", "Check-in at the flat"), st(D(10), "20:00", "Dinner nearby"),
+    st(D(11), "08:00", "Breakfast"), st(D(11), "10:00", "Walk the old ski street"), st(D(11), "19:00", "Dinners on the hill"),
+    st(D(12), "07:25", "Leave the flat → Hill line to North station", { fixed: true }), st(D(12), "11:00", "Monkey park"),
+    st(D(13), "09:10", "Local train Hillside → CAPITAL with bags", { fixed: true }), st(D(13), "11:30", "Old temple walk"), st(D(13), "13:00", "Lunches by the gate"),
+    st(D(14), "10:02", "Express 503 Hilltown → Bayside", { fixed: true }), st(D(14), "15:00", "Shinkansen to the coast"), st(D(14), "18:00", "Arrive Bayside"),
+    st(D(15), "08:30", "Shuttles to the slopes"), st(D(15), "09:00", "Snowboard the north face", { fixed: true }),
+    st(D(16), "08:00", "Morning runs at the resort"), st(D(16), "21:00", "JR rapid Harbour → Capital", { fixed: true }),
+    st(D(17), "09:00", "Sleep in"), st(D(17), "11:00", "Free morning"), st(D(17), "16:00", "Christmas market"),
+    st(D(18), "09:00", "Pack"), st(D(18), "13:00", "Back alleys of the old town"), st(D(18), "20:00", "Early night"),
+    st(D(19), "", "Sleep in"), st(D(19), "", "Vintage shops in the west end"), st(D(19), "19:00", "Last meals together"),
+    st(D(20), "07:00", "Taxis to the airport"), st(D(20), "10:45", "ZZ 804 Capital → Lakeport", { fixed: true }), st(D(20), "18:00", "Depart the airport, buses home"),
+  ];
+  // Tickets on the transit (the first train of Dec 12, the express on Dec 14) and on the park.
+  const ids = (title) => stops.find((s) => s.title === title).id;
+  const tickets = [pic(ids("Leave the flat → Hill line to North station")), pic(ids("Express 503 Hilltown → Bayside")), pic(ids("Monkey park"))];
+  const titles = { 9: "Off we go", 10: "Arrive in the city", 14: "West by train", 20: "Home" };
+  const got = {};
+  for (let d = 9; d <= 20; d++) got[d] = dayMain({ date: D(d), title: titles[d] || "" }, stops, tickets);
+  const want = {
+    9: ["Off we go", "", "title"],
+    10: ["Arrive in the city", "", "title"],
+    11: ["Walk the old ski street", "10:00", "stop"],
+    12: ["Monkey park", "11:00", "stop"],
+    13: ["Old temple walk", "11:30", "stop"],
+    14: ["West by train", "", "title"],
+    15: ["Snowboard the north face", "09:00", "stop"],
+    16: ["Morning runs at the resort", "08:00", "stop"],
+    17: ["Christmas market", "16:00", "stop"],
+    18: ["Back alleys of the old town", "13:00", "stop"],
+    19: ["Vintage shops in the west end", "", "stop"],
+    20: ["Home", "", "title"],
+  };
+  for (let d = 9; d <= 20; d++) assert.deepEqual([got[d].text, got[d].time, got[d].from], want[d], "Dec " + d);
+});
+
+test("mainStop: travel and filler in their other forms", () => {
+  const out = ["Two trains north", "Flights home", "Buses to the slopes", "Ferries", "A meal", "Meals", "Check-ins", "Checkouts", "Depart 08:00", "Departs at 9", "Arrives late", "Leave early", "Landing", "Land",
+    "Uber", "JR pass day", "Rapid to Otaru", "Shinkansen", "Transfers", "Shuttle", "Taxi", "Sleep in", "Sleeping in", "Free morning", "Free mornings", "Brunches", "Pack", "Early night",
+    "Kyoto -> Osaka", "A → B", "ZZ804", "ZZ 8 home", "Q9 123 is not a code but this is AB12"];
+  for (const t of out) assert.equal(mainStop([ms("x", "09:00", t, { fixed: true })], []), null, t);
+  for (const t of ["Landmark tower", "Busan market", "Trainspotting bar", "Packard museum", "Free gallery", "Sleepy hollow walk", "Arrival hall art", "Day 3 museum", "Ab12 lowercase is a word"]) {
+    assert.equal(mainStop([ms("x", "09:00", t)], []).id, "x", t);
+  }
 });

@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The shape of the trip: a sheet listing every day, opened from the day
 // counter on Days. Each day is a stub of its ticket: the day number, the
-// date, the city, the day's title, and "today" or "used".
+// day's main thing (js/plan.js dayMain) over its date and city, and "today"
+// or "used".
 //
 // mountAllDays(root, store, { clock, onPick(index) })
 //   -> { open(), close(restoreFocus), isOpen() }
@@ -17,7 +18,7 @@
 // reader on them, alone). Tapping a day closes the sheet and calls
 // onPick with that day's index. Text from the Sheet goes in with textContent.
 
-import { dayState, tripNow, header } from "../plan.js";
+import { dayState, tripNow, header, dayMain } from "../plan.js";
 import { dayHead, weekdayOf } from "../format.js";
 import { findStops, MAX_HITS } from "../find.js";
 
@@ -39,9 +40,12 @@ function el(tag, cls, text) {
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
-function dayRow(day, i, state) {
+// The row turns over (#102): the day's main thing is the big line (Mo's own
+// line, else the day's main stop with its time, else the title; dayMain), the
+// date and city under it. A day with none of them leads with its date.
+function dayRow(day, i, state, m) {
   const h = header(day);
-  const b = el("button", "ad-row");
+  const b = el("button", "ad-row is-b");
   b.type = "button";
   b.dataset.i = String(i);
   if (h.colour) b.style.setProperty("--line", h.colour);
@@ -52,14 +56,24 @@ function dayRow(day, i, state) {
   }
   const num = el("span", "num");
   num.append(el("small", "", "D"), " " + String(i + 1).padStart(2, "0"));
-  const main = el("span", "ad-main");
-  const top = el("span", "ad-top");
-  top.append(el("b", "", dayHead(day.date).en));
-  if (h.city) top.append(el("span", "ad-city", h.city));
-  main.append(top);
-  if (h.title) main.append(el("span", "ad-title", h.title));
+  const date = dayHead(day.date).en;
+  const main = el("span", "ad-main2");
+  const hd = el("span", "ad-hd", m.text || date);
+  if (m.text && m.from === "stop" && m.time) hd.append(el("small", "", m.time));
+  main.append(hd);
+  if (m.text) {
+    const sub = el("span", "ad-sub");
+    sub.append(el("b", "", date));
+    if (h.city) sub.append(" \u00b7 " + h.city);
+    main.append(sub);
+  } else if (h.city) main.append(el("span", "ad-sub", h.city));
   b.append(num, main);
   if (state === "today" || state === "used") b.append(el("i", "ad-st", state));
+  // "Day 6, Monday December 14, Niseko. Lantern workshop, 10:30. Today."
+  const [, mo, d] = day.date.split("-").map(Number);
+  const said = ["Day " + (i + 1), weekdayOf(day.date).long + " " + MONTHS[mo - 1] + " " + d].concat(h.city ? [h.city] : []).join(", ") + ".";
+  const what = m.text ? " " + m.text + (m.from === "stop" && m.time ? ", " + m.time : "") + "." : "";
+  b.setAttribute("aria-label", said + what + (state === "today" ? " Today." : state === "used" ? " Used." : ""));
   return b;
 }
 
@@ -145,10 +159,13 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
     const days = list(s.days).filter((d) => d && typeof d.date === "string" && d.date);
     // Today by the Days clock (a day in its own zone is that place's).
     const today = tripNow(s, clock.now()).date;
-    // Everything a row prints: its number and date, city, title, colour, today/used.
-    const sig = JSON.stringify(days.map((d) => {
+    // Each day's main thing (Mo's line, the main stop, the title): a Sheet
+    // edit, a new stop or a ticket can change it.
+    const mains = days.map((d) => dayMain(d, s.stops, s.tickets));
+    // Everything a row prints: its number and date, city, main thing, colour, today/used.
+    const sig = JSON.stringify(days.map((d, i) => {
       const h = header(d);
-      return [d.date, h.city, h.title, h.colour, dayState(d.date, today)];
+      return [d.date, h.city, mains[i].text, mains[i].time, mains[i].from, h.colour, dayState(d.date, today)];
     }));
     if (sig === shown) {
       drawFind();
@@ -156,7 +173,7 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
     }
     shown = sig;
     const hadFocus = rows.contains(document.activeElement) ? document.activeElement.dataset.i : null;
-    rows.replaceChildren(...days.map((d, i) => dayRow(d, i, dayState(d.date, today))));
+    rows.replaceChildren(...days.map((d, i) => dayRow(d, i, dayState(d.date, today), mains[i])));
     if (hadFocus !== null) {
       const again = rows.querySelector('.ad-row[data-i="' + hadFocus + '"]');
       if (again) again.focus({ preventScroll: true });

@@ -44,6 +44,9 @@
 // - whoseOf(stop, pics, me, people): whose the stop's ticket is ("mine",
 //   "all", "none", "ref"), the seat to print and who holds a code of their own.
 
+// A cycle: plan.js imports ticketMark from here. Use tripNow (and anything
+// else from plan.js) only inside functions, never at this module's top level,
+// or one of the two load orders throws at load.
 import { tripNow } from "./plan.js";
 
 export const LIMITS = { maxSide: 1500, maxChars: 450000, perStop: 8, perTrip: 120, chunk: 45000, fact: 60 };

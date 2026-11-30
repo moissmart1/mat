@@ -571,7 +571,7 @@ test("validateDayPatch", () => {
   assert.deepEqual(P.validateDayPatch({ lineColour: "" }).value, { lineColour: "" });
 });
 test("day rows, labels and links", () => {
-  const d = { date: "2026-12-12", city: "Tokyo", title: "", lineJp: "山手線", lineEn: "Yamanote", lineColour: "#9ACD32", fromJp: "", fromEn: "", toJp: "", toEn: "", lat: "", lng: "", tz: "", kind: "" };
+  const d = { date: "2026-12-12", city: "Tokyo", title: "", lineJp: "山手線", lineEn: "Yamanote", lineColour: "#9ACD32", fromJp: "", fromEn: "", toJp: "", toEn: "", lat: "", lng: "", tz: "", kind: "", main: "" };
   assert.deepEqual(P.dayFromRow(P.dayToRow(d)), d);
   assert.equal(P.dayFromRow({ date: "2026-12-12", line_colour: "not a colour" }).lineColour, "");
   assert.equal(P.dayLabel("2026-12-12"), "Sat Dec 12");
@@ -851,7 +851,7 @@ test("I3: the backend's pointFromLink never reads a directions link, and the map
 });
 
 test("Days.tz and Days.kind: read from the Sheet, never written by an action", () => {
-  assert.deepEqual(P.TABS.Days.slice(-2), ["tz", "kind"], "at the end, after lat and lng");
+  assert.deepEqual(P.TABS.Days.slice(-3, -1), ["tz", "kind"], "after lat and lng");
   const tz = (v) => P.dayFromRow({ date: "2026-12-09", tz: v }).tz;
   assert.equal(tz("America/New_York"), "America/New_York");
   assert.equal(tz(" America/New_York "), "America/New_York");
@@ -870,6 +870,18 @@ test("Days.tz and Days.kind: read from the Sheet, never written by an action", (
   assert.equal(P.DAY_PATCH_KEYS.includes("tz") || P.DAY_PATCH_KEYS.includes("kind"), false);
   assert.equal(P.validateDayPatch({ tz: "America/New_York" }).message, "Only a day’s city, title, line and places can be changed.");
   assert.equal(P.validateDayPatch({ kind: "eve" }).message, "Only a day’s city, title, line and places can be changed.");
+});
+
+test("Days.main (#102): Mo's line for All days, read from the Sheet, never written by an action", () => {
+  assert.equal(P.TABS.Days[P.TABS.Days.length - 1], "main", "the last column");
+  assert.equal(P.isTextColumn("Days", "main"), true);
+  assert.equal(P.dayFromRow({ date: "2026-12-14", main: "Lantern workshop" }).main, "Lantern workshop");
+  assert.equal(P.dayFromRow({ date: "2026-12-14" }).main, "", "an older Sheet without the column");
+  assert.equal(P.dayFromRow({ date: "2026-12-14", main: 12 }).main, "12");
+  const row = P.dayToRow(P.dayFromRow({ date: "2026-12-14", city: "Niseko", main: "Lanterns" }));
+  assert.equal("main" in row, false, "dayToRow leaves main out");
+  assert.equal(P.DAY_PATCH_KEYS.includes("main"), false);
+  assert.equal(P.validateDayPatch({ main: "Lanterns" }).message, "Only a day’s city, title, line and places can be changed.");
 });
 
 // ---------- a real ticket still to come (version 50, slice 3) ----------
