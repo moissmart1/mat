@@ -1182,17 +1182,20 @@ function saveStay_(args, ctx) {
   var plan = planKind_("stay");
   if (args.merge !== undefined && typeof args.merge !== "boolean") return err_("bad_input", MSG_.badRequest);
   var input = args.stay;
+  // The row as it is now, for an edit: its address for forms and phone pass
+  // unchecked when the save leaves them as they are (fix round 1, I1).
+  var now = isObj_(input) && typeof input.id === "string" && input.id !== "" ? findPlanRow_(plan, input.id) : null;
+  var kept = now ? plan.fromRow(now) : null;
   if (args.merge === true && isObj_(input) && typeof input.id === "string") {
-    var found = input.id === "" ? null : findPlanRow_(plan, input.id);
-    if (!found) return err_("not_found", plan.missing);
-    var was = plan.fromRow(found);
+    if (!kept) return err_("not_found", plan.missing);
+    var was = kept;
     if (was.deleted) return err_("bad_input", MSG_.editDeleted);
     var merged = planFields_(plan, was);
     plan.fields.forEach(function (k) { if (input[k] !== undefined) merged[k] = input[k]; });
     merged.id = was.id;
     input = merged;
   }
-  var v = validateStay(input);
+  var v = validateStay(input, kept);
   if (!v.ok) return err_("bad_input", v.message);
   // An older Sheet has no photo column until migrate: refuse a photo rather than drop it.
   if (v.value.photo !== "" && !hasColumn_("Stays", "photo")) return err_("needs_migrate", MSG_.needsMigrate);

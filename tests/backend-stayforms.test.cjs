@@ -102,3 +102,43 @@ test("the connector's save_stay takes address_en and phone, and get_trip shows t
   const s = trip_.stays.find((x) => x.id === STAY);
   assert.deepEqual([s.addressEn, s.phone], [ADDRESS, PHONE]);
 });
+
+// Fix round 1, I1: a value typed by hand in the Sheet that the app would
+// refuse never blocks a save that does not touch it.
+test("a hand-typed phone or long address in the Sheet never blocks a note or booking edit; it is checked only when the save changes it", async () => {
+  const call = trip();
+  const row = rowOf(call);
+  row.phone = "Tel 03-5550-0000";
+  row.address_en = "x".repeat(170);
+  // A v54 phone's note edit, and a booking edit, as Ajen (merge, only the changed field).
+  const note = await call("saveStay", { stay: { id: STAY, note: "late check-in" }, merge: true }, "Ajen");
+  assert.equal(note.ok, true, note.message);
+  const room = await call("saveStay", { stay: { id: STAY, tkRoom: "Twin" }, merge: true });
+  assert.equal(room.ok, true, room.message);
+  // The same values carried unchanged (a new phone sends what it was filled with only when changed, but a whole stay may carry them): still fine.
+  const same = await call("saveStay", { stay: { id: STAY, phone: "Tel 03-5550-0000", addressEn: "x".repeat(170), note: "early" }, merge: true });
+  assert.equal(same.ok, true, same.message);
+  // The hand-typed values are kept as they were.
+  assert.deepEqual([rowOf(call).phone, rowOf(call).address_en.length], ["Tel 03-5550-0000", 170]);
+  const s = await stayIn(call);
+  assert.deepEqual([s.note, s.tkRoom, s.phone], ["early", "Twin", "Tel 03-5550-0000"]);
+  // A change to either is checked.
+  const bad = await call("saveStay", { stay: { id: STAY, phone: "Tel 03-5550-0001" }, merge: true });
+  assert.deepEqual([bad.ok, bad.message], [false, "A phone number has only digits, spaces, +, - and brackets."]);
+  const long = await call("saveStay", { stay: { id: STAY, addressEn: "y".repeat(161) }, merge: true });
+  assert.deepEqual([long.ok, long.message], [false, "Keep the address for forms under 160 letters."]);
+  // Clearing them, or putting a good one in, works.
+  assert.equal((await call("saveStay", { stay: { id: STAY, phone: "03-5550-0001" }, merge: true })).ok, true);
+  assert.equal((await stayIn(call)).phone, "03-5550-0001");
+});
+
+test("without merge (a whole stay), an unchanged hand-typed value passes too; a new stay's values are always checked", async () => {
+  const call = trip();
+  rowOf(call).phone = "Tel 03-5550-0000";
+  const s = await stayIn(call);
+  const whole = { id: STAY, name: s.name, nameJp: s.nameJp, addressJp: s.addressJp, firstNight: s.firstNight, lastNight: s.lastNight, place: s.place, link: s.link, note: "whole", phone: "Tel 03-5550-0000" };
+  const r = await call("saveStay", { stay: whole });
+  assert.equal(r.ok, true, r.message);
+  const add = await call("saveStay", { stay: { id: "stayNEW00003", name: "Example Inn", firstNight: "2026-12-16", lastNight: "2026-12-16", phone: "Tel 03-5550-0000" } });
+  assert.deepEqual([add.ok, add.message], [false, "A phone number has only digits, spaces, +, - and brackets."]);
+});

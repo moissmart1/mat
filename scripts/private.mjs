@@ -1,6 +1,7 @@
 // Rebuilds the private list the scan checks against (~/.config/mat/private.txt)
-// from the live trip: the keys, people's addresses, the Sheet's id, lodging
-// names and addresses, every booking or picture link, and each ticket's booking
+// from the live trip (read with the owner's own key: only it is sent the
+// Sheet's address, #101): the keys, people's addresses, the Sheet's id, lodging
+// names, addresses (Japanese and for forms) and phones, every booking or picture link, and each ticket's booking
 // reference and name on the booking. Run it after the
 // trip's Sheet gains new places or links:
 //
@@ -33,6 +34,9 @@ export function privateStrings(d, env = {}) {
     add(s.name, 8);
     add(s.nameJp, 4);
     add(s.addressJp, 6);
+    // For forms (#88): the address in Latin letters and the phone.
+    add(s.addressEn, 8);
+    add(s.phone, 6);
     add(s.link, 12);
     add(s.photo, 20);
     // The booking on a stay: its reference, the name on it and the room (same rules as a stop's).
@@ -51,6 +55,16 @@ export function privateStrings(d, env = {}) {
   return out;
 }
 
+// Why a live load can't make the list, or "" when it can. The Sheet's address
+// goes only to the owner's own link (#101): a load without it means another
+// key, and the list would quietly miss the Sheet's id.
+export function loadProblem(res) {
+  if (!res || res.ok !== true) return "private: the live trip did not answer (" + ((res && res.error) || "no answer") + ")";
+  const url = res.data && typeof res.data.sheetUrl === "string" ? res.data.sheetUrl : "";
+  if (!url) return "private: this key is not the owner’s own link, so the load has no Sheet address and the Sheet’s id would be missing. Put Mo’s own key in MAT_OWNER_KEY and run it again.";
+  return "";
+}
+
 async function main() {
   const env = privateEnv();
   // The whole trip is read with the owner's own key (MAT_OWNER_KEY), else the
@@ -62,8 +76,9 @@ async function main() {
     process.exit(1);
   }
   const res = await call(readConfig().apiUrl, key, "load");
-  if (!res || res.ok !== true) {
-    console.error("private: the live trip did not answer (" + ((res && res.error) || "no answer") + ")");
+  const problem = loadProblem(res);
+  if (problem) {
+    console.error(problem);
     process.exit(1);
   }
   const out = privateStrings(res.data, env);

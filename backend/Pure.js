@@ -395,10 +395,20 @@ function tkLaterOf_(v) {
   return typeof v === "string" && TK_LATER_.indexOf(v) !== -1 ? v : null;
 }
 
+// { ok, value: the row's own } when v is the row's value now (trimmed alike), else null.
+function keptForm_(v, was) {
+  if (typeof v !== "string" || typeof was !== "string" || was.trim() === "") return null;
+  return v.trim() === was.trim() ? { ok: true, value: was } : null;
+}
+
 // A stay's phone: digits, spaces, +, - and brackets, at least one digit.
 var PHONE_RE_ = /^(?=.*[0-9])[0-9 +()\-]+$/;
 
-function validateStay(input) {
+// kept (an edit; fix round 1, I1): the stay's address for forms and phone as
+// the row holds them now. A value the save leaves as it is passes unchecked,
+// so one typed by hand in the Sheet never blocks a note or booking edit;
+// only a new value is held to the limits and the phone's pattern.
+function validateStay(input, kept) {
   if (!isObj_(input)) return fail_("That didn’t come through properly.");
   if (typeof input.id !== "string" || !ID_RE_.test(input.id)) return fail_("That stay has a bad id.");
   if (typeof input.name !== "string" || input.name.trim() === "") return fail_("Say where you’re staying.");
@@ -426,11 +436,13 @@ function validateStay(input) {
     facts[STAY_FACTS_[i]] = fact.value;
   }
   // For forms (issue 88): the address in Latin letters and the phone.
-  var addressEn = optText_(input.addressEn, 160, "Keep the address for forms under 160 letters.");
+  var keptAddress = keptForm_(input.addressEn, kept && kept.addressEn);
+  var addressEn = keptAddress || optText_(input.addressEn, 160, "Keep the address for forms under 160 letters.");
   if (!addressEn.ok) return addressEn;
-  var phone = optText_(input.phone, 24, "Keep the phone number under 24 letters.");
+  var keptPhone = keptForm_(input.phone, kept && kept.phone);
+  var phone = keptPhone || optText_(input.phone, 24, "Keep the phone number under 24 letters.");
   if (!phone.ok) return phone;
-  if (phone.value !== "" && !PHONE_RE_.test(phone.value)) return fail_("A phone number has only digits, spaces, +, - and brackets.");
+  if (!keptPhone && phone.value !== "" && !PHONE_RE_.test(phone.value)) return fail_("A phone number has only digits, spaces, +, - and brackets.");
   return {
     ok: true,
     value: { id: input.id, name: name, nameJp: nameJp.value, addressJp: addressJp.value, firstNight: input.firstNight, lastNight: input.lastNight, note: note.value, place: place.value, link: link.value, photo: photo.value, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkRoom: facts.tkRoom, addressEn: addressEn.value, phone: phone.value },

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // Edit stay (宿泊): a stay's booking, opened from the hotel card's Edit
-// (S-edit of the stay-ticket mock-up). The name, address and nights come from
+// (S-edit of the stay-ticket mock-up). The name, Japanese address and nights come from
 // the planner and are not changed here; this adds the booking: the stop
 // sheet's own Ticket part (js/views/ticketpart.js, { on: "stay" }: pictures or
 // a PDF, and Booking ref, Name on booking, People, Room), the address in
@@ -38,7 +38,7 @@ const MARKUP = `
 <div class="sheet-top"><span id="syHead">Edit stay<i>宿泊</i></span><button type="button" id="syDone">Done</button></div>
 <div class="st">
   <div class="st-day" id="syDay"></div>
-  <p class="st-say">The name, address and nights come from the planner. Here you add the booking.</p>
+  <p class="st-say">The name, Japanese address and nights come from the planner. Here you add the booking and the details for forms.</p>
   <div id="syTix"></div>
   <label class="st-f"><span>Address in Latin letters</span><input id="syAddrEn" maxlength="160" autocomplete="off" placeholder="As you’d write it on a form"></label>
   <label class="st-f"><span>Phone</span><input id="syPhone" type="tel" inputmode="tel" maxlength="24" autocomplete="off"></label>

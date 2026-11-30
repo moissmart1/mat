@@ -36,7 +36,7 @@
 // 記入用 For forms (issue 88, look A): when the stay has an address in Latin
 // letters (addressEn) or a phone, the card ends, after a tear line, with the
 // arrival card's two boxes, each with its own Copy: the stay's name and that
-// address (the name alone once when the address already holds it), and the
+// address (the name once: left off when a comma part of the address is it), and the
 // phone as typed. Copy copies exactly what its box shows and says Copied ✓
 // for 2 s, or Not copied (the text is then selected, to copy by hand). The
 // driver's screen is not given either: it stays Japanese only.
@@ -198,13 +198,14 @@ function card(stay, far = "", tag = null) {
 }
 
 // The address box's text: the stay's name, a comma, the address; the address
-// alone when it already holds the name (in any case).
-function formsAddress(stay) {
+// alone when one of its comma parts is the name (in any case). A name that is
+// only a piece of a part ("Gion" in "Gion-machi") is still put first.
+export function formsAddress(stay) {
   const address = str(stay.addressEn);
-  const name = str(stay.name);
+  const name = str(stay.name).toLowerCase();
   if (!address) return "";
-  if (!name || address.toLowerCase().includes(name.toLowerCase())) return address;
-  return name + ", " + address;
+  if (!name || address.split(",").some((part) => part.trim().toLowerCase() === name)) return address;
+  return str(stay.name) + ", " + address;
 }
 
 // One ruled box: its small caption, the value, its Copy key.
