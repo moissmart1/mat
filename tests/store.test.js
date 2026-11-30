@@ -5444,12 +5444,12 @@ test("load sends ready when the phone has an answer, and nothing when it has non
 test("the candidate-key load sends no flag", async () => {
   const fake = createFakeBackend(SEED);
   const ajen = fake.personKey("Ajen");
-  const p = readyPhone({ fake, who: "Mo" });
+  const p = readyPhone({ fake, who: "Trenton" });
   p.said.answer = true;
   await p.store.boot({ candidate: ajen });
   const loads = p.loads();
   assert.equal(loads[0].key, ajen, "the address key is tried first");
-  assert.deepEqual(loads[0].args, {}, "and says nothing");
+  assert.deepEqual(loads[0].args, { peek: true }, "and says nothing but that it only looks");
   // Taken (a personal key): the ordinary loads after it are this phone's, and say it.
   assert.equal(p.storage.getItem("mat.key"), ajen);
   assert.deepEqual(loads.slice(1).map((b) => b.args), [{ ready: true }]);

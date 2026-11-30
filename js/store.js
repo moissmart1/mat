@@ -1414,12 +1414,41 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   // lines of someone else's stay on the phone, held (heldBack). Except on the
   // owner's phone (issue 92: the trip's first person on their own link, who
   // has the friends' links in their messages): there another person's key is
-  // not taken, so a tap on a link just sent never signs the owner out.
+  // not taken, so a tap on a link just sent never signs the owner out. Two
+  // ways on: a phone that holds unsent lines by that person (it was theirs,
+  // or lent to them) takes it, so they go out; the owner's own link is always
+  // taken, so the owner can come back the same way.
+  // The load only looks (peek: the backend does not note it as that person's
+  // first open); the load after a key is taken does.
+
+  // Why the candidate's key must not replace the stored one, as the sentence
+  // to say, or null to take it. Who the owner is
+  // comes from the candidate's own load (its People, newest). Whose key is
+  // stored: the trip on this phone; with none (nothing saved, or a saved plan
+  // that did not answer) the stored key is asked, once, so that a phone with
+  // no trip yet never loses the owner's key.
+  async function ownersPhone(data) {
+    const first = Array.isArray(data.people) && data.people[0] ? data.people[0].name : null;
+    if (typeof first !== "string" || first === "" || typeof data.me !== "string" || data.me === first) return null;
+    const stays = "That is " + data.me + "’s link. This phone stays on yours. To change it: You → Forget this phone.";
+    if (base) return keyPerson() === first ? stays : null;
+    try {
+      const mine = await api("load", { peek: true }, { key: heldKey });
+      return mine && mine.data && mine.data.personal === true && mine.data.me === first ? stays : null;
+    } catch (err) {
+      // Refused: the stored key opens nothing any more, there is nothing to keep it for.
+      const code = err && err.code;
+      return code === "bad_key" ? null : code === "network" ? ADDRESS_KEY_UNCHECKED_SIGNAL : ADDRESS_KEY_UNCHECKED;
+    }
+  }
+  // This phone holds an unsent line, picture or undo by this person.
+  const holdsLinesBy = (who) => ops.filter(isLiveAdd).concat(resolving).some((op) => authorOf(op) === who);
+
   async function tryCandidate(candidate) {
     const bootAt = boots;
     let r;
     try {
-      r = await api("load", {}, { key: candidate });
+      r = await api("load", { peek: true }, { key: candidate });
     } catch (err) {
       if (bootAt !== boots || wiped) return; // a link pasted since: this address key is not tried any more
       const code = err && err.code;
@@ -1431,10 +1460,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
-    const owner = keyPerson();
-    if (owner !== null && state.people.length && state.people[0].name === owner && typeof r.data.me === "string" && r.data.me !== "" && r.data.me !== owner) {
-      state.notice = "That is " + r.data.me + "’s link. This phone stays on yours.";
-      return;
+    if (!holdsLinesBy(r.data.me)) {
+      const why = await ownersPhone(r.data);
+      if (bootAt !== boots || wiped) return;
+      if (why !== null) {
+        state.notice = why;
+        return;
+      }
     }
     const before = myName;
     // Who this is, before the key is stored (re-review m2): never a moment

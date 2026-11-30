@@ -234,7 +234,7 @@ test("the owner's phone, a friend's valid link opened: key, person and trip unch
   assert.equal(p.storage.getItem("mat.key"), w.keys.Mo);
   assert.equal(p.storage.getItem("mat.me"), "Mo");
   assert.deepEqual([s.status, s.me, s.personal, s.links], ["ready", "Mo", true, true]);
-  assert.equal(s.notice, "That is Ajen’s link. This phone stays on yours.");
+  assert.equal(s.notice, "That is Ajen’s link. This phone stays on yours. To change it: You → Forget this phone.");
   assert.equal(JSON.parse(p.storage.getItem("mat.cache")).data.me, "Mo", "the saved trip is still the owner's");
   assert.equal(p.storage.writes.some(([, v]) => v !== null && v.includes(w.keys.Ajen)), false, "the friend's key was never stored");
   // Every request after it is the owner's.
@@ -276,6 +276,117 @@ test("the owner's own new link is taken as today; a friend's phone still switche
   const r = await openedWith(w, "Ajen", fresh);
   assert.equal(r.storage.getItem("mat.key"), fresh);
   assert.equal(r.store.state.me, "Mo");
+});
+
+// Adds a line with no signal, as whoever the phone is.
+async function offlineLine(p, title, who) {
+  p.net.offline = true;
+  p.store.addExpense({ day: "2026-12-11", title, amount: 900, currency: "JPY", paidBy: who, split: ["Mo", "Ajen", "Trenton"], splitMode: "equal", splitVals: [], note: "", kind: "" });
+  await p.store.idle();
+  p.net.offline = false;
+}
+const byLine = (w, title) => (w.fake.tables.Expenses.find((e) => e.title === title) || {}).added_by;
+
+test("I1: Ajen's phone lent to Mo with Ajen's unsent line: Ajen's own link takes it back and the line goes out as Ajen", async () => {
+  const w = await trip();
+  const p = await on(w, "Ajen");
+  await offlineLine(p, "Ajen's ramen", "Ajen");
+  await p.store.boot({ candidate: w.keys.Mo });
+  await p.store.idle();
+  assert.equal(p.store.state.me, "Mo");
+  assert.deepEqual(p.store.state.held, { n: 1, who: "Ajen" });
+  assert.equal(byLine(w, "Ajen's ramen"), undefined, "never written as Mo");
+  // Trenton's link is no way off it: none of the lines are his.
+  await p.store.boot({ candidate: w.keys.Trenton });
+  await p.store.idle();
+  assert.deepEqual([p.store.state.me, p.storage.getItem("mat.key")], ["Mo", w.keys.Mo]);
+  await p.store.boot({ candidate: w.keys.Ajen });
+  await p.store.idle();
+  assert.deepEqual([p.store.state.me, p.storage.getItem("mat.key")], ["Ajen", w.keys.Ajen]);
+  assert.equal(byLine(w, "Ajen's ramen"), "Ajen");
+  assert.deepEqual([p.store.state.held, JSON.parse(p.storage.getItem("mat.queue"))], [null, []]);
+});
+
+test("I1: the owner's own phone holding a friend's line and his own: the friend's link sends the friend's, the owner's own link comes back and sends his", async () => {
+  const w = await trip();
+  // Ajen's line was written here, then Mo opened his own link and wrote one with no signal.
+  const p = await on(w, "Ajen");
+  await offlineLine(p, "Ajen's ramen", "Ajen");
+  await p.store.boot({ candidate: w.keys.Mo });
+  await p.store.idle();
+  await offlineLine(p, "Mo's tea", "Mo");
+  await p.store.boot({ candidate: w.keys.Ajen });
+  await p.store.idle();
+  assert.equal(byLine(w, "Ajen's ramen"), "Ajen");
+  assert.equal(byLine(w, "Mo's tea"), p.store.state.me === "Ajen" ? undefined : "Mo", "never as Ajen");
+  assert.deepEqual(p.store.state.held, { n: 1, who: "Mo" });
+  await p.store.boot({ candidate: w.keys.Mo });
+  await p.store.idle();
+  assert.deepEqual([p.store.state.me, p.storage.getItem("mat.key")], ["Mo", w.keys.Mo], "the owner's own link is always taken");
+  assert.equal(byLine(w, "Mo's tea"), "Mo");
+  // Nothing of a friend's is held now: a friend's link is not taken.
+  await p.store.boot({ candidate: w.keys.Ajen });
+  await p.store.idle();
+  assert.equal(p.store.state.me, "Mo");
+});
+
+test("I1: an unsent ticket picture by the candidate's person counts as theirs too", async () => {
+  const w = await trip();
+  const p = phone(w.fake, memStorage({ "mat.key": w.keys.Mo }));
+  p.storage.setItem("mat.queue", JSON.stringify([{ ticket: { id: "ticketpic0001", stop: "planstop1203", mime: "image/png", name: "made-up.png" }, by: "Ajen", at: "2026-12-10T00:00:00.000Z", size: 10, sent: false, kept: true }]));
+  await p.store.boot();
+  await p.store.idle();
+  assert.equal(p.store.state.me, "Mo");
+  await p.store.boot({ candidate: w.keys.Ajen });
+  await p.store.idle();
+  assert.equal(p.store.state.me, "Ajen");
+});
+
+// A phone with a stored key and no trip it can read: nothing saved, or a plan
+// in IndexedDB that does not answer (the mark is there, the plan is not).
+for (const kind of ["nothing saved", "a silent IndexedDB"]) {
+  const blank = (w, key) => {
+    const planKeep = { restart() {}, wipe: async () => {}, get: async () => null, put: async () => true, drop: async () => {} };
+    const init = { "mat.key": key, ...(kind === "nothing saved" ? {} : { "mat.cacheIn": JSON.stringify({ in: "idb", rev: 3 }), "mat.me": "Mo" }) };
+    return phone(w.fake, memStorage(init), { planKeep });
+  };
+  test("M1, " + kind + ": the owner's key is never replaced by a friend's link", async () => {
+    const w = await trip();
+    const p = blank(w, w.keys.Mo);
+    await p.store.boot({ candidate: w.keys.Ajen });
+    await p.store.idle();
+    assert.equal(p.storage.getItem("mat.key"), w.keys.Mo);
+    assert.deepEqual([p.store.state.status, p.store.state.me], ["ready", "Mo"]);
+    assert.equal(p.store.state.notice, "That is Ajen’s link. This phone stays on yours. To change it: You → Forget this phone.");
+  });
+  test("M1, " + kind + ": a friend's phone, a refused stored key and the owner's own link are taken as before; no answer takes nothing", async () => {
+    const w = await trip();
+    for (const [stored, candidate, me] of [[w.keys.Ajen, w.keys.Trenton, "Trenton"], ["made-up-dead", w.keys.Ajen, "Ajen"], [w.keys.Ajen, w.keys.Mo, "Mo"]]) {
+      const p = blank(w, stored);
+      await p.store.boot({ candidate });
+      await p.store.idle();
+      assert.deepEqual([p.storage.getItem("mat.key"), p.store.state.me], [candidate, me]);
+    }
+    for (const [how, said] of [["network", "That link couldn’t be checked just now. Open it again once you have signal."], ["server", "That link couldn’t be checked just now. Open it again in a few minutes."]]) {
+      const fake = async (body) => {
+        if (body.key === w.keys.Mo && how === "network") throw new TypeError("no signal");
+        return body.key === w.keys.Mo ? { ok: false, error: "server", message: "x" } : w.fake(body);
+      };
+      const p = blank({ fake }, w.keys.Mo);
+      await p.store.boot({ candidate: w.keys.Ajen });
+      await p.store.idle();
+      assert.equal(p.storage.getItem("mat.key"), w.keys.Mo, how);
+      assert.equal(p.store.state.notice, said);
+    }
+  });
+}
+
+test("M4: a friend's link refused on the owner's phone does not count as that friend opening it; one taken does", async () => {
+  const w = await trip();
+  await openedWith(w, "Mo", w.keys.Ajen);
+  assert.equal(JSON.parse(w.fake.props.SEEN).Ajen, undefined);
+  await openedWith(w, "Trenton", w.keys.Ajen);
+  assert.match(JSON.parse(w.fake.props.SEEN).Ajen.o, /^2\d{3}-/);
 });
 
 test("a refused friend's link on the owner's phone says what it said before", async () => {

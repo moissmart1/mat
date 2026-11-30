@@ -538,7 +538,7 @@ cases.push({
     await page.goto("about:blank");
     await page.goto(ORIGIN + "/#k=" + ownKey(be, "Ajen"));
     await ready(page);
-    await expectText(page, "#ubarT", "That is Ajen’s link. This phone stays on yours.");
+    await expectText(page, "#ubarT", "That is Ajen’s link. This phone stays on yours. To change it: You → Forget this phone.");
     assert.equal(await page.evaluate(() => localStorage.getItem("mat.key")), ownKey(be, "Mo"));
     assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.me), "Mo");
     assert.equal(await page.evaluate(() => location.hash), "", "the address was cleaned");
