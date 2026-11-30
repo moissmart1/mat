@@ -96,8 +96,8 @@ cases.push({
     assert.equal(await page.evaluate((sel) => document.querySelector(sel + " .tk-stay").className, tk(D10)), "tk-stay");
     assert.equal(await page.evaluate((sel) => document.querySelector(sel + " .tk-stay").childElementCount, tk(D10)), 2);
     await openCard(page);
-    // The card with no booking: Edit is the last key, no booking form, no Show booking.
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#stay .r-btns > *")].map((b) => b.textContent)), ["地図 Map ↗", "Booking ↗", "Edit"]);
+    // The card with no booking: Edit is the last key (after the compass), no booking form, no Show booking.
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#stay .r-btns > *")].map((b) => b.textContent)), ["地図 Map ↗", "Booking ↗", "方位 Compass", "Edit"]);
     assert.equal(await page.evaluate(() => !!document.querySelector("#stay .bk-form, #stay .bk-key, #stay .sy-tkline")), false);
     assert.equal(await page.evaluate(() => !!document.querySelector("#stay .sy > .sy-name")), true);
     await shot(page, "card-plain.png");
