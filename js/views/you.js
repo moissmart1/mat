@@ -11,6 +11,8 @@
 // still missing, or null when this is not the owner's phone (the row is then hidden: it is not in use there).
 // phone: { model(), subscribe(fn) } says the line "This phone" (js/ready.js youRow); onPhone(): its row was tapped, to open the sheet.
 // onBulk(): 一括 Add tickets was tapped (js/views/bulkadd.js); its row is there once the trip has the ticket tabs.
+// onPapers(): 書類 Papers was tapped (issue #94 fix round 1, Mo 2026-11-30): the
+// papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
 // onListCheck(): the notice under it, "4 new tickets from the list" (auto-add,
 // the owner's phone only), was tapped; setListNotice({ text, error }) shows it
 // (text "" and error "": hidden).
@@ -97,6 +99,7 @@ const MARKUP = `
   <button type="button" class="set-r" id="setSound"><span>Stamp sound</span><b id="setSoundV">On</b></button>
   <button type="button" class="set-r set-where" id="setWhere" hidden><span><span class="set-where-l"><span class="here">現在地</span>Location</span><small id="setWhereS"></small><small id="setWhereWhy" hidden></small></span><b id="setWhereV" data-w="Phone said no"></b></button>
   <button type="button" class="set-r" id="setBulk" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">一括</span>Add tickets</span><small>Many ticket files at once, yours or anyone’s on the trip</small></span><b>Open</b></button>
+  <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Papers</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
   <button type="button" class="nt" id="setListNt" hidden><span class="nt-k" aria-hidden="true">検札</span><span class="nt-t" id="setListNtT"></span><u>Check ›</u></button>
   <button type="button" class="set-r" id="setCheck" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">点検</span>Trip check</span><small id="setCheckS">What the trip is still missing, and who has opened</small></span><b id="setCheckV">Open</b></button>
   <button type="button" class="set-r" id="setPhone" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">端末</span>This phone</span><small id="setPhoneS"></small></span><b id="setPhoneV"></b></button>
@@ -177,7 +180,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onListCheck = () => {}, onCheck = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {} } = {}) {
+export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -584,6 +587,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   const tixRow = $("setTix");
   const bulkRow = $("setBulk");
   bulkRow.addEventListener("click", () => onBulk());
+  $("setPapers").addEventListener("click", () => onPapers());
   // Trip check: the owner's second way in (the board line shows only while something is missing).
   const checkRow = $("setCheck");
   const checkV = $("setCheckV");

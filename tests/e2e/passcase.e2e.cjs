@@ -680,7 +680,7 @@ cases.push({
     await atRest(page, "#bks", { open: false });
     await page.click("#pcWin .pc-tk");
     await stubUp(page);
-    await expectText(page, "#tix .stub-else", "まだIt hasn’t come yetIt’s added here when it does. Until then the booking ref below is what there is.");
+    await expectText(page, "#tix .stub-else", "まだIt hasn’t come yetIt’s added here when it does.");
     assert.equal(await page.evaluate(() => !!document.querySelector("#tix .stub-ref")), false, "no reference: no ref box");
     await closeStub(page);
   },

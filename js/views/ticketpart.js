@@ -85,7 +85,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   const FACTS = onPaper ? [] : onStay ? STAY_FACTS : STOP_FACTS;
   // The words that differ on a stay, or on a paper.
   const W = onPaper
-    ? { none: "No picture on this paper yet.", full: "This sheet stops at " + LIMITS.perStop + " pictures on a paper in all, so there is no room here.", holds: "a paper holds", rest: "The rest are on the paper.", file: "ppTkFile", field: "pp" }
+    ? { none: "No picture on this paper yet.", shown: "", full: "This sheet stops at " + LIMITS.perStop + " pictures on a paper in all, so there is no room here.", holds: "a paper holds", rest: "The rest are on the paper.", file: "ppTkFile", field: "pp" }
     : onStay
     ? { none: "No booking on this stay yet.", shown: "Shown with the booking", full: "This sheet stops at " + LIMITS.perStop + " pictures on a stay in all, so there is no room here. Add tickets counts each person’s own.", holds: "a stay holds", rest: "The rest are on the stay.", file: "syTkFile", field: "sy" }
     : { none: "No ticket on this stop yet.", shown: "Shown with the ticket", full: "This sheet stops at " + LIMITS.perStop + " pictures on a stop in all, so there is no room here. Add tickets counts each person’s own.", holds: "a stop holds", rest: "The rest are on the stop.", file: "stTkFile", field: "st" };

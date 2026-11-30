@@ -166,7 +166,8 @@ export function mountPaperSheet(root, store, keep, { onClose = () => {} } = {}) 
   }
 
   function add() {
-    if (phase || !store.state.papersReady) return false;
+    // Before migrate it still opens: Save then says the trip sheet needs updating.
+    if (phase) return false;
     // Its id now, so a Save tried again after no answer adds the same paper, never a second.
     paperId = newId();
     adding = true;
@@ -361,8 +362,11 @@ export function mountPaperSheet(root, store, keep, { onClose = () => {} } = {}) 
   scrim.addEventListener("click", () => {
     if (isOpen() && !changed()) close("done");
   });
+  // Escape closes this sheet only: taken here, so the papers sheet under it stays (js/views/papers.js).
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !ev.isComposing && isOpen()) close("done");
+    if (ev.key !== "Escape" || ev.isComposing || !isOpen()) return;
+    ev.preventDefault();
+    close("done");
   });
   sheet.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" || ev.isComposing) return;

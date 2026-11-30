@@ -61,6 +61,8 @@ var MSG_ = {
   ticketsPerStop: "A stop can hold at most 8 ticket pictures.",
   ticketsPerStay: "A stay can hold at most 8 ticket pictures.",
   ticketsPerPaper: "A paper can hold at most 8 pictures.",
+  // An old phone (before papers) asking to undo a paper's line: it cannot show the answer.
+  paperUndoOld: "Open MAT again to undo that one.",
   ticketsPerTrip: "The trip can hold at most 120 ticket pictures.",
   claudeTicket: "Ticket pictures are added and removed in the app.",
   ticketNeverSent: "That ticket picture never reached the trip sheet. Add it again.",
@@ -594,8 +596,11 @@ function history_(args) {
   var picked = all
     .filter(function (e) { return (ref === undefined || ref === null || e.ref === ref) && (before === null || e.id < before); })
     .sort(function (a, b) { return b.id - a.id; });
+  // A paper's line (issue #94) is offered for undo only to a phone that knows
+  // papers (args.papers): an older one could not show the answer.
+  var papersOk = args.papers === true;
   var entries = picked.slice(0, limit).map(function (e) {
-    e.canUndo = canUndo(e, all);
+    e.canUndo = canUndo(e, all) && (e.kind !== "paper" || papersOk);
     return e;
   });
   return ok_({ entries: entries, more: picked.length > limit }, rev);
@@ -1262,6 +1267,15 @@ function updatePaper_(args, ctx) {
   var v = validatePaper(merged);
   if (!v.ok) return err_("bad_input", v.message);
   return editPlanItem_("paper", cur.id, cur, v.value, ctx);
+}
+
+// Putting a removed paper back: its live pictures come back with it, so the
+// trip's 120 must hold them (the refusal, or null).
+function paperBackRefusal_(id) {
+  var rows = readTable_("Tickets");
+  var live = countedTickets_(rows, removedStops_(readTable_("Stops")), removedStays_(), removedPapers_());
+  var mine = rows.filter(function (r) { return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && cellText_(r.paper) === id; }).length;
+  return live.length + mine > TICKET_LIMITS.perTrip ? err_("bad_input", MSG_.ticketsPerTrip) : null;
 }
 
 function setPlanDeleted_(kind, args, ctx, deleted) {
@@ -2777,6 +2791,7 @@ function undo_(args, ctx) {
   if (entry.kind === "ticket") return undoTicket_(entry, rows, ctx);
   var plan = planKind_(entry.kind);
   if (entry.kind !== "expense" && entry.kind !== "payment" && !plan) return err_("stale", MSG_.cantUndo);
+  if (entry.kind === "paper" && args.papers !== true) return err_("bad_input", MSG_.paperUndoOld);
   if (entry.undoneBy !== null) return err_("stale", MSG_.undone);
   if (!canUndo(entry, rows.map(logShape_))) return err_("stale", MSG_.newer);
   if (!entry.before && !entry.after) return err_("stale", MSG_.cantUndo);
@@ -2805,6 +2820,11 @@ function undo_(args, ctx) {
         patch.lat = "";
         patch.lng = "";
       }
+    }
+    // A removed paper put back brings its pictures back: only when they fit in the trip's 120.
+    if (entry.kind === "paper" && cur.deleted && !target.deleted) {
+      var full = paperBackRefusal_(entry.ref);
+      if (full) return full;
     }
     if (plan.deletable) patch.deleted_at = target.deleted ? (cur.deleted ? undefined : nowIso_()) : "";
     saved = writePlan_(plan, entry.ref, patch);

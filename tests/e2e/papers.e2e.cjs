@@ -3,8 +3,8 @@
 // the pass case opens a sheet of the reservation pad listing the papers as
 // ledger rows; ＋ Add a paper opens the paper's sheet (kind, name, note, its
 // pictures); a paper with pictures is held up as a stub, with no signal too;
-// Edit, Remove (two taps) and Undo; the Tickets key before the trip once
-// there is a paper; 320 px. It is 13:20 on Sat Dec 12 in Japan unless a case
+// Edit, Remove (two taps) and Undo; before the trip, You's 書類 Papers row
+// (fix round 1: the Before key stays); 320 px. It is 13:20 on Sat Dec 12 in Japan unless a case
 // says otherwise. Every paper, note and picture here is made up (pictures
 // drawn by tests/e2e/pictures.cjs).
 
@@ -26,10 +26,22 @@ async function shot(page, name) {
   await page.screenshot({ path: SHOTS + "/" + name });
 }
 
-// A backend with the plan; papers: [{ id, kind, title, note, pics: [{ who, page }] }] added by Mo.
-async function papersBackend({ nowMs = NOON12, papers = [] } = {}) {
-  const backend = makeBackend(JSON.parse(JSON.stringify(WITH_PLAN)), { now: nowMs - 300000 });
+// The planner's Before list (made up), for the cases before the trip.
+const BHEAD = ["#", "Item", "Who", "Book by", "Status", "Notes", "Booking link"];
+const CHEAD = ["#", "Date / time", "Agent / session", "Tab", "Cell(s)", "Item", "Old value", "New value", "Why", "Proof / source", "Verified?"];
+const ITEMS = [{ "#": 1, Item: "Made-up snow park bus", "Book by": "2026-12-14", Status: "Not booked" }];
+
+// A backend with the plan; papers: [{ id, kind, title, note, pics: [{ who, page }] }] added by Mo;
+// before: the planner's Before list pulled.
+async function papersBackend({ nowMs = NOON12, papers = [], before = false } = {}) {
+  const seed = JSON.parse(JSON.stringify(WITH_PLAN));
+  if (before) {
+    seed.plannerId = "fakePlannerSheet_papers";
+    seed.plannerTabs = { "Book Now": [["Before we go: bookings"], BHEAD, ...ITEMS.map((o) => BHEAD.map((h) => (o[h] === undefined ? "" : o[h])))], "Change Log": [CHEAD] };
+  }
+  const backend = makeBackend(seed, { now: nowMs - 300000 });
   const as = (action, args, actor = "Mo") => backend.fake({ key: KEY, actor, action, args });
+  if (before) assert.equal((await as("syncTodos", {}, "Mo")).ok, true);
   let n = 0;
   for (const p of papers) {
     const r = await as("addPaper", { paper: { id: p.id, kind: p.kind, title: p.title, note: p.note || "" } });
@@ -154,6 +166,14 @@ module.exports = [
       await atRest(page, "#paperSheet", { open: false });
       assert.deepEqual(backend.requests.find((b) => b.action === "updatePaper").args, { id: "paperESIM001", patch: { note: "Needs Wi-Fi once" } });
       await until(async () => (await rows(page))[0].includes("Needs Wi-Fi once"), "the row's new note");
+      // Escape on the paper's sheet closes that sheet only: the papers sheet stays.
+      await page.click('#papers .pp-r[data-id="paperINS0001"]');
+      await stubUp(page);
+      await page.click("#tix .stub-ed button");
+      await atRest(page, "#paperSheet");
+      await page.keyboard.press("Escape");
+      await atRest(page, "#paperSheet", { open: false });
+      assert.equal(await page.evaluate(() => document.getElementById("papers").classList.contains("is-open")), true, "the papers sheet is still up");
       // Remove: the first tap asks, the second removes; Undo on the bar brings it back.
       await page.click('#papers .pp-r[data-id="paperESIM001"]');
       await stubUp(page);
@@ -174,22 +194,34 @@ module.exports = [
     },
   },
   {
-    name: "before the trip, a paper brings the Tickets key and the slip; with none the key goes",
+    name: "fix 1: before the trip papers are in You (書類 Papers, next to Add tickets); adding the first one leaves the Before key and brings no Tickets key",
     async run({ page }) {
-      const backend = await papersBackend({ nowMs: BEFORE, papers: [{ id: "paperPASS001", kind: "pass", title: "Rail pass", note: "7 days from Dec 13", pics: [{ who: "Mo" }] }] });
+      const backend = await papersBackend({ nowMs: BEFORE, before: true });
       await ready(page, { backend, nowMs: BEFORE });
-      await goTickets(page);
-      await expectText(page, "#ppSlip", "書類Papers for the whole trip · 1Open");
-      await expectText(page, "#pcWin .pc-none b", "No tickets on any stop yet.");
-      await openPapers(page);
-      await until(async () => /^周遊券Rail pass7 days from Dec 13 · 1 code/.test(((await rows(page))[0] || "")), "the rail pass row");
-      // Taken away again: back to Before.
-      await backend.call("removePaper", { id: "paperPASS001" });
+      await until(() => visible(page, "#beforeBtn"), "Before is in the bar");
+      assert.equal(await visible(page, "#ticketsBtn"), false);
+      await page.click("#youBtn");
+      await until(() => visible(page, "#setPapers"), "You shows the Papers row");
+      await expectText(page, "#setPapers", "書類Papersinsurance, eSIM, rail passOpen");
+      const ids = await page.$$eval("#you .set-r", (els) => els.map((e) => e.id));
+      assert.equal(ids.indexOf("setPapers"), ids.indexOf("setBulk") + 1, "next to Add tickets");
+      await page.click("#setPapers");
+      await atRest(page, "#papers", { message: "the papers sheet opens from You" });
+      await page.click("#papersAdd");
+      await atRest(page, "#paperSheet");
+      await page.click('#ppKinds [data-kind="pass"]');
+      await page.fill("#ppNote", "7 days from Dec 13");
+      await page.click("#ppSave");
+      await atRest(page, "#paperSheet", { open: false });
+      await until(async () => /^周遊券Rail pass7 days from Dec 13 · No picture yet/.test(((await rows(page))[0] || "")), "the rail pass row");
       await page.click("#papersDone");
-      // The next 20-second check sees the change.
+      await atRest(page, "#papers", { open: false });
+      assert.equal(await page.evaluate(() => document.activeElement.id), "youBtn", "focus back on the You key");
+      // On every phone: the Before key stays; no Tickets key before the trip.
       await advance(page, backend, 25000);
-      await until(async () => !(await visible(page, "#ticketsBtn")), "the Tickets key goes with the last paper", 10000);
-      assert.equal(await page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), true, "back on Days");
+      assert.equal(await visible(page, "#beforeBtn"), true, "Before keeps its key");
+      assert.equal(await visible(page, "#ticketsBtn"), false, "no Tickets key before the trip");
+      assert.equal(backend.fake.tables.Papers.length, 1);
     },
   },
   {

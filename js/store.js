@@ -96,6 +96,9 @@ const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: ""
 const STAY_BLANK = { name: "", nameJp: "", addressJp: "", firstNight: "", lastNight: "", note: "", place: "", link: "", photo: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "" };
 // The same for a paper (issue #94).
 const PAPER_BLANK = { kind: "other", title: "", note: "", addedBy: "", addedAt: "" };
+// Every History read and undo says this phone knows papers (issue #94): the
+// backend offers a paper's line for undo only then, since an older phone
+// could not show the answer.
 
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const defaultWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1878,7 +1881,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       }
       let r;
       try {
-        r = await call("undo", { logId: op.logId });
+        r = await call("undo", { logId: op.logId, papers: true });
       } catch (err) {
         if (transient(err)) {
           op.uop.delayed = true;
@@ -1956,7 +1959,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
         return;
       }
       try {
-        const r = await call("undo", { logId: op.logId });
+        const r = await call("undo", { logId: op.logId, papers: true });
         removeOp(uop);
         confirm(op.kind, r.data[op.kind]);
         stepRev(r.rev);
@@ -2010,7 +2013,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
     let entries;
     try {
-      entries = (await call("history", { ref: op.id })).data.entries;
+      entries = (await call("history", { ref: op.id, papers: true })).data.entries;
     } catch (err) {
       if (transient(err)) unsureUndos.push(op);
       else failed();
@@ -2024,7 +2027,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
     let r;
     try {
-      r = await call("undo", { logId: top.id });
+      r = await call("undo", { logId: top.id, papers: true });
     } catch (err) {
       op.undone = false;
       if (refusedAsStale(err)) {
@@ -2309,7 +2312,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     const args = older ? { before: h.entries[h.entries.length - 1].id } : {};
     let got;
     try {
-      const r = await call("history", args);
+      const r = await call("history", { ...args, papers: true });
       got = { entries: r.data.entries, more: !!r.data.more, error: null };
       // A first-page load started after this one has the newer say.
       if (seq !== historySeq) {
@@ -2335,7 +2338,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
 
   async function historyFor(ref) {
     try {
-      const r = await call("history", { ref });
+      const r = await call("history", { ref, papers: true });
       return r.data.entries;
     } finally {
       changed();
@@ -2350,7 +2353,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       const shownBefore = entry && entry.kind === "todo" ? bare(find("todo", entry.ref)) : null;
       let r;
       try {
-        r = await call("undo", { logId });
+        r = await call("undo", { logId, papers: true });
       } catch (err) {
         if (refusedAsStale(err)) {
           await showBackendAfterRefusedUndo(err);

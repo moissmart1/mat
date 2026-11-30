@@ -659,6 +659,12 @@ function start() {
       you.close(false);
       bulk.openStart();
     },
+    // 書類 Papers (issue #94 fix round 1): the papers sheet, before and during the trip;
+    // Done gives focus back to the You key.
+    onPapers: () => {
+      you.close(false);
+      papers.open(document.getElementById("youBtn"));
+    },
     // The notice "4 new tickets from the list": the same sheet, opened on the list's review.
     onListCheck: () => {
       you.close(false);

@@ -5770,3 +5770,21 @@ test("#94: a paper is not queued with no signal; a paper's picture waits on the 
   const row = p.fake.tables.Tickets.find((r) => r.id === id);
   assert.deepEqual([row.paper, row.stop, row.stay], ["paperPASS001", "", ""]);
 });
+
+test("#94 fix 1: this phone tells the backend it knows papers on every History read and undo, so a paper's line can be undone here", async () => {
+  const p = phone({ seed: {} });
+  await p.store.boot();
+  await p.store.outcome(p.store.addPaper({ kind: "esim", title: "eSIM", note: "" }, { id: "paperESIM001", ...QUIET }));
+  await p.store.idle();
+  const rm = p.store.removePaper("paperESIM001");
+  await p.store.idle();
+  await p.store.undo(rm);
+  await p.store.idle();
+  await p.store.loadHistory();
+  const sent = p.net.sent.filter((b) => b.action === "undo" || b.action === "history");
+  assert.ok(sent.length >= 2);
+  assert.ok(sent.every((b) => b.args.papers === true), JSON.stringify(sent.map((b) => b.args)));
+  assert.equal(p.fake.tables.Papers[0].deleted_at, "", "the undo landed");
+  const line = p.store.state.history.entries.find((e) => e.kind === "paper" && e.summary === "added a paper: eSIM");
+  assert.ok(line);
+});

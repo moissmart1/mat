@@ -436,9 +436,11 @@ function validateStay(input) {
 // PAPER_KINDS; title up to 60 letters (needed); note up to 140, one line.
 var PAPER_KINDS = ["insurance", "esim", "pass", "passport", "other"];
 var PAPER_LIMITS = { title: 60, note: 140 };
+// A paper's id: the app's own ids, or a short one typed into the Sheet by hand ("p1").
+var PAPER_ID_RE_ = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 function validatePaper(input) {
   if (!isObj_(input)) return fail_("That didn’t come through properly.");
-  if (typeof input.id !== "string" || !ID_RE_.test(input.id)) return fail_("That paper has a bad id.");
+  if (typeof input.id !== "string" || !PAPER_ID_RE_.test(input.id)) return fail_("That paper has a bad id.");
   if (PAPER_KINDS.indexOf(input.kind) === -1) return fail_("Pick what kind of paper it is.");
   if (typeof input.title !== "string" || input.title.trim() === "") return fail_("Give the paper a name.");
   var title = input.title.replace(/\s+/g, " ").trim();
@@ -1115,7 +1117,9 @@ function summarize(action, kind, before, after) {
   // A ticket picture on a stop: whose it is and the stop's name, never the picture.
   if (kind === "ticket") {
     var tk = after || before;
-    var whose = cellText_(tk.who) ? cellText_(tk.who) + "\u2019s ticket" : "a ticket";
+    // A paper's picture is a picture, not a ticket.
+    var thing = cellText_(tk.paper) ? "picture" : "ticket";
+    var whose = cellText_(tk.who) ? cellText_(tk.who) + "\u2019s " + thing : "a " + thing;
     var on = cellText_(tk.stopTitle) || (cellText_(tk.stay) ? "a stay" : cellText_(tk.paper) ? "a paper" : "a stop");
     if (action === "remove") return "removed " + whose + " from " + on;
     // Marked a booking or a ticket (setTicketRole): the page and the stop, never the picture.
@@ -1718,7 +1722,7 @@ function validateTicket(input, peopleNames) {
   if ((onStop ? 1 : 0) + (onStay ? 1 : 0) + (onPaper ? 1 : 0) !== 1) return fail_("That didn’t say which stop it is for.");
   if (onStop && (typeof input.stop !== "string" || !ID_RE_.test(input.stop))) return fail_("That didn’t say which stop it is for.");
   if (onStay && (typeof input.stay !== "string" || !ID_RE_.test(input.stay))) return fail_("That didn’t say which stop it is for.");
-  if (onPaper && (typeof input.paper !== "string" || !ID_RE_.test(input.paper))) return fail_("That didn’t say which paper it is for.");
+  if (onPaper && (typeof input.paper !== "string" || !PAPER_ID_RE_.test(input.paper))) return fail_("That didn’t say which paper it is for.");
   var who = input.who === undefined || input.who === null ? "" : input.who;
   if (typeof who !== "string" || (who !== "" && peopleNames.indexOf(who) === -1)) return fail_("That person isn’t on this trip.");
   var seat = optText_(input.seat, TICKET_LIMITS.fact, "Keep the seat under " + TICKET_LIMITS.fact + " letters.");

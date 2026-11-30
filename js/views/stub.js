@@ -71,8 +71,8 @@ const NUMBER_WORD = { 2: "TWO", 3: "THREE", 4: "FOUR", 5: "FIVE", 6: "SIX" };
 // A ticket still to come, taken out (issue #125, Mo's pick A): where the real one is, by kind.
 const ELSE = {
   boarding: { kind: ["搭乗券", "Boarding pass"], jp: "航空会社アプリ", head: "Open the airline’s app", say: "Your boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.", ref: "to check in" },
-  pickup: { kind: ["引換", "Ticket to collect"], jp: "窓口", head: "Collect it at the counter", say: "Show the booking ref below. They hand you the ticket. Nothing to scan here.", ref: "to show there" },
-  later: { kind: ["切符", "Ticket"], jp: "まだ", head: "It hasn’t come yet", say: "It’s added here when it does. Until then the booking ref below is what there is.", ref: "" },
+  pickup: { kind: ["引換", "Ticket to collect"], jp: "窓口", head: "Collect it at the counter", say: "Show the booking ref below. They hand you the ticket. Nothing to scan here.", sayNoRef: "They hand you the ticket there. Nothing to scan here.", ref: "to show there" },
+  later: { kind: ["切符", "Ticket"], jp: "まだ", head: "It hasn’t come yet", say: "It’s added here when it does. Until then the booking ref below is what there is.", sayNoRef: "It’s added here when it does.", ref: "" },
 };
 
 function el(tag, cls, text) {
@@ -586,9 +586,10 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const box = el("div", "stub-else");
     const jp = el("i", "", w.jp);
     jp.setAttribute("aria-hidden", "true");
-    box.append(jp, el("b", "", w.head), el("span", "", w.say));
-    p.append(box);
     const ref = str(stop.tkRef);
+    // With no reference, nothing points at one below.
+    box.append(jp, el("b", "", w.head), el("span", "", !ref && w.sayNoRef ? w.sayNoRef : w.say));
+    p.append(box);
     if (ref) {
       const r = el("div", "stub-ref");
       const l = el("span");
@@ -898,6 +899,16 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     ev.preventDefault();
     if (mode === "page" || !zoomOut()) close();
   });
+  // The screen kept on follows what is up: a ticket still to come that gains a
+  // picture is a ticket now (kept on); a ticket that lost its last one is text (let sleep).
+  function followWake() {
+    if (!isOpen() || mode === "page") return;
+    if (scanless()) {
+      sleep();
+      locked = false;
+      paintWakeLine();
+    } else wake();
+  }
   const again = () => {
     if (!isOpen()) return;
     // A page enlarged alone: it goes when its picture is removed (on another phone too, review M6).
@@ -905,7 +916,10 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       if (!(store.state.tickets || []).some((t) => t && t.id === stopId && !t.gone)) close();
       return;
     }
-    if (signature() !== sig) paint(true);
+    if (signature() !== sig) {
+      paint(true);
+      followWake();
+    }
   };
   store.subscribe(again);
   keep.subscribe(again);

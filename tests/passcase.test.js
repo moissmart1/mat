@@ -465,11 +465,10 @@ test("#94: papers are listed in the order added, with their kanji, note, status,
   assert.deepEqual(jp, ["周遊券", "書類"]);
 });
 
-test("#94: with a paper and no ticket the case is not empty, and the Tickets tab is on before the trip", () => {
+test("#94: with a paper and no ticket the case is not empty; before the trip the Tickets tab stays off (fix 1: Before keeps its key; papers are in You)", () => {
   const before = at("2026-11-30T12:00:00+09:00");
   const s = state({ papers: [paperOf("pp-esim1", "esim", "eSIM")] });
   const c = passCase(s, before, { have });
-  assert.deepEqual([c.on, c.empty, c.next, c.toCome], [true, false, null, 0]);
-  assert.equal(passCase(state(), before, { have }).on, false, "no paper: off before the trip as before");
-  assert.equal(passCase(state({ papers: [paperOf("pp-gone1", "esim", "eSIM", { deleted: true })] }), before, { have }).on, false, "a removed paper does not count");
+  assert.deepEqual([c.on, c.empty, c.next, c.toCome, c.papers.length], [false, false, null, 0, 1]);
+  assert.equal(passCase(s, at("2026-12-10T00:05:00+09:00"), { have }).on, true, "on from the first day as always");
 });

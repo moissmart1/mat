@@ -24,9 +24,9 @@
 //
 // passCase(state, nowMs, { have, here }) ->
 //   { on, date, next, today, later, earlier, used, toCome, todayLeft, empty, hook, papers }
-// - on: the trip has begun (tripStarted: from the eve when there is one), or
-//   there is a paper for the whole trip (issue #94): the Tickets key is in the
-//   bar in Before's place.
+// - on: the trip has begun (tripStarted: from the eve when there is one): the
+//   Tickets key is in the bar in Before's place. A paper never brings it
+//   earlier (issue #94 fix round 1: papers are in You before the trip).
 // - date: today by the Days clock (plan.js tripNow: a day in its own zone
 //   is that place's). An eve's tickets stand by date as any other (day 0).
 // - next: the next ticket not yet used (soonest first), or null.
@@ -110,8 +110,9 @@ const livePapers = (s) => (s && s.status === "ready" ? list(s.papers).filter((p)
 export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
   const now = tripNow(s, nowMs);
   const papers = livePapers(s);
-  // The Tickets tab is there from the trip's start, or before it once there is a paper (the eSIM on the plane).
-  const out = { on: tripStarted(s, nowMs) || papers.length > 0, date: now.date, next: null, today: [], later: [], earlier: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null, papers: [] };
+  // The Tickets tab is there from the trip's start (the eve when there is one). Before it,
+  // papers are reached from You (fix round 1, Mo 2026-11-30): Before keeps its key.
+  const out = { on: tripStarted(s, nowMs), date: now.date, next: null, today: [], later: [], earlier: [], used: [], toCome: 0, todayLeft: 0, empty: true, hook: null, papers: [] };
   if (!s || s.status !== "ready" || s.ticketsReady !== true) return out;
 
   const days = list(s.days).filter((d) => d && typeof d.date === "string");
