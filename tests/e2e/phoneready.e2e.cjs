@@ -767,7 +767,7 @@ module.exports = [
             const g = db.transaction("plan").objectStore("plan").get("plan");
             g.onsuccess = () => {
               db.close();
-              res(typeof g.result === "string" ? JSON.parse(g.result).data.stops.find((x) => x.id === id).time : null);
+              res(g.result && typeof g.result.text === "string" ? JSON.parse(g.result.text).data.stops.find((x) => x.id === id).time : null);
             };
             g.onerror = () => {
               db.close();

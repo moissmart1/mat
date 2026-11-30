@@ -9,19 +9,6 @@ import { createPlanKeep } from "../js/plankeep.js";
 function fakeIndexedDB({ hangs = false, fails = false, full = false } = {}) {
   const dbs = new Map(); // name -> Map
   const idb = { dbs, opens: 0, deleted: [], hangs, fails, full, conns: [] };
-  const req = (run) => {
-    const r = { result: undefined, error: null, onsuccess: null, onerror: null };
-    queueMicrotask(() => {
-      try {
-        r.result = run();
-        if (r.onsuccess) r.onsuccess({ target: r });
-      } catch (e) {
-        r.error = e;
-        if (r.onerror) r.onerror({ target: r });
-      }
-    });
-    return r;
-  };
   const conn = (name) => {
     const c = {
       closed: false,
@@ -32,19 +19,42 @@ function fakeIndexedDB({ hangs = false, fails = false, full = false } = {}) {
       transaction() {
         if (c.closed) throw new Error("InvalidStateError");
         const data = dbs.get(name);
-        const t = { oncomplete: null, onerror: null, onabort: null, error: null };
-        const done = () => queueMicrotask(() => queueMicrotask(() => t.oncomplete && t.oncomplete()));
+        const t = { oncomplete: null, onerror: null, onabort: null, error: null, aborted: false, completed: false };
+        // Complete once every request asked (also from a request's onsuccess) has settled.
+        let pending = 0;
+        const settle = () => queueMicrotask(() => {
+          if (pending === 0 && !t.aborted && !t.completed) {
+            t.completed = true;
+            if (t.oncomplete) t.oncomplete();
+          }
+        });
+        const treq = (run) => {
+          pending++;
+          const r = { result: undefined, error: null, onsuccess: null, onerror: null };
+          queueMicrotask(() => {
+            try {
+              r.result = run();
+              if (r.onsuccess) r.onsuccess({ target: r });
+            } catch (e) {
+              r.error = e;
+              if (r.onerror) r.onerror({ target: r });
+            }
+            pending--;
+            settle();
+          });
+          return r;
+        };
+        t.abort = () => { t.aborted = true; if (t.onabort) t.onabort(); };
         t.objectStore = () => ({
-          get: (k) => { done(); return req(() => data.get(k)); },
+          get: (k) => treq(() => data.get(k)),
           put: (v, k) => {
             if (idb.full) {
-              queueMicrotask(() => { t.error = new Error("QuotaExceededError"); if (t.onabort) t.onabort(); });
-              return req(() => { throw new Error("QuotaExceededError"); });
+              queueMicrotask(() => { t.error = new Error("QuotaExceededError"); t.aborted = true; if (t.onabort) t.onabort(); });
+              return treq(() => { throw new Error("QuotaExceededError"); });
             }
-            done();
-            return req(() => { data.set(k, v); return k; });
+            return treq(() => { data.set(k, v); return k; });
           },
-          delete: (k) => { done(); return req(() => { data.delete(k); }); },
+          delete: (k) => treq(() => { data.delete(k); }),
         });
         return t;
       },
@@ -143,7 +153,7 @@ test("plan keep: wipe deletes the database and refuses everything until restart;
   const conns = idb.conns.length;
   await pk.wipe({ memoryOnly: true });
   assert.deepEqual(idb.deleted, ["mat-plan"]);
-  assert.equal(idb.dbs.get("mat-plan").get("plan"), "{\"rev\":2}");
+  assert.equal(idb.dbs.get("mat-plan").get("plan").text, "{\"rev\":2}");
   assert.ok(idb.conns.slice(0, conns).every((c) => c.closed));
 });
 
@@ -164,4 +174,20 @@ test("plan keep: the database deleted elsewhere (Forget in another tab): the con
   assert.equal(idb.conns[0].closed, true);
   assert.equal(await pk.put("{\"rev\":2}"), true);
   assert.equal(idb.opens, 2);
+});
+
+test("plan keep (review I1, I2): a put never replaces a newer revision; a drop never deletes one newer than the plan that fitted", async () => {
+  const idb = fakeIndexedDB();
+  const pk = createPlanKeep({ indexedDB: idb });
+  assert.equal(await pk.put("five", 5), true);
+  assert.equal(await pk.put("four", 4), "newer", "an older plan is not put over it");
+  assert.equal(await pk.get(), "five");
+  assert.equal(await pk.put("five again", 5), true, "the same revision may be written again");
+  assert.equal(await pk.put("six", 6), true);
+  await pk.drop(5);
+  assert.equal(await pk.get(), "six", "kept: newer than the plan that fitted");
+  await pk.drop(6);
+  assert.equal(await pk.get(), null);
+  await pk.drop(6); // nothing there: fine
+  assert.deepEqual(idb.dbs.get("mat-plan").get("plan"), undefined);
 });

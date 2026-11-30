@@ -481,26 +481,35 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
         const job = planJob;
         planJob = null;
         if (job.drop) {
-          await planKeep.drop();
+          // A mark that appeared since (another tab kept a plan there) is left
+          // alone; nor is a record newer than the plan that fitted (review I2).
+          if (getItem(PLAN_IN) === null) await planKeep.drop(job.upTo);
           planWritten = false;
           continue;
         }
-        const ok = await planKeep.put(job.text);
+        // Never over a newer plan another tab kept there ("newer", review I1).
+        const out = await planKeep.put(job.text, job.rev);
+        const ok = out === true;
         if (ok) planWritten = true;
         // A wipe since (nothing more is written), or a newer save since (it decides).
         if (wiped || job.wipes !== wipes || job.seq !== saveSeq) {
-          if (ok && !wiped && job.wipes === wipes && !planJob && getItem(PLAN_IN) === null) planJob = { drop: true };
+          if (ok && !wiped && job.wipes === wipes && !planJob && getItem(PLAN_IN) === null) planJob = { drop: true, upTo: job.rev };
           continue;
         }
         const was = state.cacheStorageFailed;
+        const mark = planMark();
         const marked = getItem(PLAN_IN) !== null;
         let newMark = false;
-        // A newer copy another tab saved in mat.cache meanwhile is never
-        // replaced by this one (as #126 M1): it is the offline copy.
+        // A copy as new or newer another tab saved meanwhile (in mat.cache, or
+        // marked) is never replaced by this one, and the mark never goes down
+        // (as #126 M1; review I1, I2): it is the offline copy.
         const there = marked ? null : getJson("mat.cache");
-        if (ok && there && typeof there.rev === "number" && typeof job.rev === "number" && there.rev > job.rev) {
+        const known = (r) => typeof r === "number" && typeof job.rev === "number";
+        if (out === "newer" || (ok && mark && known(mark.rev) && mark.rev > job.rev)) {
           adoptSaved();
-          planJob = planJob || { drop: true };
+        } else if (ok && there && known(there.rev) && there.rev >= job.rev) {
+          adoptSaved();
+          planJob = planJob || { drop: true, upTo: job.rev };
         } else if (ok && getItem("mat.key") === heldKey && setItem(PLAN_IN, JSON.stringify({ in: "idb", rev: job.rev }))) {
           // The key this copy works under is still the stored one (another tab
           // may have taken the trip off, and this tab not heard yet): only then
@@ -518,6 +527,14 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   }
   function saveCache() {
     if (!base) return;
+    // A newer plan another tab kept in IndexedDB is never replaced by an
+    // older one here (the mark says its revision; review I1).
+    const kept = planKeep ? planMark() : null;
+    if (kept && typeof kept.rev === "number" && typeof state.rev === "number" && kept.rev > state.rev && !wiped) {
+      ++saveSeq; // a save of this copy's still on its way changes nothing after this
+      if (state.cacheStorageFailed && adoptSaved()) emit();
+      return;
+    }
     const seq = ++saveSeq;
     const text = JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt });
     const saved = setItem("mat.cache", text);
@@ -532,7 +549,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // It fits again: the mark goes first (it would point past the newer copy), then the IndexedDB copy.
     const marked = getItem(PLAN_IN) !== null;
     if (marked) removeItem(PLAN_IN);
-    if (planKeep && (marked || planWritten || planRunning)) toPlanKeep({ drop: true });
+    if (planKeep && (marked || planWritten || planRunning)) toPlanKeep({ drop: true, upTo: state.rev });
     settleSaved(state.rev);
   }
   // A plan saved elsewhere (another tab) at least as new as what failed here,
@@ -770,7 +787,17 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     else if (ev.key === "mat.taken" && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status !== "boot") dropTakenBack();
     // Another tab saved the plan (#133: the mark, when it went to IndexedDB):
     // when this copy's own save failed, a newer one saved there ends that.
-    else if ((ev.key === PLAN_IN || ev.key === "mat.cache") && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status === "ready" && state.cacheStorageFailed && adoptSaved()) emit();
+    else if ((ev.key === PLAN_IN || ev.key === "mat.cache") && ev.newValue !== null && ev.newValue !== undefined && !wiped && state.status === "ready") {
+      // A mark older than the plan this copy shows (review I1): what is saved
+      // is not it, and the check saves it again.
+      const m = ev.key === PLAN_IN ? planMark() : null;
+      if (m && typeof m.rev === "number" && typeof state.rev === "number" && m.rev < state.rev) {
+        if (!state.cacheStorageFailed) {
+          state.cacheStorageFailed = true;
+          emit();
+        }
+      } else if (state.cacheStorageFailed && adoptSaved()) emit();
+    }
   }
 
   // What storage now says of the key (an event about mat.key, or the whole
@@ -1358,6 +1385,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
+    const before = myName;
     // Who this is, before the key is stored (re-review m2): never a moment
     // with the new key and the old person (whose lines would then go out).
     takeIdentity(r.data);
@@ -1370,6 +1398,14 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     // the saved trip says who this is even if the next load fails (else the
     // old shared link could replace the key again from a stale saved trip).
     if (isData(r.data)) {
+      // Another person's link: the previous person's saved plan goes from
+      // both places first, so a save that fails never leaves it to open with
+      // no signal as theirs (review M4).
+      if (before !== myName) {
+        removeItem("mat.cache");
+        removeItem(PLAN_IN);
+        if (planKeep) toPlanKeep({ drop: true, upTo: Infinity });
+      }
       base = copy(r.data);
       takeIdentity(base);
       state.rev = r.rev;
@@ -1402,6 +1438,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     }
     if (planKeep) planKeep.restart();
     let cache = getJson("mat.cache");
+    // Nothing saved here and no save tried (no mark, no mat.cache, no
+    // failed-save mark): a plan database left behind (a tab that wrote after
+    // a Forget elsewhere, review M3) is deleted.
+    if (planKeep && getItem(PLAN_IN) === null && cache === null && getItem(STALE_KEY) === null) {
+      planKeep.wipe();
+      planKeep.restart();
+    }
     // The newest plan is in IndexedDB (#133): read from there, within the
     // keep's time limit. No answer: as before, the older copy (said to be
     // older) or none.
@@ -1421,8 +1464,11 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       } catch {
         kept = null;
       }
-      if (kept && typeof kept === "object" && isData(kept.data)) cache = kept;
-      else unread = typeof mark.rev === "number" ? mark.rev : Infinity;
+      if (kept && typeof kept === "object" && isData(kept.data)) {
+        cache = kept;
+        // Older than the mark says (a write that landed late, review M1): opened, and said to be older.
+        if (typeof mark.rev === "number" && !(typeof kept.rev === "number" && kept.rev >= mark.rev)) unread = mark.rev;
+      } else unread = typeof mark.rev === "number" ? mark.rev : Infinity;
     }
     state.cacheStorageFailed = false;
     if (cache && typeof cache === "object" && isData(cache.data)) {

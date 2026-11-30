@@ -6,12 +6,16 @@
 //
 // createPlanKeep({ indexedDB, name, waitMs, writeWaitMs }) -> the plan keep:
 //   database "mat-plan" (Forget this phone deletes every mat-* database, so
-//   it goes with the ticket pictures' "mat-tickets"), one record:
+//   it goes with the ticket pictures' "mat-tickets"), one record { rev, text }:
 //   - get() -> the plan's saved text, or null (none, or IndexedDB did not
 //     answer within waitMs: OPEN_WAIT_MS, the ticket keep's own limit).
-//   - put(text) -> true once it is written; false when it could not be (full,
-//     refused, no IndexedDB, wiped, or no answer within writeWaitMs).
-//   - drop(): the record deleted (the plan fits in localStorage again).
+//   - put(text, rev) -> true once it is written; "newer" when the record
+//     already holds a newer revision (another tab's: left as it is, review
+//     I1); false when it could not be written (full, refused, no IndexedDB,
+//     wiped, or no answer within writeWaitMs). The look and the write are one
+//     transaction, so two tabs never put an older plan over a newer one.
+//   - drop(upTo): the record deleted, unless it holds a revision newer than
+//     upTo (another tab kept a newer plan since: review I2). One transaction.
 //   - wipe({ memoryOnly }): the database deleted (a refused key, Forget this
 //     phone, a start with no key), the connection closed and anything on its
 //     way refused, until restart(). memoryOnly (a wipe heard from another
@@ -131,6 +135,35 @@ export function createPlanKeep({ indexedDB = globalThis.indexedDB, name = "mat-p
     });
   }
 
+  // Looks at the record and decides, in one readwrite transaction: decide(record, store) -> the answer.
+  function decideTx(d, decide) {
+    return new Promise((resolve, reject) => {
+      let tx;
+      let out;
+      try {
+        tx = d.transaction(STORE, "readwrite");
+        const st = tx.objectStore(STORE);
+        const g = st.get(ID);
+        g.onsuccess = () => {
+          try {
+            out = decide(g.result, st);
+          } catch (e) {
+            try { tx.abort(); } catch { /* nothing */ }
+            reject(e);
+          }
+        };
+        g.onerror = () => reject(g.error || new Error("IndexedDB"));
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB"));
+    });
+  }
+  const revOf = (rec) => (rec && typeof rec === "object" && typeof rec.rev === "number" ? rec.rev : null);
+
   return {
     get none() {
       return none;
@@ -142,26 +175,35 @@ export function createPlanKeep({ indexedDB = globalThis.indexedDB, name = "mat-p
         const d = await open();
         if (!d || at !== gen) return null;
         const v = await run(d, "readonly", (st) => st.get(ID));
-        return at === gen && typeof v === "string" ? v : null;
+        return at === gen && v && typeof v === "object" && typeof v.text === "string" ? v.text : null;
       })(), waitMs, null);
     },
-    put(text) {
+    put(text, rev = null) {
       if (none || wiped || typeof text !== "string") return Promise.resolve(false);
       const at = gen;
       return within((async () => {
         const d = await open();
         if (!d || wiped || at !== gen) return false;
-        await run(d, "readwrite", (st) => st.put(text, ID));
-        return !wiped && at === gen;
+        const out = await decideTx(d, (rec, st) => {
+          const had = revOf(rec);
+          if (had !== null && typeof rev === "number" && had > rev) return "newer";
+          st.put({ rev: typeof rev === "number" ? rev : null, text }, ID);
+          return true;
+        });
+        return !wiped && at === gen ? out : false;
       })(), writeWaitMs, false);
     },
-    drop() {
+    drop(upTo = Infinity) {
       if (none || wiped) return Promise.resolve();
       const at = gen;
       return within((async () => {
         const d = await open();
         if (!d || at !== gen) return;
-        await run(d, "readwrite", (st) => st.delete(ID));
+        await decideTx(d, (rec, st) => {
+          const had = revOf(rec);
+          if (rec === undefined || (had !== null && had > upTo)) return;
+          st.delete(ID);
+        });
       })(), waitMs, undefined);
     },
     wipe({ memoryOnly = false } = {}) {
