@@ -219,12 +219,26 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     }
   }
 
-  const sortedFiles = () => sortFiles({ files, rows: list && !list.error ? list.rows : [], listError: list ? list.error : null, state: store.state, answers, isThere });
+  // resets: the connection files that are on the trip whole, answered "first": their old pictures are taken off first, so they are
+  // sorted as if new (each person's page 1 on every leg of every line the file names) with those pictures out of the room count.
+  const sortedFiles = (resets = []) => {
+    const out = new Set(resets.flatMap((c) => c.drop.map((t) => t.id)));
+    const again = new Set(resets.flatMap((c) => c.got.map((f) => f.key)));
+    const state = out.size ? { ...store.state, tickets: (store.state.tickets || []).filter((t) => !out.has(t.id)) } : store.state;
+    const r = sortFiles({ files: files.concat(resets.flatMap((c) => c.got)), rows: list && !list.error ? list.rows : [], listError: list ? list.error : null, state, answers, isThere: (k, ...rest) => (again.has(k) ? false : isThere(k, ...rest)) });
+    let n = 0;
+    r.items = r.items.map((it) => {
+      const c = resets.find((x) => x.got.some((f) => f.key === it.file.key));
+      return c ? { ...it, key: c.key + "#" + c.got.findIndex((f) => f.key === it.file.key) + "@" + n++, from: "card" } : it;
+    });
+    return r;
+  };
   // In list mode: Mo's rule (a stop filled by hand gets nothing from the
   // list), the list's own quiet counts, and the changed and cancelled lines'
   // cards after the files' own.
   function sorted() {
-    const r = sortedFiles();
+    const cards = mode === "list" ? listCards() : [];
+    const r = sortedFiles(cards.filter((c) => c.reset && (lanswers.has(c.key) ? lanswers.get(c.key) : "first") === "first"));
     // By hand: as before, never a stop to add (bulk C is the list's only).
     if (mode !== "list") {
       r.cards = r.cards.map((c) => (c.choices.some((ch) => ch.newStop) ? { ...c, choices: c.choices.filter((ch) => !ch.newStop) } : c));
@@ -234,12 +248,11 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     for (const it of hand.out) r.out.push({ kind: "hand", file: it.file, label: it.label, key: it.key, ...placeOf(it), why: "filled by hand" });
     r.items = hand.keep;
     r.quiet = 0;
-    const cards = listCards();
     r.cards = r.cards.concat(cards.filter((c) => !lanswers.has(c.key)));
     r.listDone = cards.filter((c) => lanswers.has(c.key)).map((c) => ({ card: c, act: lanswers.get(c.key) }));
     let after = r.now + r.items.reduce((n, i) => n + i.pages, 0);
     for (const { card, act } of r.listDone) {
-      if (act === "replace" || act === "first" || act === "add") after += card.newPages * (card.keyPage ? Math.max(1, (card.places || []).length) : 1);
+      if (!card.reset && (act === "replace" || act === "first" || act === "add")) after += card.newPages * (card.keyPage ? Math.max(1, (card.places || []).length) : 1);
       if (act === "replace" || act === "first" || act === "off") after -= card.drop.length;
     }
     r.after = after;
@@ -279,6 +292,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       // Adding first has to fit what each person sees on each place (everyone's pictures and their own: at most 8).
       const fitsAll = () => places.every((p) => viewerLoad(store.state.tickets, p, p.who) + newPages <= LIMITS.perStop);
       if (c.add.length && !got.length && !c.drop.length) continue; // its file could not be fetched: said in the asides
+      if (c.reset && got.length < c.add.length) continue; // a file not fetched: never take the pictures off with nothing put back
       const base = { kind: "changed", key: c.key, label, file: got[0] || null, onList: true, rowIds: [c.tid], who: c.who, ...at, places, drop: c.drop, got, newPages, keyPage: !!c.keyPage, reset: !!c.reset, choices: [] };
       if (stopGone) {
         out.push({ ...base, slip: "placeGone", row: c.row, ask: c.tid + "’s " + word + " is no longer on the trip.", hint: "Add its new file from Add tickets by hand.", short: "its " + word + " was removed", lchoices: [{ act: "keep", label: "Leave it", sub: "nothing changes" }] });
@@ -286,7 +300,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       }
       if (got.length && c.reset) {
         // A connection's file that is on the trip whole: all its pictures off first (the same tie would be a twin), then its first page on each leg.
-        out.push({ ...base, slip: "first", row: c.row, ask: c.tid + "’s file is on " + here + " whole: keep only its first page on each leg?", hint: "The old " + (c.drop.length === 1 ? "picture comes" : c.drop.length + " pictures come") + " off first and can be put back from History.", short: "whole file on the trip", lchoices: [{ act: "first", label: "Keep the first page", sub: "first page on " + plural(places.length, "place", "places") + ", the old off" }, { act: "keep", label: "Keep the old ones", sub: "nothing changes" }] });
+        out.push({ ...base, slip: "first", row: c.row, ask: c.tid + "’s file is on " + here + " whole: keep only its first page on each leg?", hint: "The old " + (c.drop.length === 1 ? "picture comes" : c.drop.length + " pictures come") + " off first and can be put back from History.", short: "whole file on the trip", lchoices: [{ act: "first", label: "Keep the first page", sub: "the old " + plural(c.drop.length, "picture", "pictures") + " off first" }, { act: "keep", label: "Keep the old ones", sub: "nothing changes" }] });
       } else if (got.length && c.drop.length) {
         const fits = fitsAll();
         const pics = c.drop.length === 1 ? "its picture" : "its " + c.drop.length + " pictures";
@@ -1372,7 +1386,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     const extra = [];
     const offBefore = [], offAfter = [];
     for (const { card, act } of done) {
-      if (act === "replace" || act === "first" || act === "add") {
+      if (!card.reset && (act === "replace" || act === "first" || act === "add")) {
         // The new file goes back on every place the old ones were, for the same person, each with its own seat
         // (read from the list the way a new file's is; the seat that was there if the list gives none).
         const drops = new Set(card.drop.map((t) => t.id));

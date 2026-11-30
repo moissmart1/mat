@@ -573,6 +573,63 @@ cases.push({
   },
 });
 
+const threeLines = () => [...keyLines("Mo", "T050", "T051"), ...keyLines("Trenton", "T052", "T053"), ...keyLines("Ajen", "T054", "T055")];
+const threeFolder = (failMo) => [
+  { h: H(50), name: "T050 T051 Mo eTicket.pdf", mime: "application/pdf", print: "aaaaaaaaaa50", data: b64(pdfBytes(5)), ...(failMo ? { fail: "gone" } : {}) },
+  { h: H(52), name: "T052 T053 Trenton booking.pdf", mime: "application/pdf", print: "aaaaaaaaaa52", data: b64(pdfBytes(7)) },
+  { h: H(54), name: "T054 T055 Ajen.pdf", mime: "application/pdf", print: "aaaaaaaaaa54", data: b64(pdfBytes(2)) },
+];
+async function oldWhole(backend, stop) {
+  // Real shape: Mo's 5 pages and Trenton's 3 on the first leg, all tied and for all of us (8 in all).
+  for (let i = 1; i <= 8; i++) {
+    const t = i <= 5 ? ["T050", "aaaaaaaaaa50", i] : ["T052", "aaaaaaaaaa52", i - 5];
+    assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole0000000" + i, stop, t[0] + ":" + t[1]), page: t[2] } })).ok, true);
+  }
+}
+
+cases.push({
+  name: "key page, real shape: three people, the old 8 pages for all on the first leg, outbound-and-return files: one press puts each person's page 1 on all four legs, no full card, the old 8 off",
+  async run({ page }) {
+    const { ids, trip } = KEY_LEGS();
+    const backend = tripWith({ lines: threeLines(), folder: threeFolder(false), trip });
+    await oldWhole(backend, ids[0]);
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await page.dispatchEvent("#setListNt", "click");
+    await listSorted(page);
+    const said = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.doesNotMatch(said, /is full/, said);
+    await page.click("#bulkPunch");
+    await added(page);
+    const rows = backend.fake.tables.Tickets;
+    const live = rows.filter((r) => r.gone !== "yes");
+    assert.equal(live.length, 12, JSON.stringify(live.map((r) => [r.stop, r.who, r.page])));
+    assert.ok(live.every((r) => Number(r.page) === 1));
+    for (const w of ["Mo", "Trenton", "Ajen"]) assert.deepEqual(live.filter((r) => r.who === w).map((r) => r.stop).sort(), [...ids].sort(), w);
+    assert.equal(rows.filter((r) => r.gone === "yes").length, 8);
+  },
+});
+
+cases.push({
+  name: "key page: a whole file whose desk fetch fails is no card at all: nothing is taken off with nothing put back",
+  async run({ page }) {
+    const { ids, trip } = KEY_LEGS();
+    const backend = tripWith({ lines: threeLines().slice(0, 2), folder: threeFolder(true).slice(0, 1), trip });
+    for (let i = 1; i <= 5; i++) assert.equal((await as(backend, "Mo", "addTicket", { ticket: { ...handPic("whole0000000" + i, ids[0], "T050:aaaaaaaaaa50"), page: i } })).ok, true);
+    await ready(page, backend);
+    await openYou(page);
+    await until(() => visible(page, "#setListNt"), "the notice shows");
+    await page.dispatchEvent("#setListNt", "click");
+    await until(() => sheetUp(page, "bulk"), "the sheet opens");
+    await until(() => deskCalls(backend, "ticketFile").length >= 1, "the file is asked for");
+    await until(() => page.evaluate(() => !document.querySelector("#bulk .ba-prog")), "the fetch is over", 20000);
+    const said = await page.evaluate(() => document.getElementById("bulk").textContent);
+    assert.doesNotMatch(said, /take its|gone from the list|whole file|Keep only the first page/i, said);
+    assert.equal(calls(backend, "removeTicket").length, 0);
+  },
+});
+
 cases.push({
   name: "320 px: the notice and the list's review fit with no sideways scroll",
   viewport: { width: 320, height: 568 },
