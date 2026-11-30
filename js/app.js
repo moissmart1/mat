@@ -515,7 +515,14 @@ function start() {
   });
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
-  const stub = mountStub(phone, store, keep, { clock: () => tripNow(store.state, clock.now()) });
+  // A ticket still to come's "Add a screenshot" opens Edit at the Ticket part (issue #125).
+  const stub = mountStub(phone, store, keep, {
+    clock: () => tripNow(store.state, clock.now()),
+    onAdd: (id) => {
+      closeForDays();
+      stopSheet.edit(id, { at: "ticket" });
+    },
+  });
   // A booking (version 50, 1A): its slip on an open stop opens a sheet of the
   // reservation pad; a page tapped there is enlarged alone by the stub.
   // Mounted after the stub, so an enlarged page takes Escape first.
@@ -863,6 +870,13 @@ function start() {
       stub.openStay(id, button);
     },
     onBefore: (button) => openBeforeSheet(button),
+    // A ticket still to come (issue #125): Add a screenshot opens Edit at the
+    // Ticket part; with no reference, Show booking opens the booking sheet.
+    onAdd: (id) => {
+      closeForDays();
+      stopSheet.edit(id, { at: "ticket" });
+    },
+    onBooking: (id, button) => bookingSheet.open(id, button),
     onState: (st) => {
       caseState = st;
       layBar();

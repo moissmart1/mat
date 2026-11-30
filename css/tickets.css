@@ -312,3 +312,15 @@
 @media (max-width:350px){ .r-bk-m b{font-size:13.5px} .bks-f{grid-template-columns:1fr} .bks-say{padding-left:var(--gl)} }
 @media (min-width:1000px) and (min-height:521px){ #bks,#bksScrim{left:0;right:calc(50% + var(--rail) / 2)} }
 @media (prefers-reduced-motion: reduce){ .r-bk{transition:none} }
+
+/* ---------- a ticket still to come, taken out (issue #125, Mo's pick A): where the real one is ---------- */
+.stub-else{margin:4px 0 0;padding:16px 14px;border:1.8px dashed rgba(21,18,15,.6);border-radius:3px;text-align:center;background:rgba(255,255,255,.55)}
+.stub-else i{display:block;font-family:var(--seal);font-style:normal;font-size:17px;letter-spacing:.2em}
+.stub-else b{display:block;margin-top:6px;font-size:21px;font-weight:900;line-height:1.2}
+.stub-else span{display:block;margin-top:7px;font-size:13.5px;font-weight:500;line-height:1.4}
+.stub-ref{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin:12px 0 0;padding:8px 10px 9px 12px;border:1.5px solid var(--print);border-radius:3px}
+.stub-ref small{display:block;font-size:10.5px;font-weight:700}
+.stub-ref b{display:block;font-size:26px;font-weight:900;line-height:1.1;letter-spacing:.04em;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.stub-ref button,.stub-add{min-height:44px;padding:0 14px;border:1.5px solid var(--print);border-radius:3px;background:var(--print);color:var(--stock);font:inherit;font-size:14.5px;font-weight:900}
+.stub-ref button{white-space:nowrap}
+.stub-add{display:block;width:100%;margin:10px 0 2px;background:none;color:var(--print);border-style:dashed}

@@ -33,6 +33,15 @@
 //   ticket's right side says Yours / All of us / Not yours, and every slot
 //   has a whose column (a seal and Yours, All of us or None yet; a reference
 //   keeps its number). Every label says it in words too.
+// - A ticket still to come (issue #125, Mo's pick A: tkLater and no ticket
+//   picture, passCase's later): the window holds it on the same blue stock
+//   with a dashed, empty code window naming where the real one is (the
+//   airline's app, the counter); under it, where Show ticket stands, the
+//   booking ref with Copy (or Show booking with no ref: onBooking(stopId,
+//   button), the booking sheet), a line of what to do and "Add a screenshot
+//   here" (onAdd(stopId, button): the app opens Edit at the Ticket part). In
+//   a pocket it is a dashed slot. A tap on either opens the stub (onTicket),
+//   which says where the real ticket is (js/views/stub.js).
 // Every title, detail, seat and reference goes in with textContent.
 
 import { passCase, emptyWindowWords } from "../passcase.js";
@@ -41,6 +50,7 @@ import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
 import { dayHead } from "../format.js";
 import { nightsShort, nightsLong } from "../staywords.js";
+import { copyText } from "../clip.js";
 
 // How often the case looks again while the app is on screen: a ticket's time
 // passing moves it to Earlier today, and midnight on Day 1 brings the key.
@@ -64,9 +74,22 @@ function deco(tag, cls, text) {
   return n;
 }
 
-// "券 3 codes · on this phone", "券 1 code · needs signal once", "番号のみ Reference only".
-function statusLine(st) {
+// A ticket still to come (issue #125, Mo's pick A): its words, by kind.
+const LATER = {
+  boarding: { jp: "搭乗券", en: "Boarding pass", st: "Not in MAT. It’s in the airline’s app", win: ["航空会社", "アプリ"], winEn: "Airline’s app", aria: "Boarding pass, not in MAT", where: "It is in the airline’s app", say: "Check in with it in the airline’s app. Your boarding pass shows there.", add: "Add a screenshot here ›" },
+  pickup: { jp: "引換", en: "Ticket to collect", st: "Not in MAT. You collect it there", win: ["窓口"], winEn: "At the counter", aria: "Ticket to collect, not in MAT", where: "You collect it at the counter", say: "Show it at the counter there.", add: "Add a screenshot here ›" },
+  later: { jp: "切符", en: "Ticket", st: "Not in MAT yet", win: ["まだ"], winEn: "Not yet", aria: "Ticket, not in MAT yet", where: "It has not come yet", say: "", add: "Add it here ›" },
+};
+export const laterWords = (k) => LATER[k] || LATER.later;
+
+// "券 3 codes · on this phone", "券 1 code · needs signal once", "番号のみ Reference only",
+// "券 Not in MAT. It’s in the airline’s app" (a ticket still to come).
+function statusLine(st, later = "") {
   const line = el("small", "pc-st");
+  if (st.kind === "later") {
+    line.append(deco("b", "pc-kb is-dash", "券"), laterWords(later).st);
+    return line;
+  }
   if (st.kind === "ref") {
     line.append(deco("span", "pc-jp", "番号のみ"), " Reference only");
     return line;
@@ -75,7 +98,7 @@ function statusLine(st) {
   line.append(box, st.label + (st.kind === "have" ? " · on this phone" : " · needs signal once"));
   return line;
 }
-const statusWords = (st) => (st.kind === "ref" ? "reference only" + (st.ref ? ", " + st.ref : "") : st.label + (st.kind === "have" ? ", on this phone" : ", needs signal once"));
+const statusWords = (st) => (st.kind === "later" ? "" : st.kind === "ref" ? "reference only" + (st.ref ? ", " + st.ref : "") : st.label + (st.kind === "have" ? ", on this phone" : ", needs signal once"));
 
 // Names in a sentence: "Mo", "Mo and Trenton", "Mo, Trenton and Ajen".
 const names = (list) => (list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]);
@@ -99,7 +122,7 @@ function seatEl(seat) {
   return n;
 }
 
-export function mountPassCase(root, store, { clock, keep, where = null, onTicket = () => {}, onStay = () => {}, onBefore = () => {}, onState = () => {} } = {}) {
+export function mountPassCase(root, store, { clock, keep, where = null, onTicket = () => {}, onStay = () => {}, onBefore = () => {}, onState = () => {}, onAdd = () => {}, onBooking = () => {} } = {}) {
   const section = el("section", "pc");
   section.setAttribute("aria-labelledby", "pcTitle");
   root.replaceChildren(section);
@@ -125,7 +148,11 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const line = el("span", "wh-name");
     line.dataset.whose = w.kind;
     const others = (w.holders || []).filter((n) => n && !sameName(n, me));
-    if (w.kind === "mine") {
+    if (w.kind === "mine" && t.later) {
+      // No code to say whose name it bears: simply yours.
+      line.append(sealFor("me", personOf(me), me, "s30"), el("b", "", "YOURS"));
+      if (w.seat) line.append(el("span", "wh-name-s", w.seat));
+    } else if (w.kind === "mine") {
       const b = el("b", "", me.toUpperCase());
       b.append(el("i", "", "様"));
       line.append(sealFor("me", personOf(me), me, "s30"), b);
@@ -175,15 +202,21 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     return box;
   }
 
+  // A ticket still to come, for a label: "Boarding pass, not in MAT: Flight ZZ 204 to Sapporo, 08:10. It is in the airline’s app. Booking ref Q7RM2K".
+  const laterAria = (t) => {
+    const w = laterWords(t.later);
+    return w.aria + ": " + (t.title || "Ticket") + (t.time ? ", " + t.time : "") + ". " + w.where + "." + (t.ref ? " Booking ref " + t.ref : "");
+  };
+
   function windowTicket(t) {
-    const b = button("pc-tk");
+    const b = button("pc-tk" + (t.later ? " is-later" : ""));
     b.dataset.id = t.id;
     b.dataset.act = "win";
     if (t.colour) {
       b.style.setProperty("--line", t.colour);
       if (t.ink) b.style.setProperty("--line-ink", t.ink); // the same ink the Days ticket and the stub use for this colour
     }
-    b.setAttribute("aria-label", "Show ticket: " + (t.title || "the next ticket") + (t.time ? ", " + t.time : "") + ", " + statusWords(t.status) + whoseWords(t));
+    b.setAttribute("aria-label", t.later ? laterAria(t) : "Show ticket: " + (t.title || "the next ticket") + (t.time ? ", " + t.time : "") + ", " + statusWords(t.status) + whoseWords(t));
     const band = el("span", "pc-band");
     const name = el("span", "pc-bn");
     if (t.line && (t.line.jp || t.line.en)) {
@@ -197,7 +230,8 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const main = el("span", "pc-tm");
     const kind = el("span", "pc-kind");
     const kk = el("span");
-    kk.append(deco("span", "", t.status.kind === "ref" ? "予約" : "切符"), el("i", "", t.status.kind === "ref" ? "Reservation" : "Ticket"));
+    if (t.later) kk.append(deco("span", "", laterWords(t.later).jp), el("i", "", laterWords(t.later).en));
+    else kk.append(deco("span", "", t.status.kind === "ref" ? "予約" : "切符"), el("i", "", t.status.kind === "ref" ? "Reservation" : "Ticket"));
     kind.append(kk, el("b", "", t.time));
     main.append(kind, el("span", "pc-title", t.title || "Ticket"));
     if (t.detail) main.append(el("span", "pc-detail", t.detail));
@@ -206,9 +240,22 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       lv.append(deco("span", "pc-tag", "こんど"), el("span", "pc-lt", t.lead));
       main.append(lv);
     }
-    main.append(statusLine(t.status));
+    main.append(statusLine(t.status, t.later));
     body.append(main);
-    if (t.status.kind === "ref" && t.status.ref) {
+    if (t.later) {
+      // The code's window, empty and dashed, naming where the real one is.
+      const w = laterWords(t.later);
+      const side = el("span", "pc-side");
+      const box = el("span", "pc-th0");
+      const jp = deco("b", "");
+      w.win.forEach((part, i) => {
+        if (i) jp.append(el("br"));
+        jp.append(part);
+      });
+      box.append(jp, w.winEn);
+      side.append(box);
+      body.append(side);
+    } else if (t.status.kind === "ref" && t.status.ref) {
       const side = el("span", "pc-side");
       const r = el("span", "pc-refno", t.status.ref);
       r.append(deco("small", "", "予約番号"));
@@ -238,14 +285,19 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
 
   function slot(t, pocket, today) {
     const wrap = el("div", "pc-slot");
-    const b = button("pc-pk is-" + t.status.kind + (pocket === "used" ? " is-used" : pocket === "earlier" ? " is-early" : ""));
+    const b = button("pc-pk is-" + (t.later ? "needs is-later" : t.status.kind) + (pocket === "used" ? " is-used" : pocket === "earlier" ? " is-early" : ""));
     b.dataset.id = t.id;
     b.dataset.act = "slot";
     if (t.colour) b.style.setProperty("--line", t.colour);
     const head = dayHead(t.date, []).en; // "Tue Dec 15"
     const [wd, , dn] = head.split(" ");
     const other = t.date !== today;
-    b.setAttribute("aria-label", (pocket === "used" ? "Used: " : pocket === "earlier" ? "Earlier today: " : "Show ticket: ") + (t.title || "Ticket") + ", " + (other ? head + (t.time ? " " : "") : "") + (t.time || (other ? "" : "today")) + ", " + (pocket === "earlier" && t.ago !== null ? agoWords(t.ago) + ", " : "") + statusWords(t.status) + whoseWords(t));
+    const when = (other ? head + (t.time ? " " : "") : "") + (t.time || (other ? "" : "today"));
+    const ago = pocket === "earlier" && t.ago !== null ? agoWords(t.ago) : "";
+    if (t.later) {
+      const w = laterWords(t.later);
+      b.setAttribute("aria-label", (pocket === "used" ? "Used: " : pocket === "earlier" ? "Earlier today: " : "") + w.aria + ": " + (t.title || "Ticket") + ", " + when + (ago ? ", " + ago : "") + ". " + w.where + "." + (t.ref ? " Booking ref " + t.ref : ""));
+    } else b.setAttribute("aria-label", (pocket === "used" ? "Used: " : pocket === "earlier" ? "Earlier today: " : "Show ticket: ") + (t.title || "Ticket") + ", " + when + ", " + (ago ? ago + ", " : "") + statusWords(t.status) + whoseWords(t));
     const time = el("span", "pc-t");
     time.append(t.time || "—");
     // A later (or earlier) day's date under the time: the right is whose it is.
@@ -256,7 +308,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       n.append(el("span", "pc-ago", span(t.ago) + " ago"));
       b.dataset.ago = String(t.ago);
     }
-    n.append(statusLine(t.status));
+    n.append(statusLine(t.status, t.later));
     b.append(time, n);
     if (t.status.kind === "ref" && t.status.ref) {
       const r = el("span", "pc-refno", t.status.ref);
@@ -315,6 +367,61 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     return f;
   }
 
+  // Under a ticket still to come, where Show ticket stands: the booking ref
+  // with Copy (the thing typed to check in), or with none Show booking when
+  // there is a booking to show; then a line of what to do, and the way to
+  // add a picture of it here.
+  function laterKeys(t) {
+    const out = [];
+    const w = laterWords(t.later);
+    if (t.ref) {
+      const k = button("pc-show is-ref0");
+      k.id = "pcShow";
+      k.dataset.act = "ref";
+      k.dataset.id = t.id;
+      k.setAttribute("aria-label", "Copy the booking ref " + t.ref);
+      const l = el("span");
+      const cap = el("b");
+      cap.append(deco("span", "", "予約番号 "), "Booking ref");
+      l.append(cap, el("span", "pc-ref", t.ref));
+      k.append(l, el("i", "", "Copy"));
+      out.push(k);
+    } else if (t.booking) {
+      const k = button("pc-show");
+      k.id = "pcShow";
+      k.dataset.act = "booking";
+      k.dataset.id = t.id;
+      k.setAttribute("aria-label", "Show booking: " + (t.title || "the booking"));
+      const l = el("span");
+      l.append(deco("b", "", "予約票"), "Show booking");
+      k.append(l);
+      out.push(k);
+    }
+    const say = el("p", "pc-say");
+    if (w.say) say.append(w.say + " ");
+    const add = button("pc-add");
+    add.dataset.act = "add";
+    add.dataset.id = t.id;
+    add.textContent = w.add;
+    say.append(add);
+    out.push(say);
+    return out;
+  }
+
+  // Copy: the reference on the clipboard, "Copied ✓" for 2 s.
+  async function copyRef(b) {
+    const t = (store.state.stops || []).find((x) => x && x.id === b.dataset.id);
+    const ref = t && typeof t.tkRef === "string" ? t.tkRef.trim() : "";
+    if (!ref || !(await copyText(ref))) return;
+    const i = b.querySelector("i");
+    if (!i) return;
+    i.textContent = "Copied ✓";
+    clearTimeout(b._copied);
+    b._copied = setTimeout(() => {
+      if (i.isConnected) i.textContent = "Copy";
+    }, 2000);
+  }
+
   function draw(c) {
     const spot = (() => {
       const a = document.activeElement;
@@ -350,7 +457,11 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     box.append(top);
     const win = el("div", "pc-win");
     win.id = "pcWin";
-    if (c.next) {
+    if (c.next && c.next.later) {
+      win.append(windowTicket(c.next));
+      box.append(win);
+      box.append(...laterKeys(c.next));
+    } else if (c.next) {
       win.append(windowTicket(c.next));
       box.append(win);
       const show = button("pc-show");
@@ -454,6 +565,9 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     if (!b || !section.contains(b)) return;
     if (b.dataset.act === "before") onBefore(b);
     else if (b.dataset.act === "stay") onStay(b.dataset.stay, b);
+    else if (b.dataset.act === "ref") copyRef(b);
+    else if (b.dataset.act === "add") onAdd(b.dataset.id, b);
+    else if (b.dataset.act === "booking") onBooking(b.dataset.id, b);
     else if (b.dataset.id) onTicket(b.dataset.id, b);
   });
   // iPhone Safari draws a pressed look (:active) on touch only when something listens.

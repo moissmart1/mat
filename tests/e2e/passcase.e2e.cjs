@@ -9,7 +9,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { WITH_PLAN, NOON12, makeBackend, open, advance, until, text, expectText, visible } = require("./helpers.cjs");
+const { WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 const { png } = require("./pictures.cjs");
 
 // Pictures of the case are taken only when MAT_TAB_SHOTS names an output folder.
@@ -577,6 +577,179 @@ cases.push({
       sameImg: document.querySelector("#pcWin .pc-th img") === window.__pcKeep.img && window.__pcKeep.img.isConnected,
     }));
     assert.deepEqual(r, { focus: true, sameWin: true, sameImg: true });
+  },
+});
+
+// ---------- issue #125 (Mo's pick A): a ticket with no picture says what to open ----------
+
+// Sky is a flight whose boarding pass is in the airline's app (under Mo's name, with a
+// reference), the tea ceremony a ticket collected at the counter, dinner a ticket not come
+// yet with no reference but a booking (the name alone). No picture anywhere.
+async function laterBackend() {
+  const backend = await caseBackend({ tickets: false });
+  const put = async (id, patch) => assert.equal((await backend.call("updateStop", { id, patch })).ok, true);
+  await put(SKY, { title: "Flight ZZ 204 to Sapporo", detail: "Terminal 2, gate 61", tkRef: "TEST-Q7RM", tkName: "MO K", tkLater: "boarding" });
+  await put(TEA, { tkRef: "TEST-TEA7", tkLater: "pickup" });
+  await put(DINNER, { tkName: "MO", tkLater: "later" });
+  backend.requests.length = 0;
+  return backend;
+}
+
+cases.push({
+  name: "#125: a boarding pass in the airline's app takes the window on blue stock with an empty dashed window, Copy copies the reference, the stub says to open the app (no signal), then the counter and not-yet wordings",
+  async run({ page }) {
+    const backend = await laterBackend();
+    await ready(page, { backend });
+    await goTickets(page);
+    // Never "No ticket still to come" on a flight morning.
+    assert.equal(await page.evaluate(() => !!document.querySelector("#vTickets .pc-none")), false);
+    await expectText(page, ".pc-come", "3 to come");
+    await until(() => visible(page, "#ticketsN"), "the badge counts them");
+    await expectText(page, "#ticketsN", "3");
+    await expectText(page, "#pcWin .pc-tk.is-later .pc-title", "Flight ZZ 204 to Sapporo");
+    await expectText(page, "#pcWin .pc-kind", "搭乗券Boarding pass14:00");
+    await expectText(page, "#pcWin .pc-st", "券Not in MAT. It’s in the airline’s app");
+    await expectText(page, "#pcWin .pc-th0", "航空会社アプリAirline’s app");
+    await expectText(page, "#pcWin .wh-name b", "YOURS");
+    const win = await page.evaluate(() => {
+      const w = document.querySelector("#pcWin .pc-th0");
+      const r = w.getBoundingClientRect();
+      return { w: r.width, h: r.height, border: getComputedStyle(w).borderTopStyle, img: !!document.querySelector("#pcWin img"), dash: document.querySelector("#pcWin .pc-kb").classList.contains("is-dash") };
+    });
+    assert.deepEqual(win, { w: 84, h: 84, border: "dashed", img: false, dash: true });
+    assert.equal(await page.getAttribute("#pcWin .pc-tk", "aria-label"), "Boarding pass, not in MAT: Flight ZZ 204 to Sapporo, 14:00. It is in the airline’s app. Booking ref TEST-Q7RM");
+    // Where Show ticket stands: the reference and Copy; the line under it.
+    await expectText(page, "#pcShow.is-ref0", "予約番号 Booking refTEST-Q7RMCopy");
+    await expectText(page, ".pc-say", "Check in with it in the airline’s app. Your boarding pass shows there. Add a screenshot here ›");
+    await shot(page, "125-flight.png");
+    await page.click("#pcShow");
+    await until(async () => (await text(page, "#pcShow i")) === "Copied ✓", "Copied ✓");
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "TEST-Q7RM");
+    await page.clock.runFor(2100);
+    await expectText(page, "#pcShow i", "Copy");
+    // The pocket: the counter's ticket and the one not come yet, dashed slots with their lines.
+    const slot = (id) => '.pc-pk[data-id="' + id + '"]';
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-pocket="today"] .pc-pk')].map((b) => [b.dataset.id, b.classList.contains("is-needs")])), [[TEA, true], [DINNER, true]]);
+    await expectText(page, slot(TEA) + " .pc-st", "券Not in MAT. You collect it there");
+    await expectText(page, slot(DINNER) + " .pc-st", "券Not in MAT yet");
+    assert.equal(await page.getAttribute(slot(TEA), "aria-label"), "Ticket to collect, not in MAT: Tea ceremony, 17:00. You collect it at the counter. Booking ref TEST-TEA7");
+    // The window opens the stub with no signal: where the real one is, the reference, nothing to scan.
+    backend.failWith = "network";
+    await page.context().setOffline(true);
+    await page.click("#pcWin .pc-tk");
+    await stubUp(page);
+    assert.equal(await stubTitle(page), "Flight ZZ 204 to Sapporo");
+    await expectText(page, "#tix .stub-k", "搭乗券Boarding pass14:00");
+    await expectText(page, "#tix .stub-else", "航空会社アプリOpen the airline’s appYour boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.");
+    await expectText(page, "#tix .stub-ref", "予約番号 Booking ref, to check in · name MO KTEST-Q7RMCopy");
+    await expectText(page, "#tix .stub-add", "＋ Add a screenshot of it, so it’s here too");
+    await expectText(page, "#tix .stub-foot", "文字Text only, always on this phone.当日限り有効");
+    assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("#tix .stub-code, #tix img").length, !!document.querySelector("#tix .oa-x")]), [0, false], "no picture, and no screen kept on");
+    await torn(page);
+    await shot(page, "125-stub.png");
+    await page.click("#tix .stub-ref button");
+    await until(async () => (await text(page, "#tix .stub-ref button")) === "Copied ✓", "Copied ✓ in the stub");
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "TEST-Q7RM");
+    await closeStub(page);
+    assert.equal(await page.evaluate(() => document.activeElement.closest("#pcWin") !== null), true, "focus back on the window");
+    // A slot opens its stub too.
+    await page.click(slot(TEA));
+    await stubUp(page);
+    await expectText(page, "#tix .stub-else b", "Collect it at the counter");
+    await expectText(page, "#tix .stub-ref small", "予約番号 Booking ref, to show there");
+    await closeStub(page);
+    await page.context().setOffline(false);
+    backend.failWith = null;
+    // 14:31: the flight is earlier today; the counter's ticket takes the window.
+    await advance(page, backend, 71 * 60 * 1000);
+    await until(() => page.evaluate(() => !!document.querySelector('[data-pocket="earlier"] .pc-pk[data-id="planstop1203"]')), "the flight moves to Earlier today");
+    await expectText(page, "#pcWin .pc-kind", "引換Ticket to collect17:00");
+    await expectText(page, "#pcWin .pc-th0", "窓口At the counter");
+    await expectText(page, "#pcShow", "予約番号 Booking refTEST-TEA7Copy");
+    await expectText(page, ".pc-say", "Show it at the counter there. Add a screenshot here ›");
+    // 17:31: dinner's ticket, not come yet, no reference: Show booking opens the booking sheet.
+    await advance(page, backend, 180 * 60 * 1000);
+    await expectText(page, "#pcWin .pc-kind", "切符Ticket19:00");
+    await expectText(page, "#pcWin .pc-st", "券Not in MAT yet");
+    await expectText(page, "#pcWin .pc-th0", "まだNot yet");
+    await expectText(page, "#pcShow", "予約票Show booking");
+    await expectText(page, ".pc-say", "Add it here ›");
+    await page.click("#pcShow");
+    await atRest(page, "#bks", { message: "the booking sheet opens" });
+    await page.click("#bksDone");
+    await atRest(page, "#bks", { open: false });
+    await page.click("#pcWin .pc-tk");
+    await stubUp(page);
+    await expectText(page, "#tix .stub-else", "まだIt hasn’t come yetIt’s added here when it does. Until then the booking ref below is what there is.");
+    assert.equal(await page.evaluate(() => !!document.querySelector("#tix .stub-ref")), false, "no reference: no ref box");
+    await closeStub(page);
+  },
+});
+
+cases.push({
+  name: "#125: Add a screenshot, under the window and in the stub, opens Edit at the Ticket part",
+  async run({ page }) {
+    const backend = await laterBackend();
+    await ready(page, { backend });
+    await goTickets(page);
+    const atTicket = async () => {
+      await atRest(page, "#stop", { message: "the stop sheet opens" });
+      const at = await page.evaluate(() => {
+        const s = document.getElementById("stop").getBoundingClientRect();
+        const t = document.getElementById("stTix").getBoundingClientRect();
+        return { inView: t.top >= s.top - 1 && t.top < s.bottom - 40, later: document.querySelector("#stTix [data-later='boarding']").getAttribute("aria-pressed") };
+      });
+      assert.deepEqual(at, { inView: true, later: "true" }, "at the Ticket part, Boarding pass on");
+      await page.click("#stDone");
+      await atRest(page, "#stop", { open: false });
+    };
+    // The link's tap area is a full 44 px tall, though it sits in a line of text.
+    const hit = await page.evaluate(() => {
+      const b = document.querySelector(".pc-say .pc-add");
+      const r = b.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      return [-20, 20].map((d) => document.elementFromPoint(x, y + d) === b);
+    });
+    assert.deepEqual(hit, [true, true]);
+    await page.click(".pc-say .pc-add");
+    await atTicket();
+    await page.click("#ticketsBtn");
+    await until(() => page.evaluate(() => document.getElementById("vTickets").classList.contains("is-active")), "back on Tickets");
+    await page.click("#pcWin .pc-tk");
+    await stubUp(page);
+    await page.click("#tix .stub-add");
+    await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the stub goes");
+    await atTicket();
+  },
+});
+
+cases.push({
+  name: "#125 at 320 × 568: the flight's title wraps to two lines, the dashed window stays 84 px, no sideways scroll, the keys a full tap",
+  viewport: { width: 320, height: 568 },
+  async run({ page }) {
+    const backend = await laterBackend();
+    await ready(page, { backend });
+    await goTickets(page);
+    await expectText(page, "#pcWin .pc-title", "Flight ZZ 204 to Sapporo");
+    const r = await page.evaluate(() => {
+      const t = document.querySelector("#pcWin .pc-title");
+      const lh = parseFloat(getComputedStyle(t).lineHeight);
+      const w = document.querySelector("#pcWin .pc-th0").getBoundingClientRect();
+      const k = document.getElementById("pcShow").getBoundingClientRect();
+      const ref = document.querySelector("#pcShow .pc-ref");
+      return { lines: Math.round(t.getBoundingClientRect().height / lh), w: w.width, h: w.height, key: k.height >= 44, refWhole: ref.scrollWidth <= ref.clientWidth + 1 };
+    });
+    assert.deepEqual(r, { lines: 2, w: 84, h: 84, key: true, refWhole: true });
+    assert.deepEqual(await noSideways(page), { doc: true, view: true, over: [] });
+    await shot(page, "125-320.png");
+    await page.click("#pcWin .pc-tk");
+    await stubUp(page);
+    await torn(page);
+    assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true);
+    const b = await page.evaluate(() => [...document.querySelectorAll("#tix button")].map((x) => x.getBoundingClientRect()).filter((x) => x.height < 44).length);
+    assert.equal(b, 0, "every key in the stub at least 44 px tall");
+    await closeStub(page);
   },
 });
 

@@ -60,11 +60,13 @@ const join = (parts, by) => parts.filter(Boolean).join(by);
 export function slotModel(s, nowMs, { have = () => false, here = null } = {}) {
   if (!s || s.status !== "ready") return null;
   const c = passCase(s, nowMs, { have, here });
-  if (!c.next) return null;
+  // Only what has a picture (issue #125: a ticket still to come, in an app or
+  // collected there, stands in the case's window but never here).
+  const ahead = [c.next, ...c.today, ...c.later].filter((x) => x && !x.later);
+  if (!ahead.length) return null;
   // Yours: the first not yet used that is not a stop where only others have codes.
-  const ahead = [c.next, ...c.today, ...c.later];
   const at = ahead.findIndex((x) => !x.whose || x.whose.kind !== "none");
-  const t = at === -1 ? c.next : ahead[at];
+  const t = at === -1 ? ahead[0] : ahead[at];
   const skipped = at > 0 ? ahead[0] : null;
   // Its leave line, when it is today's and not the window's (the case's own rule).
   let lead = t.lead;
@@ -110,7 +112,7 @@ export function slotModel(s, nowMs, { have = () => false, here = null } = {}) {
     id: t.id,
     whose: { ...whose, kind },
     label: { ...LABELS[kind] },
-    tag: c.on && today && t === c.next ? "こんど" : "",
+    tag: c.on && today && t === ahead[0] ? "こんど" : "",
     title,
     line: lineWhose ? join([lineWhose, line], " · ") : line,
     lineWhose,

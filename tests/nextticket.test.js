@@ -178,3 +178,15 @@ test("the slot moves on: past the stop, the next ticket; all used, none; nothing
   assert.equal(slotModel({ status: "nokey" }, BEFORE, { have }), null, "no trip key");
   assert.equal(slotModel(null, BEFORE, { have }), null);
 });
+
+test("#125: a ticket still to come (no picture, in the airline's app) is never the slot; the ticket after it is, as before", () => {
+  const s = state({
+    stops: [stop("fl", "2026-12-12", "13:50", { title: "Flight", tkLater: "boarding", tkRef: "TEST-FL01" }), stop("sky", "2026-12-12", "14:00", { travelMin: 30 })],
+    tickets: [pic("a", "sky", { who: "Ajen" })],
+  });
+  assert.equal(passCase(s, NOON, { have }).next.id, "fl", "the case's window holds the flight");
+  const m = slotModel(s, NOON, { have });
+  assert.equal(m.id, "sky");
+  assert.equal(m.tag, "こんど", "marked as the first ticket with a picture, as before #125");
+  assert.equal(slotModel(state({ stops: [stop("fl", "2026-12-12", "15:00", { tkLater: "pickup" })] }), NOON, { have }), null);
+});

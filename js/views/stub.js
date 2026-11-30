@@ -39,6 +39,12 @@
 // trip's zone: { date, minutes }). It closes itself when the stay, or its
 // booking, is gone.
 //
+// A ticket still to come (issue #125, Mo's pick A): a stop with tkLater and
+// no ticket picture opens a stub with no picture (paintLater): a dashed box
+// saying where the real one is (the airline's app, the counter), the booking
+// ref with Copy, and "Add a screenshot of it" (onAdd(stopId): the app opens
+// Edit at the Ticket part). Text only: the screen is not kept awake.
+//
 // openPage(ticketId, opener): one picture enlarged on its own (the zoom
 // layer, nothing behind it), for the booking sheet's pages. Back, Escape or a
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
@@ -47,11 +53,19 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking } from "../tickets.js";
+import { ticketKinds, openOrder, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking, ticketMark } from "../tickets.js";
+import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
 
 const NUMBER_WORD = { 2: "TWO", 3: "THREE", 4: "FOUR", 5: "FIVE", 6: "SIX" };
+
+// A ticket still to come, taken out (issue #125, Mo's pick A): where the real one is, by kind.
+const ELSE = {
+  boarding: { kind: ["搭乗券", "Boarding pass"], jp: "航空会社アプリ", head: "Open the airline’s app", say: "Your boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.", ref: "to check in" },
+  pickup: { kind: ["引換", "Ticket to collect"], jp: "窓口", head: "Collect it at the counter", say: "Show the booking ref below. They hand you the ticket. Nothing to scan here.", ref: "to show there" },
+  later: { kind: ["切符", "Ticket"], jp: "まだ", head: "It hasn’t come yet", say: "It’s added here when it does. Until then the booking ref below is what there is.", ref: "" },
+};
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -157,7 +171,8 @@ export async function fetchPictures(store, keep, pics, failed, still = () => tru
 }
 
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
-export function mountStub(root, store, keep, { clock = null } = {}) {
+// onAdd(stopId): a ticket still to come's "Add a screenshot" (the app opens Edit at the Ticket part).
+export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } = {}) {
   const host = el("div", "tix");
   host.id = "tix";
   host.hidden = true;
@@ -216,8 +231,10 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     }
     lock = null;
   }
+  // Nothing to scan on a ticket still to come (issue #125): the screen may sleep.
+  const scanless = () => !!host.querySelector(".tstub.is-later");
   document.addEventListener("visibilitychange", () => {
-    if (isOpen() && document.visibilityState === "visible") wake();
+    if (isOpen() && document.visibilityState === "visible" && !scanless()) wake();
   });
   function paintWakeLine() {
     const line = host.querySelector(".oa-x");
@@ -390,7 +407,7 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -499,49 +516,12 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     groupKey = null;
   }
 
-  // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
-  function paint(again = false) {
-    if (mode === "stay") {
-      paintStay();
-      return;
-    }
+  // The band and head of a stop's stub: the day's line and number, the kind and time, the title and detail.
+  function stopHead(stop, stub, kindJp, kindEn) {
     const s = store.state;
-    const stop = stopOf();
-    if (!stop) {
-      close(false);
-      return;
-    }
-    // Ticket pictures only: a stop with none (a booking) is the booking sheet's.
-    const pics = picsOf();
-    if (!pics.length) {
-      close(false);
-      return;
-    }
-    sig = signature();
-    forget();
     const days = Array.isArray(s.days) ? s.days : [];
     const i = days.findIndex((d) => d && d.date === stop.date);
-    const day = i >= 0 ? days[i] : { date: stop.date };
-    const h = header(day);
-    const people = (s.people || []).map((p) => p.name);
-    const k = ticketKinds(pics);
-
-    const ov = el("div", "ov oa");
-    ov.setAttribute("role", "dialog");
-    ov.setAttribute("aria-modal", "true");
-    ov.setAttribute("aria-label", "Ticket: " + str(stop.title));
-    const top = el("div", "oa-top");
-    const back = el("button", "", "Put it back");
-    back.type = "button";
-    back.dataset.close = "";
-    top.append(el("span", "", "切取 Torn off · " + (stop.date ? dayHead(stop.date, []).en : "")), back);
-
-    // A redraw while the stub is still tearing off (its pictures arriving)
-    // carries the tear on from where it was, rather than jumping to the end.
-    const was = again ? host.querySelector(".tstub") : null;
-    const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
-    const tearAt = tearing ? tearing.currentTime : null;
-    const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
+    const h = header(i >= 0 ? days[i] : { date: stop.date });
     if (h.colour) {
       stub.style.setProperty("--line", h.colour);
       stub.style.setProperty("--line-ink", h.ink);
@@ -554,11 +534,122 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     band.append(name, num);
     const sh = el("div", "stub-h");
     const kind = el("div", "stub-k");
-    const kk = el("span", "", "切符");
-    kk.append(el("i", "", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket"));
+    const kk = el("span", "", kindJp);
+    kk.append(el("i", "", kindEn));
     kind.append(kk, el("span", "", /^\d{2}:\d{2}$/.test(stop.time || "") ? stop.time : ""));
     sh.append(kind, el("div", "stub-t", str(stop.title)));
     if (str(stop.detail)) sh.append(el("div", "stub-w", str(stop.detail)));
+    return [band, sh];
+  }
+
+  function topLine(stop, label) {
+    const top = el("div", "oa-top");
+    const back = el("button", "", "Put it back");
+    back.type = "button";
+    back.dataset.close = "";
+    top.append(el("span", "", label + (stop.date ? dayHead(stop.date, []).en : "")), back);
+    return top;
+  }
+
+  // A ticket still to come, taken out: no picture, so where the real one is
+  // (the airline's app, the counter), the booking ref with Copy, and the way
+  // to add a picture of it. Text only: the screen is not kept awake.
+  function paintLater(stop, later, again) {
+    sig = signature();
+    forget();
+    const w = ELSE[later];
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", w.kind[1] + ", not in MAT: " + str(stop.title));
+    const stub = el("div", "tstub is-later" + (again ? " is-up" : ""));
+    const p = el("div", "stub-p");
+    const box = el("div", "stub-else");
+    const jp = el("i", "", w.jp);
+    jp.setAttribute("aria-hidden", "true");
+    box.append(jp, el("b", "", w.head), el("span", "", w.say));
+    p.append(box);
+    const ref = str(stop.tkRef);
+    if (ref) {
+      const r = el("div", "stub-ref");
+      const l = el("span");
+      const name = str(stop.tkName);
+      const cap = el("small");
+      const cj = el("span", "", "予約番号 ");
+      cj.setAttribute("aria-hidden", "true");
+      cap.append(cj, "Booking ref" + (w.ref ? ", " + w.ref : "") + (name ? " · name " + name : ""));
+      l.append(cap, el("b", "", ref));
+      const cp = el("button", "", "Copy");
+      cp.type = "button";
+      cp.dataset.copy = "";
+      cp.setAttribute("aria-label", "Copy the booking ref " + ref);
+      r.append(l, cp);
+      p.append(r);
+    }
+    const add = el("button", "stub-add", "＋ Add a screenshot of it, so it’s here too");
+    add.type = "button";
+    add.dataset.add = "";
+    p.append(add);
+    const foot = el("div", "stub-foot");
+    foot.append(keptLine(null, true), el("span", "", "当日限り有効"));
+    stub.append(...stopHead(stop, stub, w.kind[0], w.kind[1]), p, el("div", "stub-perf"), foot);
+    ov.append(topLine(stop, "切取 Torn off · "), stub);
+    host.replaceChildren(ov);
+    groupKey = null;
+  }
+
+  // Copy on a ticket still to come: "Copied ✓" for 2 s.
+  let copiedTimer = null;
+  async function copyRef(b) {
+    const stop = stopOf();
+    const ref = stop ? str(stop.tkRef) : "";
+    if (!ref || !(await copyText(ref))) return;
+    b.textContent = "Copied ✓";
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      if (b.isConnected) b.textContent = "Copy";
+    }, 2000);
+  }
+
+  // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
+  function paint(again = false) {
+    if (mode === "stay") {
+      paintStay();
+      return;
+    }
+    const s = store.state;
+    const stop = stopOf();
+    if (!stop) {
+      close(false);
+      return;
+    }
+    // Ticket pictures only: a stop with none (a booking) is the booking sheet's;
+    // one whose real ticket is still to come says where it is (paintLater).
+    const pics = picsOf();
+    if (!pics.length) {
+      const mark = ticketMark(stop, s.tickets, keep.have);
+      if (mark && mark.later && ELSE[mark.later]) paintLater(stop, mark.later, again);
+      else close(false);
+      return;
+    }
+    sig = signature();
+    forget();
+    const people = (s.people || []).map((p) => p.name);
+    const k = ticketKinds(pics);
+
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Ticket: " + str(stop.title));
+    const top = topLine(stop, "切取 Torn off · ");
+
+    // A redraw while the stub is still tearing off (its pictures arriving)
+    // carries the tear on from where it was, rather than jumping to the end.
+    const was = again ? host.querySelector(".tstub") : null;
+    const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
+    const tearAt = tearing ? tearing.currentTime : null;
+    const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
+    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket");
 
     const b = body(stop, k, people, s.me);
     const fbox = el("div", "stub-f");
@@ -616,7 +707,7 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     root.classList.add("stub-open");
     const back = host.querySelector("[data-close]");
     if (back) back.focus({ preventScroll: true });
-    wake();
+    if (!scanless()) wake();
     return true;
   }
 
@@ -668,6 +759,17 @@ export function mountStub(root, store, keep, { clock = null } = {}) {
     }
     if (ev.target.closest("[data-close]")) {
       close();
+      return;
+    }
+    const cp = ev.target.closest("[data-copy]");
+    if (cp) {
+      copyRef(cp);
+      return;
+    }
+    if (ev.target.closest("[data-add]")) {
+      const id = stopId;
+      close(false);
+      onAdd(id);
       return;
     }
     const z = ev.target.closest(".stub-code.can-zoom");

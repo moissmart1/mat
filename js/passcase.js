@@ -7,7 +7,12 @@
 //
 // A ticket is a stop with ticket pictures (js/tickets.js ticketMark). A stop
 // with only a booking (its pages, or the facts alone: kind "bk") is not a
-// ticket (version 50, 1A): no pocket, not the window, not counted. A ticket is
+// ticket (version 50, 1A): no pocket, not the window, not counted. A stop
+// whose real ticket is still to come (tkLater: a boarding pass in the
+// airline's app, a ticket collected there, one not come yet) and that has no
+// ticket picture is listed as a ticket (issue #125): later is its kind,
+// status { kind: "later" }, first null; it counts, can be next, and moves to
+// earlier and used by the same rules. A ticket is
 // over when its stop is over by the Days screen's own rule: an earlier day, or
 // today and past by isPast with the day's next stop (R38) kept. An over ticket
 // is "earlier" while it is today's, or yesterday's before NIGHT_ENDS_MIN (04:00
@@ -35,7 +40,12 @@
 //   the key's badge.
 // - empty: no stop has a ticket (or the tickets are not loaded yet).
 // Each ticket: { id, date, time, title, detail, seat, day, line, colour,
-//   status: { kind: "have" | "needs", label, ref }, first, lead, whose, ago }
+//   status: { kind: "have" | "needs" | "later", label, ref }, first, lead,
+//   whose, ago, later, ref, name }
+// - later: "boarding" | "pickup" | "later" for a ticket still to come, else "".
+// - ref, name: the stop's booking reference and the name it is under.
+// - booking: a ticket still to come that also has a booking to show (its
+//   pages or facts, js/tickets.js bookingOf), else false.
 // - first: the first picture's id (the stub's first: this phone's person's
 //   own, else the one for everyone; js/tickets.js openOrder) when it is on
 //   this phone, else null.
@@ -51,7 +61,7 @@
 //   are never in the window, a pocket or a count.
 
 import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN } from "./plan.js";
-import { ticketMark, stayMark, whoseOf, openOrder } from "./tickets.js";
+import { ticketMark, stayMark, whoseOf, openOrder, sameName } from "./tickets.js";
 import { tidyLine } from "./board.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -75,6 +85,16 @@ function statusOf(mark) {
 function firstPicture(pics, me, people, have) {
   const first = openOrder(pics, me, people)[0];
   return first && have(first.id) ? first.id : null;
+}
+
+// Whose a ticket still to come is (no picture to say it): all of us when the
+// booking is under another of us (the name's first word is one of the
+// people's), else yours (under your name, or no name: each has their own
+// boarding pass in the app).
+function laterWhose(stop, me, people) {
+  const first = str(stop.tkName).split(/\s+/)[0];
+  const other = first && !sameName(first, me) && people.some((n) => sameName(n, first));
+  return { kind: other ? "all" : "mine", seat: str(stop.tkSeat), holders: [], count: 0 };
 }
 
 export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
@@ -107,8 +127,9 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
     const h = header(di >= 0 ? days[di] : { date });
     for (const stop of dayStops) {
       const mark = ticketMark(stop, tickets, have);
-      // A booking alone is not a ticket.
-      if (!mark || mark.kind === "bk") continue;
+      // A booking alone is not a ticket; a real ticket still to come has its place (issue #125).
+      if (!mark || (mark.kind === "bk" && !mark.later)) continue;
+      const later = mark.kind === "bk" ? mark.later : "";
       const pics = tickets.filter((p) => p.stop === stop.id);
       const used = date < now.date || (date === now.date && isPast(stop, now.minutes, nextId));
       // Yesterday's stay earlier until the night turns (04:00 local).
@@ -129,10 +150,14 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           line: h.line,
           colour: h.colour,
           ink: h.ink,
-          status: statusOf(mark),
-          first: firstPicture(pics, me, people, have),
+          status: later ? { kind: "later", label: "", ref: "" } : statusOf(mark),
+          first: later ? null : firstPicture(pics, me, people, have),
           lead: null,
-          whose: whoseOf(stop, pics, me, people),
+          whose: later ? laterWhose(stop, me, people) : whoseOf(stop, pics, me, people),
+          later,
+          ref: str(stop.tkRef),
+          name: str(stop.tkName),
+          booking: !!later && !!mark.bk,
           ago: earlier && minutesOf(stop.time) !== null ? Math.max(0, now.minutes + (date === now.date ? 0 : 1440) - minutesOf(stop.time)) : null,
         },
       });
