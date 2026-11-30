@@ -805,6 +805,44 @@ test("a stop's Japanese for a taxi driver (#95): added, changed alone, logged in
   assert.equal((await call("undo", { logId: e.data.logId })).data.stop.addressJp, stop.addressJp);
 });
 
+test("#6: a refusal that sends you to the owner names the trip's first person by order, never a fixed name", async () => {
+  const call = client({ stops: [{ id: "stopAAAA0001", date: "2026-12-12", title: "Shibuya Sky", time: "14:00" }], missingColumns: ["Stops.name_jp", "Stops.address_jp"] });
+  const asks = async () => {
+    const out = [
+      await call("updateStop", { id: "stopAAAA0001", patch: { nameJp: "鳥花" } }),
+      await call("syncPayments"),
+    ];
+    delete call.fake.props.CLAUDE_TOKEN;
+    const owner = call.fake.tables.People.slice().sort((a, b) => Number(a.order) - Number(b.order))[0].name;
+    out.push(await call("claudeLink", {}, { key: ownKey(call, owner) }));
+    return out.map((r) => r.message);
+  };
+  const said = (who) => ["The trip sheet needs updating first. Ask " + who + " to run migrate.", "No planner sheet is linked yet. Ask " + who + " to link it.", "The Claude link isn’t set up yet. Ask " + who + " to run migrate."];
+  assert.deepEqual(await asks(), said(call.fake.tables.People[0].name));
+  // Another person first in the order: that name, whatever the tab's own order.
+  call.fake.tables.People[1].order = 0;
+  assert.deepEqual(await asks(), said(call.fake.tables.People[1].name));
+});
+
+test("#6: the owner's name in a refusal: regular-expression signs are only text, nobody or an unreadable People tab is the organiser, anything else is left alone", () => {
+  const { fake } = client();
+  const said = (people) => {
+    const env = { ok: false, error: "x", message: "Ask {owner} to link it." };
+    fake.world.ownerSaid_(env, people);
+    return env.message;
+  };
+  assert.equal(said([{ name: "Riko" }, { name: "Sora" }]), "Ask Riko to link it.");
+  assert.equal(said([{ name: "$& $1" }]), "Ask $& $1 to link it.");
+  assert.equal(said([]), "Ask the organiser to link it.");
+  assert.equal(said(null), "Ask " + fake.tables.People[0].name + " to link it.");
+  fake.world.peopleNames_ = () => { throw new Error("People: gone"); };
+  assert.equal(said(null), "Ask the organiser to link it.");
+  const good = { ok: true, message: "{owner}" };
+  fake.world.ownerSaid_(good, []);
+  assert.equal(good.message, "{owner}");
+  for (const env of [null, { ok: false }, { ok: false, message: 3 }]) assert.doesNotThrow(() => fake.world.ownerSaid_(env, []));
+});
+
 test("an older Sheet with no Stops.name_jp or address_jp: stops load with both empty, a stop without them saves, one with them says migrate", async () => {
   const call = client({ stops: [{ id: "stopAAAA0001", date: "2026-12-12", title: "Shibuya Sky", time: "14:00" }], missingColumns: ["Stops.name_jp", "Stops.address_jp"] });
   const l = await call("load", {});

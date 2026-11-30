@@ -61,7 +61,7 @@ export function privateStrings(d, env = {}) {
 export function loadProblem(res) {
   if (!res || res.ok !== true) return "private: the live trip did not answer (" + ((res && res.error) || "no answer") + ")";
   const url = res.data && typeof res.data.sheetUrl === "string" ? res.data.sheetUrl : "";
-  if (!url) return "private: this key is not the owner’s own link, so the load has no Sheet address and the Sheet’s id would be missing. Put Mo’s own key in MAT_OWNER_KEY and run it again.";
+  if (!url) return "private: this key is not the owner’s own link, so the load has no Sheet address and the Sheet’s id would be missing. Put the owner’s own key in MAT_OWNER_KEY and run it again.";
   return "";
 }
 

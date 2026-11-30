@@ -35,7 +35,7 @@ test("never loaded: the “opens by itself” sentence is said now that issue 85
 test("C2: the refused-link sentence names nobody; the cleared sentence counts kept lines and dropped ticket pictures", async () => {
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("../js/views/first.js", import.meta.url), "utf8");
-  assert.equal(/Ask Mo/.test(src), false, "R1-16: no name in the refused-link sentence");
+  assert.equal(/Ask (?!for )\S/.test(src), false, "R1-16: no name in the refused-link sentence");
   const { clearedText, KEY_REFUSED } = await import("../js/views/first.js");
   assert.equal(KEY_REFUSED, "That trip link didn’t work. Ask for the current one.");
   assert.equal(clearedText(0), "The trip was taken off this phone.");

@@ -9,20 +9,20 @@ import { standing, jpyOf, cadCents, shares, expenseShares } from "../money.js";
 import { tripDay } from "../time.js";
 import { tripNow } from "../plan.js";
 import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
-import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime } from "../format.js";
+import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime, ownerName } from "../format.js";
 import { copyText } from "../clip.js";
 import { fillSeal } from "../picture.js";
 
 const UNREACHABLE = "Couldn’t reach the trip sheet.";
-const STAND_IN_RATE = "Yen is being converted at a stand-in rate of 111. Tell Mo.";
+export const standInRate = (people) => "Yen is being converted at a stand-in rate of 111. Tell " + ownerName(people) + ".";
 
-// The one line about Sheet rows the app has left out (store.state.setAside).
-export function setAsideText(list) {
+// The one line about Sheet rows the app has left out (store.state.setAside); people: the trip's, the owner first.
+export function setAsideText(list, people) {
   if (!list || !list.length) return "";
   const why = [...new Set(list.map((x) => (x.reason === "name" ? "a name the app doesn’t know" : "an amount the app can’t read")))].join(", or ");
   return list.length === 1
-    ? "1 line in the Sheet can’t be read (" + why + "). It’s left out of the totals. Tell Mo."
-    : list.length + " lines in the Sheet can’t be read (" + why + "). They’re left out of the totals. Tell Mo.";
+    ? "1 line in the Sheet can’t be read (" + why + "). It’s left out of the totals. Tell " + ownerName(people) + "."
+    : list.length + " lines in the Sheet can’t be read (" + why + "). They’re left out of the totals. Tell " + ownerName(people) + ".";
 }
 
 // Yen lines saved with no rate (store.state.noRate, #119): shown in yen,
@@ -61,7 +61,7 @@ export function settlementSummary(state, nowMs) {
     loadedAt: Number.isFinite(state.loadedAt) ? state.loadedAt : null,
     simplified: simplify,
     provisional,
-    excluded: setAsideText(state.setAside),
+    excluded: setAsideText(state.setAside, state.people),
     held: heldSummaryText(held),
     // A held line sits in its place with its yen only: no dollars, no split.
     expenses: live.concat(held).sort(byDay).map((e) => (isHeld.has(e)
@@ -498,8 +498,8 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
     const held = heldOf(s);
     if (held.length) sayP.append(" " + held.length + " more in yen " + (held.length === 1 ? "is" : "are") + " not counted yet.");
     rateNote.hidden = s.rateSource !== "fallback";
-    rateNote.textContent = rateNote.hidden ? "" : STAND_IN_RATE;
-    const aside = setAsideText(s.setAside);
+    rateNote.textContent = rateNote.hidden ? "" : standInRate(s.people);
+    const aside = setAsideText(s.setAside, s.people);
     asideNote.hidden = !aside;
     if (asideNote.textContent !== aside) asideNote.textContent = aside;
 

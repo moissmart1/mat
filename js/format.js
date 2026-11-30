@@ -5,6 +5,13 @@ const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WK = ["日", "月", "火", "水", "木", "金", "土"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+// The trip's owner: the first person by order, or "the organiser" with no trip loaded.
+export const ORGANISER = "the organiser";
+export function ownerName(people) {
+  const first = Array.isArray(people) ? people[0] : null;
+  return first && typeof first.name === "string" && first.name.trim() ? first.name : ORGANISER;
+}
+
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 // Whole yen: yen(14500) -> "¥14,500".

@@ -69,6 +69,7 @@ test("Provisional only when this phone has money lines the Sheet hasn't confirme
 
 test("lines the Sheet can't read are named with the app's own words", () => {
   const state = trip();
+  state.people = [{ name: "Mo" }];
   state.setAside = [{ kind: "expense", id: "x", title: "?", reason: "name" }];
   assert.ok(summaryText(settlementSummary(state, AT)).includes("1 line in the Sheet can’t be read (a name the app doesn’t know). It’s left out of the totals. Tell Mo."));
 });

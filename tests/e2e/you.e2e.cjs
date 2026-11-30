@@ -390,6 +390,7 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await openYou(page);
+      await expectText(page, "#setReportS", "Copies a short note to paste to Mo or Claude");
       await page.click("#setReport");
       await expectText(page, "#ubarT", "Copied. Paste it to Mo or Claude.");
       const note = await clipboard(page);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { yen, dollars, typed, dayHead, issuer, pt, clock, sentence, changeText, tripSpan, dayShort } from "../js/format.js";
+import { yen, dollars, typed, dayHead, issuer, pt, clock, sentence, changeText, tripSpan, dayShort, ownerName } from "../js/format.js";
 
 test("yen and dollars", () => {
   assert.equal(yen(14500), "¥14,500");
@@ -10,6 +10,11 @@ test("yen and dollars", () => {
   assert.equal(dollars(5), "$0.05");
   assert.equal(dollars(394901), "$3,949.01");
   assert.equal(dollars(0), "$0.00");
+});
+
+test("#6: ownerName is the first person by order, or the organiser with no trip", () => {
+  assert.equal(ownerName([{ name: "Riko" }, { name: "Sora" }]), "Riko");
+  for (const none of [undefined, null, [], [null], [{}], [{ name: "" }], [{ name: " " }], [{ name: 7 }]]) assert.equal(ownerName(none), "the organiser");
 });
 
 test("typed shows the figure as entered", () => {

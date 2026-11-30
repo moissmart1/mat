@@ -86,7 +86,14 @@ footer{color:var(--dim);font-size:13.5px;margin-top:18px}
   </section>
 
   <a class="back" href="./">Open MAT</a>
-  <footer>If something here doesn’t match what you see in the app, tell Mo.</footer>
+  <footer>If something here doesn’t match what you see in the app, tell <span id="owner">the organiser</span>.</footer>
 </main>
+<script>
+// The owner's name from the trip kept on this phone, when there is one.
+try {
+  var p = JSON.parse(localStorage.getItem("mat.cache")).data.people[0].name;
+  if (typeof p === "string" && p.trim()) document.getElementById("owner").textContent = p;
+} catch (e) { /* no trip here */ }
+</script>
 </body>
 </html>

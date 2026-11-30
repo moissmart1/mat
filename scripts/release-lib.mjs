@@ -180,7 +180,7 @@ export async function call(apiUrl, key, action, args = {}) {
     method: "POST",
     redirect: "follow",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ key, actor: "Mo", via: "app", action, args }),
+    body: JSON.stringify({ key, actor: "", via: "app", action, args }),
   });
   return r.json();
 }

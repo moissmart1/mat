@@ -34,10 +34,10 @@ var MSG_ = {
   cantUndo: "That change can’t be undone.",
   badHistory: "That history request didn’t come through properly.",
   server: "Something went wrong on our side. Try again.",
-  noClaude: "The Claude link isn’t set up yet. Ask Mo to run migrate.",
-  noPlanner: "No planner sheet is linked yet. Ask Mo to link it.",
-  plannerUnreadable: "Couldn’t read the planner sheet. Ask Mo to check its permission.",
-  needsMigrate: "The trip sheet needs updating first. Ask Mo to run migrate.",
+  noClaude: "The Claude link isn’t set up yet. Ask {owner} to run migrate.",
+  noPlanner: "No planner sheet is linked yet. Ask {owner} to link it.",
+  plannerUnreadable: "Couldn’t read the planner sheet. Ask {owner} to check its permission.",
+  needsMigrate: "The trip sheet needs updating first. Ask {owner} to run migrate.",
   notInPlanner: "That payment isn’t in the planner any more.",
   twoLines: "Two lines carry this payment’s id.",
   notYourPicture: "You can only change your own picture.",
@@ -74,7 +74,7 @@ var MSG_ = {
   notYourClaim: "Someone else is on this one. Ask them to hand it back first.",
   // Tickets from the planner's list (auto-add).
   listOwnerOnly: "Only {owner} can bring in tickets from the list.",
-  noDesk: "The list’s ticket files aren’t set up yet. Ask Mo to set up the ticket shelf.",
+  noDesk: "The list’s ticket files aren’t set up yet. Ask {owner} to set up the ticket shelf.",
   listTooSoon: "The list was looked at a moment ago. Try again in half a minute.",
   deskUnreachable: "The list’s ticket files can’t be reached right now. Try again later.",
   noListTab: "The planner has no Tickets tab.",
@@ -179,8 +179,23 @@ function handleAs_(holder, body) {
     reportError_("handle_", e, [body && body.key]);
     env = err_("server", MSG_.server);
   }
+  ownerSaid_(env, pre && pre.people);
   if (typeof env.rev !== "number") env.rev = rev_();
   return env;
+}
+
+// A refusal that sends you to the owner ("Ask {owner} to run migrate.") says
+// the trip's first person, from the People tab; "the organiser" when nobody is
+// there or it can't be read. people: the rows read already, or null.
+function ownerSaid_(env, people) {
+  if (!env || env.ok !== false || typeof env.message !== "string" || env.message.indexOf("{owner}") === -1) return;
+  var name = "";
+  try {
+    name = (people ? namesOf_(people) : peopleNames_())[0] || "";
+  } catch (e) {
+    name = "";
+  }
+  env.message = env.message.split("{owner}").join(name || "the organiser");
 }
 
 // The detail of an error, for the owner only (the script's executions log),

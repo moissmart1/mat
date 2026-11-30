@@ -32,6 +32,7 @@ import { dueStamp, countWord } from "../stamppop.js";
 import { chop, pressDef, RULE, stampSVG, whoNodes } from "./stampbook.js";
 import { countText, dayNumber, groupDay, japanClock, monthDay, tiltOf, weekdayOf } from "../stampbook.js";
 import { shortDay } from "../check.js";
+import { ownerName } from "../format.js";
 import { tripNow } from "../plan.js";
 import { calm, wetInk } from "../fx.js";
 import { thud, primeSound } from "../sound.js";
@@ -83,10 +84,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
   let opener = null;
 
   const mineOf = (s) => list(s.stamps).find((x) => x && x.def === cur.def.id && x.who === s.me && !x.gone) || null;
-  const ownerName = () => {
-    const first = list(store.state.people)[0];
-    return first && typeof first.name === "string" && first.name ? first.name : "Mo";
-  };
+  const ownerNow = () => ownerName(store.state.people);
   const started = () => {
     const s = store.state;
     return !!(s.trip && s.trip.start) && tripNow(s, now()).date >= s.trip.start;
@@ -116,7 +114,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     }
     const mine = pressed ? mineOf(s) : null;
     const offline = !!mine && (s.online === false || (mine.pending === true && !store.busy()));
-    const owner0 = ownerName();
+    const owner0 = ownerNow();
     say.append(
       document.createTextNode(
         pressed
@@ -169,7 +167,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     const day = cur.kind === "day";
     if (!stamp) {
       if (day) return [monthDay(d.date) + (d.place ? " · " + d.place : ""), "Today’s stamp. It closes tonight."];
-      return ["The first stamp in your book", "Press it and " + ownerName() + " knows you’re in."];
+      return ["The first stamp in your book", "Press it and " + ownerNow() + " knows you’re in."];
     }
     const total = cur.defs.length;
     const mine = cur.defs.filter((x) => list(s.stamps).some((y) => y && y.def === x.id && y.who === s.me && !y.gone)).length;

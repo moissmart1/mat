@@ -44,7 +44,7 @@ import { screenNumbers } from "../diag.js";
 import { soundOn, setSound } from "../sound.js";
 import { fetchMode, setFetchMode } from "../tickets.js";
 import { youRow } from "../ready.js";
-import { clock, dayHead, dayShort, localDay, freshText, historySentence } from "../format.js";
+import { clock, dayHead, dayShort, localDay, freshText, historySentence, ownerName } from "../format.js";
 import { HOW_LINES, standalone } from "./first.js";
 import { copyText } from "../clip.js";
 import { heldLine } from "../store.js";
@@ -119,7 +119,7 @@ const MARKUP = `
   <button type="button" class="set-r" id="setPlanner" hidden><span>Planner payments<small>Brings in what’s been paid from the planner sheet</small></span><b id="setPlannerV" aria-live="polite" data-w="Needs a look">Fetch</b></button>
   <div class="set-pp" id="setPlannerP" hidden></div>
   <a class="set-r" id="setSheet" target="_blank" rel="noopener" hidden><span>Google Sheet<small>Where all of this is kept</small></span><b>Open ↗</b></a>
-  <button type="button" class="set-r" id="setReport"><span>Report a problem<small>Copies a short note to paste to Mo or Claude</small></span><b id="setReportV" aria-live="polite" data-w="Not copied">Copy</b></button>
+  <button type="button" class="set-r" id="setReport"><span>Report a problem<small id="setReportS">Copies a short note to paste to the organiser or Claude</small></span><b id="setReportV" aria-live="polite" data-w="Not copied">Copy</b></button>
   <button type="button" class="set-r" id="setForget"><span>Forget this phone<small id="setForgetS">Takes the trip and your link off this phone</small></span><b id="setForgetV" aria-live="polite" data-w="Tap again">Forget</b></button>
 </div>`;
 
@@ -230,6 +230,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   const planner = $("setPlanner");
   const plannerP = $("setPlannerP");
   const report = $("setReport");
+  const reportS = $("setReportS");
   const install = $("setInstall");
   const installHow = $("setInstallHow");
   install.hidden = standalone();
@@ -412,6 +413,8 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     // Your own link is yours: no invite row. The Claude link, Planner
     // payments and the Google Sheet: the owner only (issue 101).
     inviteRow.hidden = s.personal === true;
+    const toPaste = "Copies a short note to paste to " + ownerName(s.people) + " or Claude";
+    if (reportS.textContent !== toPaste) reportS.textContent = toPaste;
     const first = s.people.length ? s.people[0].name : null;
     const owner = s.personal === true && !!s.me && s.me === first;
     claudeRow.hidden = !owner;
@@ -886,7 +889,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     let ok = false;
     try {
       ok = await copyText(reportNote());
-      store.notify(ok ? "Copied. Paste it to Mo or Claude." : COPY_FAILED);
+      store.notify(ok ? "Copied. Paste it to " + ownerName(store.state.people) + " or Claude." : COPY_FAILED);
     } catch {
       ok = false;
     } finally {

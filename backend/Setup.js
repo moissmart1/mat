@@ -370,7 +370,7 @@ function checkPlannerPayments_() {
 function checkPlannerTodos_() {
   try {
     // The year only fills in dates, which this does not show.
-    var read = todosFromRows(plannerTab_("Book Now"), 2026);
+    var read = todosFromRows(plannerTab_("Book Now"), Number(nowIso_().slice(0, 4)));
     Logger.log("Book Now: " + (read.missing || read.items.length + " items, columns ok"));
     if (!read.missing) {
       // The app never writes over a formula: say how many Status cells are one
