@@ -5,7 +5,7 @@
 // are printed under it like a ticket's fields; Put it back, Escape or a tap
 // on the dark around it closes it.
 //
-// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
+// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
 // root is the phone (#tix is added to it; css/tickets.css puts it over Days,
 // and in the computer layout inside the Days pane). keep is js/tickets.js's
 // keep. While it is up, #phone has stub-open, so a new release waits to
@@ -45,6 +45,14 @@
 // ref with Copy, and "Add a screenshot of it" (onAdd(stopId): the app opens
 // Edit at the Ticket part). Text only: the screen is not kept awake.
 //
+// A paper for the whole trip (issue #94): openPaper(paperId, opener) draws
+// the stub as for a stop's pictures (by person, the same seals and Yours) on
+// an indigo band: 書類 Paper · whole trip, 旅行中 Whole trip and the trip's
+// dates, the kind (通信 eSIM), the name and the note, and 旅行中有効 at the
+// foot, with Edit under it (onEditPaper(paperId): the app opens the paper's
+// sheet). The screen is kept on as for a ticket. It closes itself when the
+// paper, or its last picture, is gone.
+//
 // openPage(ticketId, opener): one picture enlarged on its own (the zoom
 // layer, nothing behind it), for the booking sheet's pages. Back, Escape or a
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
@@ -53,7 +61,7 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, hasStayFacts, stayPictures, sniff, fromBase64, sameName, isBooking, ticketMark } from "../tickets.js";
+import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -172,13 +180,14 @@ export async function fetchPictures(store, keep, pics, failed, still = () => tru
 
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
 // onAdd(stopId): a ticket still to come's "Add a screenshot" (the app opens Edit at the Ticket part).
-export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } = {}) {
+// onEditPaper(paperId): a paper's Edit (the app opens the paper's sheet).
+export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, onEditPaper = () => {} } = {}) {
   const host = el("div", "tix");
   host.id = "tix";
   host.hidden = true;
   root.append(host);
 
-  let mode = "stop"; // "stop", "stay" for a stay's booking, or "page" for one picture enlarged alone
+  let mode = "stop"; // "stop", "stay" for a stay's booking, "paper" for a paper's pictures, or "page" for one picture enlarged alone
   let stopId = null;
   let opener = null;
   let urls = [];
@@ -194,7 +203,8 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } 
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   const stayOf = () => (store.state.stays || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   // A stop's ticket pictures (never its booking pages); a stay's booking.
-  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)));
+  const paperOf = () => (store.state.papers || []).find((p) => p && p.id === stopId && !p.deleted) || null;
+  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : mode === "paper" ? paperPictures(paperOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)));
   const nowHere = () => {
     const c = clock ? clock() : null;
     return c && typeof c.date === "string" ? c : { date: "", minutes: 0 };
@@ -395,6 +405,15 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } 
   }
 
   function signature() {
+    if (mode === "paper") {
+      const paper = paperOf();
+      return JSON.stringify([
+        paper && [paper.kind, paper.title, paper.note],
+        picsOf().map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
+        (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
+        store.state.me, online(), store.state.trip && [store.state.trip.start, store.state.trip.end],
+      ]);
+    }
     if (mode === "stay") {
       const stay = stayOf();
       const now = nowHere();
@@ -611,10 +630,113 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } 
     }, 2000);
   }
 
+  // The trip's dates, short: "Dec 10 – 20", "Dec 30 – Jan 2".
+  function tripDates() {
+    const t = store.state.trip || {};
+    const eve = (store.state.eves || []).find((d) => d && typeof d.date === "string");
+    const from = eve ? eve.date : t.start;
+    if (typeof from !== "string" || typeof t.end !== "string" || !from || !t.end) return "";
+    const md = (d) => dayHead(d, []).en.split(" ").slice(1); // ["Dec", "10"]
+    const [m1, d1] = md(from);
+    const [m2, d2] = md(t.end);
+    return m1 + " " + d1 + " – " + (m1 === m2 ? d2 : m2 + " " + d2);
+  }
+
+  // The per-person pages follow the swipe: the seals light, the facts follow.
+  function swipeSeals(ov, b, again, onPage = () => {}) {
+    const pp = ov.querySelector("[data-pp]");
+    if (pp && b.order && b.order.length > 1) {
+      const seals = [...ov.querySelectorAll(".who3 button")];
+      const at = (n) => {
+        seals.forEach((x, j) => x.firstElementChild.classList.toggle("is-on", j === n));
+        groupKey = b.order[n];
+        onPage(n);
+      };
+      seals.forEach((x, n) => x.addEventListener("click", () => {
+        pp.scrollTo({ left: n * pp.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        at(n);
+      }));
+      pp.addEventListener("scroll", () => {
+        const n = Math.max(0, Math.min(seals.length - 1, Math.round(pp.scrollLeft / Math.max(1, pp.clientWidth))));
+        if (b.order[n] !== groupKey) at(n);
+      }, { passive: true });
+      const keepAt = again && groupKey !== null ? b.order.indexOf(groupKey) : 0;
+      groupKey = b.order[0];
+      if (keepAt > 0) {
+        requestAnimationFrame(() => {
+          pp.scrollLeft = keepAt * pp.clientWidth;
+          at(keepAt);
+        });
+      }
+    } else groupKey = null;
+  }
+
+  // A paper for the whole trip, taken out: its pictures by person on an indigo band.
+  const PAPER_KIND = { insurance: ["保険", "Insurance"], esim: ["通信", "eSIM"], pass: ["周遊券", "Rail pass"], passport: ["旅券", "Passport copy"], other: ["書類", "Paper"] };
+  function paintPaper(again) {
+    const paper = paperOf();
+    const pics = picsOf();
+    if (!paper || !pics.length) {
+      close(false);
+      return;
+    }
+    sig = signature();
+    forget();
+    const s = store.state;
+    const people = (s.people || []).map((p) => p.name);
+    const k = ticketKinds(pics);
+    const kind = PAPER_KIND[paper.kind] || PAPER_KIND.other;
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Paper: " + str(paper.title));
+    const top = el("div", "oa-top");
+    const back = el("button", "", "Put it back");
+    back.type = "button";
+    back.dataset.close = "";
+    top.append(el("span", "", "書類 Paper · whole trip"), back);
+    const was = again ? host.querySelector(".tstub") : null;
+    const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
+    const tearAt = tearing ? tearing.currentTime : null;
+    const stub = el("div", "tstub is-doc" + (again && tearAt === null ? " is-up" : ""));
+    const band = el("div", "stub-band");
+    const name = el("span", "", "旅行中");
+    name.append(el("i", "", "Whole trip"));
+    band.append(name);
+    const dates = tripDates();
+    if (dates) band.append(el("span", "num", dates));
+    const sh = el("div", "stub-h");
+    const kk = el("div", "stub-k");
+    const kj = el("span", "", kind[0]);
+    kj.append(el("i", "", kind[1]));
+    kk.append(kj, el("span"));
+    sh.append(kk, el("div", "stub-t", str(paper.title)));
+    if (str(paper.note)) sh.append(el("div", "stub-w", str(paper.note)));
+    const b = body({ tkSeat: "" }, k, people, s.me);
+    const foot = el("div", "stub-foot");
+    foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "旅行中有効"));
+    const ed = el("div", "stub-ed");
+    const edit = el("button", "", "Edit this paper");
+    edit.type = "button";
+    edit.dataset.editPaper = "";
+    ed.append(edit);
+    stub.append(band, sh, b.node, el("div", "stub-perf"), foot, ed);
+    const wl = el("span", "oa-x", "Screen stays on while the paper is up.");
+    wl.hidden = !locked;
+    ov.append(top, stub, wl);
+    host.replaceChildren(ov);
+    if (tearAt !== null) for (const a of stub.getAnimations()) if (a.animationName === "tear") a.currentTime = tearAt;
+    swipeSeals(ov, b, again);
+  }
+
   // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
   function paint(again = false) {
     if (mode === "stay") {
       paintStay();
+      return;
+    }
+    if (mode === "paper") {
+      paintPaper(again);
       return;
     }
     const s = store.state;
@@ -666,37 +788,15 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } 
     if (tearAt !== null) for (const a of stub.getAnimations()) if (a.animationName === "tear") a.currentTime = tearAt;
 
     // The per-person pages: the seals follow the swipe, the facts follow the page.
-    const pp = ov.querySelector("[data-pp]");
-    if (pp && b.order && b.order.length > 1) {
-      const seals = [...ov.querySelectorAll(".who3 button")];
-      const at = (n) => {
-        seals.forEach((x, j) => x.firstElementChild.classList.toggle("is-on", j === n));
-        groupKey = b.order[n];
-        const nf = facts(stop, b.seats[n]);
-        fbox.replaceChildren(...(nf ? [nf] : []));
-      };
-      seals.forEach((x, n) => x.addEventListener("click", () => {
-        pp.scrollTo({ left: n * pp.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-        at(n);
-      }));
-      pp.addEventListener("scroll", () => {
-        const n = Math.max(0, Math.min(seals.length - 1, Math.round(pp.scrollLeft / Math.max(1, pp.clientWidth))));
-        if (b.order[n] !== groupKey) at(n);
-      }, { passive: true });
-      const keepAt = again && groupKey !== null ? b.order.indexOf(groupKey) : 0;
-      groupKey = b.order[0];
-      if (keepAt > 0) {
-        requestAnimationFrame(() => {
-          pp.scrollLeft = keepAt * pp.clientWidth;
-          at(keepAt);
-        });
-      }
-    } else groupKey = null;
+    swipeSeals(ov, b, again, (n) => {
+      const nf = facts(stop, b.seats[n]);
+      fbox.replaceChildren(...(nf ? [nf] : []));
+    });
   }
 
-  function open(id, from = null, { stay = false } = {}) {
+  function open(id, from = null, { stay = false, paper = false } = {}) {
     if (typeof id !== "string" || !id) return false;
-    mode = stay === true ? "stay" : "stop";
+    mode = paper === true ? "paper" : stay === true ? "stay" : "stop";
     stopId = id;
     opener = from;
     groupKey = null;
@@ -766,6 +866,12 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } 
       copyRef(cp);
       return;
     }
+    if (ev.target.closest("[data-edit-paper]")) {
+      const id = stopId;
+      close(false);
+      onEditPaper(id);
+      return;
+    }
     if (ev.target.closest("[data-add]")) {
       const id = stopId;
       close(false);
@@ -804,5 +910,5 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {} } 
   store.subscribe(again);
   keep.subscribe(again);
 
-  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPage, close, isOpen };
+  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };
 }

@@ -324,3 +324,19 @@
 .stub-ref button,.stub-add{min-height:44px;padding:0 14px;border:1.5px solid var(--print);border-radius:3px;background:var(--print);color:var(--stock);font:inherit;font-size:14.5px;font-weight:900}
 .stub-ref button{white-space:nowrap}
 .stub-add{display:block;width:100%;margin:10px 0 2px;background:none;color:var(--print);border-style:dashed}
+
+/* ---------- a paper for the whole trip, taken out (issue #94): the form's indigo ---------- */
+#tix .tstub.is-doc{--line:var(--ai);--line-ink:#fff}
+#tix .tstub.is-doc .stub-band{background:var(--ai);color:#fff}
+#tix .tstub.is-doc .stub-band .num{background:#fff;color:var(--ai)}
+#tix .stub-ed{display:flex;justify-content:center;padding:0 14px 6px}
+#tix .stub-ed button{min-height:44px;padding:0 12px;border:0;background:none;color:var(--ai);font:inherit;font-size:14px;font-weight:900;text-decoration:underline dotted;text-underline-offset:4px}
+
+/* ---------- Paper 書類 (issue #94): its sheet, over the papers sheet ---------- */
+#paperSheetScrim{z-index:26}
+#paperSheet.is-open{z-index:27}
+#paperSheet .pp-kinds{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px}
+#paperSheet .pp-kinds button{min-height:44px;padding:0 13px;border:1.5px solid rgba(21,18,15,.45);border-radius:22px;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:900}
+#paperSheet .pp-kinds button.is-on{background:var(--ai);border-color:var(--ai);color:#fff}
+#paperSheet .pp-kinds button:disabled{opacity:.4}
+#ppDel{flex:none;padding:0 14px;border:1.5px solid var(--shu);background:none;color:var(--shu)}

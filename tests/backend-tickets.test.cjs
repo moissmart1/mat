@@ -309,7 +309,7 @@ test("an un-migrated Sheet: load has no tickets, the stop has empty facts, and t
   const m = await call("migrate");
   assert.deepEqual(m.data.added.filter((a) => /^Stops\.tk_|^Tickets\.|^TicketData\./.test(a)), [
     "Stops.tk_ref", "Stops.tk_name", "Stops.tk_people", "Stops.tk_seat",
-    "Tickets.id", "Tickets.stop", "Tickets.who", "Tickets.seat", "Tickets.page", "Tickets.mime", "Tickets.w", "Tickets.h", "Tickets.size", "Tickets.chunks", "Tickets.by", "Tickets.at", "Tickets.gone", "Tickets.planner_id", "Tickets.stay", "Tickets.role",
+    "Tickets.id", "Tickets.stop", "Tickets.who", "Tickets.seat", "Tickets.page", "Tickets.mime", "Tickets.w", "Tickets.h", "Tickets.size", "Tickets.chunks", "Tickets.by", "Tickets.at", "Tickets.gone", "Tickets.planner_id", "Tickets.stay", "Tickets.role", "Tickets.paper",
     "TicketData.ticket", "TicketData.n", "TicketData.data",
   ]);
   assert.deepEqual((await call("migrate")).data.added, []);
@@ -800,4 +800,131 @@ test("a real ticket still to come: set, cleared and loaded; History names it; a 
   assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "", note: "x" } })).ok, true, "empty saves as before");
   assert.deepEqual((await old("migrate")).data.added, ["Stops.tk_later"]);
   assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "later" } })).ok, true);
+});
+
+// ---------- issue #94: papers for the whole trip (insurance, eSIM, rail pass, passport copy) ----------
+
+const PAPER = "paper0000001";
+const paper = (over = {}) => ({ id: PAPER, kind: "esim", title: "eSIM", note: "Scan it when we land", ...over });
+const paperPic = (over = {}) => pic({ stop: undefined, paper: PAPER, ...over });
+const addPaperPic = (call, over = {}, actor) => call("addTicket", { ticket: paperPic(over) }, actor);
+
+test("#94: addPaper, updatePaper, removePaper: load sends the live ones; History's sentences; undo brings a removed one back", async () => {
+  const call = trip();
+  assert.deepEqual((await call("load")).data.papers, [], "the tab is there, empty");
+  const a = await call("addPaper", { paper: paper() });
+  assert.equal(a.ok, true, a.message);
+  assert.deepEqual({ ...a.data.paper, addedAt: "" }, { id: PAPER, kind: "esim", title: "eSIM", note: "Scan it when we land", addedBy: "Mo", addedAt: "", deleted: false });
+  assert.equal(call.fake.tables.Papers[0].added_by, "Mo");
+  // The same id again answers the first add.
+  assert.equal((await call("addPaper", { paper: paper() })).data.logId, a.data.logId);
+  assert.equal(call.fake.tables.Papers.length, 1);
+  const u = await call("updatePaper", { id: PAPER, patch: { note: "Needs Wi-Fi once" } });
+  assert.equal(u.ok, true, u.message);
+  assert.equal(u.data.paper.note, "Needs Wi-Fi once");
+  assert.equal(u.data.paper.title, "eSIM", "only the patch changes");
+  const rm = await call("removePaper", { id: PAPER });
+  assert.equal(rm.ok, true);
+  assert.equal(rm.data.paper.deleted, true);
+  assert.deepEqual((await call("load")).data.papers, [], "a removed paper is not sent");
+  const h = (await call("history")).data.entries;
+  assert.deepEqual(h.slice(0, 3).map((e) => e.summary), ["removed a paper: eSIM", "changed a paper: eSIM", "added a paper: eSIM"]);
+  const back = await call("undo", { logId: h[0].id });
+  assert.equal(back.ok, true, back.message);
+  assert.equal(back.data.paper.deleted, false);
+  assert.deepEqual((await call("load")).data.papers.map((p) => p.id), [PAPER]);
+  // Editing a removed one, or one never added, is refused.
+  await call("removePaper", { id: PAPER });
+  assert.equal((await call("updatePaper", { id: PAPER, patch: { note: "x" } })).error, "bad_input");
+  assert.equal((await call("updatePaper", { id: "paper9999999", patch: { note: "x" } })).error, "not_found");
+});
+
+test("#94: a paper's kind, name and note are checked; the note is one line", async () => {
+  const call = trip();
+  const bad = async (over, msg) => {
+    const r = await call("addPaper", { paper: paper(over) });
+    assert.equal(r.error, "bad_input", JSON.stringify(over));
+    if (msg) assert.equal(r.message, msg);
+  };
+  await bad({ kind: "visa" }, "Pick what kind of paper it is.");
+  await bad({ title: "  " }, "Give the paper a name.");
+  await bad({ title: "x".repeat(61) }, "Keep the name under 60 letters.");
+  await bad({ note: "x".repeat(141) }, "Keep the note under 140 letters.");
+  await bad({ id: "short" });
+  for (const kind of ["insurance", "esim", "pass", "passport", "other"]) assert.equal((await call("addPaper", { paper: paper({ id: "paper" + kind.padEnd(8, "0"), kind }) })).ok, true, kind);
+  const r = await call("addPaper", { paper: paper({ id: "paperlines01", note: "Policy 12\nCall +81 3" }) });
+  assert.equal(r.data.paper.note, "Policy 12 Call +81 3");
+  // A note that looks like a formula is kept as typed.
+  assert.equal((await call("addPaper", { paper: paper({ id: "paperformula", note: "=1+1" }) })).data.paper.note, "=1+1");
+});
+
+test("#94: a picture on a paper: written with paper set; never a booking; exactly one of stop, stay and paper; History names the paper", async () => {
+  const call = trip();
+  await call("addPaper", { paper: paper() });
+  const r = await addPaperPic(call, { who: "Ajen", role: "booking" });
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual([r.data.ticket.paper, r.data.ticket.stop, "role" in r.data.ticket, "stay" in r.data.ticket], [PAPER, "", false, false]);
+  assert.equal(call.fake.tables.Tickets[0].paper, PAPER);
+  assert.equal((await call("load")).data.tickets[0].paper, PAPER);
+  assert.equal((await call("history")).data.entries[0].summary, "added Ajen’s ticket to eSIM");
+  // A stop's picture never carries paper.
+  assert.equal("paper" in (await add(call)).data.ticket, false);
+  // Two of the three, or a bad id, refused.
+  assert.equal((await call("addTicket", { ticket: paperPic({ stop: SKY }) })).error, "bad_input");
+  assert.equal((await call("addTicket", { ticket: paperPic({ stay: STAY }) })).error, "bad_input");
+  assert.equal((await call("addTicket", { ticket: paperPic({ paper: "x" }) })).error, "bad_input");
+  assert.equal(P.validateTicket({ ...paperPic(), role: "booking" }, ["Mo"]).value.role, "");
+  // Marking it a booking is refused.
+  assert.equal((await call("setTicketRole", { id: r.data.ticket.id, role: "booking" })).error, "bad_input");
+  // An unknown or removed paper is not_found.
+  assert.equal((await addPaperPic(call, { paper: "paper9999999" })).message, "That paper isn’t there any more.");
+});
+
+test("#94: at most 8 pictures a paper; a removed paper's pictures neither show nor count; remove and undo of one", async () => {
+  const call = trip();
+  await call("addPaper", { paper: paper() });
+  for (let i = 0; i < 8; i++) assert.equal((await addPaperPic(call, { page: i + 1 })).ok, true);
+  const ninth = await addPaperPic(call);
+  assert.equal(ninth.message, "A paper can hold at most 8 pictures.");
+  assert.equal((await add(call)).ok, true, "a stop's 8 are its own");
+  // Remove one and undo: History names the paper.
+  const one = call.fake.tables.Tickets[0].id;
+  assert.equal((await call("removeTicket", { id: one })).ok, true);
+  let h = (await call("history")).data.entries;
+  assert.equal(h[0].summary, "removed a ticket from eSIM");
+  assert.equal((await call("undo", { logId: h[0].id })).data.ticket.paper, PAPER);
+  // The paper removed: its pictures go with it, and come back with it.
+  await call("removePaper", { id: PAPER });
+  assert.deepEqual((await call("load")).data.tickets.filter((t) => t.paper).length, 0);
+  for (let i = 0; i < 111; i++) call.fake.tables.Tickets.push({ id: "hand" + String(i).padStart(6, "0"), stop: SKY + "x" + (i % 20), who: "", seat: "", page: "1", mime: "image/png", w: "1", h: "1", size: "4", chunks: "1", by: "Mo", at: "2026-12-01T00:00:00.000Z", gone: "", stay: "", paper: "" });
+  assert.equal((await add(call, { stop: LUNCH })).ok, true, "the removed paper's 8 do not count toward the trip's 120");
+  h = (await call("history")).data.entries;
+  assert.equal((await call("undo", { logId: h.find((e) => e.summary === "removed a paper: eSIM").id })).ok, true);
+  assert.equal((await call("load")).data.tickets.filter((t) => t.paper === PAPER).length, 8);
+});
+
+test("#94: before migrate: no papers in load; addPaper and a picture on a paper say needs_migrate; migrate makes the tab and the column", async () => {
+  const call = trip({ missingTabs: ["Papers"], missingColumns: ["Tickets.paper"] });
+  const load = (await call("load")).data;
+  assert.equal("papers" in load, false);
+  assert.equal((await call("addPaper", { paper: paper() })).error, "needs_migrate");
+  assert.equal((await addPaperPic(call)).error, "needs_migrate");
+  assert.equal((await add(call)).ok, true, "a stop's picture still goes in");
+  const m = await call("migrate");
+  assert.deepEqual(m.data.added, ["Tickets.paper", ...P.TABS.Papers.map((h) => "Papers." + h)]);
+  assert.equal((await call("addPaper", { paper: paper() })).ok, true);
+  assert.equal((await addPaperPic(call)).ok, true);
+});
+
+test("#94: the connector cannot add, change or remove a paper; the check key may not either", async () => {
+  const call = trip();
+  for (const [action, args] of [["addPaper", { paper: paper() }], ["updatePaper", { id: PAPER, patch: { note: "x" } }], ["removePaper", { id: PAPER }]]) {
+    assert.equal((await call.fake.claude(action, args)).ok, false, action);
+    assert.equal((await call.fake({ key: call.fake.CHECK_KEY, action, args })).ok, false, action);
+  }
+  assert.equal((call.fake.tables.Papers || []).length, 0);
+  // The check key reads a paper's name but never its note.
+  await call("addPaper", { paper: paper({ note: "Policy TEST-2048" }) });
+  const seen = (await call.fake({ key: call.fake.CHECK_KEY, action: "load", args: {} })).data.papers[0];
+  assert.deepEqual([seen.title, seen.note], ["eSIM", ""]);
 });

@@ -434,3 +434,42 @@ test("#125: once a ticket picture is added it is an ordinary ticket; past its ti
   assert.deepEqual(ids(next.used), ["fl", "sky"]);
   assert.equal(next.toCome, 0);
 });
+
+// ---- issue #94: papers for the whole trip ----
+
+const paperOf = (id, kind, title, o = {}) => ({ id, kind, title, note: "", addedBy: "Mo", addedAt: "", deleted: false, ...o });
+
+test("#94: papers are listed in the order added, with their kanji, note, status, first picture and whose; never counted, never next", () => {
+  const s = full();
+  s.people = [{ name: "Mo" }, { name: "Ajen" }, { name: "Trenton" }];
+  s.papers = [paperOf("pp-ins01", "insurance", "Travel insurance", { note: "Policy TEST-1" }), paperOf("pp-esim1", "esim", "eSIM"), paperOf("pp-none1", "passport", "Passport copy"), paperOf("pp-gone1", "pass", "Rail pass", { deleted: true })];
+  s.tickets.push(pic("pi1", "", { paper: "pp-ins01", page: 1 }), pic("pi2", "", { paper: "pp-ins01", page: 2 }), pic("pe1", "", { paper: "pp-esim1", who: "Mo" }), pic("pg1", "", { paper: "pp-gone1" }));
+  const c = passCase(s, NOON, { have: (id) => id !== "pi2" && (KEPT.has(id) || id.startsWith("p")) });
+  assert.deepEqual(c.papers.map((p) => [p.id, p.kind, p.jp, p.title, p.note]), [
+    ["pp-ins01", "insurance", "保険", "Travel insurance", "Policy TEST-1"],
+    ["pp-esim1", "esim", "通信", "eSIM", ""],
+    ["pp-none1", "passport", "旅券", "Passport copy", ""],
+  ]);
+  assert.deepEqual(c.papers[0].status, { kind: "needs", label: "2 pages", ref: "" });
+  assert.equal(c.papers[0].first, "pi1");
+  assert.equal(c.papers[0].whose.kind, "all");
+  assert.deepEqual(c.papers[1].status, { kind: "have", label: "1 code", ref: "" });
+  assert.equal(c.papers[1].whose.kind, "mine");
+  assert.equal(c.papers[2].status, null, "no picture yet");
+  assert.equal(c.papers[2].whose, null);
+  // The counts and the window are the tickets' alone.
+  const bare = passCase(full(), NOON, { have });
+  assert.deepEqual([c.toCome, c.todayLeft, c.next.id], [bare.toCome, bare.todayLeft, bare.next.id]);
+  assert.equal(passCase({ ...s, papers: [] }, NOON, { have }).papers.length, 0);
+  const jp = passCase(state({ papers: ["pass", "other"].map((k, i) => paperOf("pp-kind0" + i, k, k)) }), NOON, { have }).papers.map((p) => p.jp);
+  assert.deepEqual(jp, ["周遊券", "書類"]);
+});
+
+test("#94: with a paper and no ticket the case is not empty, and the Tickets tab is on before the trip", () => {
+  const before = at("2026-11-30T12:00:00+09:00");
+  const s = state({ papers: [paperOf("pp-esim1", "esim", "eSIM")] });
+  const c = passCase(s, before, { have });
+  assert.deepEqual([c.on, c.empty, c.next, c.toCome], [true, false, null, 0]);
+  assert.equal(passCase(state(), before, { have }).on, false, "no paper: off before the trip as before");
+  assert.equal(passCase(state({ papers: [paperOf("pp-gone1", "esim", "eSIM", { deleted: true })] }), before, { have }).on, false, "a removed paper does not count");
+});

@@ -62,7 +62,7 @@ const TODO_PULLS = 4;
 
 // How often an open phone asks for the planner's payments on its own.
 const PAY_AUTO_MS = 10 * 60 * 1000;
-const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll"];
+const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers"];
 // Every kind of item the store keeps, the field it is found by and the flag
 // that marks it gone. Stays and day headers only ever change here through an
 // undo from History (their writes come in later tasks). A todo is an item
@@ -71,9 +71,11 @@ const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "paym
 // found by its definition and who pressed it ("def|who", as the backend's Log
 // names it), and marked gone when it is lifted from History.
 // A ticket is one picture of a stop's ticket (js/tickets.js), marked gone when removed.
-const LIST = { expense: "expenses", payment: "payments", person: "people", stop: "stops", stay: "stays", day: "days", todo: "todos", stamp: "stamps", ticket: "tickets" };
-const KEY_FIELD = { expense: "id", payment: "id", person: "name", stop: "id", stay: "id", day: "date", todo: "id", ticket: "id" };
-const FLAG = { expense: "deleted", payment: "removed", stop: "deleted", stay: "deleted", stamp: "gone", ticket: "gone" };
+// A paper is one of the papers for the whole trip (issue #94): insurance, an
+// eSIM, a rail pass, a passport copy; its pictures are tickets with paper set.
+const LIST = { expense: "expenses", payment: "payments", person: "people", stop: "stops", stay: "stays", day: "days", todo: "todos", stamp: "stamps", ticket: "tickets", paper: "papers" };
+const KEY_FIELD = { expense: "id", payment: "id", person: "name", stop: "id", stay: "id", day: "date", todo: "id", ticket: "id", paper: "id" };
+const FLAG = { expense: "deleted", payment: "removed", stop: "deleted", stay: "deleted", stamp: "gone", ticket: "gone", paper: "deleted" };
 const keyOf = (kind, x) => (kind === "stamp" ? x.def + "|" + x.who : x[KEY_FIELD[kind]]);
 // Adds kept in mat.queue and resent with the same id until the backend has
 // them. A stop add is not one of them: stop writes need a connection, so
@@ -92,6 +94,8 @@ const STAMP_DROPPED = "That stamp’s day has closed.";
 const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", nameJp: "", addressJp: "" };
 // The same for a stay (bulk add's "Add the stay").
 const STAY_BLANK = { name: "", nameJp: "", addressJp: "", firstNight: "", lastNight: "", note: "", place: "", link: "", photo: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "" };
+// The same for a paper (issue #94).
+const PAPER_BLANK = { kind: "other", title: "", note: "", addedBy: "", addedAt: "" };
 
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const defaultWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -261,6 +265,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   const state = {
     status: "boot", online: true, rev: null, me: null,
     trip: null, people: [], days: [], eves: [], stops: [], stays: [], expenses: [], payments: [], rateToday: null, rateSource: null, sheetUrl: "", plannerLinked: false, todos: [], todosPulledAt: "", paymentsPulledAt: "", stampDefs: [], stamps: [], paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 }, tickets: [], ticketsReady: false, ticketList: false,
+    // papers: the papers for the whole trip (issue #94); papersReady: the
+    // backend sends them (migrate has made the Papers tab).
+    papers: [], papersReady: false,
     // roll: the owner's roll call (issue 96): [{ name, opened, ready, said, linkDay }]
     // when the load had one (the trip's first person, on their own link), else null.
     roll: null,
@@ -329,6 +336,8 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     if (!Array.isArray(state.stampDefs)) state.stampDefs = [];
     // A backend where migrate has not made the ticket tabs sends no tickets at all.
     state.ticketsReady = !!base && Array.isArray(base.tickets);
+    // The same for the papers (issue #94): no Papers tab, no papers key.
+    state.papersReady = !!base && Array.isArray(base.papers);
     const lists = {};
     // A cache kept before the plan existed has no stops, stays or days.
     for (const kind of Object.keys(LIST)) lists[kind] = base && Array.isArray(base[LIST[kind]]) ? base[LIST[kind]].slice() : [];
@@ -1580,6 +1589,23 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     });
   }
 
+  // ---- papers for the whole trip (issue #94) ----
+  // As a stay's: shown at once, sent with no queue (with no signal, or no
+  // reply, rolled back like a stop's edit). addPaper sends { paper } (the id
+  // kept for a retry: opts.id); updatePaper { id, patch }, only the fields
+  // given; removePaper { id }, its Undo on the bar, History's in History.
+  function addPaper(draft, { id, quiet = false, onUnsure = null } = {}) {
+    const paper = { ...copy(draft), id: typeof id === "string" && id ? id : newId() };
+    const after = { ...PAPER_BLANK, ...copy(paper), addedBy: myName || "", addedAt: new Date(now()).toISOString(), deleted: false };
+    return begin({
+      token: newId(), kind: "paper", id: paper.id, action: "add", api: "addPaper",
+      args: { paper: copy(paper) }, before: null, after,
+      view: (cur) => ({ ...(cur || {}), ...after }),
+      status: "sending", undone: false, logId: null, inFlight: false, lost: false, actor: myName,
+      quiet, onUnsure,
+    });
+  }
+
   // How a write made with opts.quiet ended: { saved: true, item } (item as
   // the backend has it), or { saved: false, reason } with reason "refused"
   // (and the backend's message), "notSent" (it provably never left the
@@ -1628,10 +1654,13 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
   function ticketOp(t, { by, at, size } = {}) {
     // On a stay (its booking): stay instead of stop, kept through mat.queue and a reload.
     const onStay = typeof t.stay === "string" && t.stay !== "";
-    const meta = { id: t.id, stop: onStay ? "" : t.stop, who: t.who || "", seat: t.seat || "", page: t.page, mime: t.mime, w: t.w, h: t.h };
+    // On a paper (issue #94): paper instead of stop, the same way.
+    const onPaper = !onStay && typeof t.paper === "string" && t.paper !== "";
+    const meta = { id: t.id, stop: onStay || onPaper ? "" : t.stop, who: t.who || "", seat: t.seat || "", page: t.page, mime: t.mime, w: t.w, h: t.h };
     if (onStay) meta.stay = t.stay;
-    // A booking page (version 50): marked so, through mat.queue and a reload; a stay's never.
-    if (t.role === "booking" && !onStay) meta.role = "booking";
+    if (onPaper) meta.paper = t.paper;
+    // A booking page (version 50): marked so, through mat.queue and a reload; a stay's or a paper's never.
+    if (t.role === "booking" && !onStay && !onPaper) meta.role = "booking";
     // From the planner's list (auto-add): the line it came from, so the backend never takes it twice.
     if (typeof t.from === "string" && t.from) meta.from = t.from;
     const chars = typeof t.data === "string" ? t.data.length : Number(size) || 0;
@@ -2437,6 +2466,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     addStop,
     updateStop: (id, patch, opts) => change("stop", id, "edit", "updateStop", patch, opts),
     saveStay, addStay,
+    addPaper,
+    updatePaper: (id, patch, opts) => change("paper", id, "edit", "updatePaper", patch, opts || {}),
+    removePaper: (id, opts) => change("paper", id, "delete", "removePaper", { deleted: true }, opts || {}),
     outcome,
     deleteStop: (id) => change("stop", id, "delete", "deleteStop", { deleted: true }),
     restoreStop: (id) => change("stop", id, "restore", "restoreStop", { deleted: false }),

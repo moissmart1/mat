@@ -141,6 +141,16 @@ export function changeText(c) {
       default: return "Undone.";
     }
   }
+  // A paper for the whole trip (issue #94).
+  if (c.kind === "paper") {
+    switch (c.action) {
+      case "add": return "Added a paper: " + item.title + ".";
+      case "edit": return "Changed " + item.title + ".";
+      case "delete": return "Removed " + item.title + ".";
+      case "restore": return "Put back " + item.title + ".";
+      default: return "Undone.";
+    }
+  }
   // A ticket picture on a stop (js/tickets.js).
   if (c.kind === "ticket") {
     if (c.action === "add") return "Added a ticket picture.";

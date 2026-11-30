@@ -42,6 +42,11 @@
 //   here" (onAdd(stopId, button): the app opens Edit at the Ticket part). In
 //   a pocket it is a dashed slot. A tap on either opens the stub (onTicket),
 //   which says where the real ticket is (js/views/stub.js).
+// - Papers for the whole trip (issue #94, Mo's pick B): once the backend
+//   sends papers (store.state.papersReady), a second slip, 書類 Papers for
+//   the whole trip · N · Open, sticks out of the top of the case, tilted the
+//   other way from 予約票 (onPapers(button): the app shows the papers sheet,
+//   js/views/papers.js). Papers never stand in a pocket here.
 // Every title, detail, seat and reference goes in with textContent.
 
 import { passCase, emptyWindowWords } from "../passcase.js";
@@ -122,7 +127,7 @@ function seatEl(seat) {
   return n;
 }
 
-export function mountPassCase(root, store, { clock, keep, where = null, onTicket = () => {}, onStay = () => {}, onBefore = () => {}, onState = () => {}, onAdd = () => {}, onBooking = () => {} } = {}) {
+export function mountPassCase(root, store, { clock, keep, where = null, onTicket = () => {}, onStay = () => {}, onBefore = () => {}, onState = () => {}, onAdd = () => {}, onBooking = () => {}, onPapers = () => {} } = {}) {
   const section = el("section", "pc");
   section.setAttribute("aria-labelledby", "pcTitle");
   root.replaceChildren(section);
@@ -441,6 +446,16 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     nodes.push(bar);
 
     const holder = el("div", "pc-hold");
+    // 書類: the papers for the whole trip, a sleeve behind the case (issue #94).
+    if (store.state.papersReady) {
+      const n = c.papers.length;
+      const pp = button("pc-slip pp-tab");
+      pp.id = "ppSlip";
+      pp.dataset.act = "papers";
+      pp.setAttribute("aria-label", "Papers for the whole trip" + (n ? ": " + n : ", none yet") + ". Open");
+      pp.append(deco("b", "", "書類"), el("span", "", "Papers for the whole trip" + (n ? " · " + n : "")), el("u", "", "Open"));
+      holder.append(pp);
+    }
     if (beforeOpen > 0) {
       const slip = button("pc-slip");
       slip.id = "pcSlip";
@@ -453,7 +468,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const box = el("div", "pc-case");
     if (c.hook) box.append(stayEl(c.hook));
     const top = foil("次", "Next", "");
-    top.lastChild.append(deco("span", "", "本日 "), c.empty ? "Today" : "Today · " + c.todayLeft + " left");
+    top.lastChild.append(deco("span", "", "本日 "), !c.tickets ? "Today" : "Today · " + c.todayLeft + " left");
     box.append(top);
     const win = el("div", "pc-win");
     win.id = "pcWin";
@@ -477,7 +492,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       box.append(show);
     } else {
       const none = el("div", "pc-none");
-      if (c.empty) none.append(el("b", "", "No tickets on any stop yet."), el("span", "", "Open a stop, tap Edit, then add it under 切符 Ticket."));
+      if (!c.tickets) none.append(el("b", "", "No tickets on any stop yet."), el("span", "", "Open a stop, tap Edit, then add it under 切符 Ticket."));
       else none.append(el("b", "", "No ticket still to come."), el("span", "", emptyWindowWords(c)));
       win.append(none);
       box.append(win);
@@ -508,6 +523,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     if (spot) {
       let target = null;
       if (spot.act === "before") target = section.querySelector("#pcSlip");
+      else if (spot.act === "papers") target = section.querySelector("#ppSlip");
       else if (spot.act === "stay") target = section.querySelector('[data-act="stay"]');
       else if (spot.id) target = section.querySelector('[data-act="' + spot.act + '"][data-id="' + CSS.escape(spot.id) + '"]') || section.querySelector('[data-id="' + CSS.escape(spot.id) + '"]');
       if (!target) target = section.querySelector("#pcShow") || document.getElementById("ticketsBtn");
@@ -539,7 +555,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     // and the picture stay). Anything else that changed redraws.
     // The seals follow the people's pictures and who is on this phone.
     const faces = [(s.people || []).map((p) => [p && p.name, photoSig(p)]), s.me];
-    const next = JSON.stringify([c.next ? { ...c.next, lead: !!c.next.lead } : null, { ...c, next: null, earlier: c.earlier.map((t) => ({ ...t, ago: null })) }, beforeOpen, faces]);
+    const next = JSON.stringify([c.next ? { ...c.next, lead: !!c.next.lead } : null, { ...c, next: null, earlier: c.earlier.map((t) => ({ ...t, ago: null })) }, beforeOpen, faces, !!s.papersReady]);
     if (next === sig) {
       const lt = section.querySelector("#pcWin .pc-lt");
       const want = c.next && c.next.lead ? c.next.lead : "";
@@ -564,6 +580,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const b = ev.target.closest("[data-act]");
     if (!b || !section.contains(b)) return;
     if (b.dataset.act === "before") onBefore(b);
+    else if (b.dataset.act === "papers") onPapers(b);
     else if (b.dataset.act === "stay") onStay(b.dataset.stay, b);
     else if (b.dataset.act === "ref") copyRef(b);
     else if (b.dataset.act === "add") onAdd(b.dataset.id, b);

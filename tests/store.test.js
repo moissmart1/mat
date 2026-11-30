@@ -5718,3 +5718,55 @@ test("C2 re-review 2, m3: a busy retry that wakes after a refusal and a new link
   assert.deepEqual(queueOf(storage).map((q) => q.expense.title), ["Retry line"], "kept on the phone");
   assert.deepEqual([p.store.state.me, p.store.state.held], ["Mo", { n: 1, who: "Ajen" }]);
 });
+
+// ---------- issue #94: papers for the whole trip ----------
+
+test("#94: addPaper, updatePaper and removePaper: shown at once, sent, on the bar; undo from the bar brings it back; papersReady from the load", async () => {
+  const p = phone({ seed: {} });
+  await p.store.boot();
+  assert.equal(p.store.state.papersReady, true);
+  assert.deepEqual(p.store.state.papers, []);
+  const t = p.store.addPaper({ kind: "esim", title: "eSIM", note: "Scan it when we land" }, { id: "paperESIM001", ...QUIET });
+  assert.equal(byId(p.store.state.papers, "paperESIM001").title, "eSIM", "shown at once");
+  const out = await p.store.outcome(t);
+  await p.store.idle();
+  assert.equal(out.saved, true);
+  assert.deepEqual(p.net.sent.find((b) => b.action === "addPaper").args, { paper: { kind: "esim", title: "eSIM", note: "Scan it when we land", id: "paperESIM001" } });
+  assert.equal(byId(p.store.state.papers, "paperESIM001").addedBy, "Mo");
+  await p.store.outcome(p.store.updatePaper("paperESIM001", { note: "Needs Wi-Fi once" }, QUIET));
+  await p.store.idle();
+  assert.deepEqual(p.net.sent.find((b) => b.action === "updatePaper").args, { id: "paperESIM001", patch: { note: "Needs Wi-Fi once" } });
+  assert.equal(p.fake.tables.Papers[0].note, "Needs Wi-Fi once");
+  const rm = p.store.removePaper("paperESIM001");
+  await p.store.idle();
+  assert.deepEqual([p.store.state.lastChange.kind, p.store.state.lastChange.action], ["paper", "delete"]);
+  await p.store.refresh();
+  assert.equal(byId(p.store.state.papers, "paperESIM001"), undefined, "a removed paper is not loaded");
+  await p.store.undo(rm);
+  await p.store.idle();
+  await p.store.refresh();
+  assert.equal(byId(p.store.state.papers, "paperESIM001").deleted, false, "back from the bar");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("#94: a paper is not queued with no signal; a paper's picture waits on the phone with its paper and goes up on it", async () => {
+  const kept = new Map();
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString("base64");
+  const p = phone({ seed: {}, ticketData: async (id) => kept.get(id) || null });
+  await p.store.boot();
+  await p.store.outcome(p.store.addPaper({ kind: "pass", title: "Rail pass", note: "" }, { id: "paperPASS001", ...QUIET }));
+  p.net.knownOffline = true;
+  assert.deepEqual(await p.store.outcome(p.store.addPaper({ kind: "other", title: "Visa", note: "" }, { id: "paperVISA001", ...QUIET })), { saved: false, reason: "notSent" });
+  assert.equal(byId(p.store.state.papers, "paperVISA001"), undefined);
+  const token = p.store.addTicket({ paper: "paperPASS001", who: "Ajen", seat: "", page: 1, mime: "image/png", w: 10, h: 10, data: png, role: "booking" });
+  const id = p.store.state.tickets[0].id;
+  kept.set(id, png);
+  assert.deepEqual([p.store.state.tickets[0].paper, p.store.state.tickets[0].stop, p.store.state.tickets[0].role], ["paperPASS001", "", undefined]);
+  assert.equal((await p.store.ticketOutcome(token)).reason, "queued");
+  assert.equal(queueOf(p.storage)[0].ticket.paper, "paperPASS001");
+  p.net.knownOffline = false;
+  await p.store.flush();
+  await p.store.idle();
+  const row = p.fake.tables.Tickets.find((r) => r.id === id);
+  assert.deepEqual([row.paper, row.stop, row.stay], ["paperPASS001", "", ""]);
+});

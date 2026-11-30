@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -1343,4 +1343,29 @@ test("keptOrLate: true once every waiting picture's put kept it in a lasting kee
   const put = mem.put("pic1", new Blob(["x"], { type: "image/png" }));
   assert.equal(await put, true);
   assert.equal(await keptOrLate(mem, [put], 10000), false);
+});
+
+// ---------- issue #94: papers for the whole trip ----------
+
+test("#94 fetchOrder: a live paper's pictures come after today's tickets and before tomorrow's, and count as ahead; a removed paper's never", () => {
+  const P = (id, paper, extra = {}) => T(id, "", { paper, ...extra });
+  const papers = [{ id: "paper0001", kind: "esim", title: "eSIM" }, { id: "paper0002", kind: "pass", title: "Rail pass", deleted: true }];
+  const s = { trip: { tz: "Asia/Tokyo" }, stops: STOPS, stays: [], papers, tickets: [T("t1", "past0001"), P("p1", "paper0001"), T("t2", "late0001"), T("t3", "soon0001"), P("pg", "paper0002"), P("pn", "nowhere1")] };
+  assert.deepEqual(fetchOrder(s, NOW12).map((t) => t.id), ["t3", "p1", "t2", "t1"]);
+  assert.deepEqual(aheadPictures(s, NOW12).map((t) => t.id), ["t3", "p1", "t2"]);
+  // After the trip, still ahead: a paper is for the whole trip.
+  assert.deepEqual(aheadPictures(s, Date.parse("2026-12-30T09:00:00+09:00")).map((t) => t.id), ["p1"]);
+});
+
+test("#94 paperMark and paperPictures: the paper's own live pictures, its label and whether all are on this phone", () => {
+  const P = (id, paper, extra = {}) => T(id, "", { paper, ...extra });
+  const esim = { id: "paper0001" };
+  const tix = [P("a", "paper0001", { who: "Ajen" }), P("b", "paper0002"), P("c", "paper0001", { gone: true }), T("d", "paper0001")];
+  assert.deepEqual(paperPictures(esim, tix).map((t) => t.id), ["a"]);
+  assert.deepEqual(paperMark(esim, tix, () => true), { label: "1 code", saved: true });
+  assert.deepEqual(paperMark(esim, tix, () => false), { label: "1 code", saved: false });
+  assert.deepEqual(paperMark({ id: "paper0003" }, [P("x", "paper0003", { page: 1 }), P("y", "paper0003", { page: 2 })], () => true), { label: "2 pages", saved: true });
+  assert.equal(paperMark({ id: "paper0009" }, tix, () => true), null);
+  // A paper's picture is never a booking page, whatever its role says.
+  assert.equal(isBooking(P("z", "paper0001", { role: "booking" })), false);
 });
