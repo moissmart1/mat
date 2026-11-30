@@ -73,5 +73,7 @@ test("a release push with no gate receipt is refused at once, without asking the
   assert.equal(status, 1, stderr);
   assert.match(stderr, /has not passed the gate/);
   assert.equal(hits, 0, "the live backend was not asked");
-  assert.ok(Date.now() - started < 10000, "refused at once");
+  // The old order waited about 30 s on the live backend before refusing; 20 s
+  // tells the two apart with room for a busy machine (11.4 s seen under load).
+  assert.ok(Date.now() - started < 20000, "refused without waiting on the backend");
 });
