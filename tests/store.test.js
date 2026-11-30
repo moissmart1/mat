@@ -5452,7 +5452,8 @@ test("the candidate-key load sends no flag", async () => {
   assert.deepEqual(loads[0].args, { peek: true }, "and says nothing but that it only looks");
   // Taken (a personal key): the ordinary loads after it are this phone's, and say it.
   assert.equal(p.storage.getItem("mat.key"), ajen);
-  assert.deepEqual(loads.slice(1).map((b) => b.args), [{ ready: true }]);
+  // No trip on this phone yet: the stored key is asked first whether it is the owner's (issue 92), which says nothing either.
+  assert.deepEqual(loads.slice(1).map((b) => [b.key, b.args]), [[p.key, { peek: true }], [ajen, { ready: true }]]);
 });
 
 test("roll is kept on the owner's phone and null on a friend's", async () => {

@@ -10,7 +10,7 @@
 //   goes back to what opened it; #phone has links-open while it is up (a new
 //   release waits). Done, Escape and the scrim close it, but not while a
 //   change is on its way, and from a new link not handed over yet only after
-//   asking once. close() (the app closing it, for another sheet or a tab)
+//   asking once; the same for one whose answer never came. close() (the app closing it, for another sheet or a tab)
 //   never asks.
 // - share({ text }) -> Promise, or null when the phone has no share sheet;
 //   copy(text) -> Promise<true | false>; address(): the app's own address.
@@ -31,9 +31,13 @@ import { fillSeal } from "../picture.js";
 import { newLinkKey, hashOfKey, linkFor, tailOf } from "../linkkey.js";
 
 const HOLD_MS = 10 * 60 * 1000;
-// Mo mails himself the five steps (README.md, "MAT: if my phone is lost"): then this says so.
+// Mo mails himself the six steps (README.md, "MAT: if my phone is lost"): then this says so.
 const RUNBOOK_MAILED = false;
 const SHARE_TEXT = "Here’s your new link for MAT. The old one doesn’t work any more. Open it in Safari on your phone.";
+const SHARE_FIRST = "Here’s your link for MAT. Open it in Safari on your phone."; // they had none
+// A tap this soon after a question is drawn is a second tap meant for what stood there before.
+const SETTLE_MS = 500;
+const GONE = "That link is gone from this phone. Make another.";
 const NO_CRYPTO = "This phone can’t make a link. Use the script editor.";
 const SENT = "Sent on from this phone.";
 const COPIED = "Copied. It stays on the clipboard until you copy something else.";
@@ -42,6 +46,7 @@ const NOT_COPIED = "Couldn’t copy that.";
 
 const MARKUP = `
 <div class="sheet-top"><span><i class="lk-h" aria-hidden="true">再発行</i><i>Links</i></span><button type="button" id="lkDone">Done</button></div>
+<span class="set-vh" id="lkHear" role="status"></span>
 <p class="lk-say" id="lkSay" role="status" hidden></p>
 <div id="lkBody"></div>`;
 
@@ -84,6 +89,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
   const done = sheet.querySelector("#lkDone");
   const sayLine = sheet.querySelector("#lkSay");
   const body = sheet.querySelector("#lkBody");
+  const hear = sheet.querySelector("#lkHear"); // what only a screen reader needs telling
 
   let opened = false;
   let opener = null;
@@ -91,7 +97,8 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
   let list = []; // what links answered: people, then left over
   let left = [];
   let failedWith = "";
-  // What a row is doing: { name, kind: "new" | "cancel", was, step: 1 | 2 | "working" | "unsure" }, or null.
+  // What a row is doing: { name, kind: "new" | "cancel", was, step: 1 | 2 | "working" | "unsure", drawnMs, unsure }, or null.
+  // unsure: a try of it got no answer, so it may have been made.
   let row = null;
   let cancelled = new Set(); // cancelled since the sheet was opened
   let held = null; // { name, key, hash, was, madeMs, shownMs }: the only place a key is
@@ -119,9 +126,10 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
   }
   function expire() {
     if (held === null) return;
+    const lost = !handed;
     drop();
     row = null;
-    if (opened) load();
+    if (opened) load(lost ? GONE : "");
   }
 
   function say(text) {
@@ -167,7 +175,13 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     const acts = el("div", "lk-acts");
     const pair = (text, keep, keepTap, go, goTap) => {
       const q = el("p", "lk-q", text);
-      acts.append(q, button("lk-b", keep, keepTap), button("lk-b is-go", go, goTap));
+      q.id = "lkAsk";
+      acts.setAttribute("role", "group");
+      acts.setAttribute("aria-labelledby", "lkAsk");
+      const soon = () => now() - row.drawnMs < SETTLE_MS;
+      acts.append(q, button("lk-b", keep, keepTap), button("lk-b is-go", go, () => {
+        if (row && !soon()) goTap();
+      }));
     };
     const back = () => {
       row = null;
@@ -175,6 +189,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     };
     const next = () => {
       row.step = 2;
+      row.drawnMs = now();
       draw();
     };
     if (!row || row.name !== p.name) {
@@ -182,6 +197,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
       if (p.mark !== "") acts.append(button("lk-b", "Cancel", () => ask(p, "cancel")));
       for (const b of acts.children) b.setAttribute("aria-label", b.textContent === "Cancel" ? "Cancel " + p.name + "’s link" : "New link for " + p.name);
     } else if (row.step === "working") acts.append(el("p", "lk-q", "Changing…"));
+    else if (row.step === "unsure" && asking) pair("No answer yet. Close anyway? " + p.name + " may have no working link until you make another.", "Stay", stay, "Close", () => close());
     else if (row.step === "unsure") pair("No answer. " + p.name + "’s old link may already be off.", "Leave it", leave, "Try again", () => run());
     else if (row.kind === "new") {
       // Someone with no link has none to lose: the words about the old one are left out.
@@ -229,7 +245,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     const foot = el("p", "lk-foot");
     foot.append(el("b", "", "New link"), " stops the old one at once. ", el("b", "", "Cancel"), " leaves them with none. Either way their phone signs out and keeps the lines it had not sent.");
     const out = [head, rows, foot];
-    if (RUNBOOK_MAILED) out.push(el("p", "lk-foot", "If this phone is the lost one, the five steps are in your mail: “MAT: if my phone is lost”."));
+    if (RUNBOOK_MAILED) out.push(el("p", "lk-foot", "If this phone is the lost one, the six steps are in your mail: “MAT: if my phone is lost”."));
     body.replaceChildren(...out);
   }
 
@@ -264,11 +280,10 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     if (asking) {
       const q = el("div", "lk-close");
       q.id = "lkClose";
+      q.setAttribute("role", "group");
+      q.setAttribute("aria-label", "Close anyway?");
       q.append(el("p", "lk-q", "Not handed over yet. Close anyway? " + name + " has no working link until you make another."),
-        button("lk-b", "Stay", () => {
-          asking = false;
-          draw();
-        }),
+        button("lk-b", "Stay", stay),
         button("lk-b is-go", "Close", () => close()));
       go.replaceWith(q);
     }
@@ -322,10 +337,16 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     draw();
   }
 
+  function stay() {
+    asking = false;
+    if (row) row.drawnMs = now();
+    draw();
+  }
+
   function ask(p, kind) {
     say("");
     drop(); // a key is only ever for the row it was made for
-    row = { name: p.name, kind, was: p.mark, step: 1 };
+    row = { name: p.name, kind, was: p.mark, step: 1, drawnMs: now(), unsure: false };
     draw();
   }
 
@@ -341,7 +362,9 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     if (!row || busy()) return;
     const r = row;
     r.step = "working";
+    asking = false;
     say("");
+    hear.textContent = "Changing…";
     const mine = ++turn;
     draw();
     const gone = () => mine !== turn || row !== r;
@@ -393,18 +416,29 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     row = null;
     view = "made";
     draw();
+    hear.textContent = held.name + " has a new link.";
     sheet.scrollTop = 0;
   }
 
+  // No answer, or none that says what became of it: the key stays, with the same
+  // question. Once a try may have been made, only a final answer ends it: that the
+  // link is somewhere else by now, or that no more can be given. A busy lock or a
+  // switch turned off says nothing about the try before.
   function failed(r, err) {
-    if (unsureOf(err)) {
+    const code = err && !err.late ? err.code : "";
+    const words = str(err && err.message);
+    const final = code === "stale" || code === "limit" || code === "not_found";
+    hear.textContent = "";
+    if (unsureOf(err) || (r.unsure && code !== "" && code !== "bad_key" && !final)) {
       r.step = "unsure";
+      r.unsure = true;
+      r.drawnMs = 0;
+      say(unsureOf(err) ? "" : words);
       draw();
       return;
     }
-    const words = str(err && err.message);
     drop();
-    if (err && err.code === "stale") {
+    if (final || r.unsure) {
       load(words);
       return;
     }
@@ -424,7 +458,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     let ok = false;
     let quiet = false;
     try {
-      ok = (await how(SHARE_TEXT + "\n" + linkFor(address(), held.key))) !== false;
+      ok = (await how((held.was ? SHARE_TEXT : SHARE_FIRST) + "\n" + linkFor(address(), held.key))) !== false;
     } catch (err) {
       quiet = !!err && err.name === "AbortError"; // the share sheet was closed without sending
     }
@@ -476,6 +510,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     list = [];
     left = [];
     say("");
+    hear.textContent = "";
     body.replaceChildren();
     sheet.classList.remove("is-open");
     sheet.inert = true;
@@ -489,7 +524,8 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
   // Done, Escape and the scrim.
   function leaveSheet() {
     if (!opened || busy()) return;
-    if (view === "made" && held !== null && !handed) {
+    const unsure = !!row && row.step === "unsure" && row.kind === "new";
+    if (held !== null && ((view === "made" && !handed) || unsure)) {
       if (!asking) {
         asking = true;
         draw();

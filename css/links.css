@@ -10,7 +10,7 @@
 .lk .sheet-top{flex-wrap:wrap;column-gap:10px;color:var(--ai);margin-bottom:0;padding-bottom:6px;border-bottom:3px double var(--ai)}
 .lk .sheet-top .lk-h{font-family:var(--seal);font-weight:400;font-size:21px;letter-spacing:.3em;color:var(--ai);margin:0 6px 0 0}
 .lk .sheet-top i{color:var(--print);font-size:13px}
-.lk .sheet-top button{color:var(--print);height:44px;min-width:44px}
+.lk .sheet-top button{margin-left:auto;color:var(--print);height:44px;min-width:44px}
 .lk button:disabled{opacity:.4}
 .lk :focus-visible{outline:2px solid var(--print);outline-offset:2px}
 .lk-say{margin:10px 0 2px;font-size:13.5px;font-weight:900;line-height:1.35}

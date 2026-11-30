@@ -59,7 +59,11 @@ async function openSheet(page) {
   await until(() => page.evaluate(() => document.getElementById("links").dataset.view === "list"), "the links are read");
 }
 const rowSel = (name) => '#links .lk-row[data-name="' + name + '"]';
-const tap = (page, name, words) => page.locator(rowSel(name) + " .lk-acts button", { hasText: words }).first().click();
+// A question takes no answer in its first half second (a second tap of the one before): the clock moves on first.
+const tap = async (page, name, words) => {
+  await page.clock.fastForward(600);
+  await page.locator(rowSel(name) + " .lk-acts button", { hasText: words }).first().click();
+};
 const rowText = (page, name) => text(page, rowSel(name));
 const buttons = (page, name) => page.evaluate((s) => [...document.querySelectorAll(s + " button")].map((b) => b.textContent), rowSel(name));
 const sent = (be, action) => be.requests.filter((r) => r.action === action);
@@ -224,6 +228,7 @@ cases.push({
     await openSheet(page);
     await tap(page, "Ajen", "New link");
     await tap(page, "Ajen", "New link");
+    await page.clock.fastForward(600);
     await page.evaluate((s) => {
       const b = [...document.querySelectorAll(s + " button")].find((x) => x.textContent === "Make it");
       b.click();
@@ -282,6 +287,20 @@ cases.push({
     await until(async () => /No answer\. Ajen’s old link may already be off\./.test(await rowText(page, "Ajen")), "unsure");
     assert.equal(await page.evaluate((s) => [...document.querySelectorAll(s + " button")].every((b) => b.disabled), rowSel("Trenton")), true);
     await noKey(page, be, "the key it holds is nowhere on the phone");
+    await page.keyboard.press("Escape");
+    assert.match(await rowText(page, "Ajen"), /No answer yet\. Close anyway\? Ajen may have no working link until you make another\.StayClose/);
+    await shot(page, "unsure-close");
+    await tap(page, "Ajen", "Stay");
+    // A busy lock says nothing about the try before: the key stays.
+    const busyOnce = be.handle;
+    be.handle = async (b) => (b.action === "setLink" ? { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." } : busyOnce(b));
+    await tap(page, "Ajen", "Try again");
+    await until(async () => {
+      await page.clock.fastForward(400);
+      return (await text(page, "#lkSay")) === "Someone else is saving right now. Try again in a moment.";
+    }, "busy is said");
+    assert.match(await rowText(page, "Ajen"), /No answer\. Ajen’s old link may already be off\./);
+    be.handle = busyOnce;
     lose = false;
     await tap(page, "Ajen", "Try again");
     await shows(page, "made");
@@ -375,6 +394,17 @@ cases.push({
     assert.equal((await text(page, ".lk-end .lk-dot")).slice(-4), m[2].slice(-4));
     await page.evaluate(() => (globalThis.__copied = globalThis.__shared = null));
     await noKey(page, be, "after Send and Copy: nowhere");
+    // The look itself finds a key where there is one (storage, IndexedDB, the offline copy's caches).
+    const planted = "ab".repeat(32);
+    for (const [label, put, take] of [
+      ["localStorage", (k) => localStorage.setItem("plant", k), () => localStorage.removeItem("plant")],
+      ["IndexedDB", (k) => new Promise((done) => { const r = indexedDB.open("plant"); r.onupgradeneeded = () => r.result.createObjectStore("s").put(k, "k"); r.onsuccess = () => { r.result.close(); done(); }; }), () => new Promise((done) => { indexedDB.deleteDatabase("plant").onsuccess = done; })],
+      ["a cache", async (k) => (await caches.open("plant")).put("/plant", new Response(k, { headers: { "content-type": "text/plain" } })), () => caches.delete("plant")],
+    ]) {
+      await page.evaluate(put, planted);
+      assert.equal((await everything(page, ownKey(be, "Mo"))).includes(planted), true, label + " is looked in");
+      await page.evaluate(take);
+    }
     // No request carried it.
     assert.equal(JSON.stringify(be.requests).includes(m[2]), false);
     assert.equal(JSON.stringify(be.fake.tables).includes(m[2]), false);
@@ -525,9 +555,17 @@ cases.push({
     assert.equal(/The one they have/.test(await rowText(page, "Ajen")), false);
     await page.keyboard.press("Escape");
     await atRest(page, "#links", { open: false });
-    // History says both who and what, and offers no undo.
     await openSheet(page);
     assert.equal(await visible(page, rowSel("Ajen") + " .lk-mk"), false, "opened again: no stamp for no link");
+    await page.click("#lkDone");
+    await atRest(page, "#links", { open: false });
+    // History says who and what, with no undo.
+    await page.click("#youBtn");
+    await atRest(page, "#you");
+    await page.click("#setHist");
+    await atRest(page, "#hist");
+    await until(() => page.evaluate(() => document.getElementById("hist").textContent.includes("Mo cancelled Ajen’s link")), "the History line");
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#hist .tp-row")].filter((r) => r.textContent.includes("cancelled Ajen’s link")).map((r) => r.querySelectorAll("button").length)), [0], "no Undo on it");
   },
 });
 
@@ -547,7 +585,7 @@ cases.push({
 
 // 320 px wide and every letter twice the size: nothing runs out of its row or
 // off the sheet, every button at least 44 px high.
-for (const [w, big] of [[320, false], [320, true], [390, false]]) {
+for (const [w, big] of [[320, false], [320, true], [390, false], [390, true]]) {
   cases.push({
     name: w + " px wide" + (big ? ", text at 200%" : "") + ": no row clips, buttons are 44 px high or more",
     viewport: { width: w, height: 700 },
@@ -598,6 +636,14 @@ for (const [w, big] of [[320, false], [320, true], [390, false]]) {
       await page.click("#lkDone");
       await until(() => visible(page, "#lkClose"), "it asks");
       await look("close");
+      await page.locator("#lkClose button", { hasText: "Close" }).click();
+      await atRest(page, "#links", { open: false });
+      await openSheet(page);
+      await tap(page, "Ajen", "Cancel");
+      await tap(page, "Ajen", "Cancel link");
+      await tap(page, "Ajen", "Cancel it");
+      await until(async () => /No link/.test(await rowText(page, "Ajen")), "No link");
+      await look("cancelled");
     },
   });
 }
@@ -611,7 +657,7 @@ cases.push({
     await openSheet(page);
     await toMade(page, "Ajen");
     const over = await page.evaluate(() => {
-      const r = document.querySelector("#nav button[data-tab]").getBoundingClientRect();
+      const r = document.getElementById("ticketsBtn").getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return !!hit && hit.id === "lkScrim";
     });
