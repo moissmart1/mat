@@ -9,6 +9,7 @@
 const fs = require("fs");
 const path = require("path");
 const { createFakeBackend } = require("../fake-backend.cjs");
+const steps = require("./steps.cjs");
 
 // MAT_PORT picks the port (default 4173). Two checkouts testing at once need two ports:
 // on one port the second run would be served the first one's files.
@@ -98,25 +99,28 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     me = own;
   }
 
-  if (shell) await page.addInitScript(() => (globalThis.MAT_TEST_SHELL = true));
+  const log = steps.logOf(page);
+  // Each step is written down for the failure message (tests/e2e/steps.cjs) and has a limit of its own.
+  const step = (name, work, ms = steps.STEP_MS) => steps.step(log, name, work, ms);
+  if (shell) await step("init", () => page.addInitScript(() => (globalThis.MAT_TEST_SHELL = true)));
   // The stamp that comes up on open (js/app.js popBusy, only beside the fake backend) is off by default,
   // so no other case meets it; stamppop.e2e.cjs passes pop: true.
-  if (!pop) await page.addInitScript(() => (globalThis.MAT_TEST_NOPOP = true));
-  if (!tips) await page.addInitScript(() => (globalThis.MAT_TEST_NOTIPS = true));
-  await page.exposeFunction("__matBridge", async (body) => {
+  if (!pop) await step("init", () => page.addInitScript(() => (globalThis.MAT_TEST_NOPOP = true)));
+  if (!tips) await step("init", () => page.addInitScript(() => (globalThis.MAT_TEST_NOTIPS = true)));
+  await step("exposeFunction", () => page.exposeFunction("__matBridge", async (body) => {
     try {
       return { env: await be.handle(body) };
     } catch {
       return { network: true };
     }
-  });
-  await page.addInitScript(() => {
+  }));
+  await step("init", () => page.addInitScript(() => {
     globalThis.MAT_FAKE_API = async (body) => {
       const r = await globalThis.__matBridge(body);
       if (!r || r.network) throw new Error("No signal");
       return r.env;
     };
-  });
+  }));
 
   const kept = { "mat.key": key, "mat.me": me, "mat.how": how, "mat.tab": tab, "mat.tabDay": tab === null ? null : japanDate(nowMs) };
   const entries = Object.entries({ ...kept, ...storage })
@@ -126,7 +130,7 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
   // the trip off the phone (a refused key, Forget this phone) must not put
   // the key back.
   const mark = "e2e.seeded." + ++seedCount;
-  await page.addInitScript(([pairs, mark]) => {
+  await step("init", () => page.addInitScript(([pairs, mark]) => {
     try {
       if (sessionStorage.getItem(mark) !== null) return;
       sessionStorage.setItem(mark, "1");
@@ -138,24 +142,35 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     } catch {
       // about:blank and the like have no storage
     }
-  }, [entries, mark]);
+  }, [entries, mark]));
 
   // Install a minute early, then pause at nowMs: install starts the clock
   // running in real time, so installing at nowMs itself lets a slow machine
   // tick past nowMs before pauseAt and Playwright throws "Cannot fast-forward
   // to the past". The margin makes the order impossible to reverse.
-  await page.clock.install({ time: nowMs - 60000 });
-  await page.clock.pauseAt(nowMs);
+  await step("clock.install", () => page.clock.install({ time: nowMs - 60000 }));
+  await step("clock.pauseAt", () => page.clock.pauseAt(nowMs));
   // Each step has a limit of its own and says which one ran out (review I5,
   // 2026-11-29): a load that hangs would otherwise end as the case's own
   // 30-second time-out, with nothing to say where it stopped.
   try {
-    await page.goto(ORIGIN + "/" + hash, { timeout: GOTO_MS });
+    await step("goto", () => page.goto(ORIGIN + "/" + hash, { timeout: GOTO_MS }), 0);
   } catch (e) {
     throw new Error("the app did not load within " + GOTO_MS / 1000 + " s: " + e.message.split("\n")[0]);
   }
   // Initial geometry is measured with the faces the page has requested.
-  await stepLimit(page.evaluate(() => document.fonts.ready.then(() => true)), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s");
+  await step("fonts.ready", () => stepLimit(page.evaluate(() => document.fonts.ready.then(() => true)), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s"), 0);
+  // MAT_E2E_STEPS: the page's own times since its navigation began (first paint, the app's first draw).
+  if (log && process.env.MAT_E2E_STEPS) {
+    const t = await page.evaluate(() => {
+      if (!globalThis.__matPaint) return null;
+      const [paints, navs] = globalThis.__matPaint();
+      const paint = paints.find((e) => e.name === "first-contentful-paint");
+      const nav = navs[0];
+      return { fcp: paint ? Math.round(paint.startTime) : null, dcl: nav ? Math.round(nav.domContentLoadedEventEnd) : null, load: nav ? Math.round(nav.loadEventEnd) : null };
+    }).catch(() => null);
+    if (t) log.steps.push({ name: "page: fcp " + t.fcp + " ms, DOM ready " + t.dcl + " ms, load " + t.load + " ms", at: Date.now() - log.t0, ms: 0, mark: true });
+  }
   return be;
 }
 const GOTO_MS = 15000;
