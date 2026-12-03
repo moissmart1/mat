@@ -1,0 +1,75 @@
+// Where a phone is while it opens (issue 107). Every step of opening a phone
+// (its browser context, the routes, the page, the bridge, the clock, the
+// address, the fonts) is written down with when it started and how long it
+// took, and so are the page's own milestones (the document's response, DOM
+// ready, load, first paint). A case that fails says, for every phone it
+// opened, which step was still running. Each step that talks only to the
+// browser has a limit of its own (STEP_MS), so a stall there fails in seconds
+// and names itself. MAT_E2E_STEPS=1 prints every phone's steps, passed or not,
+// to see where the time goes.
+
+const logs = new WeakMap();
+let phones = 0;
+
+// A fresh record for one phone (before its page exists: the context comes first).
+function begin(label) {
+  return { label: label || "phone " + ++phones, t0: Date.now(), steps: [] };
+}
+
+function attach(page, log) {
+  logs.set(page, log);
+  // The page's own milestones, as Playwright sees them (no evaluate: a stalled page could not answer one).
+  const mark = (name) => log.steps.push({ name, at: Date.now() - log.t0, ms: 0, mark: true });
+  page.on("response", (r) => {
+    if (r.request().resourceType() === "document") mark("document " + r.status());
+  });
+  page.on("domcontentloaded", () => mark("DOM ready"));
+  page.on("load", () => mark("load"));
+  page.on("crash", () => mark("CRASHED"));
+  page.on("close", () => mark("closed"));
+}
+
+function logOf(page) {
+  return (page && logs.get(page)) || null;
+}
+
+// Runs `work` (a function returning a promise) as step `name` of `log` (null: not written down).
+// limitMs: the step fails after that long, by Node's own timer, with an error naming it, so a
+// stalled step says where it stopped within seconds instead of ending as the case's 30 seconds.
+async function step(log, name, work, limitMs = 0) {
+  const s = { name, at: log ? Date.now() - log.t0 : 0, ms: null };
+  if (log) log.steps.push(s);
+  const start = Date.now();
+  let t;
+  try {
+    const run = Promise.resolve().then(work);
+    if (!limitMs) return await run;
+    const late = new Promise((_, reject) => (t = setTimeout(() => reject(new Error((log ? log.label + ": " : "") + name + " did not finish within " + limitMs / 1000 + " s")), limitMs)));
+    return await Promise.race([run, late]);
+  } finally {
+    clearTimeout(t);
+    s.ms = Date.now() - start;
+  }
+}
+
+// One line per phone: "phone 2: newContext 0.1 s @0.0, ... goto STILL RUNNING 22.4 s @0.3".
+function describe(log, now = Date.now()) {
+  const s = (ms) => (ms / 1000).toFixed(1) + " s";
+  // Answered off-host requests (the fonts) are many and quick: one summary; one still unanswered is named.
+  const routes = log.steps.filter((x) => x.name.startsWith("route ") && x.ms !== null);
+  const rest = log.steps.filter((x) => !(x.name.startsWith("route ") && x.ms !== null));
+  const parts = rest.map((x) => {
+    if (x.mark) return "[" + x.name + " @" + s(x.at) + "]";
+    if (x.ms === null) return x.name + " STILL RUNNING " + s(now - log.t0 - x.at) + " @" + s(x.at);
+    return x.name + " " + s(x.ms) + " @" + s(x.at);
+  });
+  if (routes.length) parts.push(routes.length + " off-host requests answered (slowest " + s(Math.max(...routes.map((x) => x.ms))) + ")");
+  return log.label + ": " + parts.join(", ");
+}
+
+// The limit for each step of opening a phone that talks only to the browser (a context, the
+// routes, a page, an init script, the bridge, the clock). Under 32 busy loops on 8 cores the
+// slowest of these took 1.2 s (issue 107, 2026-12-03).
+const STEP_MS = 10000;
+
+module.exports = { begin, attach, logOf, step, describe, STEP_MS };

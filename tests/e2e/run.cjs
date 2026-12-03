@@ -24,6 +24,7 @@ const { chromium } = require("playwright-core");
 const { serveFont } = require("./font-routes.cjs");
 const { takeTurn } = require("./queue.cjs");
 const { parseShard, shardFiles } = require("./shard.cjs");
+const steps = require("./steps.cjs");
 
 // Failure screenshots: MAT_SHOTS if set; on the owner's Mac where it has always
 // been; anywhere else (a GitHub runner) under the system temp folder.
@@ -58,7 +59,7 @@ const CONTEXT = {
   serviceWorkers: "block",
 };
 
-async function hermetic(context) {
+async function hermetic(context, log = null) {
   // Let the driver pass same-origin assets through without a callback into
   // this runner for every script, image and stylesheet. All other URLs
   // still receive local fixtures, including service-worker requests.
@@ -66,8 +67,8 @@ async function hermetic(context) {
   const external = new RegExp("^(?!http://localhost:" + process.env.MAT_PORT + "/)");
   await context.route(external, (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") return serveFont(route, url);
-    return route.fulfill({ status: 200, body: "" });
+    const answer = () => (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com" ? serveFont(route, url) : route.fulfill({ status: 200, body: "" }));
+    return steps.step(log, "route " + url.hostname + url.pathname.slice(0, 24), answer);
   });
 }
 
@@ -118,8 +119,12 @@ function withTimeout(promise, ms) {
 async function runCase(browser, fileBase, c) {
   const problems = [];
   const contexts = [];
+  const logs = [];
+  const phones = [];
   const newPage = async () => {
-    const context = await browser.newContext({
+    const log = steps.begin("phone " + (logs.length + 1));
+    logs.push(log);
+    const context = await steps.step(log, "newContext", () => browser.newContext({
       ...CONTEXT,
       viewport: c.viewport || CONTEXT.viewport,
       // mobile: false is a computer: a mouse and a keyboard, no touch.
@@ -127,14 +132,27 @@ async function runCase(browser, fileBase, c) {
       ...(c.screen ? { screen: c.screen } : {}),
       timezoneId: c.timezoneId || CONTEXT.timezoneId,
       serviceWorkers: c.serviceWorkers || CONTEXT.serviceWorkers,
-    });
+    }), steps.STEP_MS);
     contexts.push(context);
-    await hermetic(context);
-    const page = await context.newPage();
+    await steps.step(log, "routes", () => hermetic(context, log), steps.STEP_MS);
+    const page = await steps.step(log, "newPage", () => context.newPage(), steps.STEP_MS);
+    steps.attach(page, log);
+    phones.push(page);
+    // MAT_E2E_STEPS: keep the page's own performance timeline before the test clock replaces it.
+    if (process.env.MAT_E2E_STEPS) await page.addInitScript(() => { const p = performance; globalThis.__matPaint = () => [p.getEntriesByType("paint"), p.getEntriesByType("navigation")]; });
     watch(page, problems);
     return { context, page };
   };
-  const first = await newPage();
+  let first;
+  try {
+    first = await newPage();
+  } catch (e) {
+    // The first phone could not even be set up: the case fails, saying where, and the run
+    // goes on in a fresh browser (this one may be what is stuck).
+    e.message += "\n      " + logs.map((log) => steps.describe(log)).join("\n      ");
+    for (const context of contexts) await withTimeout(context.close(), CLOSE_TIMEOUT_MS).catch(() => {});
+    return { error: e, shot: null, stuck: true };
+  }
   const ctx = {
     browser,
     context: first.context,
@@ -149,6 +167,12 @@ async function runCase(browser, fileBase, c) {
     error = e;
     if (problems.length) error.message += "\n      " + problems.join("\n      ");
   }
+  // Where every phone of the case was (issue 107): on a failure always, on a pass with MAT_E2E_STEPS=1.
+  if (error || process.env.MAT_E2E_STEPS) {
+    const lines = logs.map((log) => steps.describe(log));
+    if (error) error.message += "\n      " + lines.join("\n      ");
+    else console.log("      (" + fileBase + " > " + c.name + ")\n      " + lines.join("\n      "));
+  }
   let shot = null;
   if (error) {
     try {
@@ -157,6 +181,18 @@ async function runCase(browser, fileBase, c) {
       await withTimeout(first.page.screenshot({ path: shot }), CLOSE_TIMEOUT_MS);
     } catch {
       shot = null;
+    }
+    // Every other phone too (issue 107: the one picture was the first phone, whichever had stalled).
+    for (const [i, page] of phones.entries()) {
+      if (i === 0) continue;
+      const more = path.join(SHOTS, (fileBase + "-" + c.name).replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 120) + "-phone" + (i + 1) + ".png");
+      try {
+        await withTimeout(page.screenshot({ path: more }), CLOSE_TIMEOUT_MS);
+        error.message += "\n      screenshot of phone " + (i + 1) + ": " + more;
+      } catch {
+        // A page held before its first paint (a stylesheet that never came) gives no picture at all.
+        error.message += "\n      no screenshot of phone " + (i + 1) + " (it drew no frame within " + CLOSE_TIMEOUT_MS / 1000 + " s)";
+      }
     }
   }
   // A page left mid-reload or with its clock paused can refuse to close, and
