@@ -51,3 +51,13 @@ test("#101: a load with no Sheet address (not the owner's key) is refused, so th
   assert.match(loadProblem(null), /did not answer \(no answer\)/);
   assert.equal(loadProblem({ ok: true, data: { sheetUrl: "https://example.test/spreadsheets/d/" + "a".repeat(30) + "/edit" } }), "");
 });
+
+test("#136: a stay's entry (the door code) is on the private list: its first line, the digits in it, and each long line after it", () => {
+  const out = privateStrings({ people: trip.people, stays: [{ id: "y1", entry: "4271 #\nKey box left of the door.\nDoor" }, { id: "y2", entry: "" }, { id: "y3" }, { id: "y4", entry: "8806" }] }, {});
+  assert.ok(out.has("4271 #"));
+  assert.ok(out.has("4271"), "the code alone");
+  assert.ok(out.has("Key box left of the door."));
+  assert.equal(out.has("Door"), false, "a short common word would stop every release");
+  assert.ok(out.has("8806"));
+  assert.equal(out.has(""), false);
+});

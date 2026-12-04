@@ -117,7 +117,7 @@ function planKind_(kind) {
   if (kind === "stay") {
     return {
       tab: "Stays", key: "id", deletable: true, fromRow: stayFromRow, toRow: stayToRow, missing: MSG_.noStay,
-      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone"],
+      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone", "selfCheckin", "entry"],
     };
   }
   // A paper for the whole trip (issue #94): only its kind, name and note change.
@@ -495,11 +495,14 @@ function load_(holder, pre, args) {
       return st;
     }),
     stays: readTable_("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).map(function (sy) {
-      // The same for a stay's booking.
+      // The same for a stay's booking, and for how to get in (issue 136: a door code).
       if (holder && holder.kind === "check") {
         sy.tkRef = "";
         sy.tkName = "";
+        sy.entry = "";
       }
+      // The connector (Mcp.js) is never given how to get in either.
+      if (holder && holder.kind === "claude") delete sy.entry;
       return sy;
     }),
     expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow),
@@ -1278,6 +1281,8 @@ function saveStay_(args, ctx) {
   if (stayFactsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
   // The same for the address for forms and the phone (issue 88).
   if (stayFormsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
+  // The same for self check-in and how to get in (issue 136).
+  if (stayEntryNeedsMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
   var row = findPlanRow_(plan, v.value.id);
   if (!row) return addPlanItem_("stay", v.value, ctx);
   var cur = plan.fromRow(row);
@@ -2458,6 +2463,11 @@ function stayFactsNeedMigrate_(stay) {
 // A stay's address for forms or phone (issue 88) on a Sheet whose Stays tab lacks the columns: refused rather than dropped.
 function stayFormsNeedMigrate_(stay) {
   return (stay.addressEn !== "" || stay.phone !== "") && (!hasColumn_("Stays", "address_en") || !hasColumn_("Stays", "phone"));
+}
+
+// A self check-in stay or its entry (issue 136) on a Sheet whose Stays tab lacks the columns: refused rather than dropped.
+function stayEntryNeedsMigrate_(stay) {
+  return (stay.selfCheckin === true || stay.entry !== "") && (!hasColumn_("Stays", "self_checkin") || !hasColumn_("Stays", "entry"));
 }
 
 // Whether a Tickets row is on one of the removed stops, stays or papers (a

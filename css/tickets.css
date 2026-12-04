@@ -197,6 +197,40 @@
 .sy-tkline{display:flex;align-items:center;gap:6px;margin:8px 0 0;font-size:12.5px;font-weight:700}
 .sy-tkline b{border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-weight:900}
 .sy-tkline b.is-dash{border-style:dashed}
+/* 入室方法 How to get in (issue 136, look C): the vermilion-ruled box a
+   Japanese form uses for the part you must read. The only colour on the card.
+   Empty, the rule is dashed and the head is not filled. --shu-deep is the
+   stub's darker vermilion (6:1 under white type), not --shu. */
+:root{--shu-deep:#B83218}
+.en-box{margin:4px 0 18px;border:2.5px solid var(--shu-deep);background:rgba(255,255,255,.6)}
+.en-box.is-low{margin:14px 0 0}
+.en-box .en-k{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:3px 9px 4px;background:var(--shu-deep);color:#fff;font-size:12px;font-weight:900;letter-spacing:.08em}
+.en-box .en-k span:first-child{text-transform:uppercase}
+.en-box .en-k i{font-weight:700;letter-spacing:0;white-space:nowrap}
+.en-box .en-in{padding:6px 10px 9px}
+.en-box .en-code{display:block;margin-top:1px;font-size:46px;font-weight:900;line-height:1.08;letter-spacing:.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.en-box .en-code.is-long{font-size:25px;letter-spacing:0;line-height:1.2}
+.en-box .en-how{display:block;margin-top:5px;font-size:16px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;white-space:pre-line}
+.en-box .en-none{display:block;margin-top:1px;font-size:23px;font-weight:900;line-height:1.2}
+.en-box .en-kept{padding:6px 10px 7px;border-top:1px solid rgba(184,50,24,.45);font-size:12px;font-weight:700}
+.en-box.is-none{border-style:dashed;background:none}
+.en-box.is-none .en-k{background:none;color:var(--shu-deep);border-bottom:1.5px dashed var(--shu-deep)}
+.en-box.is-none .en-kept{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.en-box.is-none button{min-height:44px;padding:0 12px;border:1.5px solid var(--print);border-radius:3px;background:none;color:var(--print);font:inherit;font-size:13px;font-weight:900}
+.en-box.is-low.is-none .en-none{font-size:17px}
+/* Edit stay's Getting in part (issue 136), the owner's phone only. */
+.en-edit{display:grid;gap:10px}
+.en-edit[hidden]{display:none}
+.en-edit .st-sec{display:flex;align-items:baseline;gap:8px;margin-top:6px;padding-top:11px;border-top:2px dashed rgba(21,18,15,.38);font-size:16px;font-weight:900}
+.en-edit .st-sec b{border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-size:13px}
+.en-edit .st-sec i{font-size:12.5px;font-weight:500;margin-left:auto}
+.en-pick{display:flex;gap:8px}
+.en-pick button{flex:1;min-height:46px;border:1.5px solid rgba(21,18,15,.45);border-radius:4px;background:none;color:var(--print);font:inherit;font-size:15px;font-weight:900}
+.en-pick button.is-on{background:var(--print);border-color:var(--print);color:var(--stock)}
+.en-pick button:disabled{opacity:1;border-style:dashed}
+.en-edit textarea{font-size:18px;font-weight:900;line-height:1.3}
+.en-edit .en-hint{margin:-4px 0 0;font-size:12.5px;font-weight:700;line-height:1.35}
+.en-edit .en-hint[hidden],.en-edit .st-f[hidden]{display:none}
 /* The day's 宿泊 line with a booking: the name, 券 under it, the night on the right. */
 .tk-stay.has-bk{grid-template-columns:3.7em minmax(0,1fr) auto}
 .tk-stay.has-bk .tk-stay-n{display:block}

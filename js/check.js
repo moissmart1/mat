@@ -5,7 +5,7 @@
 // missing(state, nowMs) -> lines, each
 //   { id, kind, date, time, label, title, why, open }
 // Only what is still ahead counts (nothing dated before today, the trip's
-// own zone, as js/ready.js reckons it). Eight kinds:
+// own zone, as js/ready.js reckons it). Nine kinds:
 //   night         a night with no stay (a run of them is one line); not a
 //                 night on a long-haul flight (the next day's zone is 3 hours
 //                 or more away from this day's, by UTC offset)
@@ -32,8 +32,11 @@
 //                 arrival QR is each person's own). Papers are for the whole
 //                 trip (they carry no day). One line for the day, naming
 //                 everyone missing; only once the tickets and papers are loaded
+//   entry         (#136) a self check-in stay whose first night is today or
+//                 in the next 2 days, with nothing typed in how to get in;
+//                 a tap opens Edit stay at Getting in
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
-// { type: "stay-edit", id } | { type: "stop", id } | { type: "papers" }.
+// { type: "stay-edit", id, to? } | { type: "stop", id } | { type: "papers" }.
 // ownerOf(state): this phone is on the first person's own link.
 //
 // The roll call (issue 96), from state.roll (the owner's load only):
@@ -89,8 +92,11 @@ const TICKET_LABEL = "券 Ticket";
 const PLACE_LABEL = "行先 Place";
 const NOTE_LABEL = "備考 Note";
 const PAPERS_LABEL = "書類 Papers";
+const ENTRY_LABEL = "入室 Entry";
 // The order of one date's lines: the day's papers and stays', then the stops'.
-const RANK = { papers: 0, night: 1, "stay-jp": 2, "stay-booking": 3, ticket: 4, codes: 5, place: 6, note: 7 };
+const RANK = { papers: 0, night: 1, "stay-jp": 2, "stay-booking": 3, entry: 4, ticket: 5, codes: 6, place: 7, note: 8 };
+// How far ahead a self check-in stay with no entry is listed (#136): its first night today or in the next 2 days.
+const ENTRY_AHEAD = 2;
 
 // A note that may have gone stale (#137): whole words, any case, any spacing.
 const STALE_RE = /(?<![\p{L}\p{N}])(?:not\s+confirmed|unconfirmed|not\s+picked|not\s+booked|to\s+confirm|tbc)(?![\p{L}\p{N}])/iu;
@@ -194,6 +200,10 @@ export function missing(s, nowMs) {
     if (!str(stay.tkRef) && !pics.length) {
       out.push({ id: "stay-booking:" + stay.id, kind: "stay-booking", date, time: "", label: STAY_LABEL, title, why: "No booking number or page", open: { type: "stay-edit", id: stay.id } });
     }
+    // Self check-in with nothing typed in how to get in (#136), from 2 days before the first night.
+    if (stay.selfCheckin === true && !str(stay.entry) && first >= today && first <= dayPlus(today, ENTRY_AHEAD)) {
+      out.push({ id: "entry:" + stay.id, kind: "entry", date: first, time: "", label: ENTRY_LABEL, title, why: "No entry code in MAT yet", open: { type: "stay-edit", id: stay.id, to: "entry" } });
+    }
   }
 
   // 4 to 6. Stops still ahead.
@@ -263,7 +273,7 @@ export function missing(s, nowMs) {
   }
 
   // By date; a date's papers and stays first, then its stops by time (untimed last).
-  const stayKind = (l) => l.kind === "papers" || l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking";
+  const stayKind = (l) => l.kind === "papers" || l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking" || l.kind === "entry";
   const mins = (l) => {
     const m = minutesOf(l.time);
     return m === null || m === undefined ? Infinity : m;

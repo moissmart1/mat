@@ -5,8 +5,14 @@
 // sheet's own Ticket part (js/views/ticketpart.js, { on: "stay" }: pictures or
 // a PDF, and Booking ref, Name on booking, People, Room), the address in
 // Latin letters and the phone (issue 88: the card's For forms) and the note.
+// On the owner's phone only (js/check.js ownerOf), between the Ticket part and
+// the address: 入室 Getting in (issue 136), Front desk or Self check-in (one
+// choice, aria-pressed) and, with Self check-in on, the entry (the door code
+// first, then how to get in; up to 200 letters, line breaks kept). Front desk
+// saves selfCheckin false and leaves the entry as typed. open(id, { to:
+// "entry" }) scrolls to that part (the card's Type it in, the trip check).
 //
-// mountStaySheet(root, store, keep, { onClose }) -> { open(stayId), close(restoreFocus), isOpen() }
+// mountStaySheet(root, store, keep, { onClose }) -> { open(stayId, { to }), close(restoreFocus), isOpen() }
 // root is the phone. Built as the stop sheet is (js/views/stopsheet.js): the
 // same sheet on the ticket stock, scrim, focus, Escape, inert, the Days pane
 // on a computer, and staysheet-open on the phone while it is up so a new
@@ -26,6 +32,7 @@
 import { dayHead } from "../format.js";
 import { staySpan, nightOf } from "../plan.js";
 import { mountTicketPart } from "./ticketpart.js";
+import { ownerOf } from "../check.js";
 
 const NO_SIGNAL = "No signal. Stays need a connection.";
 const SAVING = "Saving…";
@@ -40,6 +47,12 @@ const MARKUP = `
   <div class="st-day" id="syDay"></div>
   <p class="st-say">The name, Japanese address and nights come from the planner. Here you add the booking and the details for forms.</p>
   <div id="syTix"></div>
+  <div class="en-edit" id="syEntryPart" hidden>
+    <div class="st-sec"><b aria-hidden="true">入室</b>Getting in<i>Only people on this trip see it</i></div>
+    <div class="en-pick" role="group" aria-label="Getting in"><button type="button" id="syDesk" aria-pressed="true">Front desk</button><button type="button" id="sySelf" aria-pressed="false">Self check-in</button></div>
+    <label class="st-f" id="syEntryF"><span>Entry: the door code first, then how to get in</span><textarea id="syEntry" rows="3" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+    <p class="en-hint" id="syEntryHint">The first line is printed large on the card. Empty, the card says the code is not in MAT yet.</p>
+  </div>
   <label class="st-f"><span>Address in Latin letters</span><input id="syAddrEn" maxlength="160" autocomplete="off" placeholder="As you’d write it on a form"></label>
   <label class="st-f"><span>Phone</span><input id="syPhone" type="tel" inputmode="tel" maxlength="24" autocomplete="off"></label>
   <label class="st-f"><span>Note</span><textarea id="syNote" maxlength="300" rows="2"></textarea></label>
@@ -78,6 +91,13 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
   const addressEn = $("syAddrEn");
   const phone = $("syPhone");
   const tixBox = $("syTix");
+  const entryPart = $("syEntryPart");
+  const deskKey = $("syDesk");
+  const selfKey = $("sySelf");
+  const entry = $("syEntry");
+  const entryF = $("syEntryF");
+  const entryHint = $("syEntryHint");
+  let selfOn = false; // the Self check-in key as it is now
   const part = mountTicketPart(tixBox, store, keep, { on: "stay" });
 
   let stayId = null;
@@ -91,8 +111,20 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
   const current = () => (store.state.stays || []).find((s) => s && s.id === stayId && !s.deleted) || null;
   const online = () => store.state.online !== false;
 
-  const read = () => ({ ...part.read(), addressEn: addressEn.value.trim(), phone: phone.value.trim(), note: note.value.trim() });
-  const fieldsOf = (stay) => ({ ...part.fieldsOf(stay), addressEn: str(stay.addressEn).trim(), phone: str(stay.phone).trim(), note: str(stay.note).trim() });
+  // The entry keeps its line breaks; only its ends are trimmed (as the backend does).
+  const entryOf = (v) => str(v).replace(/\r\n?/g, "\n").trim();
+  const read = () => ({ ...part.read(), addressEn: addressEn.value.trim(), phone: phone.value.trim(), note: note.value.trim(), selfCheckin: selfOn, entry: entryOf(entry.value) });
+  const fieldsOf = (stay) => ({ ...part.fieldsOf(stay), addressEn: str(stay.addressEn).trim(), phone: str(stay.phone).trim(), note: str(stay.note).trim(), selfCheckin: stay.selfCheckin === true, entry: entryOf(stay.entry) });
+  // Front desk or Self check-in: one choice; the entry and its hint show with Self check-in only.
+  function pick(on) {
+    selfOn = on;
+    deskKey.setAttribute("aria-pressed", String(!on));
+    selfKey.setAttribute("aria-pressed", String(on));
+    deskKey.classList.toggle("is-on", !on);
+    selfKey.classList.toggle("is-on", on);
+    entryF.hidden = !on;
+    entryHint.hidden = !on;
+  }
   const diff = (from, to) => {
     const out = {};
     for (const k of Object.keys(to)) if (to[k] !== from[k]) out[k] = to[k];
@@ -109,6 +141,9 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     note.disabled = busy;
     addressEn.disabled = busy;
     phone.disabled = busy;
+    deskKey.disabled = busy;
+    selfKey.disabled = busy;
+    entry.disabled = busy;
     part.setBusy(busy);
     sheet.classList.toggle("is-saving", phase === "saving");
     done.disabled = phase === "saving";
@@ -131,6 +166,10 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     note.value = str(stay.note);
     addressEn.value = str(stay.addressEn);
     phone.value = str(stay.phone);
+    entry.value = str(stay.entry);
+    pick(stay.selfCheckin === true);
+    // Getting in: the owner's phone only.
+    entryPart.hidden = !ownerOf(store.state);
     part.fill(stay);
     was = fieldsOf(stay);
     const span = staySpan(stay);
@@ -139,7 +178,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     dayLine.replaceChildren(el("b", "", str(stay.name).trim() || str(stay.nameJp).trim()), el("i", "", [span, nights].filter(Boolean).join(" · ")));
   }
 
-  function open(id) {
+  // opts.to "entry": scrolled to Getting in (the owner's phone only).
+  function open(id, opts = {}) {
     if (phase) return false;
     stayId = id;
     const stay = current();
@@ -159,6 +199,10 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     sheet.scrollTop = 0;
     update();
     done.focus({ preventScroll: true });
+    if (opts && opts.to === "entry" && !entryPart.hidden) {
+      const top = entryPart.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
+      sheet.scrollTop = Math.max(0, sheet.scrollTop + top - 12);
+    }
     return true;
   }
 
@@ -174,6 +218,9 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     note.disabled = false;
     addressEn.disabled = false;
     phone.disabled = false;
+    deskKey.disabled = false;
+    selfKey.disabled = false;
+    entry.disabled = false;
     done.disabled = false;
     sheet.classList.remove("is-saving");
     sheet.classList.remove("is-open");
@@ -281,6 +328,14 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
   sheet.addEventListener("input", edited);
   sheet.addEventListener("change", edited);
   save.addEventListener("click", onSave);
+  const choose = (on) => {
+    if (phase || on === selfOn) return;
+    pick(on);
+    edited();
+    update();
+  };
+  deskKey.addEventListener("click", () => choose(false));
+  selfKey.addEventListener("click", () => choose(true));
   done.addEventListener("click", () => close("done"));
   // A tap outside closes it only when nothing was changed (R33).
   scrim.addEventListener("click", () => {
@@ -307,6 +362,8 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     note.value = "";
     addressEn.value = "";
     phone.value = "";
+    entry.value = "";
+    pick(false);
     part.clear();
     dayLine.replaceChildren();
     msg.textContent = "";

@@ -1,8 +1,8 @@
 // Rebuilds the private list the scan checks against (~/.config/mat/private.txt)
 // from the live trip (read with the owner's own key: only it is sent the
 // Sheet's address, #101): the keys, people's addresses, the Sheet's id, lodging
-// names, addresses (Japanese and for forms) and phones, every booking or picture link, and each ticket's booking
-// reference and name on the booking. Run it after the
+// names, addresses (Japanese and for forms) and phones, every booking or picture link, each ticket's booking
+// reference and name on the booking, and how to get in to a self check-in stay (#136). Run it after the
 // trip's Sheet gains new places or links:
 //
 //   npm run private
@@ -43,6 +43,16 @@ export function privateStrings(d, env = {}) {
     add(s.tkRef, 4);
     if (typeof s.tkName === "string" && !first.has(s.tkName.trim().toLowerCase())) add(s.tkName, 4);
     add(s.tkRoom);
+    // How to get in (#136): its first line (the door code) from 4 letters,
+    // each run of 4 or more digits in it (the code alone, "4271" from "4271
+    // #"), and each line after it from 12 (a short common word such as
+    // "Door" would stop every release).
+    if (typeof s.entry === "string" && s.entry.trim()) {
+      const lines = s.entry.trim().split(/\r?\n/);
+      add(lines[0], 4);
+      for (const m of lines[0].matchAll(/\d{4,}/g)) add(m[0], 4);
+      for (const line of lines.slice(1)) add(line, 12);
+    }
   }
   for (const s of d.stops || []) {
     add(s.link, 12);
