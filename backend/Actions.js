@@ -71,6 +71,8 @@ var MSG_ = {
   checkOnly: "This key can only read the trip.",
   claudeOwnerOnly: "Only {owner} can copy the Claude link.",
   notYours: "You can only change your own settings.",
+  // #165: Simplify is one switch for the whole trip, the owner's (the first person by order).
+  simplifyOwnerOnly: "Only {owner} can change this",
   ownLink: "Open your own link to change an e-Transfer address.",
   notYourClaim: "Someone else is on this one. Ask them to hand it back first.",
   // Tickets from the planner's list (auto-add).
@@ -1026,6 +1028,13 @@ function setPerson_(args, ctx) {
   var row = null;
   peopleRows_().forEach(function (r) { if (!row && cellText_(r.name) === args.name) row = r; });
   if (!row) return err_("not_found", MSG_.noPerson);
+  // Simplify is the trip's one setting, the owner's row (#165): from anyone
+  // else, or on anyone else's row, it is refused and nothing is written.
+  // Other people's old values stay in the Sheet, unread.
+  if ("simplify" in v.value) {
+    var owner = ctx.names[0];
+    if (ctx.actor !== owner || args.name !== owner) return err_("bad_input", MSG_.simplifyOwnerOnly);
+  }
   var cur = personFromRow(row);
   if (ctx.holder !== "person" && "etransfer" in v.value && v.value.etransfer !== cur.etransfer) return err_("bad_input", MSG_.ownLink);
   var changed = Object.keys(v.value).some(function (k) { return cur[k] !== v.value[k]; });

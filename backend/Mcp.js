@@ -301,6 +301,8 @@ function mcpGetTrip_(args, who) {
       payments: t.payments,
       owed: mcpOwed_(owedList(t.names, t.expenses, t.payments, true)),
       owed_direct: mcpOwed_(owedList(t.names, t.expenses, t.payments, false)),
+      // Which of the two the app shows: the trip's one Simplify setting, the owner's (#165).
+      simplify: tripSimplify(t.d.people),
       todos: mcpTodos_(t.d.todos || []),
     },
   };
@@ -344,6 +346,7 @@ function mcpExplainDebt_(args, who) {
       simplified: simplified ? { amount: mcpDollars_(simplified.cents) } : null,
       direct: direct ? { amount: mcpDollars_(direct.cents) } : null,
       routed_via: simplified ? routedVia(simplified, directList, t.names) : null,
+      simplify: tripSimplify(t.d.people),
       shared: shared,
     },
   };
@@ -504,13 +507,13 @@ function mcpTools_() {
   return [
     {
       name: "get_trip",
-      description: "Use this first to see the whole trip: its days, stops (each with its ticket details as text in tkRef, tkName, tkPeople and tkSeat, but never the ticket pictures, which only the app can add, read or remove), stays (each with its booking details as text in tkRef, tkName, tkPeople and tkRoom, but never its booking pictures, which only the app can add, read or remove), expenses and payments, who owes whom now, and the bookings still to make before the trip. Amounts owed are in Canadian dollars.",
+      description: "Use this first to see the whole trip: its days, stops (each with its ticket details as text in tkRef, tkName, tkPeople and tkSeat, but never the ticket pictures, which only the app can add, read or remove), stays (each with its booking details as text in tkRef, tkName, tkPeople and tkRoom, but never its booking pictures, which only the app can add, read or remove), expenses and payments, who owes whom now, and the bookings still to make before the trip. Amounts owed are in Canadian dollars; simplify says whether the app shows everyone owed (fewest payments) or owed_direct (the trip’s one setting, the organiser’s).",
       args: {},
       run: mcpGetTrip_,
     },
     {
       name: "explain_debt",
-      description: "Use this when someone asks why one person owes another: it gives each one’s paid, share, sent and received, both readings of the debt and the expenses they share.",
+      description: "Use this when someone asks why one person owes another: it gives each one’s paid, share, sent and received, both readings of the debt (simplify says which one the app shows everyone) and the expenses they share.",
       args: { from: arg("string", "The name of the one who owes.", true), to: arg("string", "The name of the one who is owed.", true) },
       run: mcpExplainDebt_,
     },

@@ -48,8 +48,9 @@ test("#163 changeText: the ring-up note says the payer and split only when they 
 
 // ---- #166: someone owed money with no e-Transfer address is told ----
 
-import { cantPayText, cantPay } from "../js/views/slip.js";
+import { cantPayText, cantPay, simpLine, viewerOwed } from "../js/views/slip.js";
 import { owedNoAddress, missing } from "../js/check.js";
+import { tripSimplify } from "../js/money.js";
 
 test("#166 cantPayText: one name, two names, three", () => {
   assert.equal(cantPayText(["Aron"]), "Aron can’t pay you yet: add your e-Transfer address");
@@ -94,4 +95,33 @@ test("#166 the owner's trip check lists anyone owed money with no address", () =
   const aron = STATE({ state: { expenses: [{ ...STATE().expenses[0], paidBy: "Aron" }] }, people: { Mika: { etransfer: "m@example.com" } } });
   const l2 = missing(aron, now).filter((l) => l.kind === "etransfer");
   assert.deepEqual(l2.map((l) => [l.title, l.why, l.open.type]), [["Aron is owed C$60.00 and has no e-Transfer address", "Only Aron can add it, in You on their phone.", "money"]]);
+});
+
+// ---- #165: one Simplify for the whole trip, the owner's ----
+
+test("#165 tripSimplify: the owner's value, whatever anyone else's row says", () => {
+  assert.equal(tripSimplify(people({ Aron: { simplify: false }, Tess: { simplify: false } })), true);
+  assert.equal(tripSimplify(people({ Mika: { simplify: false } })), false);
+  assert.equal(tripSimplify([]), true);
+});
+
+test("#165 viewerOwed: the plan uses the owner's value when a non-owner's own row says off", () => {
+  // Task 2's chain: Mika owes Aron C$10, Aron owes Tess C$10.
+  const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], deleted: false, ...o });
+  const expenses = [
+    line({ id: "c1", title: "Izakaya", amount: 20, paidBy: "Aron", split: ["Mika", "Aron"] }),
+    line({ id: "c2", title: "Karaoke", amount: 20, paidBy: "Tess", split: ["Aron", "Tess"] }),
+  ];
+  const aronOff = { me: "Aron", people: people({ Aron: { simplify: false } }), expenses, payments: [] };
+  const v = viewerOwed(aronOff);
+  assert.equal(v.simplify, true);
+  assert.deepEqual(v.list.map((t) => [t.from, t.to, t.cents]), [["Mika", "Tess", 1000]]);
+  const ownerOff = viewerOwed({ ...aronOff, people: people({ Mika: { simplify: false } }) });
+  assert.equal(ownerOff.simplify, false);
+  assert.deepEqual(ownerOff.list.map((t) => [t.from, t.to, t.cents]), [["Mika", "Aron", 1000], ["Aron", "Tess", 1000]]);
+});
+
+test("#165 simpLine: the setting in words, with the owner's name", () => {
+  assert.equal(simpLine(true, "Mika"), "Simplify is on for everyone (Mika’s setting)");
+  assert.equal(simpLine(false, "Mika"), "Simplify is off for everyone (Mika’s setting)");
 });

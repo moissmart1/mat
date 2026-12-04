@@ -134,3 +134,27 @@ test("#164 backend: with Simplify off, a direct payment between two people is ta
   const twice = await call("addPayment", { payment: stampOf({ id: "pay0000002", from: "Mika", to: "Aron", cad: 10 }) });
   assert.equal(twice.error, "overpaid", "but not twice");
 });
+
+// ---- #165: one Simplify for the whole trip, the owner's ----
+
+test("#165 backend: a Simplify patch from anyone but the owner is refused; nothing written, rev unmoved", async () => {
+  const fake = createFakeBackend({});
+  const as = (actor, args) => fake({ key: KEY, actor, action: "setPerson", args });
+  const rev = (await fake({ key: KEY, actor: "Mika", action: "rev", args: {} })).rev;
+  for (const [actor, name] of [["Aron", "Aron"], ["Tess", "Tess"], ["Aron", "Mika"]]) {
+    const r = await as(actor, { name, patch: { simplify: false } });
+    assert.deepEqual([r.ok, r.error, r.message], [false, "bad_input", "Only Mika can change this"], actor + " on " + name);
+    assert.equal(r.rev, rev);
+  }
+  assert.deepEqual(fake.tables.People.map((p) => p.simplify), [true, true, true], "nothing written");
+  const own = await as("Mika", { name: "Mika", patch: { simplify: false } });
+  assert.equal(own.ok, true);
+  assert.equal(fake.tables.People[0].simplify, false);
+});
+
+test("#165 backend: an old non-owner value stays in the Sheet, unread by a load's people as before", async () => {
+  const fake = createFakeBackend({});
+  fake.tables.People.find((p) => p.name === "Tess").simplify = false;
+  const load = await fake({ key: KEY, actor: "Mika", action: "load", args: {} });
+  assert.equal(load.data.people.find((p) => p.name === "Tess").simplify, false, "kept, not cleared");
+});

@@ -54,7 +54,7 @@ import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.
 import { ticketKinds, ticketMark, whoseOf, stayPictures, paperPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
 import { groupDay, usableDefs } from "./stampbook.js";
-import { owedList } from "./money.js";
+import { owedList, tripSimplify } from "./money.js";
 import { dollars } from "./format.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -280,7 +280,7 @@ export function missing(s, nowMs) {
   }
 
   // 9. Someone owed money with no e-Transfer address (#166): nobody can pay
-  // them. What they are owed is the slip's, under the owner's Simplify setting.
+  // them. What they are owed is the slip's, under the trip's Simplify setting.
   for (const l of owedNoAddress(s)) {
     out.push({
       id: "etransfer:" + l.name,
@@ -316,14 +316,14 @@ export function missing(s, nowMs) {
 
 // Everyone owed money on the slip who has no e-Transfer address (empty or
 // spaces), in the trip's order: [{ name, cents }] (#166). The slip's own
-// plan: live lines, the owner's Simplify setting (this is the owner's list).
+// plan: live lines, the trip's one Simplify setting (#165).
 export function owedNoAddress(s) {
   const people = list(s && s.people).filter((p) => p && typeof p.name === "string" && p.name);
   if (!people.length) return [];
   const names = people.map((p) => p.name);
   const live = list(s.expenses).filter((e) => e && !e.deleted);
   const owed = {};
-  for (const t of owedList(names, live, list(s.payments), people[0].simplify !== false)) owed[t.to] = (owed[t.to] || 0) + t.cents;
+  for (const t of owedList(names, live, list(s.payments), tripSimplify(people))) owed[t.to] = (owed[t.to] || 0) + t.cents;
   return people.filter((p) => owed[p.name] > 0 && !str(p.etransfer)).map((p) => ({ name: p.name, cents: owed[p.name] }));
 }
 

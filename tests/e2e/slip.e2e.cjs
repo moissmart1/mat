@@ -1,5 +1,5 @@
-// The slip's other half (Task 10): Simplify (each person's own, asked once
-// when turned off), show the working, the routing sentence, a payment made
+// The slip's other half (Task 10): Simplify (one setting for the whole trip,
+// the owner's, #165; asked once when turned off), show the working, the routing sentence, a payment made
 // under one reading settling the other, and Remind.
 
 const assert = require("node:assert/strict");
@@ -93,7 +93,7 @@ module.exports = [
     name: "the working names the other person, lists what they paid, and shows what they received",
     async run({ page }) {
       const pay = { id: "chainpay001", from: "Mika", to: "Aron", cad: 4, seed: 9, rot: 1 };
-      await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } }, payments: [pay] } });
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Mika: { simplify: false } }, payments: [pay] } });
       await waitRows(page, ["Mika → Aron C$6.00", "Aron → you C$10.00"]);
       await page.click(row("Aron>Tess") + " .s-amt");
       const lines = await until(async () => {
@@ -143,10 +143,11 @@ module.exports = [
     },
   },
   {
-    name: "Simplify is each person's own: Tess still sees the routed row",
+    name: "Simplify is the owner's, for everyone (#165): Tess's own row saying off is not read; she sees the routed row and the words, not the switch",
     async run({ page }) {
-      await ready(page, { me: "Tess", seed: { ...SEED, people: { Mika: { simplify: false } } } });
-      assert.equal(await isOn(page), true);
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } } } });
+      await expectText(page, "#simpLine", "Simplify is on for everyone (Mika’s setting)");
+      assert.equal(await page.locator("#simp").count(), 0);
       await waitRows(page, ["Mika → you C$10.00"]);
       await expectText(page, row("Mika>Tess") + " .s-route", "Mika owes C$10.00 in all and you get back C$10.00, so Mika pays you. Fewest payments.");
     },
@@ -219,7 +220,7 @@ module.exports = [
   {
     name: "no Remind where the viewer is not the one owed",
     async run({ page }) {
-      await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } } } });
+      await ready(page, { me: "Tess", seed: { ...SEED, people: { Mika: { simplify: false } } } });
       await waitRows(page, ["Mika → Aron C$10.00", "Aron → you C$10.00"]);
       assert.equal(await page.locator('#slip button.remind[data-key="Mika>Aron"]').count(), 0);
       assert.equal(await page.locator('#slip button.remind[data-key="Aron>Tess"]').count(), 1);
@@ -363,7 +364,7 @@ module.exports = [
   {
     name: "several rows of your own: each shows and copies its own payee's address",
     async run({ page }) {
-      await ready(page, { own: "Tess", seed: { ...BASE, people: { Tess: { simplify: false }, Mika: { etransfer: "mika@example.com" }, Aron: { etransfer: "aron@example.com" } } } });
+      await ready(page, { own: "Tess", seed: { ...BASE, people: { Mika: { simplify: false, etransfer: "mika@example.com" }, Aron: { etransfer: "aron@example.com" } } } });
       const toMika = row("Tess>Mika");
       const toAron = row("Tess>Aron");
       await until(async () => (await page.locator("#slip .s-pay").count()) === 2, "two fields");

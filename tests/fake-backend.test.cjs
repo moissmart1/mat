@@ -191,14 +191,14 @@ test("addPayment, removePayment, restorePayment toggle removed and log stamp, un
   assert.equal((await call("removePayment", { id: "nosuchpay1" })).error, "not_found");
 });
 
-test("setPerson turns Simplify off for Tess, load shows it, rev rises and history gains nothing", async () => {
+test("setPerson turns Simplify off for Mika, the owner, load shows it, rev rises and history gains nothing", async () => {
   const call = client();
-  const r = await call("setPerson", { name: "Tess", patch: { simplify: false } });
+  const r = await call("setPerson", { name: "Mika", patch: { simplify: false } });
   assert.equal(r.ok, true);
-  assert.deepEqual(r.data.person, { name: "Tess", initials: "TE", etransfer: "", simplify: false, photo: "" });
+  assert.deepEqual(r.data.person, { name: "Mika", initials: "MI", etransfer: "", simplify: false, photo: "" });
   assert.equal(r.rev, 1);
   const load = await call("load");
-  assert.equal(load.data.people.find((p) => p.name === "Tess").simplify, false);
+  assert.equal(load.data.people.find((p) => p.name === "Mika").simplify, false);
   assert.equal(load.rev, 1);
   assert.equal((await historyAll(call)).length, 0);
 });
@@ -734,11 +734,13 @@ test("changing an e-Transfer address is logged without the address; a Simplify f
   assert.deepEqual(JSON.parse(row.before), { name: "Tess", etransfer: "" });
   assert.deepEqual(JSON.parse(row.after), { name: "Tess", etransfer: "t@example.com" });
 
-  await call("setPerson", { name: "Tess", patch: { simplify: false } });
-  await call("setPerson", { name: "Tess", patch: { etransfer: "t@example.com", simplify: true } }); // same address
+  // Simplify is the owner's alone (#165): Mika's flips.
+  const owner = asOwn(base, "Mika");
+  await owner("setPerson", { name: "Mika", patch: { simplify: false } });
+  await owner("setPerson", { name: "Mika", patch: { etransfer: "", simplify: true } }); // same address
   assert.equal((await historyAll(base)).length, 1, "a Simplify flip writes no Log row");
 
-  await call("setPerson", { name: "Tess", patch: { etransfer: "new@example.com", simplify: false } });
+  await call("setPerson", { name: "Tess", patch: { etransfer: "new@example.com" } });
   assert.equal((await historyAll(base)).length, 2);
 });
 

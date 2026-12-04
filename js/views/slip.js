@@ -2,7 +2,8 @@
 // The settlement slip (旅費精算書): who pays whom right now, the stamp spot on
 // each open transfer, stamped payments (newest first, folded beyond two),
 // show the working, the routing sentence, the e-Transfer address, Remind,
-// who can't pay you yet (#166) and the Simplify switch.
+// who can't pay you yet (#166) and the Simplify switch (the owner's alone,
+// one setting for the whole trip, #165; another phone says it in words).
 //
 // mountSlip(el, store) draws into el and redraws on store changes, but only
 // when what it shows has changed, so a stamp's hit is not restarted and a
@@ -12,8 +13,8 @@
 // remindText and sentCents are pure, and nothing here touches the DOM at
 // import time, so tests import this module in Node.
 
-import { owedList, direct, routedVia, balances } from "../money.js";
-import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer } from "../format.js";
+import { owedList, direct, routedVia, balances, tripSimplify } from "../money.js";
+import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName } from "../format.js";
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk, WET_MS } from "../fx.js";
 import { thud } from "../sound.js";
@@ -102,6 +103,12 @@ export function payWords(toName, address) {
   const a = address === undefined || address === null ? "" : String(address).trim();
   if (!a) return { none: toName + " hasn’t added an e-Transfer address yet. Ask " + toName + " how to pay." };
   return { address: a, sub: toName + "’s e-Transfer address" };
+}
+
+// The line where the Simplify switch is, on any phone but the owner's (#165):
+// "Simplify is on for everyone (Mo’s setting)". Pure.
+export function simpLine(on, owner) {
+  return "Simplify is " + (on ? "on" : "off") + " for everyone (" + owner + "’s setting)";
 }
 
 // Owed money with no e-Transfer address of your own (#166): who can't pay
@@ -205,14 +212,14 @@ export function settleState(s) {
   return { ...viewerOwed({ ...s, people: arr(s.people), expenses: arr(s.expenses), payments: arr(s.payments) }), held };
 }
 
-// The viewer's reading of who owes whom, under their own Simplify setting:
+// Who owes whom, under the trip's one Simplify setting, the owner's (#165:
+// every phone draws the same plan; a person's own row is not read):
 // { names, live, simplify, provisional, list, bal }. The one source for both the slip and
 // the sentence at the top of Money (#say), so they cannot disagree.
 export function viewerOwed(s) {
   const names = s.people.map((p) => p.name);
   const live = s.expenses.filter((e) => !e.deleted);
-  const mine = s.people.find((p) => p.name === s.me);
-  const simplify = mine ? mine.simplify !== false : true;
+  const simplify = tripSimplify(s.people);
   const provisional = !!s.settlementProvisional;
   return { names, live, simplify, provisional, list: owedList(names, live, s.payments, simplify), bal: balances(names, live, s.payments) };
 }
@@ -225,7 +232,9 @@ function read(s) {
   const open = list.map((t) => ({ ...t, key: keyOf(t), via: simplify ? routedVia(t, directList, names) : null }));
   const stamps = s.payments.filter((p) => !p.removed).sort(newestFirst);
   const address = Object.fromEntries(s.people.map((p) => [p.name, p.etransfer ? String(p.etransfer).trim() : ""]));
-  return { me: s.me, simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
+  // The Simplify switch is the owner's alone (#165): the first person by order.
+  const owner = s.people.length && s.me && s.people[0].name === s.me;
+  return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
 // onAddress(): the viewer's own e-Transfer address field, opened (#166).
@@ -483,6 +492,13 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
 
   function simpBlock(v) {
     const box = el("div", "simp");
+    // Another person's phone: the setting in words, where the switch is on the owner's (#165).
+    if (!v.owner) {
+      const line = el("p", "s-route", simpLine(v.simplify, v.ownerName));
+      line.id = "simpLine";
+      box.append(line);
+      return box;
+    }
     const sw = button("simp-sw");
     sw.id = "simp";
     sw.setAttribute("role", "switch");
@@ -621,7 +637,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     }
     if (ui.work && !v.open.some((t) => t.key === ui.work)) ui.work = null;
     if (ui.rm && !v.stamps.some((p) => p.id === ui.rm)) ui.rm = null;
-    if (!v.me) ui.ask = false;
+    if (!v.me || !v.owner) ui.ask = false;
 
     notice.hidden = !v.provisional;
     for (const copyButton of slip.querySelectorAll("#copyTo, .s-pay-c")) {
@@ -631,7 +647,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const hits = calm() ? new Set() : fresh;
     const why = whyLines(v.people.map((p) => p.name), v.me, v.bal, v.live, v.payments);
     const sig = JSON.stringify([
-      v.me, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
+      v.me, v.owner, v.ownerName, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
       { ...ui, amt: undefined, swap: undefined },
@@ -788,7 +804,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function toggleSimp() {
-    if (!view.me) return;
+    if (!view.me || !view.owner) return;
     if (ui.ask) {
       ui.ask = false;
       return draw();
@@ -866,7 +882,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     if (t.closest("#simpOff")) {
       ui.ask = false;
       draw();
-      store.setPerson(view.me, { simplify: false });
+      if (view.owner) store.setPerson(view.me, { simplify: false });
     }
   });
   slip.addEventListener("input", (ev) => {
