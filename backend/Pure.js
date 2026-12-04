@@ -911,6 +911,54 @@ function hexOfBytes(bytes) {
 
 var KEY_HASH_RE_ = /^[0-9a-f]{64}$/;
 
+// ---- plan edits made outside the app (issue 155) ----
+
+// The tabs a phone's plan is read from: what a change written into the Sheet
+// by hand, the Sheets API or a script must reach open phones for. Not the
+// money (Expenses, Settlements: only the app and the planner's pull write
+// them, and both move the revision), People (pictures: large, and changed in
+// the app), the Log, the stamps or TicketData (a picture's data: large; its
+// Tickets row changes with it).
+var PLAN_TABS_ = ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos"];
+// At most one look a minute, whatever the number of phones asking; when the
+// revision moved since the print was kept (a save in the app, the
+// connector, a hand edit), the next check looks at once, at most once every
+// ten seconds, so that the phones reloading for that save are not handed a
+// plan that an edit made just after it would leave behind.
+var PLAN_LOOK_GAP_MS_ = 60 * 1000;
+var PLAN_LOOK_MOVED_GAP_MS_ = 10 * 1000;
+
+// Whether a look at the plan tabs is due: `last` is the cached time of the
+// last one (ms as text, or null), nowMs this request's time, moved whether
+// the revision moved since the print was kept. A last time that cannot be
+// read, or one ahead of now (a clock set back), is due.
+function planLookDue(last, nowMs, moved) {
+  if (typeof nowMs !== "number" || !isFinite(nowMs)) return false;
+  var t = last === null || last === undefined || last === "" ? NaN : Number(last);
+  if (!isFinite(t) || nowMs < t) return true;
+  return nowMs - t >= (moved ? PLAN_LOOK_MOVED_GAP_MS_ : PLAN_LOOK_GAP_MS_);
+}
+
+// The revision a kept print (PLAN_PRINT) was taken at; null when it can't be read.
+function planKeptRev(kept) {
+  var m = /^(\d+):(.+)$/.exec(typeof kept === "string" ? kept : "");
+  return m ? Number(m[1]) : null;
+}
+
+// What a look does, from the print kept (PLAN_PRINT: "<rev>:<print>", or
+// null), the trip's revision now and the print just taken (null: none
+// taken). "none": nothing. "same": nothing changed. "keep": keep the new
+// print without moving the revision (the first look, a kept print that can't
+// be read, or one taken at another revision: a write moved it since, and the
+// phones reload for that move). "bump": the plan changed at this same
+// revision, written outside the app: move the revision once.
+function planLookStep(kept, rev, print) {
+  if (typeof print !== "string" || print === "") return "none";
+  var m = /^(\d+):(.+)$/.exec(typeof kept === "string" ? kept : "");
+  if (!m || Number(m[1]) !== rev) return "keep";
+  return m[2] === print ? "same" : "bump";
+}
+
 // ---- the owner's roll call (issue 96) ----
 // SEEN, one Script Property: { "<name>": { o, r, d } } for each person who
 // has opened MAT on their own link. o: the day of the first such load,
@@ -2086,5 +2134,5 @@ function ticketSnap_(t, stopTitle) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_ };
+  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep };
 }

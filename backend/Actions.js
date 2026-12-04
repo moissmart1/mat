@@ -8,6 +8,7 @@
 //   hasTab_, plannerTab_, plannerSetCell_, plannerAppendRow_, torontoNow_, dayIn_, withPlannerLock_,
 //   appendObjs_, columnValues_, cellsAt_, deleteRowsAt_ (ticket pictures),
 //   deskPost_, deskReady_, cacheGet_, cachePut_ (tickets from the planner's list)
+//   planPrint_ (a print of the plan tabs, issue 155)
 // It also uses the pure helpers from Pure.js.
 
 var MSG_ = {
@@ -229,7 +230,14 @@ function dispatch_(body, holder, pre) {
   if (holder.kind === "check" && CHECK_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.checkOnly);
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
   if (action === "load") return load_(holder, pre, args);
-  if (action === "rev") return ok_({}, rev_());
+  if (action === "rev") {
+    // Issue 155: a person's 20-second check also looks (once a minute, and
+    // just after the revision moved) for plan edits written into the Sheet
+    // outside the app (lookAtPlan_). The
+    // check key never does: a release's check stays a read (no lock, no
+    // property written, no revision moved).
+    return ok_({}, holder.kind === "person" ? lookAtPlan_() : rev_());
+  }
   if (action === "history") return history_(args);
   // One ticket picture's data, for a phone to keep: a read, no lock, no Log.
   // (The check key and the connector never get here: neither may ask for it.)
@@ -360,6 +368,48 @@ function bumpRev_() {
   var n = rev_() + 1;
   setProp_("REV", String(n));
   return n;
+}
+
+// Issue 155: a change written into the plan tabs (PLAN_TABS_, Pure.js) by the
+// Sheets API or a script moves no revision by itself (only the app's writes,
+// the connector's and onEdit's do), so open phones would keep the old plan.
+// A person's check (rev) therefore looks at the plan: at most once a minute
+// (PLAN_LOOK in the script cache: the time of the last look), and at once
+// (at most every ten seconds) when the revision moved since the print was
+// kept, so the first check after a save looks before any phone reloads for
+// it. A look takes a print of the plan tabs under the app's lock, waiting at
+// most a second for it, and compares it with the one kept in Script
+// Properties (PLAN_PRINT, "<rev>:<print>"; a SHA-256 of the cells, nothing
+// readable): taken at this same revision and different, the revision moves
+// once and the new print is kept at the new revision, so the same change
+// never moves it twice; taken at another revision (a save moved it since,
+// and the phones reload for that), the new print is only kept. The backend's
+// own writes move the revision under the same lock, so they never move it
+// again here. A look that fails or finds the lock busy is skipped; it logs
+// one fixed sentence, never the error's text (which could hold the Sheet's
+// id). -> the revision to answer.
+var PLAN_LOOK_LOCK_MS_ = 1000;
+function lookAtPlan_() {
+  // REV and the kept print in one read: what rev_() alone cost before.
+  var props = getProps_(["REV", "PLAN_PRINT"]);
+  var rev = revOf_(props.REV);
+  try {
+    var now = Date.parse(nowIso_());
+    if (!planLookDue(cacheGet_("PLAN_LOOK"), now, planKeptRev(props.PLAN_PRINT) !== rev)) return rev;
+    cachePut_("PLAN_LOOK", String(now), 2 * PLAN_LOOK_GAP_MS_ / 1000);
+    var got = withLock_(function () {
+      var at = rev_();
+      var print = planPrint_(PLAN_TABS_);
+      var step = planLookStep(getProp_("PLAN_PRINT"), at, print);
+      if (step === "bump") at = bumpRev_();
+      if (step === "bump" || step === "keep") setProp_("PLAN_PRINT", at + ":" + print);
+      return { ok: true, rev: at };
+    }, PLAN_LOOK_LOCK_MS_);
+    if (got && got.ok === true && typeof got.rev === "number") return got.rev;
+  } catch (e) {
+    if (typeof console !== "undefined" && console.warn) console.warn("lookAtPlan_: skipped");
+  }
+  return rev_();
 }
 
 // Appends one Log row and returns it as written. Called inside the write lock.

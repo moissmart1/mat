@@ -173,7 +173,9 @@ test("a ready flag never changes rev and adds no History entry", async () => {
   assert.deepEqual(w.seen().Aron, { o: "2037-11-25", r: 1, d: "2037-11-27" });
 });
 
-test("rev writes nothing", async () => {
+// Issue 155: the only thing rev writes is the print of the plan tabs, on a
+// person's key, at its first look (once a minute at most); never SEEN.
+test("rev writes nothing but the plan look's print", async () => {
   const w = world();
   const writes = [];
   w.fake.world.setProp_ = (k) => writes.push(k);
@@ -181,7 +183,7 @@ test("rev writes nothing", async () => {
     const r = await w.fake({ key, actor: "Mika", action: "rev", args: { ready: true } });
     assert.equal(r.ok, true);
   }
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, ["PLAN_PRINT"]);
   assert.equal(w.fake.props.SEEN, undefined);
 });
 
