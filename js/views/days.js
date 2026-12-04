@@ -9,8 +9,11 @@
 // - clock: the trip's clock (js/clock.js). Every "now" here comes from
 //   clock.now(), never Date.now(), and is judged in the trip's time zone.
 // - where: the phone's position (js/where.js), or null. While its choice is
-//   unset, today's ticket with a next stop asks once (.tk-ask): Use it asks
-//   the phone, Not now turns it off for good (You can turn it on).
+//   unset, today's ticket with a next stop asks (.tk-ask): Use it asks
+//   the phone; Not now means not today (#138): declined on the Days clock's
+//   date, asked again on a later day (where.js askDue). Never asked while the
+//   phone has no signal (the store's online false). Location Off in You
+//   stays off: never asked again.
 // - onHotel(key): the strip's hotel key was tapped (the compass on tonight's
 //   stay, js/app.js openCompass). onMoney(): the strip's 全日程 終了 was
 //   tapped while something is left to settle.
@@ -70,6 +73,7 @@ import { mountBoard } from "./board.js";
 import { stripFor } from "../board.js";
 import { settleState } from "./slip.js";
 import { pinOn } from "./compass.js";
+import { askDue } from "../where.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -740,7 +744,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       return;
     }
     if (where && ev.target.closest(".tk-ask .no")) {
-      where.turnOff();
+      const s = store.state;
+      where.decline(tripReady(s) ? tripNow(s, clock.now()).date : "");
       return;
     }
     if (ev.target.closest(".tk-stampline")) {
@@ -1019,8 +1024,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         const em = model.eve && model.eve.stay && tickets.stayMark ? tickets.stayMark(model.eve.stay, s) : null;
         if (em) model.eve.stayTag = { ...em, ...nightOf(model.eve.stay, { today: model.eve.date, minutes: model.eve.state === "today" ? now.minutes : NIGHT_ENDS_MIN }) };
       }
-      // Asked once, on today's ticket, the first time a day has a next stop.
-      if (nextId && where && where.supported() && where.state() === "unset") model.ask = true;
+      // Asked on today's ticket when it has a next stop: once, and again on a
+      // later day after a Not now (#138); never with no signal.
+      if (nextId && where && where.supported() && s.online !== false && askDue(where.state(), where.declinedOn ? where.declinedOn() : "", now.date)) model.ask = true;
       const sig = JSON.stringify(model);
       if (sigs.get(day.date) === sig) return;
       sigs.set(day.date, sig);

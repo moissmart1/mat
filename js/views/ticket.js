@@ -20,9 +20,10 @@
 //   zero; toGo: days until the trip starts (daysToGo), counted down on Day 1;
 //   stampOpen: today's stamp in the stamp book is open and not yet pressed,
 //   so the ticket carries a line, .tk-stampline, that opens the book.
-// - ask: today's ticket asks, once, whether to use where the phone is
+// - ask: today's ticket asks whether to use where the phone is
 //   (.tk-ask under the date, with Use it and Not now; the Days view sees to
-//   the taps). Without it the ticket is exactly as it was.
+//   the taps and to when it is asked, #138). Without it the ticket is exactly
+//   as it was.
 // - hereNext: leave-by from where you are (plan.js hereLine) for today's next
 //   stop, or absent: a 現在地 line under its name (distance, minutes on
 //   foot) and the leave line from the walking minutes, in vermilion when late.
@@ -488,11 +489,11 @@ function hereRow(text) {
   return fx;
 }
 
-// The one-time line under the date on today's ticket: may MAT use where you are?
+// The line under the date on today's ticket: may MAT use where you are?
 function askLine() {
   const d = el("div", "tk-ask");
   const p = el("p");
-  const words = el("span", "", "Leave-by times from where you are?");
+  const words = el("span", "", "Use where you are for leave-by times and the Compass home?");
   words.append(el("small", "", "Your location stays on this phone."));
   p.append(hereBox(), words);
   const yes = el("button", "yes", "Use it");

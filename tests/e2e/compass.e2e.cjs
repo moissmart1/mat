@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { WITH_PLAN, open, atRest, expectText, until, advance } = require("./helpers.cjs");
 
-async function setup(page, { choice = "unset", orientation = "granted", ...options } = {}) {
+async function setup(page, { choice = "unset", orientation = "granted", keys = {}, ...options } = {}) {
   await page.addInitScript(answer => {
     const gps = window.gps = { fixes: [], errors: [], clears: [], asks: 0 };
     Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
@@ -23,7 +23,7 @@ async function setup(page, { choice = "unset", orientation = "granted", ...optio
   }, orientation);
   const seed = structuredClone(WITH_PLAN);
   for (const stay of seed.stays) Object.assign(stay, { lat: "1", lng: "2" });
-  const backend = await open(page, { seed, tab: "days", storage: { "mat.where": choice }, ...options });
+  const backend = await open(page, { seed, tab: "days", storage: { "mat.where": choice, ...keys }, ...options });
   await until(() => page.evaluate(() => window.__matTest.store.state.status === "ready"), "trip ready");
   await page.evaluate(() => window.__matTest.store.idle());
   return backend;
@@ -123,16 +123,23 @@ cases.push({
     await enter(page);
     await page.click("#cpGo");
     await page.evaluate(() => {
+      // Another tab's Off in You writes its mark first (#138).
+      localStorage.setItem("mat.whereOff", "you");
       localStorage.setItem("mat.where", "off");
       window.dispatchEvent(new StorageEvent("storage", { key: "mat.where", newValue: "off", storageArea: localStorage }));
       gps.fix(0);
     });
-    await expectText(page, "#cpMsg", /Location is off or refused/);
+    await expectText(page, "#cpMsg", "Location is off in You. Turn it on there to use the compass.");
     await page.click("#cpPin");
     assert.deepEqual(await page.evaluate(() => [gps.clears, gps.fixes.length]), [[0], 1]);
   },
 });
 
+// #138: each case worded plainly; Off in You and the phone's no keep a message.
+const BLOCKED = {
+  off: "Location is off in You. Turn it on there to use the compass.",
+  refused: "This phone said no to Location for MAT. Location in You says how to allow it.",
+};
 for (const choice of ["off", "refused"]) cases.push({
   name: "Location " + choice + " blocks Start and Pin before either permission prompt",
   async run({ page }) {
@@ -140,8 +147,46 @@ for (const choice of ["off", "refused"]) cases.push({
     await enter(page);
     await page.click("#cpGo");
     await page.click("#cpPin");
-    await expectText(page, "#cpMsg", /Location is off or refused/);
+    await expectText(page, "#cpMsg", BLOCKED[choice]);
+    assert.equal(await page.textContent("#cpGo"), "Start", "no Use my location");
     assert.deepEqual(await page.evaluate(() => [gps.fixes.length, gps.asks]), [0, 0]);
+    assert.equal(await page.evaluate(() => localStorage.getItem("mat.where")), choice, "the choice is untouched");
+  },
+});
+// #138: only declined in MAT (Not now on the Days question, today's or the old
+// plain off from before): one tap on Use my location turns Location on, as Use
+// it does, and starts the compass.
+for (const [label, keys] of [
+  ["Not now today", { "mat.where": "notnow", "mat.whereDay": "2037-12-12" }],
+  ["the old plain off", { "mat.where": "off", "mat.whereOff": null }],
+]) cases.push({
+  name: "(#138) " + label + ": the Compass offers Use my location, and one tap turns Location on and starts",
+  async run({ page }) {
+    const backend = await setup(page, { choice: keys["mat.where"], keys });
+    const before = backend.requests.length;
+    await enter(page);
+    await expectText(page, "#cpGo", "Use my location");
+    assert.equal(await page.locator("#cpGo").isVisible(), true);
+    assert.equal(await page.textContent("#cpMsg"), "", "the button in place of the line");
+    assert.deepEqual(await page.evaluate(() => [gps.fixes.length, gps.asks]), [0, 0], "nothing asked before the tap");
+    // Pin waits for Location too.
+    await page.click("#cpPin");
+    assert.equal(await page.evaluate(() => gps.fixes.length), 0);
+    await page.click("#cpGo");
+    assert.equal(await page.evaluate(() => localStorage.getItem("mat.where")), "on");
+    assert.deepEqual(await page.evaluate(() => [localStorage.getItem("mat.whereDay"), localStorage.getItem("mat.whereOff")]), [null, null]);
+    await until(() => page.evaluate(() => gps.fixes.length === 1 && gps.asks === 1), "the compass started");
+    await page.evaluate(() => {
+      gps.fix(0);
+      const orient = new Event("deviceorientation");
+      Object.defineProperty(orient, "webkitCompassHeading", { value: 45 });
+      window.dispatchEvent(orient);
+    });
+    await expectText(page, "#cpMsg", /Approximate heading/);
+    assert.equal(await page.locator("#cpGo").isVisible(), false);
+    // No position went anywhere.
+    assert.equal(JSON.stringify(backend.requests.slice(before)).includes("1.12345"), false);
+    await page.click("#cpDone");
   },
 });
 for (const reason of ["Forget", "refused link"]) cases.push({

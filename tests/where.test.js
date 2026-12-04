@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createWhere, ASK_GAP_MS, OPTIONS } from "../js/where.js";
+import { createWhere, ASK_GAP_MS, OPTIONS, askDue, readChoice, readDeclined } from "../js/where.js";
 
 const NOW = Date.parse("2037-12-15T13:20:00+09:00");
 
 function mem(init = {}) {
   const m = new Map(Object.entries(init));
-  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m };
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
 }
 // A stand-in phone: each request waits until the test answers it.
 function phone() {
@@ -318,7 +318,7 @@ test("late success after Off: the position is neither kept nor used, nor stored,
   assert.equal(w.current(), null);
   assert.equal(w.state(), "off");
   assert.equal(told, toldAtOff, "nothing to tell anyone");
-  assert.deepEqual([...s.m.entries()], [["mat.where", "off"]], "only the choice is stored");
+  assert.deepEqual([...s.m.entries()], [["mat.where", "off"], ["mat.whereOff", "you"]], "only the choice is stored, with its You mark (#138)");
   // Back on: the answer to the withdrawn request is still not used.
   w.ask();
   assert.equal(w.state(), "on");
@@ -591,4 +591,117 @@ test("a tab whose writes fail is not turned off by an old stored Off", () => {
   backOnScreen(d);
   assert.equal(w.state(), "on");
   assert.equal(g.calls.length, 2);
+});
+
+// ---- Not now means not today (#138) ----
+
+test("(#138) askDue: unset is due; Not now is due only on a later day; Off, on and refused never", () => {
+  assert.equal(askDue("unset", "", "2037-12-12"), true);
+  assert.equal(askDue("notnow", "2037-12-12", "2037-12-12"), false, "not again the same day");
+  assert.equal(askDue("notnow", "2037-12-12", "2037-12-13"), true, "the next day");
+  assert.equal(askDue("notnow", "2037-12-09", "2037-12-15"), true, "any later day");
+  assert.equal(askDue("notnow", "2037-12-13", "2037-12-12"), false, "a date ahead of today (a clock put back): not due");
+  assert.equal(askDue("notnow", "", "2037-12-12"), true, "the old Not now: declined before any day");
+  assert.equal(askDue("notnow", "2037-12-12", ""), false, "no today known: not asked");
+  for (const st of ["off", "on", "refused"]) assert.equal(askDue(st, "", "2037-12-12"), false, st);
+});
+
+test("(#138) Not now is kept as the day it was tapped, asks nothing of the phone, and is not Off", () => {
+  const s = mem();
+  const g = phone();
+  const w = createWhere({ ...T, storage: s, geolocation: g, now: () => NOW, doc: doc() });
+  w.start();
+  let told = 0;
+  w.subscribe(() => told++);
+  w.decline("2037-12-12");
+  assert.equal(w.state(), "notnow");
+  assert.equal(w.declinedOn(), "2037-12-12");
+  assert.equal(s.getItem("mat.where"), "notnow");
+  assert.equal(s.getItem("mat.whereDay"), "2037-12-12");
+  assert.equal(s.getItem("mat.whereOff"), null, "never the You mark");
+  assert.equal(g.calls.length, 0, "nothing asked of the phone");
+  assert.equal(w.current(), null);
+  assert.ok(told >= 1);
+  // The next load reads the same.
+  const w2 = createWhere({ ...T, storage: s, geolocation: phone(), now: () => NOW, doc: doc() });
+  assert.equal(w2.state(), "notnow");
+  assert.equal(w2.declinedOn(), "2037-12-12");
+  // Use it on a later day: on, and the day goes.
+  w2.ask();
+  assert.equal(w2.state(), "on");
+  assert.equal(w2.declinedOn(), "");
+  assert.equal(s.getItem("mat.whereDay"), null);
+  // A date that is not one is kept as no date (before any day).
+  const w3 = createWhere({ ...T, storage: mem(), geolocation: phone(), now: () => NOW, doc: doc() });
+  w3.decline("12/12");
+  assert.equal(w3.state(), "notnow");
+  assert.equal(w3.declinedOn(), "");
+});
+
+test("(#138) Off in You stays off for good: it carries the You mark, and Not now never turns it into one", () => {
+  const s = mem();
+  const w = createWhere({ ...T, storage: s, geolocation: phone(), now: () => NOW, doc: doc() });
+  w.ask();
+  w.turnOff();
+  assert.equal(w.state(), "off");
+  assert.equal(w.declinedOn(), "");
+  assert.equal(s.getItem("mat.where"), "off");
+  assert.equal(s.getItem("mat.whereOff"), "you");
+  assert.equal(readChoice(s), "off");
+  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-20"), false, "never asked again");
+  const again = createWhere({ ...T, storage: s, geolocation: phone(), now: () => NOW, doc: doc() });
+  assert.equal(again.state(), "off", "the next load too");
+  // Turned on again from You, then Not now: the You mark goes with the Off.
+  again.ask();
+  assert.equal(s.getItem("mat.whereOff"), null);
+  again.decline("2037-12-14");
+  assert.equal(readChoice(s), "notnow");
+});
+
+test("(#138) upgrade: the old plain off (Not now before #138, never Off in You) reads as declined before today, so it is asked once more", () => {
+  const s = mem({ "mat.where": "off" });
+  const g = phone();
+  const w = createWhere({ ...T, storage: s, geolocation: g, now: () => NOW, doc: doc() });
+  w.start();
+  assert.equal(w.state(), "notnow");
+  assert.equal(w.declinedOn(), "");
+  assert.equal(readDeclined(s), "");
+  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-12"), true, "asked on its next day");
+  assert.equal(g.calls.length, 0, "but nothing is asked of the phone by itself");
+  assert.equal(w.current(), null);
+  // Not now again: now it is that day's, and not asked again until the next.
+  w.decline("2037-12-12");
+  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-12"), false);
+  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-13"), true);
+  // Nothing about it reads as Off in You.
+  assert.equal(readChoice(mem({ "mat.where": "off", "mat.whereOff": "you" })), "off");
+  assert.equal(readChoice(mem({ "mat.where": "off", "mat.whereOff": "other" })), "notnow");
+  assert.equal(readChoice(mem({ "mat.where": "nonsense" })), "unset");
+});
+
+test("(#138) a stored Not now from another tab is not an Off to follow; a You Off from another tab still is", async () => {
+  const { s, a, b, db, clock } = twoTabs({ "mat.where": "on" });
+  a.start();
+  b.start();
+  await settle();
+  a.decline("2037-12-12");
+  clock.t += ASK_GAP_MS;
+  backOnScreen(db);
+  await settle();
+  assert.equal(b.state(), "on", "a Not now in another tab is not followed as an Off");
+  a.ask();
+  a.turnOff();
+  backOnScreen(db);
+  await settle();
+  assert.equal(b.state(), "off");
+  assert.equal(s.getItem("mat.whereOff"), "you");
+});
+
+test("(#138) a phone with no location: decline does nothing, declinedOn is empty", () => {
+  const s = mem();
+  const w = createWhere({ ...T, storage: s, geolocation: null, now: () => NOW, doc: doc() });
+  w.decline("2037-12-12");
+  assert.equal(w.state(), "off");
+  assert.equal(w.declinedOn(), "");
+  assert.equal(s.getItem("mat.where"), null);
 });

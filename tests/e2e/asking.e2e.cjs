@@ -57,7 +57,7 @@ module.exports = [
         return { here: a.querySelector(".here").textContent, words: a.querySelector("p > span:not(.here)").firstChild.textContent, small: a.querySelector("small").textContent, btns, afterDate: date.nextElementSibling === a, inside: r.left >= tk.left && r.right <= tk.right + 0.5, sw: document.documentElement.scrollWidth, vw: innerWidth };
       }, D12);
       assert.equal(ask.here, "現在地");
-      assert.equal(ask.words, "Leave-by times from where you are?");
+      assert.equal(ask.words, "Use where you are for leave-by times and the Compass home?");
       assert.equal(ask.small, "Your location stays on this phone.");
       assert.deepEqual(ask.btns.map((b) => b.t), ["Use it", "Not now"]);
       for (const b of ask.btns) assert.ok(b.h >= 44, "a key a finger can hit: " + JSON.stringify(b));
@@ -182,14 +182,16 @@ module.exports = [
     },
   },
   {
-    name: "Not now hides it for good and asks nothing; You can still turn it on",
+    name: "(#138) Not now means not today: kept as today's date, not asked again today, asks nothing; You can still turn it on",
     async run({ page }) {
       await geoStub(page);
       await ready(page);
       await until(() => askShown(page), "today's ticket asks");
       await page.dispatchEvent(D12 + " .tk-ask .no", "click");
       await until(async () => !(await askShown(page)), "the line goes");
-      assert.equal(await choice(page), "off");
+      assert.equal(await choice(page), "notnow");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereDay")), "2037-12-12");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereOff")), null, "not Off in You");
       assert.equal(await calls(page), 0);
       await page.reload();
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw again");
@@ -206,6 +208,91 @@ module.exports = [
       await page.click("#setWhere");
       await until(async () => (await text(page, "#setWhereV")) === "Off", "Off again");
       assert.equal(await choice(page), "off");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereOff")), "you", "Off in You carries its mark");
+    },
+  },
+  {
+    name: "(#138) Not now: the question comes back on a later day's ticket, and not before",
+    async run({ page }) {
+      await geoStub(page);
+      const seed = JSON.parse(JSON.stringify(WITH_PLAN));
+      seed.stops = [...seed.stops, { id: "planstop1301", date: "2037-12-13", time: "10:00", title: "Made-up gondola", place: "Somewhere" }];
+      const backend = await ready(page, { seed });
+      await until(() => askShown(page), "today's ticket asks");
+      await page.dispatchEvent(D12 + " .tk-ask .no", "click");
+      await until(async () => !(await askShown(page)), "the line goes");
+      // Later the same day: still not asked.
+      // (The ask is drawn with the tickets: once the minute's redraw shows the hour, its absence is settled.)
+      await advance(page, backend, 3600000);
+      await until(() => page.evaluate(() => !!document.querySelector('#rail .pg[data-date="2037-12-12"] .r.is-next')), "Dec 12 still has a next stop");
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .tk-ask").length), 0, "not again on Dec 12");
+      // Dec 13, 08:00 in Japan: asked on that day's ticket.
+      await advance(page, backend, Date.parse("2037-12-13T08:00:00+09:00") - Date.parse("2037-12-12T14:20:00+09:00"));
+      await until(() => page.evaluate(() => !!document.querySelector('#rail .pg[data-date="2037-12-13"] .tk-ask')), "the next day's ticket asks", 10000);
+      assert.equal(await calls(page), 0, "nothing asked of the phone by itself");
+      assert.equal(await choice(page), "notnow");
+      await page.dispatchEvent('#rail .pg[data-date="2037-12-13"] .tk-ask .yes', "click");
+      await until(async () => (await choice(page)) === "on", "Use it turns it on");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereDay")), null);
+    },
+  },
+  {
+    name: "(#138) Not now on an earlier day is due today; today's is not",
+    async run({ page, newPhone }) {
+      await geoStub(page);
+      await ready(page, { storage: { "mat.where": "notnow", "mat.whereDay": "2037-12-11" } });
+      await until(() => askShown(page), "yesterday's Not now: asked today");
+      const other = await newPhone();
+      await geoStub(other);
+      await ready(other, { storage: { "mat.where": "notnow", "mat.whereDay": "2037-12-12" } });
+      // Drawn with the tickets (ready waited for them): no wait needed to see it is absent.
+      assert.equal(await askShown(other), false, "today's Not now: not asked");
+    },
+  },
+  {
+    name: "(#138) upgrade: the old Not now (a plain off, never Off in You) is asked once more; Off in You never is",
+    async run({ page, newPhone }) {
+      await geoStub(page);
+      await ready(page, { storage: { "mat.where": "off", "mat.whereOff": null } });
+      await until(() => askShown(page), "the old Not now is asked once more");
+      await page.dispatchEvent(D12 + " .tk-ask .no", "click");
+      await until(async () => !(await askShown(page)), "the line goes");
+      assert.equal(await choice(page), "notnow");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereDay")), "2037-12-12");
+      const other = await newPhone();
+      await geoStub(other);
+      await ready(other, { storage: { "mat.where": "off", "mat.whereOff": "you" } });
+      // Drawn with the tickets (ready waited for them): no wait needed to see it is absent.
+      assert.equal(await askShown(other), false, "Off in You stays off");
+    },
+  },
+  {
+    name: "(#138) never asked with no signal: the line goes when the phone loses signal and comes back with it",
+    async run({ page }) {
+      await geoStub(page);
+      const backend = await ready(page, { storage: { "mat.where": "notnow", "mat.whereDay": "2037-12-11" } });
+      await until(() => askShown(page), "asked with signal");
+      backend.failWith = "network";
+      await page.evaluate(() => globalThis.__matTest.store.checkRev().catch(() => {}));
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal");
+      await until(async () => !(await askShown(page)), "not asked with no signal");
+      backend.failWith = null;
+      await page.evaluate(() => globalThis.__matTest.store.checkRev().catch(() => {}));
+      await until(() => askShown(page), "asked again once signal is back");
+      assert.equal(await calls(page), 0);
+    },
+  },
+  {
+    name: "(#138) opened with no signal: not asked",
+    async run({ page }) {
+      await geoStub(page);
+      const backend = await ready(page, { storage: { "mat.where": "notnow", "mat.whereDay": "2037-12-11" } });
+      await until(() => askShown(page), "asked with signal");
+      backend.failWith = "network";
+      await page.reload();
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw from the phone's copy");
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal", 10000);
+      assert.equal(await askShown(page), false);
     },
   },
   {

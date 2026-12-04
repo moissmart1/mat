@@ -3,13 +3,22 @@
 //
 // A position never leaves the phone: it is kept in this module's memory only,
 // never in the store, localStorage, a request or a log line. What is kept in
-// localStorage (mat.where) is the choice alone: "on", "off" or "refused"
-// (nothing yet: "unset").
+// localStorage (mat.where) is the choice alone: "on", "off", "refused" or
+// "notnow" (nothing yet: "unset"), with two small marks beside it (#138):
+// mat.whereDay, the date Not now was tapped, and mat.whereOff "you" when the
+// Off is the person's own, from You.
 //
 // createWhere({ storage, geolocation, permissions, now, doc, every, stopEvery, later }) ->
-//   { state(), supported(), ask(), turnOff(), reset(), current(), subscribe(fn), why(), start() }
-// - state(): "unset", "on", "off" or "refused". A phone with no geolocation
-//   is always "off" (supported() false).
+//   { state(), supported(), ask(), turnOff(), decline(date), declinedOn(), reset(),
+//     current(), subscribe(fn), why(), start() }
+// - state(): "unset", "on", "off", "refused" or "notnow". A phone with no
+//   geolocation is always "off" (supported() false).
+// - "off" is Location Off chosen in You (turnOff): it stays off for good
+//   (#109). "notnow" is Not now on the Days question (decline): only declined
+//   in MAT, on the day it was tapped (declinedOn(), "YYYY-MM-DD"), so it is
+//   asked again on a later day (askDue). An "off" stored without the You mark
+//   is the old Not now from before #138 (it wrote a plain "off"): it reads as
+//   "notnow" on no date (declinedOn() ""), so it is asked once more.
 // - ask(): only from a tap (Use it, or the You row): the phone's own prompt
 //   comes with the first request. The choice is "on" at once; the phone's no
 //   makes it "refused", quietly, and nothing is asked again until a person
@@ -35,7 +44,11 @@
 //   An Off saved by another open tab of the app counts the same: the stored
 //   choice is looked at again on coming back on screen, before each request
 //   and before an answer is taken, and a stored "off" this tab did not write
-//   is followed (never overwritten with "refused" or "on").
+//   is followed (never overwritten with "refused" or "on"). It writes the You
+//   mark with it (mat.whereOff), so it is never read as an old Not now.
+// - decline(date): Not now on the Days question (#138): "notnow" on that
+//   date, nothing turned off; ask() (Use it, You's row, the Compass's Use my
+//   location) turns it on as from unset.
 // - reset(): the trip was taken off this phone (Forget this phone, a refused
 //   link): the choice goes back to "unset" in memory (nothing is written),
 //   answers still on their way are ignored, and the phone is not asked until
@@ -44,6 +57,41 @@
 import { usable } from "./geo.js";
 
 const KEY = "mat.where";
+export const DAY_KEY = "mat.whereDay";
+export const OFF_KEY = "mat.whereOff";
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// The choice as storage holds it (#138): "on", "off" (You's Off), "refused",
+// "notnow" (Not now, and the old plain "off" without the You mark) or "unset".
+export function readChoice(storage) {
+  try {
+    const v = storage && storage.getItem(KEY);
+    if (v === "on" || v === "refused" || v === "notnow") return v;
+    if (v === "off") return storage.getItem(OFF_KEY) === "you" ? "off" : "notnow";
+    return "unset";
+  } catch {
+    return "unset";
+  }
+}
+
+// The date Not now was tapped, or "" (the old plain "off": before any day).
+export function readDeclined(storage) {
+  try {
+    const d = storage && storage.getItem(DAY_KEY);
+    return typeof d === "string" && DATE_RE.test(d) ? d : "";
+  } catch {
+    return "";
+  }
+}
+
+// Whether the Days question is due (#138): never asked yet, or Not now on a
+// day before today (today: the Days clock's date). Never on the day of the
+// Not now, never after You's Off, a yes or the phone's no.
+export function askDue(state, declinedOn, today) {
+  if (state === "unset") return true;
+  if (state !== "notnow") return false;
+  return typeof today === "string" && DATE_RE.test(today) && String(declinedOn || "") < today;
+}
 export const ASK_GAP_MS = 2 * 60 * 1000;
 export const OPTIONS = { enableHighAccuracy: false, maximumAge: 120000, timeout: 8000 };
 export const STUCK_MS = 15000;
@@ -60,20 +108,28 @@ export function createWhere({ storage, geolocation, permissions, now = () => Dat
   let timer = null;
   let reason = null; // { code, message } of the last refusal: memory only
 
-  const read = () => {
-    try {
-      const v = storage && storage.getItem(KEY);
-      return v === "on" || v === "off" || v === "refused" ? v : "unset";
-    } catch {
-      return "unset";
-    }
-  };
+  const read = () => readChoice(storage);
   let choice = read();
   let seen = choice; // what storage held when this tab last read or wrote it
-  const write = (v) => {
+  let declined = choice === "notnow" ? readDeclined(storage) : "";
+  const drop = (k) => {
+    try {
+      if (storage && typeof storage.removeItem === "function") storage.removeItem(k);
+    } catch {
+      // nothing more can be done for it
+    }
+  };
+  // marks: { day } with "notnow", { you } with "off". The marks go first, so
+  // another tab that reads the choice reads it with its mark.
+  const write = (v, { day = "", you = false } = {}) => {
     choice = v;
+    declined = v === "notnow" ? day : "";
     try {
       if (storage) {
+        if (v === "notnow" && day) storage.setItem(DAY_KEY, day);
+        else drop(DAY_KEY);
+        if (v === "off" && you) storage.setItem(OFF_KEY, "you");
+        else if (v !== "off") drop(OFF_KEY);
         storage.setItem(KEY, v);
         seen = v;
       }
@@ -103,6 +159,7 @@ export function createWhere({ storage, geolocation, permissions, now = () => Dat
     session++;
     asking = false;
     choice = "off";
+    declined = "";
     pos = null;
     reason = null;
     if (timer) stopEvery(timer);
@@ -220,16 +277,30 @@ export function createWhere({ storage, geolocation, permissions, now = () => Dat
     turnOff() {
       session++;
       asking = false; // the withdrawn request no longer blocks a later tap
-      write("off");
+      write("off", { you: true });
       pos = null;
       reason = null;
       tick();
       tell();
     },
+    // Not now on the Days question (#138): declined in MAT on `date` (the Days
+    // clock's), not turned off. Nothing was being asked of the phone.
+    decline(date) {
+      if (!geo) return;
+      session++;
+      asking = false;
+      write("notnow", { day: typeof date === "string" && DATE_RE.test(date) ? date : "" });
+      pos = null;
+      reason = null;
+      tick();
+      tell();
+    },
+    declinedOn: () => (geo && choice === "notnow" ? declined : ""),
     reset() {
       session++;
       asking = false;
       choice = "unset";
+      declined = "";
       pos = null;
       reason = null;
       lastAsk = -Infinity;
