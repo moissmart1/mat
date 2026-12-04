@@ -174,8 +174,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
 
     // Whether it works with no signal.
     const kept = el("p", "bks-kept");
-    if (!pages.length && (store.state.tickets || []).some((t) => t && t.stop === stopId && !t.gone && !isBooking(t))) kept.append(el("b", "", "文字"), el("span", "", "No booking pages. The tickets are under Show ticket."));
-    else if (!pages.length) kept.append(el("b", "", "文字"), el("span", "", "Text only, always on this phone."));
+    if (!pages.length) kept.append(el("b", "", "文字"), el("span", "", "Text only, always on this phone."));
     else if (pages.every((t) => keep.have(t.id))) kept.append(el("b", "", "保存済"), el("span", "", "On this phone. Works with no signal."));
     else kept.append(el("b", "is-dash", "未保存"), el("span", "", "Not on this phone yet. Needs signal once."));
     parts.push(kept);
