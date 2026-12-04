@@ -518,7 +518,9 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
       before.append("Before the trip: ", el("b", "", dollars(split.pre.cents)), " in ", el("b", "", String(split.pre.n)), split.pre.n === 1 ? " booking. " : " bookings. ", preGo);
       const on = el("span", "");
       on.append(over ? "On the trip: " : "On the trip so far: ", el("b", "", dollars(split.trip.cents)), " in ", el("b", "", String(split.trip.n)), split.trip.n === 1 ? " receipt." : " receipts.");
+      const hadFocus = document.activeElement === preGo;
       sayPre.replaceChildren(before, on);
+      if (hadFocus) preGo.focus({ preventScroll: true }); // a redraw must not drop keyboard focus from See them
     }
     rateNote.hidden = s.rateSource !== "fallback";
     rateNote.textContent = rateNote.hidden ? "" : standInRate(s.people);

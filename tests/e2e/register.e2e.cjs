@@ -1620,17 +1620,34 @@ module.exports.push(
     async run({ page }) {
       await ready(page);
       await ringOpen(page);
-      await page.click(seal("xSplit", "Mika"));
-      await until(async () => (await say149(page)).endsWith("not Mika"), "Mika out");
-      await atRest(page, "#reg", { message: "the register at rest" });
-      const fit = await page.evaluate(() => {
+      const measure = () => page.evaluate(() => {
         const reg = document.getElementById("reg");
         const r = reg.getBoundingClientRect();
         const lcd = document.querySelector(".lcd").getBoundingClientRect();
         const say = document.getElementById("xSay").getBoundingClientRect();
-        return { top: r.top >= -0.5, sideways: reg.scrollWidth <= reg.clientWidth && document.documentElement.scrollWidth <= innerWidth, inside: say.left >= lcd.left && say.right <= lcd.right + 0.5 };
+        const go = document.getElementById("kGo").getBoundingClientRect();
+        return { top: r.top >= -0.5, goShown: go.top >= 0 && go.bottom <= innerHeight + 0.5, sideways: reg.scrollWidth <= reg.clientWidth && document.documentElement.scrollWidth <= innerWidth, inside: say.left >= lcd.left && say.right <= lcd.right + 0.5, regTop: Math.round(r.top) };
       });
-      assert.deepEqual(fit, { top: true, sideways: true, inside: true });
+      const expectFit = (m, what) => {
+        const { regTop, ...rest } = m;
+        assert.deepEqual(rest, { top: true, goShown: true, sideways: true, inside: true }, what + " " + JSON.stringify(m));
+      };
+      await atRest(page, "#reg", { message: "the register at rest" });
+      expectFit(await measure(), "nothing typed");
+      // An ordinary amount and a six-figure one with cents, all three in the split (the hint at its longest), then with Mika out.
+      await page.fill("#xWhat", "Dinner");
+      for (const [seq, what] of [["8 6 . 4 9", "ordinary"], ["1 2 3 4 5 6 . 7 8", "six-figure"]]) {
+        await keys(page, seq);
+        await waitGo(page, true);
+        await shot(page, "register-320-" + what + ".png");
+        expectFit(await measure(), what + " three in the split");
+        await page.click(seal("xSplit", "Mika"));
+        await until(async () => (await say149(page)).endsWith("not Mika"), "Mika out");
+        expectFit(await measure(), what + " Mika out");
+        await page.click(seal("xSplit", "Mika"));
+        await until(async () => !(await say149(page)).endsWith("not Mika"), "Mika back");
+        for (let i = 0; i < seq.split(" ").length; i++) await page.click('#pad .key[data-k="del"]');
+      }
     },
   },
 );

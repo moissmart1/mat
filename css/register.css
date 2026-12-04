@@ -49,6 +49,18 @@
 .lcd-3 .is-out{font-weight:900;padding:0 5px 1px;border:1.5px solid var(--lcd-ink);border-radius:2px;white-space:nowrap}
 @media (max-width:370px){ .who-b .seals{gap:8px} }
 .reg.is-ask .lcd-3{opacity:.3}
+/* #149 fix round 1: on a 320 x 568 phone the register must still fit with an amount typed (the hint can run to three lines).
+   Give the height back in the keys and the gaps; the hint and the words line stay, a little smaller. */
+@media (max-width:370px){
+  #xConv{font-size:12.5px;line-height:1.15}
+  .lcd{padding:6px 10px 7px}
+  .lcd-3{margin-top:4px;padding-top:4px;font-size:13px;line-height:1.2}
+  .chips{margin-top:7px}
+  .chip{height:32px}
+  .who{margin-top:7px}
+  .pad{margin-top:7px;gap:5px}
+  .key{height:41px}
+}
 /* A narrow phone (a 320 px screen): the two seal rows do not fit side by side, so the split row goes under the paid one. */
 @media (max-width:370px){ .who{flex-wrap:wrap;row-gap:6px} }
 /* "split" with the Uneven button under it, so both seal rows fit a 390 px phone. */
