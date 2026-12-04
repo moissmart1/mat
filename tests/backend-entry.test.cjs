@@ -159,3 +159,51 @@ test("before migrate: a save carrying either is refused with needs_migrate, neve
   const after = await stayIn(call);
   assert.deepEqual([after.selfCheckin, after.entry], [true, ENTRY]);
 });
+
+// Fix round 1, I1: an undo writes self check-in and the entry back only when
+// that change itself changed them.
+test("fix round 1 I1: a code typed in the Sheet by hand survives the undo of an older, unrelated change to the stay", async () => {
+  const call = trip();
+  assert.equal((await call("saveStay", { stay: { id: STAY, note: "Late check-in" }, merge: true }, "Aron")).ok, true);
+  // Mo types it into the Sheet: no Log row, so the note change is still the newest.
+  rowOf(call).self_checkin = "yes";
+  rowOf(call).entry = ENTRY;
+  const h = (await call("history")).data.entries;
+  assert.equal(h[0].summary, "changed the stay Asakusa hotel");
+  const u = await call("undo", { logId: h[0].id });
+  assert.equal(u.ok, true, u.message);
+  assert.deepEqual([rowOf(call).note, rowOf(call).self_checkin, rowOf(call).entry], ["", "yes", ENTRY]);
+  const s = await stayIn(call);
+  assert.deepEqual([s.selfCheckin, s.entry], [true, ENTRY]);
+  // The connector's undo too.
+  assert.equal((await call("saveStay", { stay: { id: STAY, note: "early" }, merge: true }, "Aron")).ok, true);
+  rowOf(call).entry = "5830 #";
+  const logId = (await call("history")).data.entries[0].id;
+  const r = call.fake.mcp(rpc("undo", { log_id: logId }), T);
+  assert.equal(r.result.isError, undefined, JSON.stringify(r));
+  assert.deepEqual([rowOf(call).note, rowOf(call).entry], ["", "5830 #"]);
+});
+
+test("fix round 1 I1: the undo of a change that did set them still takes them back", async () => {
+  const call = trip();
+  await setEntry(call);
+  rowOf(call).note = "typed by hand";
+  const h = (await call("history")).data.entries;
+  assert.equal((await call("undo", { logId: h[0].id })).ok, true);
+  assert.deepEqual([rowOf(call).self_checkin, rowOf(call).entry], ["", ""]);
+});
+
+// Fix round 1, M2: a whole stay (no merge) for one already there keeps them when it leaves them out.
+test("fix round 1 M2: a whole-stay save of an existing stay that leaves them out keeps them; one that carries them sets them", async () => {
+  const call = trip();
+  await setEntry(call);
+  const s = await stayIn(call);
+  const whole = { id: STAY, name: s.name, nameJp: s.nameJp, addressJp: s.addressJp, firstNight: s.firstNight, lastNight: s.lastNight, place: s.place, link: s.link, note: "whole" };
+  const r = await call("saveStay", { stay: whole });
+  assert.equal(r.ok, true, r.message);
+  let now = await stayIn(call);
+  assert.deepEqual([now.selfCheckin, now.entry, now.note], [true, ENTRY, "whole"]);
+  assert.equal((await call("saveStay", { stay: { ...whole, selfCheckin: false, entry: "" } })).ok, true);
+  now = await stayIn(call);
+  assert.deepEqual([now.selfCheckin, now.entry], [false, ""]);
+});

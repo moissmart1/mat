@@ -44,8 +44,9 @@
 // 入室方法 How to get in (issue 136, look C, the red-ruled box): on a self
 // check-in stay only (stay.selfCheckin), the entry the owner typed in Edit
 // stay, its first line (the door code) large and the lines after it under
-// it, with no signal like the rest of the card. On the arrival day (the trip
-// clock's date is the first night) it is the first thing in the card; on
+// it, with no signal like the rest of the card. On the arrival night (the
+// night in force, by the card's own night rule, is the first night) it is
+// the first thing in the card; on
 // other days it sits under the booking form (or the address). Empty, it says
 // the code is not in MAT, and on the owner's phone only (js/check.js
 // ownerOf) offers Type it in (onEdit(stayId, "entry"): Edit stay, scrolled to
@@ -396,7 +397,8 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
     // The pictures, whether each is on this phone, and the night redraw it too.
     const pics = (store.state.tickets || []).filter((t) => t && t.stay === stay.id && !t.gone).map((t) => [t.id, !!keep && keep.have(t.id)]);
     // How to get in, by the trip clock's date (the same clock as the night's).
-    const entry = entryWords(stay, tripNow(store.state, clock ? clock.now() : Date.now()).date);
+    const clockNow = tripNow(store.state, clock ? clock.now() : Date.now());
+    const entry = entryWords(stay, clockNow.date, clockNow.minutes);
     const owner = ownerOf(store.state);
     const sig = JSON.stringify([stay, far, tag, pics, entry, owner]);
     if (sig === shown) return;

@@ -53,3 +53,12 @@ test("no usable date (no first night, no clock): the plain head, never tonight",
   assert.equal(entryWords(FLAT, "").when, "after");
   assert.equal(entryWords(FLAT, undefined).head, "Self check-in");
 });
+
+test("fix round 1 M1: the night in force, as the card's: past midnight on the arrival night it is still tonight, until 04:00", () => {
+  assert.equal(entryWords(FLAT, "2037-12-12", 20).when, "tonight", "00:20 the morning after the first night");
+  assert.equal(entryWords(FLAT, "2037-12-12", 239).head, "Self check-in · tonight");
+  assert.equal(entryWords(FLAT, "2037-12-12", 240).when, "after", "04:00: the night is over");
+  assert.equal(entryWords(FLAT, "2037-12-11", 13 * 60).when, "tonight");
+  assert.equal(entryWords(FLAT, "2037-12-11", 60).when, "before", "01:00 on the first night's date is still the night before");
+  assert.equal(entryWords({ ...FLAT, entry: "" }, "2037-12-12", 20).none, "Entry code: not in MAT");
+});

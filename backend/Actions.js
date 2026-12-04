@@ -1273,6 +1273,16 @@ function saveStay_(args, ctx) {
     merged.id = was.id;
     input = merged;
   }
+  // A whole stay (no merge) for one already there that leaves out self
+  // check-in or how to get in keeps the row's (#136, fix round 1 M2): only
+  // the owner's Getting in sets them, never a retried bulk add.
+  if (args.merge !== true && kept && isObj_(input) && (input.selfCheckin === undefined || input.entry === undefined)) {
+    var whole = {};
+    Object.keys(input).forEach(function (k) { whole[k] = input[k]; });
+    if (whole.selfCheckin === undefined) whole.selfCheckin = kept.selfCheckin;
+    if (whole.entry === undefined) whole.entry = kept.entry;
+    input = whole;
+  }
   var v = validateStay(input, kept);
   if (!v.ok) return err_("bad_input", v.message);
   // An older Sheet has no photo column until migrate: refuse a photo rather than drop it.
@@ -2972,6 +2982,13 @@ function movedCoords_(entry) {
   return b.lat !== a.lat || b.lng !== a.lng;
 }
 
+// Whether a logged change changed one field (both sides known and different).
+function changedIn_(entry, key) {
+  var b = entry.before, a = entry.after;
+  if (!b || !a || b[key] === undefined || a[key] === undefined) return false;
+  return JSON.stringify(b[key]) !== JSON.stringify(a[key]);
+}
+
 function undo_(args, ctx) {
   var raw = args.logId;
   var logId = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
@@ -3018,6 +3035,14 @@ function undo_(args, ctx) {
         patch.lat = "";
         patch.lng = "";
       }
+    }
+    // Self check-in and how to get in (#136, fix round 1 I1) are written back
+    // only when that change itself changed them: a door code typed in the
+    // Sheet by hand (no Log row) must not be wiped by the undo of an older,
+    // unrelated change to the stay.
+    if (entry.kind === "stay") {
+      if (!changedIn_(entry, "selfCheckin")) delete patch.self_checkin;
+      if (!changedIn_(entry, "entry")) delete patch.entry;
     }
     // A removed paper put back brings its pictures back: only when they fit in the trip's 120.
     if (entry.kind === "paper" && cur.deleted && !target.deleted) {

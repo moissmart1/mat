@@ -12,11 +12,12 @@
 // - stayDayNums(stay, days): the trip's day numbers, "01–03".
 // - peopleWord(v): the head count as typed, "3" as "3名".
 // - cardCell(stay, mark): the hotel card form's left cell.
-// - entryWords(stay, today): the words of how to get in to a self check-in
-//   stay (issue 136), or null when the stay is not self check-in.
+// - entryWords(stay, today, minutes): the words of how to get in to a self
+//   check-in stay (issue 136), or null when the stay is not self check-in.
 // night is js/plan.js nightOf's { total, n, state }.
 
 import { dayHead } from "./format.js";
+import { NIGHT_ENDS_MIN, dayBefore } from "./plan.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -92,7 +93,10 @@ export function cardCell(stay, mark) {
 }
 
 // How to get in to a self check-in stay (issue 136, look C), or null when it
-// is not one. today: the trip clock's date (js/plan.js tripNow). The entry's
+// is not one. today, minutes: the trip clock (js/plan.js tripNow). The night
+// in force is the card's own (nightOf): today's, or the day before's until
+// NIGHT_ENDS_MIN, so an arrival past midnight is still "tonight" (fix round
+// 1, M1). Without minutes, today's date alone. The entry's
 // first line is the code, printed large (long: over 12 letters, so a sentence
 // still fits); the lines after it go under it, as typed. Empty, it says the
 // code is not in MAT. -> { when: "tonight" | "before" | "after", head, code,
@@ -102,10 +106,11 @@ export const ENTRY_KEPT = "On this phone. Only people on this trip see it.";
 export const ENTRY_NONE = "Not typed in yet.";
 export const ENTRY_LONG = 12;
 
-export function entryWords(stay, today) {
+export function entryWords(stay, today, minutes) {
   if (!stay || stay.selfCheckin !== true) return null;
   const first = str(stay.firstNight);
-  const day = typeof today === "string" && DATE_RE.test(today) ? today : "";
+  const date = typeof today === "string" && DATE_RE.test(today) ? today : "";
+  const day = date && typeof minutes === "number" && minutes < NIGHT_ENDS_MIN ? dayBefore(date) : date;
   const when = DATE_RE.test(first) && day === first ? "tonight" : DATE_RE.test(first) && day && day < first ? "before" : "after";
   const head = when === "tonight" ? "Self check-in · tonight" : when === "before" ? "Self check-in · from " + dayHead(first, []).en : "Self check-in";
   const lines = (typeof stay.entry === "string" ? stay.entry : "").split(/\r?\n/).map((l) => l.trim());

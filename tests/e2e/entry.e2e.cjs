@@ -278,4 +278,16 @@ module.exports = [
       assert.deepEqual(at, { hidden: false, inView: true });
     },
   },
+  {
+    name: "fix round 1 M1: at 00:20 after the arrival night the box is still first and says tonight",
+    viewport: { width: 390, height: 844 },
+    async run({ page }) {
+      // First night Dec 11; the clock reads 00:20 on Dec 12, the night of Dec 11 still in force.
+      await ready(page, { seed: seedWith({ firstNight: "2037-12-11", lastNight: "2037-12-12", selfCheckin: true, entry: CODE + "\n" + HOW }), nowMs: Date.parse("2037-12-12T00:20:00+09:00") });
+      await openCard(page, "2037-12-12");
+      assert.equal((await order(page))[0], "en-box");
+      const b = await box(page);
+      assert.deepEqual([b.cls, b.head, b.big], ["en-box", "入室方法 How to get inSelf check-in · tonight", CODE]);
+    },
+  },
 ];

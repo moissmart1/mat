@@ -52,12 +52,23 @@ test("#101: a load with no Sheet address (not the owner's key) is refused, so th
   assert.equal(loadProblem({ ok: true, data: { sheetUrl: "https://example.test/spreadsheets/d/" + "a".repeat(30) + "/edit" } }), "");
 });
 
-test("#136: a stay's entry (the door code) is on the private list: its first line, the digits in it, and each long line after it", () => {
-  const out = privateStrings({ people: trip.people, stays: [{ id: "y1", entry: "4271 #\nKey box left of the door.\nDoor" }, { id: "y2", entry: "" }, { id: "y3" }, { id: "y4", entry: "8806" }] }, {});
-  assert.ok(out.has("4271 #"));
-  assert.ok(out.has("4271"), "the code alone");
-  assert.ok(out.has("Key box left of the door."));
-  assert.equal(out.has("Door"), false, "a short common word would stop every release");
-  assert.ok(out.has("8806"));
+test("#136, fix round 1 I2: a stay's entry: its first line from 6 letters and every run of 6+ digits in any line; a 4 or 5 digit code is not listed", () => {
+  const out = privateStrings({ people: trip.people, stays: [
+    { id: "y1", entry: "4271 #\nKey box left of the door." },
+    { id: "y2", entry: "Gate 482913 then\nside door 730215" },
+    { id: "y3", entry: "8806" },
+    { id: "y4", entry: "Key box\n55012" },
+    { id: "y5", entry: "" },
+    { id: "y6" },
+  ] }, {});
+  assert.ok(out.has("4271 #"), "a first line of 6");
+  assert.equal(out.has("4271"), false, "4 digits alone are not scanned for");
+  assert.equal(out.has("Key box left of the door."), false, "lines after the first are not listed");
+  assert.ok(out.has("Gate 482913 then"));
+  assert.ok(out.has("482913"));
+  assert.ok(out.has("730215"), "digits on a later line too");
+  assert.equal(out.has("8806"), false);
+  assert.ok(out.has("Key box"), "a first line of 7");
+  assert.equal(out.has("55012"), false, "5 digits are not scanned for");
   assert.equal(out.has(""), false);
 });

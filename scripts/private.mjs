@@ -43,15 +43,16 @@ export function privateStrings(d, env = {}) {
     add(s.tkRef, 4);
     if (typeof s.tkName === "string" && !first.has(s.tkName.trim().toLowerCase())) add(s.tkName, 4);
     add(s.tkRoom);
-    // How to get in (#136): its first line (the door code) from 4 letters,
-    // each run of 4 or more digits in it (the code alone, "4271" from "4271
-    // #"), and each line after it from 12 (a short common word such as
-    // "Door" would stop every release).
+    // How to get in (#136, fix round 1 I2): the entry's first line from 6
+    // letters, and every run of 6 or more digits anywhere in it. A shorter
+    // code (4 or 5 digits) is NOT scanned for: most such strings already sit
+    // in the tracked files (the PDF reader alone holds 7,399 of the 10,000
+    // four-digit ones), so listing them would stop every release. An entry
+    // code is kept in the Sheet and on the phones and never goes into the
+    // repo; the scan is only a backstop.
     if (typeof s.entry === "string" && s.entry.trim()) {
-      const lines = s.entry.trim().split(/\r?\n/);
-      add(lines[0], 4);
-      for (const m of lines[0].matchAll(/\d{4,}/g)) add(m[0], 4);
-      for (const line of lines.slice(1)) add(line, 12);
+      add(s.entry.trim().split(/\r?\n/)[0], 6);
+      for (const m of s.entry.matchAll(/\d{6,}/g)) add(m[0], 6);
     }
   }
   for (const s of d.stops || []) {
