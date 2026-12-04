@@ -69,9 +69,10 @@ function describe(log, now = Date.now()) {
 
 // The limit for each step of opening a phone that talks only to the browser (a context, the
 // routes, a page, an init script, the bridge, the clock). Under 32 busy loops on 8 cores the
-// slowest of these took 1.2 s (issue 107, 2026-12-03). The same evening, with three builders'
-// browser runs and a review sharing the machine, newPage passed 10 s a few times and the case
-// passed on its retry: 20 s still fails a real stall well inside the case's 30 s and names it.
-const STEP_MS = 20000;
+// slowest of these took 1.2 s (issue 107, 2026-12-03). The same evening, with several builders'
+// browser runs, reviews and the simulation sharing the machine, newPage passed 10 s and then 20 s
+// and the cases passed on retry: load, not a stall. The limit now sits just under the case's
+// 30 s, so it only names the step of a real stall, which the case would time out on anyway.
+const STEP_MS = 28000;
 
 module.exports = { begin, attach, logOf, step, describe, STEP_MS };
