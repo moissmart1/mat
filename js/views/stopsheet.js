@@ -401,7 +401,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     };
   }
 
-  function fill(stop) {
+  function fill(stop, { coming = false } = {}) {
     f.title.value = str(stop.title);
     f.time.value = cleanTime(stop.time);
     f.detail.value = str(stop.detail);
@@ -419,7 +419,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     tixBox.hidden = !withTix;
     // The keyboard's key says what Enter does: on to the ticket's facts, or done.
     f.addressJp.enterKeyHint = withTix ? "next" : "done";
-    if (part) part.fill(withTix ? stop : {});
+    if (part) part.fill(withTix ? stop : {}, { coming: withTix && coming === true });
     at = str(stop.lat) !== "" && str(stop.lng) !== "" ? { lat: str(stop.lat), lng: str(stop.lng) } : { lat: "", lng: "" };
     was = null;
     was = read();
@@ -535,7 +535,9 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     return true;
   }
 
-  function edit(id, { at = "" } = {}) {
+  // coming: opened from a ticket still to come's own Add (the stub's, the pass
+  // case's, the Days row's): a picture added then is what was coming (fix round 1, I1).
+  function edit(id, { at = "", coming = false } = {}) {
     if (phase) return false;
     stopId = id;
     const stop = current();
@@ -545,7 +547,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     }
     mode = "edit";
     date = stop.date;
-    fill(stop);
+    fill(stop, { coming });
     show("Change a stop", stop.date, "Save");
     if (at === "ticket" && withTix) sheet.scrollTop = Math.max(0, tixBox.offsetTop - 8);
     return true;

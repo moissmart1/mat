@@ -3,18 +3,21 @@
 // number pad, quick chips, payer and split seals, a day stepper, and the
 // uneven split panel (js/views/uneven.js).
 //
-// mountRegister(root, store, { now, storage, onClose }) -> { open(day?), edit(id), close(), isOpen() }
+// mountRegister(root, store, { now, storage, onClose }) -> { open(day?), edit(id), close(), newOpen(), isOpen() }
 // onClose(): called each time the register closes.
 // root is the phone; the register sits at its bottom over the Money view.
-// A new entry starts in yen when today, by the Days clock, is a trip day in
-// Japan's zone, else in dollars (issue #141, openCur), also the next one after
-// ringing up; the ¥/$ key switches the one in hand, a line being changed keeps
-// its own currency, and a half-typed entry keeps its currency when put away and reopened.
+// A new entry starts in yen when the day it is for is a trip day in Japan's
+// zone, else in dollars (issue #141, openCur; fix round 1: the entry's day,
+// not today), also the next one after ringing up. While nothing is typed and
+// the ¥/$ key is untouched it follows its day: stepped to another day, or
+// left open across a 30-minute absence (newOpen). The ¥/$ key switches the
+// one in hand (a switched entry keeps it), a line being changed keeps its own
+// currency, and a half-typed entry keeps its currency when put away and reopened.
 // Ring it up on whole dollars of $500 or more on a day in Japan, the ¥/$ key
 // untouched, asks "Yen or dollars?" once first (issue #90, yenAsk).
 // storage is only used to clear the old mat.cur memory once.
 
-import { defaultRingDay, newId, tripDay } from "../time.js";
+import { defaultRingDay, newId } from "../time.js";
 import { tripNow, zoneOf } from "../plan.js";
 import { yen, dollars, pt, dayShort } from "../format.js";
 import { mountUneven, splitOf, toUnits, fromUnits } from "./uneven.js";
@@ -66,25 +69,24 @@ export function yenDay(state, day) {
 
 // The currency the register opens an entry in (issue #141): a line being
 // changed (line) keeps its own; a half-typed entry put away (kept, with an
-// amount) keeps the one it was typed in; a new entry starts in yen when today
-// by the Days clock (the register's own "today") is a trip day in Japan's
-// zone (yenDay), else in dollars: before the trip, the eve, the Toronto
-// travel day, after the trip. Pure: no DOM.
-export function openCur(state, nowMs, { line = null, kept = null } = {}) {
+// amount) keeps the one it was typed in; a new entry starts in yen when the
+// day it is for (day: "YYYY-MM-DD" or "pre") is a trip day in Japan's zone
+// (yenDay), else in dollars: before the trip, the eve, the Toronto travel
+// day, a day on another zone's clock. (After the trip Ring up opens on the
+// last day, a Japan day: yen.) Pure: no DOM.
+export function openCur(state, day, { line = null, kept = null } = {}) {
   if (line) return line.currency === "JPY" ? "JPY" : "CAD";
   if (kept && kept.amt) return kept.cur === "JPY" ? "JPY" : "CAD";
-  const trip = state && state.trip;
-  if (!trip || !DATE_RE.test(trip.start || "") || !DATE_RE.test(trip.end || "")) return "CAD";
-  return yenDay(state, tripDay(trip, nowMs, tripNow(state, nowMs).date)) ? "JPY" : "CAD";
+  return yenDay(state, day) ? "JPY" : "CAD";
 }
 
 // Whether Ring it up should ask "Yen or dollars?" before ringing up this
 // draft (issue #90): an amount typed in dollars, the currency key never
 // pressed during this entry, no cents anywhere, at least YEN_ASK_CENTS, a
 // legal yen amount as the same digits, on a trip day in the trip's own zone
-// (Japan), and new or with its amount changed. Since #141 a new entry on a
+// (Japan), and new or with its amount changed. Since #141 a new entry for a
 // Japan day starts in yen, so this is left for dollars that were never chosen:
-// an entry begun on a dollar day (the eve) and stepped onto a Japan day, a
+// digits typed on a dollar day (the eve) and then stepped onto a Japan day, a
 // half-typed one kept from such a day, or a dollar line changed. Pure: no DOM.
 export function yenAsk(d, state) {
   if (!d || d.cur !== "CAD" || d.curTouched === true) return false;
@@ -258,7 +260,8 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
 
   function startFresh(day) {
     resetLine();
-    Object.assign(draft, { editId: null, orig: null, cur: openCur(store.state, now()), payer: me(), day: day || today() });
+    const d = day || today();
+    Object.assign(draft, { editId: null, orig: null, cur: openCur(store.state, d), payer: me(), day: d });
   }
 
   const kindNow = () => (draft.tagged && what.value.trim() === draft.tagged.label ? draft.tagged.kind : "");
@@ -570,7 +573,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       store.addExpense({ id, ...line, note: "" }); // draws the line before it returns
     } finally {
       resetLine();
-      draft.cur = openCur(store.state, now()); // the next entry is a new expense
+      draft.cur = openCur(store.state, draft.day); // the next entry is a new expense, on the same day
       render();
     }
     printLine(id);
@@ -624,7 +627,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       draft.day = day || today();
       // A half-typed entry put away with Done keeps its own currency, so its
       // digits never change meaning; an empty one starts as a new entry does (#141).
-      if (draft.amt === "") Object.assign(draft, { cur: openCur(store.state, now()), curTouched: false });
+      if (draft.amt === "") Object.assign(draft, { cur: openCur(store.state, draft.day), curTouched: false });
     }
     show();
   }
@@ -635,7 +638,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     resetLine();
     const mode = e.splitMode === "parts" || e.splitMode === "exact" ? e.splitMode : null;
     Object.assign(draft, {
-      editId: id, orig: { ...e }, amt: typedAmount(e), cur: openCur(store.state, now(), { line: e }), payer: e.paidBy, day: e.day,
+      editId: id, orig: { ...e }, amt: typedAmount(e), cur: openCur(store.state, e.day, { line: e }), payer: e.paidBy, day: e.day,
       split: names().filter((n) => e.split.includes(n)), tagged: { label: e.title, kind: e.kind || "" }, mode,
     });
     e.split.forEach((n, i) => {
@@ -747,12 +750,30 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     render();
   });
 
+  // A new entry with nothing typed and the ¥/$ key untouched follows its day
+  // (fix round 1): yen on a day in Japan, dollars on the eve or the Toronto day.
+  // Once digits are typed, or the key pressed, the currency stays as it is.
+  function followDay() {
+    if (!draft.editId && draft.amt === "" && !draft.curTouched) draft.cur = openCur(store.state, draft.day);
+  }
+
   const stepDay = (n) => {
     const opts = dayOptions(store.state.trip);
     const i = opts.indexOf(draft.day) + n;
     if (i >= 0 && i < opts.length) draft.day = opts[i];
+    followDay();
     render();
   };
+
+  // A new open (js/app.js: back after 30 minutes or more away) while the
+  // register is up with a new entry and nothing typed: its day is today's
+  // again, and its currency follows (fix round 1, M1: left open across the flight).
+  function newOpen() {
+    if (!opened || asking || draft.editId || draft.amt !== "") return;
+    draft.day = today();
+    followDay();
+    render();
+  }
   $("dPrev").addEventListener("click", () => stepDay(-1));
   $("dNext").addEventListener("click", () => stepDay(1));
 
@@ -827,5 +848,5 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   startFresh();
   render();
 
-  return { open, edit, close, isOpen: () => opened };
+  return { open, edit, close, newOpen, isOpen: () => opened };
 }

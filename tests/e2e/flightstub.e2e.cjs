@@ -11,7 +11,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { WITH_PLAN, makeBackend, open, until, atRest, expectText, text } = require("./helpers.cjs");
-const { png } = require("./pictures.cjs");
+const { png, pngBytes } = require("./pictures.cjs");
 
 const D12 = "2037-12-12";
 const SKY = "planstop1203"; // 14:00 on Dec 12
@@ -40,6 +40,24 @@ async function ticketed({ who = ["Mika", "Aron", "Tess"], flight = true, boards 
     assert.equal(r.ok, true, r.message);
   }
   return backend;
+}
+
+// A flight whose boarding pass is still to come (tkLater boarding), with no picture yet.
+async function comingFlight() {
+  const backend = makeBackend(WITH_PLAN, { now: NOON12 });
+  const r = await as(backend, "updateStop", { id: SKY, patch: { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkLater: "boarding", boards: "13:20" } });
+  assert.equal(r.ok, true, r.message);
+  return backend;
+}
+const skyRow = (be) => be.fake.tables.Stops.find((s) => s.id === SKY) || {};
+const pressed = (page, v) => page.getAttribute("#stTix [data-later='" + v + "']", "aria-pressed");
+async function pickPicture(page) {
+  await page.setInputFiles("#stTkFile", [{ name: "pass.png", mimeType: "image/png", buffer: pngBytes(300, 300, 93) }]);
+  await until(() => page.evaluate(() => document.querySelectorAll("#stTix .tkp-picked .file").length === 1), "picked");
+}
+async function saveStop(page) {
+  await page.dispatchEvent("#stSave", "click");
+  await atRest(page, "#stop", { open: false, timeout: 15000, message: "the sheet closes" });
 }
 
 const row = (id) => '#rail .pg[data-date="' + D12 + '"] .r[data-id="' + id + '"]';
@@ -129,6 +147,49 @@ const codeWidth = (page) => page.evaluate(() => {
 });
 
 module.exports = [
+  {
+    name: "fix round 1, I1: a picture added through the ticket still to come's own Add is what was coming: No is chosen and saved with it, and the stub is a plain ticket",
+    async run({ page }) {
+      const be = await comingFlight();
+      await ready(page, { backend: be, me: "Mika" });
+      await until(() => page.evaluate(() => { const b = document.getElementById("ticketsBtn"); return !!b && !b.hidden; }), "the Tickets key");
+      await page.click("#ticketsBtn");
+      await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case #pcWin .pc-tk")), "the pass case shows");
+      await page.click("#pcWin .pc-tk");
+      await until(() => page.evaluate(() => !!document.querySelector("#tix .tstub.is-later")), "the ticket still to come is up");
+      await page.click("#tix .stub-add");
+      await atRest(page, "#stop", { message: "the stop sheet opens" });
+      assert.equal(await pressed(page, "boarding"), "true");
+      await pickPicture(page);
+      assert.equal(await pressed(page, ""), "true", "the picture is what was coming: No");
+      assert.equal(await page.isVisible("#stBoards"), false);
+      await saveStop(page);
+      await until(() => skyRow(be).tk_later === "" && be.fake.tables.Tickets.some((t) => t.stop === SKY && t.gone === ""), "saved with the picture");
+      await page.click('#nav button[data-tab="days"]');
+      await showTicket(page);
+      const b = await band(page);
+      assert.equal(b.fl, false, "not labelled an e-ticket");
+      assert.equal(b.parts[1], "D " + String(await dayNo(page)).padStart(2, "0"));
+      await expectText(page, "#tix .stub-k", /^切符Ticket/);
+    },
+  },
+  {
+    name: "fix round 1, I1: a picture added through the stop's Edit keeps Boarding pass: the e-ticket case",
+    async run({ page }) {
+      const be = await comingFlight();
+      await ready(page, { backend: be, me: "Mika" });
+      await openRow(page);
+      await page.dispatchEvent(row(SKY) + " .r-edit", "click");
+      await atRest(page, "#stop", { message: "the stop sheet opens" });
+      await pickPicture(page);
+      assert.equal(await pressed(page, "boarding"), "true", "kept as chosen");
+      await saveStop(page);
+      await until(() => skyRow(be).tk_later === "boarding" && be.fake.tables.Tickets.some((t) => t.stop === SKY && t.gone === ""), "saved, still boarding");
+      await showTicket(page);
+      assert.equal((await band(page)).fl, true, "the flight's e-ticket stub");
+      await expectText(page, "#tix .fl-t", "搭乗 Boards13:20departs 14:00");
+    },
+  },
   {
     name: "#140 C: a flight's stub says E-ticket, not a boarding pass, the sentence and Day N; Boards is the big figure with departs under it",
     async run({ page }) {

@@ -723,6 +723,8 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       whoseBand(ov, groupKey);
       if (keepAt > 0) {
         requestAnimationFrame(() => {
+          // Drawn again meanwhile (a new open back on your own code): this frame is the old stub's.
+          if (!pp.isConnected) return;
           pp.scrollLeft = keepAt * pp.clientWidth;
           at(keepAt);
         });
@@ -912,11 +914,12 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   // The bottom bar (#nav) lies under the stub (issue #142): a tap where it is
   // puts the stub away and does nothing else; the next tap reaches the bar.
   // Only a pointer's tap (a key's click has no place), and never one on a
-  // control of the stub's own drawn there (a seal, Copy, Edit, a code to
-  // enlarge, Back): what shows on screen does what it says.
+  // control of the stub's own drawn there (a seal, Copy, Edit, a code, an
+  // enlarged page, Back): what shows on screen does what it says.
   function onBar(ev) {
     if (!ev.detail) return false;
-    if (ev.target instanceof Element && ev.target.closest("button, a, input, [role='button']")) return false;
+    // The code itself (zoomable or not) and an enlarged page are the stub's own too: a thumb on them is not for the bar.
+    if (ev.target instanceof Element && ev.target.closest("button, a, input, [role='button'], .stub-code, .zoom")) return false;
     const nav = root.ownerDocument.getElementById("nav");
     if (!nav || !root.contains(nav)) return false;
     const r = nav.getBoundingClientRect();

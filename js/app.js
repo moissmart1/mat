@@ -575,7 +575,7 @@ function start() {
     clock: () => tripNow(store.state, clock.now()),
     onAdd: (id) => {
       closeForDays();
-      stopSheet.edit(id, { at: "ticket" });
+      stopSheet.edit(id, { at: "ticket", coming: true });
     },
     // A paper's Edit (issue #94): its sheet, over the papers sheet.
     onEditPaper: (id) => paperSheet.edit(id),
@@ -662,6 +662,8 @@ function start() {
       // A stub left on someone else's code goes back to this phone's own (#142);
       // after the stamp's try, so a stub up at the return still keeps the stamp down as before.
       stub.newOpen();
+      // A register left open with nothing typed takes today's day and its currency (#141, fix round 1).
+      register.newOpen();
     }
   });
   // The slow timer exists only while a demo runs.
@@ -968,7 +970,7 @@ function start() {
     // Ticket part; with no reference, Show booking opens the booking sheet.
     onAdd: (id) => {
       closeForDays();
-      stopSheet.edit(id, { at: "ticket" });
+      stopSheet.edit(id, { at: "ticket", coming: true });
     },
     onBooking: (id, button) => bookingSheet.open(id, button),
     onState: (st) => {

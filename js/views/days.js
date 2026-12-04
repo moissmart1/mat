@@ -779,7 +779,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const tk0 = ev.target.closest(".r-tk0");
     if (tk0) {
       const r = tk0.closest(".r[data-id]");
-      if (r) onStop(r.dataset.id, { at: "ticket" });
+      if (r) onStop(r.dataset.id, { at: "ticket", coming: true });
       return;
     }
     const msg = ev.target.closest(".r-msg");

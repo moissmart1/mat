@@ -218,6 +218,26 @@ module.exports = [
     },
   },
   {
+    name: "the covered bottom bar at 320: a thumb on the code drawn over the bar leaves the stub up (fix round 1, M4)",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      const be = await ticketed(["Mika", "Aron", "Tess"]);
+      await ready(page, { backend: be, me: "Aron" });
+      await showTicket(page);
+      // On a 568 px screen the lower part of Aron's code lies where the bar is under it: a point in that overlap.
+      const at = await page.evaluate(() => {
+        const code = document.querySelector('#tix .pp-pg[data-who="Aron"] .stub-code').getBoundingClientRect();
+        const nav = document.getElementById("nav").getBoundingClientRect();
+        const x = code.left + code.width / 2, y = (nav.top + Math.min(code.bottom, nav.bottom)) / 2;
+        return { x, y, onCode: code.bottom > nav.top + 8 && !!document.elementFromPoint(x, y).closest(".stub-code") };
+      });
+      assert.equal(at.onCode, true, "the code is over the bar there");
+      await page.mouse.click(at.x, at.y);
+      await idle(page);
+      assert.equal(await stubUp(page), true, "the stub stays up");
+    },
+  },
+  {
     name: "the covered bottom bar: a tap on Money puts the stub away and stays on Days; the next tap goes to Money",
     async run({ page }) {
       const be = await ticketed(["Mika", "Aron", "Tess"]);
