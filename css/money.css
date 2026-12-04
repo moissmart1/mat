@@ -8,6 +8,12 @@
 .say p{margin:7px 0 0;color:var(--dim);font-size:13px}
 .say p b{font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
 .say .say-warn{margin-top:9px;padding-left:10px;border-left:3px solid var(--shu);color:var(--text);font-weight:700;font-size:13.5px;line-height:1.35}
+/* #151: Before the trip, its own line near the top. */
+.say .say-pre{margin-top:9px;padding:7px 0 0;border-top:1px solid var(--key-hi);color:var(--dim);font-size:13.5px;line-height:1.4}
+.say .say-pre b{color:var(--text);font-weight:900;font-variant-numeric:tabular-nums}
+.say .say-pre span{display:block}
+.say .say-pre button{border:0;background:none;padding:0;color:var(--text);font:inherit;font-weight:700;text-align:left;text-decoration:underline dotted 1.5px;text-underline-offset:4px}
+
 /* The arrival of the register's paper slips (#un, the undo bar). */
 @keyframes roll{from{transform:translateY(.55em);opacity:0}}
 /* A count that changed while the app was open (js/fx.js rollIn): the new number rolls in. */
@@ -134,6 +140,17 @@ button.s-wl > span{text-decoration:underline dotted rgba(21,18,15,.5) 1.5px;text
 .cf-but{display:flex;gap:8px;align-items:baseline;padding:9px 6px 0;font-size:13px;font-weight:700;border-bottom:1px solid rgba(40,64,143,.4);padding-bottom:8px}
 .cf-but b{color:var(--ai);font-family:var(--seal);font-weight:400;font-size:15px}
 .cf-but span{min-width:0;overflow-wrap:anywhere}
+/* #151 A: How it adds up, one sentence a person, on the voucher. */
+.cf-why{border-bottom:1px solid rgba(40,64,143,.4)}
+.cf-why-h{display:flex;align-items:baseline;gap:8px;padding:4px 6px;background:rgba(40,64,143,.08);color:var(--ai);font-size:10.5px;font-weight:700;line-height:1.2}
+.cf-why-h b{font-size:12.5px;font-weight:900;letter-spacing:.08em}
+.cf-why p{margin:0;padding:8px 6px;font-size:14px;font-weight:500;line-height:1.4;border-top:1px solid rgba(40,64,143,.22);font-variant-numeric:tabular-nums}
+.cf-why-h+p{border-top:0}
+.cf-why p b{font-weight:900}
+.cf-why p i{font-style:normal;font-weight:900;white-space:nowrap}
+.cf-why p.is-me{font-size:15px}
+
+.s-route b{font-weight:900;font-variant-numeric:tabular-nums}
 .cf .slip-f{padding:8px 6px 0}
 .cf .simp{border-top-color:rgba(40,64,143,.6)}
 .cf .simp-sw{padding:0 6px}

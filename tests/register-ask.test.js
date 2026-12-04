@@ -110,7 +110,7 @@ test("#149 whoWords: everyone in", () => {
 test("#149 whoWords: one out, two out, one only", () => {
   assert.equal(flat(whoWords("Tess", ["Aron", "Tess"], NAMES, "equal")), "Tess paid · split Aron, Tess · not Mika");
   assert.deepEqual(whoWords("Tess", ["Aron", "Tess"], NAMES, "equal").at(-1), { out: "not Mika" });
-  assert.equal(flat(whoWords("Tess", ["Tess"], NAMES, "equal")), "Tess paid · split Tess · not Mika, Aron");
+  assert.equal(flat(whoWords("Tess", ["Tess"], NAMES, "equal")), "Tess paid · for Tess only · not Mika, Aron");
   assert.equal(flat(whoWords("Tess", ["Aron"], NAMES, "equal")), "Tess paid · for Aron only · not Mika, Tess");
 });
 test("#149 whoWords: names come in the trip's order, not the split's", () => {

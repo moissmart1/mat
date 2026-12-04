@@ -25,7 +25,7 @@ const CHAIN = [
 ];
 const SEED = { expenses: CHAIN, payments: [] };
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
-const ROUTE = "You pay Tess because you owe Aron and Aron owes Tess. Fewer payments, same totals.";
+const ROUTE = "You owe C$10.00 in all and Tess gets back C$10.00, so you pay Tess. Fewest payments.";
 
 const openRows = (page) =>
   page.$$eval("#slip .s-row.is-open", (rows) => rows.map((r) => r.querySelector(".s-who").textContent + " " + r.querySelector(".s-amt").textContent));
@@ -148,7 +148,7 @@ module.exports = [
       await ready(page, { me: "Tess", seed: { ...SEED, people: { Mika: { simplify: false } } } });
       assert.equal(await isOn(page), true);
       await waitRows(page, ["Mika → you C$10.00"]);
-      await expectText(page, row("Mika>Tess") + " .s-route", "Mika pays you because Mika owes Aron and Aron owes you. Fewer payments, same totals.");
+      await expectText(page, row("Mika>Tess") + " .s-route", "Mika owes C$10.00 in all and you get back C$10.00, so Mika pays you. Fewest payments.");
     },
   },
   {

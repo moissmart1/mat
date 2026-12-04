@@ -1571,8 +1571,11 @@ module.exports.push(
       await ready(page);
       await ringOpen(page);
       await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "the start");
+      await atRest(page, "#reg", { message: "the register at rest" });
+      await shot(page, "149-B-all-390.png");
       await page.click(seal("xSplit", "Mika"));
       await until(async () => (await say149(page)) === "Mika paid · split Aron, Tess · not Mika", "Mika out");
+      await shot(page, "149-B-390.png");
       assert.equal(await text(page, "#xSay .is-out"), "not Mika");
       assert.equal(await page.getAttribute("#xSay", "aria-live"), "polite");
       await page.click(seal("xSplit", "Mika"));

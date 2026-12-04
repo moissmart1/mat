@@ -17,7 +17,7 @@ import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer } from "../format
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk, WET_MS } from "../fx.js";
 import { thud } from "../sound.js";
-import { drawWorking, routeSentence } from "./working.js";
+import { drawWorking, routeSentence, whyLines, fillParts } from "./working.js";
 import { copyText } from "../clip.js";
 import { rateDay } from "../time.js";
 
@@ -200,12 +200,12 @@ export function viewerOwed(s) {
 // What the slip shows, from the store's state. null: nothing to show yet.
 function read(s) {
   if (!s.trip || !s.trip.start || !s.people.length) return null;
-  const { names, live, simplify, provisional, list } = viewerOwed(s);
+  const { names, live, simplify, provisional, list, bal } = viewerOwed(s);
   const directList = simplify ? direct(names, live, s.payments) : list;
   const open = list.map((t) => ({ ...t, key: keyOf(t), via: simplify ? routedVia(t, directList, names) : null }));
   const stamps = s.payments.filter((p) => !p.removed).sort(newestFirst);
   const address = Object.fromEntries(s.people.map((p) => [p.name, p.etransfer ? String(p.etransfer).trim() : ""]));
-  return { me: s.me, simplify, provisional, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
+  return { me: s.me, simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
 export function mountSlip(slip, store) {
@@ -365,7 +365,7 @@ export function mountSlip(slip, store) {
       amt.setAttribute("aria-expanded", String(ui.work === t.key));
       left.append(amt);
     }
-    if (t.via) left.append(el("p", "s-route", routeSentence(t, t.via, v.me)));
+    if (t.via) left.append(fillParts(el("p", "s-route"), routeSentence(t, t.via, v.me, v.bal)));
     if (v.me && t.to === v.me && t.from !== v.me) {
       const r = button("remind", "Remind");
       r.dataset.key = t.key;
@@ -499,6 +499,25 @@ export function mountSlip(slip, store) {
     return h;
   }
 
+  // How it adds up (#151 A): one sentence a person, under the transfers. The
+  // figures are working() for each person and the settlement's own balance.
+  function whyBlock(lines) {
+    const box = el("div", "cf-why");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "How it adds up");
+    const h = el("div", "cf-why-h");
+    const jp = el("b", "", "内訳");
+    jp.setAttribute("aria-hidden", "true");
+    h.append(jp, el("span", "", "How it adds up"));
+    box.append(h);
+    for (const l of lines) {
+      const p = fillParts(el("p"), l.parts);
+      if (l.me) p.className = "is-me";
+      box.append(p);
+    }
+    return box;
+  }
+
   function cols() {
     const c = el("div", "cf-cols");
     c.setAttribute("aria-hidden", "true");
@@ -587,8 +606,9 @@ export function mountSlip(slip, store) {
       else copyButton.removeAttribute("aria-describedby");
     }
     const hits = calm() ? new Set() : fresh;
+    const why = whyLines(v.people.map((p) => p.name), v.me, v.bal, v.live, v.payments);
     const sig = JSON.stringify([
-      v.me, v.simplify, v.open, v.address, v.purpose, v.mark, v.rate, v.rateWords,
+      v.me, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
       { ...ui, amt: undefined, swap: undefined },
@@ -619,7 +639,7 @@ export function mountSlip(slip, store) {
     const foot = el("div", "slip-f", footLine(!!v.me && v.open.some((t) => t.from === v.me)));
     const but = el("div", "cf-but");
     but.append(el("b", "", "但"), el("span", "", v.purpose));
-    const body = [cols(), ...rows, but, foot, ...(v.me ? [simpBlock(v)] : [])];
+    const body = [cols(), ...rows, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
     if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
     else slip.replaceChildren(head, notice, ...body);
