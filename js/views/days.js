@@ -1028,8 +1028,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         if (em) model.eve.stayTag = { ...em, ...nightOf(model.eve.stay, { today: model.eve.date, minutes: model.eve.state === "today" ? now.minutes : NIGHT_ENDS_MIN }) };
       }
       // Asked on today's ticket when it has a next stop: once, and again on a
-      // later day after a Not now (#138); never with no signal.
-      if (nextId && where && where.supported() && s.online !== false && askDue(where.state(), where.declinedOn ? where.declinedOn() : "", now.date)) model.ask = true;
+      // later day after a Not now (#138); never with no signal. Due by the real
+      // day, as the tap keeps it (a demo of a later day is not a later day).
+      if (nextId && where && where.supported() && s.online !== false && askDue(where.state(), where.declinedOn ? where.declinedOn() : "", tripNow(s, Date.now()).date)) model.ask = true;
       const sig = JSON.stringify(model);
       if (sigs.get(day.date) === sig) return;
       sigs.set(day.date, sig);

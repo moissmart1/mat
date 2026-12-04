@@ -277,6 +277,7 @@ module.exports = [
       await page.dispatchEvent(D12 + " .tk-ask .no", "click");
       await until(async () => (await choice(page)) === "notnow", "Not now is kept");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereDay")), "2037-12-03", "the real day, not the demo's");
+      await until(async () => !(await askShown(page)), "the question goes away in the demo after Not now");
       assert.equal(await calls(page), 0);
     },
   },
