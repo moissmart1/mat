@@ -661,17 +661,18 @@ function start() {
   // away; #141 fix round 1), a sheet with something typed and not saved, and a
   // form being filled in (a stop, a stay, a paper, tickets being added) with
   // what is under it. Only what is on screen changes, never what is typed,
-  // saved or queued. True when something stays up.
+  // saved or queued. The Links sheet is never put away: a link just made lives
+  // only on screen until it is handed over. True when something stays up.
   const putAway = () => {
     const ticket = stub.newOpen((id) => ticketStays(store.state, id, clock.now()));
     const receipt = register.newOpen();
     if ([stopSheet, staySheet, paperSheet, bulk].some((x) => x.isOpen())) return true;
-    let kept = ticket || receipt;
+    let kept = ticket || receipt || links.isOpen();
     for (const x of [line, you, allDays]) {
       if (x.typing()) kept = true;
       else x.close(false);
     }
-    for (const x of [bookingSheet, compass, stayCard, driver, papers, history, book, ready, tripCheck, links]) x.close(false);
+    for (const x of [bookingSheet, compass, stayCard, driver, papers, history, book, ready, tripCheck]) x.close(false);
     return kept;
   };
   // Then the screen a fresh load opens on (the tabs' opening rule without the

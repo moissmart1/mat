@@ -373,7 +373,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   // curTouched: the ¥/$ key was pressed during this entry (issue #90: then Ring it up never asks).
   // dupAsked: "Already rung up" was asked for this entry (#148: never twice).
   // smallAsked: "¥60 or C$60?" was asked for this entry (never twice).
-  const blank = () => ({ amt: "", tagged: null, split: names(), mode: null, parts: {}, exact: {}, curTouched: false, dupAsked: false, smallAsked: false });
+  const blank = () => ({ amt: "", tagged: null, split: names(), mode: null, parts: {}, exact: {}, curTouched: false, chosen: false, dupAsked: false, smallAsked: false });
   let draft = { ...blank(), editId: null, orig: null, cur: "CAD", payer: "", day: "pre", rate: null, usdRate: null };
   let opened = false;
   // The question in the pad's place: "cur" ("Yen or dollars?", issue #90) or
@@ -992,6 +992,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     const b = ev.target.closest(".seal");
     if (!b) return;
     draft.payer = b.dataset.p;
+    draft.chosen = true;
     render();
   });
 
@@ -1006,25 +1007,26 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     const opts = dayOptions(store.state.trip);
     const i = opts.indexOf(draft.day) + n;
     if (i >= 0 && i < opts.length) draft.day = opts[i];
+    draft.chosen = true;
     followDay();
     render();
   };
 
   // A new open (js/app.js: back after 30 minutes or more away, or on a new
   // trip day; issue #161): an untouched pad (a new entry, nothing typed, no
-  // chip, the ¥/$ key and the uneven panel never used, no question up) is put
+  // chip, the ¥/$ key and the uneven panel never used, no question up, no payer, split or day chosen) is put
   // away. One with anything in it stays; with no amount typed its day is
   // today's again and its currency follows (#141 fix round 1, M1: left open
   // across the flight). Nothing typed is ever changed. Returns true while the
   // register is still up.
   function newOpen() {
     if (!opened) return false;
-    const untouched = !asking && !draft.editId && draft.amt === "" && what.value.trim() === "" && !draft.tagged && !draft.curTouched && !draft.mode;
+    const untouched = !asking && !draft.editId && draft.amt === "" && what.value.trim() === "" && !draft.tagged && !draft.curTouched && !draft.mode && !draft.chosen;
     if (untouched) {
       close();
       return false;
     }
-    if (asking || draft.editId || draft.amt !== "") return true;
+    if (asking || draft.editId || draft.amt !== "" || draft.chosen) return true;
     draft.day = today();
     followDay();
     render();
@@ -1067,6 +1069,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     const b = ev.target.closest(".seal");
     if (!b) return;
     const name = b.dataset.p;
+    draft.chosen = true;
     if (draft.split.includes(name)) {
       if (draft.split.length > 1) draft.split = draft.split.filter((n) => n !== name);
     } else {
