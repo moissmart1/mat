@@ -6,13 +6,15 @@
 // mountRegister(root, store, { now, storage, onClose }) -> { open(day?), edit(id), close(), isOpen() }
 // onClose(): called each time the register closes.
 // root is the phone; the register sits at its bottom over the Money view.
-// Every new entry starts in dollars (CAD), also the next one after ringing up; the ¥/$ key
-// switches the one in hand, and a half-typed entry keeps its currency when put away and reopened.
-// Ring it up on whole dollars of $500 or more on a day in Japan asks "Yen or
-// dollars?" once first (issue #90, yenAsk); it changes no default.
+// A new entry starts in yen when today, by the Days clock, is a trip day in
+// Japan's zone, else in dollars (issue #141, openCur), also the next one after
+// ringing up; the ¥/$ key switches the one in hand, a line being changed keeps
+// its own currency, and a half-typed entry keeps its currency when put away and reopened.
+// Ring it up on whole dollars of $500 or more on a day in Japan, the ¥/$ key
+// untouched, asks "Yen or dollars?" once first (issue #90, yenAsk).
 // storage is only used to clear the old mat.cur memory once.
 
-import { defaultRingDay, newId } from "../time.js";
+import { defaultRingDay, newId, tripDay } from "../time.js";
 import { tripNow, zoneOf } from "../plan.js";
 import { yen, dollars, pt, dayShort } from "../format.js";
 import { mountUneven, splitOf, toUnits, fromUnits } from "./uneven.js";
@@ -50,11 +52,40 @@ export const YEN_ASK_CENTS = 50000;
 const ASK_GUARD_MS = 400;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Whether `day` ("YYYY-MM-DD") is a trip day in the trip's own zone (Japan):
+// between the trip's start and end, and its row, if any, in no other zone.
+// The eve ("pre", or a date before the start) and a day in its own zone (the
+// Toronto travel day) are not. Pure.
+export function yenDay(state, day) {
+  const trip = state && state.trip;
+  if (!trip || !DATE_RE.test(trip.start || "") || !DATE_RE.test(trip.end || "") || typeof day !== "string" || !DATE_RE.test(day)) return false;
+  if (day < trip.start || day > trip.end) return false;
+  const row = ((state && state.days) || []).find((x) => x && x.date === day);
+  return zoneOf(trip, row) === zoneOf(trip, null);
+}
+
+// The currency the register opens an entry in (issue #141): a line being
+// changed (line) keeps its own; a half-typed entry put away (kept, with an
+// amount) keeps the one it was typed in; a new entry starts in yen when today
+// by the Days clock (the register's own "today") is a trip day in Japan's
+// zone (yenDay), else in dollars: before the trip, the eve, the Toronto
+// travel day, after the trip. Pure: no DOM.
+export function openCur(state, nowMs, { line = null, kept = null } = {}) {
+  if (line) return line.currency === "JPY" ? "JPY" : "CAD";
+  if (kept && kept.amt) return kept.cur === "JPY" ? "JPY" : "CAD";
+  const trip = state && state.trip;
+  if (!trip || !DATE_RE.test(trip.start || "") || !DATE_RE.test(trip.end || "")) return "CAD";
+  return yenDay(state, tripDay(trip, nowMs, tripNow(state, nowMs).date)) ? "JPY" : "CAD";
+}
+
 // Whether Ring it up should ask "Yen or dollars?" before ringing up this
 // draft (issue #90): an amount typed in dollars, the currency key never
 // pressed during this entry, no cents anywhere, at least YEN_ASK_CENTS, a
 // legal yen amount as the same digits, on a trip day in the trip's own zone
-// (Japan), and new or with its amount changed. Pure: no DOM.
+// (Japan), and new or with its amount changed. Since #141 a new entry on a
+// Japan day starts in yen, so this is left for dollars that were never chosen:
+// an entry begun on a dollar day (the eve) and stepped onto a Japan day, a
+// half-typed one kept from such a day, or a dollar line changed. Pure: no DOM.
 export function yenAsk(d, state) {
   if (!d || d.cur !== "CAD" || d.curTouched === true) return false;
   const amt = String(d.amt || "");
@@ -63,12 +94,7 @@ export function yenAsk(d, state) {
   const cents = toUnits(amt, "CAD");
   if (!(cents >= YEN_ASK_CENTS)) return false;
   if (!(Number(amt) <= MAX_UNITS.JPY)) return false;
-  const trip = state && state.trip;
-  const day = d.day;
-  if (!trip || !DATE_RE.test(trip.start || "") || !DATE_RE.test(trip.end || "") || typeof day !== "string" || !DATE_RE.test(day)) return false;
-  if (day < trip.start || day > trip.end) return false;
-  const row = ((state && state.days) || []).find((x) => x && x.date === day);
-  if (zoneOf(trip, row) !== zoneOf(trip, null)) return false;
+  if (!yenDay(state, d.day)) return false;
   if (d.editId) return !!d.orig && cents !== Math.round(Number(d.orig.amount) * 100);
   return true;
 }
@@ -173,8 +199,8 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     }),
   );
 
-  // Older versions remembered the last currency here; a new expense now always
-  // starts in dollars, so the leftover is cleared once.
+  // Older versions remembered the last currency here; a new expense now starts
+  // by the day (openCur), so the leftover is cleared once.
   try {
     if (storage) storage.removeItem("mat.cur");
   } catch {
@@ -232,7 +258,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
 
   function startFresh(day) {
     resetLine();
-    Object.assign(draft, { editId: null, orig: null, cur: "CAD", payer: me(), day: day || today() });
+    Object.assign(draft, { editId: null, orig: null, cur: openCur(store.state, now()), payer: me(), day: day || today() });
   }
 
   const kindNow = () => (draft.tagged && what.value.trim() === draft.tagged.label ? draft.tagged.kind : "");
@@ -544,7 +570,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       store.addExpense({ id, ...line, note: "" }); // draws the line before it returns
     } finally {
       resetLine();
-      draft.cur = "CAD"; // the next entry is a new expense
+      draft.cur = openCur(store.state, now()); // the next entry is a new expense
       render();
     }
     printLine(id);
@@ -597,8 +623,8 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       if (!draft.split.length) draft.split = names();
       draft.day = day || today();
       // A half-typed entry put away with Done keeps its own currency, so its
-      // digits never change meaning; an empty one starts in dollars.
-      if (draft.amt === "") Object.assign(draft, { cur: "CAD", curTouched: false });
+      // digits never change meaning; an empty one starts as a new entry does (#141).
+      if (draft.amt === "") Object.assign(draft, { cur: openCur(store.state, now()), curTouched: false });
     }
     show();
   }
@@ -609,7 +635,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     resetLine();
     const mode = e.splitMode === "parts" || e.splitMode === "exact" ? e.splitMode : null;
     Object.assign(draft, {
-      editId: id, orig: { ...e }, amt: typedAmount(e), cur: e.currency, payer: e.paidBy, day: e.day,
+      editId: id, orig: { ...e }, amt: typedAmount(e), cur: openCur(store.state, now(), { line: e }), payer: e.paidBy, day: e.day,
       split: names().filter((n) => e.split.includes(n)), tagged: { label: e.title, kind: e.kind || "" }, mode,
     });
     e.split.forEach((n, i) => {

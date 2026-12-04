@@ -332,7 +332,7 @@ for (const size of [...SIZES, TAB]) {
         await money(page);
         await page.click("#ring");
         await waitOpen(page, "reg");
-        await page.click("#kCur"); // dollars to yen
+        // Dec 12 is a day in Japan: it opens in yen (issue #141).
         await keys(page, "4 5 0");
         const amount = () => page.evaluate(() => document.getElementById("xAmt").textContent);
         assert.equal(await amount(), "¥450");
