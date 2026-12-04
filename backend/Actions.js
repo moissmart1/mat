@@ -961,6 +961,9 @@ function addPayment_(args, ctx) {
   if (existing) return ok_({ payment: paymentFromRow(existing), logId: firstLogId_("payment", id, "stamp") }, rev_());
 
   var p = v.value;
+  // Never more than is owed now (#164), by the trip's own sums.
+  var refused = overpaid_(p, ctx.names);
+  if (refused) return refused;
   p.stampedBy = ctx.actor;
   var row = paymentToRow(p);
   row.stamped_at = nowIso_();
@@ -968,6 +971,29 @@ function addPayment_(args, ctx) {
   var saved = paymentFromRow(findRow_("Settlements", id));
   var log = appendLog_(ctx, "stamp", "payment", id, summarize("stamp", "payment", null, saved), null, saved);
   return ok_({ payment: saved, logId: log.id }, bumpRev_());
+}
+
+// A payment that would pay more than is owed now (#164), by the sums the
+// load's lines give (Money.js, over Pure.js moneyLines): refused, nothing
+// written, rev unmoved. More than what the payer owes overall and the
+// receiver is owed overall (or, when more, what the payer owes the receiver
+// directly), by more than C$1.00. A stamp between the same two people in the
+// last 24 hours is the likely reason: the refusal says who stamped it and when.
+// Returns the refusal's envelope, or null when it may be saved.
+function overpaid_(p, names) {
+  var lines = moneyLines({
+    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow),
+    payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
+  }, names);
+  var bal = balances(names, lines.expenses, lines.payments);
+  var pair = 0;
+  direct(names, lines.expenses, lines.payments).forEach(function (t) { if (t.from === p.from && t.to === p.to) pair = t.cents; });
+  var room = payRoom(bal, pair, p.from, p.to);
+  if (!overpays(p.cad, room)) return null;
+  var r = overpayRefusal(p, recentStamp(lines.payments, p.from, p.to, Date.parse(nowIso_())), room);
+  var env = err_("overpaid", r.message);
+  env.detail = r.detail;
+  return env;
 }
 
 function setPaymentRemoved_(args, ctx, removed) {

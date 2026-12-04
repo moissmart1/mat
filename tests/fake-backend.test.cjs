@@ -21,6 +21,9 @@ function ramen(over = {}) {
   return { id: "exp0000001", day: "2037-12-10", title: "Ramen", amount: 4200, currency: "JPY", paidBy: "Mika", split: ALL.slice(), ...over };
 }
 
+// Aron owes Mika C$1,500 (#164: a payment is never more than is owed now).
+const OWES = [{ id: "exp0000d01", day: "2037-12-10", title: "Lodge", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }];
+
 function stampOf(over = {}) {
   return { id: "pay0000001", from: "Aron", to: "Mika", cad: 25, seed: 3, rot: -2.5, ...over };
 }
@@ -168,7 +171,7 @@ test("deleteExpense then restoreExpense toggles deleted and logs both; an unknow
 });
 
 test("addPayment, removePayment, restorePayment toggle removed and log stamp, unstamp, restamp; a repeat add is recorded once", async () => {
-  const call = client();
+  const call = client({ expenses: OWES });
   const a = await call("addPayment", { payment: stampOf() }, { actor: "Aron" });
   assert.equal(a.ok, true);
   assert.equal(a.data.payment.removed, false);
@@ -182,7 +185,7 @@ test("addPayment, removePayment, restorePayment toggle removed and log stamp, un
   const back = await call("restorePayment", { id: "pay0000001" });
   assert.equal(back.data.payment.removed, false);
   const hist = await historyAll(call);
-  assert.deepEqual(hist.map((e) => e.action), ["restamp", "unstamp", "stamp"]);
+  assert.deepEqual(hist.map((e) => e.action), ["restamp", "unstamp", "stamp", "add"], "after the seeded line");
   assert.equal(hist[2].summary, "stamped Aron → Mika C$25.00");
   assert.equal((await call("load")).data.payments.length, 1);
   assert.equal((await call("removePayment", { id: "nosuchpay1" })).error, "not_found");
@@ -303,7 +306,7 @@ test("undoing an edit to an exact split restores the equal split and payer, and 
 });
 
 test("undo a stamp removes the payment", async () => {
-  const call = client();
+  const call = client({ expenses: OWES });
   const a = await call("addPayment", { payment: stampOf() });
   const u = await call("undo", { logId: a.data.logId });
   assert.equal(u.ok, true);
@@ -2015,7 +2018,7 @@ test("#119: an edit gives a yen line saved with no rate today's rate, once; a li
 // ---------- #100: a payment handed over in yen ----------
 
 test("#100: a payment with jpy and rate is stored, loaded and logged with its yen; cad is what counts", async () => {
-  const call = client();
+  const call = client({ expenses: OWES });
   const a = await call("addPayment", { payment: stampOf({ cad: 216.22, jpy: 24000, rate: 111 }) }, { actor: "Aron" });
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.deepEqual([a.data.payment.cad, a.data.payment.jpy, a.data.payment.rate], [216.22, 24000, 111]);
@@ -2035,7 +2038,7 @@ test("#100: a payment with jpy and rate is stored, loaded and logged with its ye
 });
 
 test("#100: yen that doesn't match its dollars, or one without the other, is refused; nothing is saved", async () => {
-  const call = client();
+  const call = client({ expenses: OWES });
   const refused = "That yen amount doesn’t match its dollars.";
   for (const bad of [
     { cad: 216.24, jpy: 24000, rate: 111 },
@@ -2056,11 +2059,11 @@ test("#100: yen that doesn't match its dollars, or one without the other, is ref
 });
 
 test("#100: an older Sheet with no jpy or rate on Settlements: a yen payment says migrate, a dollar payment works as before", async () => {
-  const call = client({ missingColumns: ["Settlements.jpy", "Settlements.rate"] });
+  const call = client({ expenses: OWES, missingColumns: ["Settlements.jpy", "Settlements.rate"] });
   const early = await call("addPayment", { payment: stampOf({ cad: 216.22, jpy: 24000, rate: 111 }) });
   assert.deepEqual([early.ok, early.error, early.message], [false, "needs_migrate", "The trip sheet needs updating first. Ask Mika to run migrate."]);
   assert.equal(call.fake.tables.Settlements.length, 0);
-  assert.equal(call.fake.tables.Log.length, 0);
+  assert.equal(call.fake.tables.Log.length, 1, "the seeded line only");
   const plain = await call("addPayment", { payment: stampOf() });
   assert.equal(plain.ok, true);
   assert.equal("jpy" in plain.data.payment, false);

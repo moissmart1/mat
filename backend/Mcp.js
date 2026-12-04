@@ -259,20 +259,8 @@ function mcpPositive_(n) {
 // unreadable): live, every name one of the people, amounts it can read.
 // The others are set aside, as on the phones.
 function mcpMoneyLines_(d, names) {
-  var isName = function (n) { return typeof n === "string" && names.indexOf(n) !== -1; };
-  var expenses = d.expenses.filter(function (x) {
-    if (x.deleted || !isName(x.paidBy) || !Array.isArray(x.split) || !x.split.length || !x.split.every(isName)) return false;
-    if (!mcpPositive_(x.amount) || (x.currency !== "JPY" && x.currency !== "CAD")) return false;
-    if (x.currency === "JPY" && !mcpPositive_(x.rate)) return false;
-    if (x.splitMode === "parts" || x.splitMode === "exact") {
-      if (!Array.isArray(x.splitVals) || x.splitVals.length !== x.split.length || !x.splitVals.every(mcpPositive_)) return false;
-    }
-    return true;
-  });
-  var payments = d.payments.filter(function (x) {
-    return !x.removed && isName(x.from) && isName(x.to) && mcpPositive_(x.cad);
-  });
-  return { expenses: expenses, payments: payments };
+  // The same lines the backend's own sums read (Pure.js moneyLines, #164).
+  return moneyLines(d, names);
 }
 
 function mcpOwed_(list) {

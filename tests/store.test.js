@@ -44,6 +44,10 @@ function memStorage(init = {}) {
 //   net.garble         actions that reach the backend but get a non-envelope reply
 //   net.knownOffline   the phone itself says it has no network: nothing is sent
 //   timeoutMs          how long the api waits for a reply (the app's own 30 s by default)
+// Aron owes Mika C$1,500: room for the stamps these cases make (#164: a
+// payment is never more than is owed now).
+const OWES = { expenses: [{ id: "exp00009", day: "pre", title: "Lodge", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }] };
+
 function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep } = {}) {
   fake = fake || createFakeBackend(seed);
   storage = storage || memStorage({ "mat.key": KEY, "mat.me": me });
@@ -695,7 +699,7 @@ test("lastChange carries the item as changed, the old copy for an edit, and canU
 });
 
 test("addPayment makes an id, a whole seed from 1 to 999999 and a rot from -13 to 7 with one decimal", async () => {
-  const p = phone();
+  const p = phone({ seed: OWES });
   await p.store.boot();
   for (let i = 0; i < 40; i++) {
     p.store.addPayment({ from: "Aron", to: "Mika", cad: 1 + i });
@@ -1429,7 +1433,7 @@ test("an undone add that the backend refuses is dropped with nothing more sent",
 });
 
 test("an undone stamp whose reply was lost is finished the same way", async () => {
-  const p = phone();
+  const p = phone({ seed: OWES });
   await p.store.boot();
   p.net.lose.add("addPayment");
   const t = p.store.addPayment({ from: "Aron", to: "Mika", cad: 25 });
@@ -1440,7 +1444,7 @@ test("an undone stamp whose reply was lost is finished the same way", async () =
   await p.store.checkRev();
   await p.store.idle();
   assert.equal(byId((await backend(p.fake)).payments, id).removed, true);
-  assert.deepEqual((await backend(p.fake, "history")).entries.map((e) => e.action), ["undo", "stamp"]);
+  assert.deepEqual((await backend(p.fake, "history")).entries.map((e) => e.action), ["undo", "stamp", "add"], "after the seeded line");
 });
 
 test("Undo right after a write", async () => {
@@ -1487,7 +1491,7 @@ test("Undo of an edit and of a delete", async () => {
 });
 
 test("Undo of a stamp", async () => {
-  const p = phone();
+  const p = phone({ seed: OWES });
   await p.store.boot();
   const t = p.store.addPayment({ from: "Aron", to: "Mika", cad: 25 });
   const id = idOf(p.store);
@@ -2156,7 +2160,7 @@ const NOT_SAVED = "No signal. That wasn’t saved.";
 const LODGE = { expenses: [{ id: "exp00001", day: "pre", title: "Lodge", amount: 300, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }] };
 
 test("a stamp whose reply is lost stays on the slip and is resent with the same id: one payment, and a later stamp makes a second", async () => {
-  const p = phone({ seed: LODGE, me: "Aron" });
+  const p = phone({ seed: OWES, me: "Aron" });
   await p.store.boot();
   p.net.lose.add("addPayment");
   p.store.addPayment({ from: "Aron", to: "Mika", cad: 150 });
@@ -2742,7 +2746,7 @@ test("a stamp that never left, restored after a reload, is sent once (N2)", asyn
 });
 
 test("#100: a stamp in yen sends cad, jpy and rate; shown at once with its yen; no signal, it is kept with its yen and sent once after a reload", async () => {
-  const p = phone({ seed: LODGE, me: "Aron" });
+  const p = phone({ seed: OWES, me: "Aron" });
   await p.store.boot();
   p.net.knownOffline = true;
   p.store.addPayment({ from: "Aron", to: "Mika", cad: 216.22, jpy: 24000, rate: 111 });
@@ -6515,4 +6519,61 @@ test("#94 fix 1: this phone tells the backend it knows papers on every History r
   assert.equal(p.fake.tables.Papers[0].deleted_at, "", "the undo landed");
   const line = p.store.state.history.entries.find((e) => e.kind === "paper" && e.summary === "added a paper: eSIM");
   assert.ok(line);
+});
+
+// ---- #164: no double stamp of one transfer ----
+
+test("#164 stampFresh: a transfer stamped on another phone since this one loaded is not stamped again; it says who and when", async () => {
+  const a = phone({ seed: OWES, me: "Mika" });
+  await a.store.boot();
+  const b = phone({ fake: a.fake, me: "Aron" });
+  await b.store.boot();
+  a.store.addPayment({ from: "Aron", to: "Mika", cad: 1500 });
+  await a.store.idle();
+  const sent = b.net.sent.length;
+  const token = await b.store.stampFresh({ from: "Aron", to: "Mika", cad: 1500 });
+  assert.equal(token, null);
+  assert.match(b.store.state.notice, /^Mika already stamped this at \d\d:\d\d$/);
+  assert.deepEqual(b.net.sent.slice(sent).map((x) => x.action), ["load"], "a load, and no stamp sent");
+  assert.equal(a.fake.tables.Settlements.length, 1);
+  assert.equal(b.store.state.payments.length, 1, "the slip shows the one stamp");
+});
+
+test("#164 stampFresh: nothing new between the two: stamped as addPayment does, after a load", async () => {
+  const p = phone({ seed: OWES, me: "Aron" });
+  await p.store.boot();
+  const sent = p.net.sent.length;
+  const token = await p.store.stampFresh({ from: "Aron", to: "Mika", cad: 100 });
+  assert.equal(typeof token, "string");
+  await p.store.idle();
+  assert.deepEqual(p.net.sent.slice(sent).map((x) => x.action), ["load", "addPayment"]);
+  assert.equal(p.fake.tables.Settlements.length, 1);
+});
+
+test("#164 stampFresh with no signal stamps as before; the queued stamp, refused when it is sent, leaves the queue and is said once", async () => {
+  const a = phone({ seed: OWES, me: "Mika" });
+  await a.store.boot();
+  const b = phone({ fake: a.fake, me: "Aron" });
+  await b.store.boot();
+  b.net.knownOffline = true;
+  const token = await b.store.stampFresh({ from: "Aron", to: "Mika", cad: 1500 });
+  assert.equal(typeof token, "string", "stamped on the phone");
+  assert.equal(b.store.state.payments.length, 1);
+  assert.equal(b.store.state.payments[0].pending, true);
+  // Meanwhile Mika's phone stamps the same transfer.
+  a.store.addPayment({ from: "Aron", to: "Mika", cad: 1500 });
+  await a.store.idle();
+  b.net.knownOffline = false;
+  await b.store.flush();
+  await b.store.idle();
+  assert.match(b.store.state.notice, /^Mika already stamped this at \d\d:\d\d$/);
+  assert.equal(a.fake.tables.Settlements.length, 1, "nothing written");
+  b.store.clearNotice();
+  const tries = b.net.sent.filter((x) => x.action === "addPayment").length;
+  await b.store.flush();
+  await b.store.checkRev();
+  await b.store.idle();
+  assert.equal(b.net.sent.filter((x) => x.action === "addPayment").length, tries, "never sent again");
+  assert.equal(b.store.state.notice, null, "said once");
+  assert.equal(b.store.state.payments.filter((x) => !x.removed).length, 1, "only Mika's stamp on the slip");
 });

@@ -95,6 +95,12 @@ export function clock(ms) {
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 
+// A stamp refused because the same transfer was stamped already (#164):
+// "Aron already stamped this at 14:30", the time on this phone's clock.
+export function stampedText(by, ms) {
+  return by + " already stamped this at " + clock(ms);
+}
+
 // "Fri Dec 20, 14:12 Japan time": a moment in Japan's time (UTC+9, no summer
 // time) whatever zone the phone is in; "" when ms is not a time.
 export function japanTime(ms) {

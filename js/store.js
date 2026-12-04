@@ -43,6 +43,7 @@ import { newId } from "./time.js";
 import { untickOutcome } from "./todos.js";
 import { LOST as TICKET_LOST } from "./tickets.js";
 import { clearTrip } from "./forget.js";
+import { stampedText } from "./format.js";
 
 const BUSY_RETRIES = 3;
 const BUSY_DELAY_MS = 400;
@@ -1797,6 +1798,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       wantReload();
       return UNCONFIRMED;
     }
+    // A stamp of a transfer stamped already (#164): said with the time on this phone's clock.
+    const by = codeOf(err) === "overpaid" && err.detail ? err.detail : null;
+    if (by && typeof by.by === "string" && by.by && Number.isFinite(Date.parse(by.at))) return stampedText(by.by, Date.parse(by.at));
     return (err && err.message) || UNCONFIRMED;
   }
 
@@ -1902,6 +1906,27 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     payment.rot = Math.round(payment.rot * 10) / 10;
     if (positive(jpy) && positive(rate)) Object.assign(payment, { jpy, rate });
     return begin(stampOp(payment, { stampedBy: myName }));
+  }
+
+  // The slip's stamp (#164): the trip is loaded first. A payment between the
+  // same two people that this load brings in (stamped on another phone since
+  // this one last loaded) means this one is not saved: it says who stamped it
+  // and when, on this phone's clock, and resolves null. Otherwise it is
+  // stamped as addPayment does, and resolves its token. With no load (no
+  // signal) it is stamped as before; the backend's own check is the net.
+  async function stampFresh(payment) {
+    const known = new Set(state.payments.map((x) => x.id));
+    if (await refresh()) {
+      const since = state.payments
+        .filter((x) => !x.removed && !known.has(x.id) && x.from === payment.from && x.to === payment.to)
+        .sort((a, b) => String(b.stampedAt || "").localeCompare(String(a.stampedAt || "")))[0];
+      if (since) {
+        state.notice = stampedText(since.stampedBy || since.from, Date.parse(since.stampedAt));
+        changed();
+        return null;
+      }
+    }
+    return addPayment(payment);
   }
 
   function stampOp(payment, { stampedBy, stampedAt } = {}) {
@@ -2757,6 +2782,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     deleteExpense: (id) => takeBackLive("expense", id) || change("expense", id, "delete", "deleteExpense", { deleted: true }),
     restoreExpense: (id) => change("expense", id, "restore", "restoreExpense", { deleted: false }),
     addPayment,
+    stampFresh,
     removePayment: (id) => takeBackLive("payment", id) || change("payment", id, "unstamp", "removePayment", { removed: true }),
     restorePayment: (id) => change("payment", id, "restamp", "restorePayment", { removed: false }),
     addStop,

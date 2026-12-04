@@ -1,0 +1,61 @@
+// Settling up (Dec 4): no double stamp of one transfer (#164).
+
+const assert = require("node:assert/strict");
+const P = require("../../backend/Pure.js");
+const { NOON12, open, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+
+// Aron owes Mika C$100.00.
+const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
+const OWES = { expenses: [line({ id: "owesexp001", title: "Lodge", amount: 200, paidBy: "Mika", split: ["Mika", "Aron"] })], payments: [] };
+
+const openRows = (page) =>
+  page.$$eval("#slip .s-row.is-open", (rows) => rows.map((r) => r.querySelector(".s-who").textContent + " " + r.querySelector(".s-amt").textContent));
+const waitRows = (page, want) =>
+  until(async () => JSON.stringify(await openRows(page)) === JSON.stringify(want), "slip rows " + JSON.stringify(want)).catch(async (e) => {
+    throw new Error(e.message + ", got " + JSON.stringify(await openRows(page)));
+  });
+const spot = (key) => '#slip button.spot[data-key="' + key + '"]';
+const saved = (backend) => backend.fake.primitives.readTable_("Settlements").map(P.paymentFromRow);
+const person = (backend, name) => backend.fake.primitives.readTable_("People").map(P.personFromRow).find((p) => p.name === name);
+const idle = (page) => page.evaluate(() => globalThis.__matTest.store.idle());
+
+async function slipReady(page, opts) {
+  const backend = await open(page, { nowMs: NOON12, ...opts });
+  await until(() => page.evaluate(() => document.querySelectorAll("#slip .s-row").length > 0), "the slip draws");
+  return backend;
+}
+
+async function stampIt(page, key) {
+  await page.click(spot(key));
+  await until(() => page.evaluate((k) => !!document.querySelector('#slip .spot.is-armed[data-key="' + k + '"]'), key), key + " is armed");
+  await page.click(spot(key));
+}
+
+module.exports = [
+  {
+    name: "#164 Mika stamps Aron's transfer; Aron's phone, not loaded since, stamps it too: nothing saved, it says who and when",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      await waitRows(page, ["Aron → you C$100.00"]);
+      await waitRows(other, ["You → Mika C$100.00"]);
+
+      await stampIt(page, "Aron>Mika");
+      await until(() => saved(backend).length === 1, "Mika's stamp is saved");
+      await idle(page);
+      // Aron's phone has not loaded since: it still shows the transfer open.
+      await waitRows(other, ["You → Mika C$100.00"]);
+      const before = backend.fake.tables.Settlements.length;
+      await stampIt(other, "Aron>Mika");
+      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await idle(other);
+      assert.equal(backend.fake.tables.Settlements.length, before, "nothing saved");
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1, "Aron's phone sent no stamp");
+      // Drawn as it is now: the one stamp, nothing left open, the balances as Mika's stamp left them.
+      await waitRows(other, []);
+      assert.equal(await other.locator("#slip .s-row.is-paid").count(), 1);
+      await expectText(other, "#say", "You’re square.");
+    },
+  },
+];

@@ -31,6 +31,7 @@ const MAX_CENTS = 10000000; // $100,000, the backend's limit
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
 const ENTER = "Enter what was sent.";
 const SENDING = "Sending…";
+const CHECKING = "Checking…"; // a stamp waiting on a fresh load (#164)
 
 // "250", "250.3", "250.30", "250,30" (a decimal comma, as some keypads type)
 // or ".5" -> cents; anything else, zero or too much -> null. Read on the
@@ -214,7 +215,8 @@ export function mountSlip(slip, store) {
   // cur: what the armed amount is in, "CAD" (always on arming) or "JPY" (#100;
   // amt is then whole yen, digits only). swap: { cur, amt, shown } from the
   // last press of the key, so pressing it back gives the figure that was there.
-  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null };
+  // checking: the transfer whose stamp waits on a fresh load (#164).
+  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null, checking: null };
   let fresh = new Set(); // payment ids to draw with the hit, once
   let armTimer = null;
   const notice = el("p", "slip-provisional", "Provisional. Some changes haven’t synced. Check the amount again before sending money.");
@@ -364,6 +366,7 @@ export function mountSlip(slip, store) {
       amt.innerHTML = pt(dollars(t.cents)); // pt() escapes before adding its spans
       amt.setAttribute("aria-expanded", String(ui.work === t.key));
       left.append(amt);
+      if (ui.checking === t.key) left.append(el("div", "s-sub", CHECKING));
     }
     if (t.via) left.append(fillParts(el("p", "s-route"), routeSentence(t, t.via, v.me, v.bal)));
     if (v.me && t.to === v.me && t.from !== v.me) {
@@ -670,18 +673,28 @@ export function mountSlip(slip, store) {
       draw(true);
       return;
     }
-    // Disarmed before the store draws anything, so a second tap finds no
-    // armed spot: one payment per stamp.
+    // Disarmed before anything is sent, so a second tap finds no armed spot:
+    // one payment per stamp. While the trip is loaded first (#164) the row
+    // says it is checking and its spot takes no tap.
     disarm();
-    store.addPayment(inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 });
-    const lc = store.state.lastChange;
-    if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
+    ui.checking = key;
     draw(true);
-    thud();
-    if (!calm()) setTimeout(shake, 130);
+    const payment = inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 };
+    Promise.resolve(store.stampFresh(payment)).catch(() => null).then((token) => {
+      ui.checking = null;
+      // Stamped on another phone since this one loaded: nothing saved; the
+      // undo bar says who and when, and the slip is drawn as it is now.
+      if (!token) return draw(true);
+      const lc = store.state.lastChange;
+      if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
+      draw(true);
+      thud();
+      if (!calm()) setTimeout(shake, 130);
+    });
   }
 
   function tapSpot(key) {
+    if (ui.checking === key) return; // its stamp is on its way
     if (ui.armed === key) return stamp(key);
     const t = view.open.find((x) => x.key === key);
     if (!t) return;
