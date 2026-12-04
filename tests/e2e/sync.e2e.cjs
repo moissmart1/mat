@@ -147,7 +147,9 @@ module.exports = [
     name: "coming back to the app checks at once",
     async run(ctx) {
       const { a, b } = await twoPhones(ctx);
-      await ringUp(a, "Gyoza", "8 0");
+      // ¥800, not ¥80: since version 60 a yen amount under ¥100 asks "¥80 or C$80?"
+      // first (the small-yen guard, ringmoney.e2e.cjs); this case is about the check on return.
+      await ringUp(a, "Gyoza", "8 0 0");
       await waitRow(a, "Gyoza", (r) => !r.cls.includes("is-pending"), "saved on A");
       await idle(a);
       await comeBack(b);
