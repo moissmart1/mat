@@ -66,7 +66,10 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 //   leaves it unset. how defaults to "1" (the how-this-works lines already
 //   seen), so only first-open tests see them.
 // - storage: more localStorage keys. Every key is only written when not set
-//   already, so a reload keeps whatever the app stored.
+//   already, so a reload keeps whatever the app stored. "mat.where": "off"
+//   means Location Off chosen in You, so its You mark (mat.whereOff "you",
+//   #138) goes with it; pass "mat.whereOff": null for the old Not now's plain
+//   off (asked again on its next day).
 // - hash: appended to the address (for example "#k=test-key").
 // - own: a person's name: the phone opens on that person's own link (a
 //   personal key made on the backend, kept as backend.ownKeys[name], so two
@@ -123,7 +126,8 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
   }));
 
   const kept = { "mat.key": key, "mat.me": me, "mat.how": how, "mat.tab": tab, "mat.tabDay": tab === null ? null : japanDate(nowMs) };
-  const entries = Object.entries({ ...kept, ...storage })
+  const youOff = storage["mat.where"] === "off" && !("mat.whereOff" in storage) ? { "mat.whereOff": "you" } : {};
+  const entries = Object.entries({ ...kept, ...youOff, ...storage })
     .filter(([, v]) => v !== null && v !== undefined)
     .map(([k, v]) => [k, String(v)]);
   // Seeded once per tab (a sessionStorage mark): a reload after the app took
