@@ -71,8 +71,14 @@ test("issue 16 budgets: load, the 20-second check, a write and a pull", async ()
   await measured(fake, { key: keys.Aron, action: "load", args: {} });
   const aron = await measured(fake, { key: keys.Aron, action: "load", args: {} });
   assert.deepEqual(aron.cost, { sheetReads: 12, peopleRows: 1, peopleNames: 0, props: 3 }, "load on Aron's key");
+  // Issue 155: a person's check looks at the plan tabs at most once a minute:
+  // one print of them, the revision and the kept print read under the lock.
+  const look = await measured(fake, { key: keys.Aron, action: "rev", args: {} });
+  assert.deepEqual(look.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 1, props: 5 }, "the 20-second check that looks at the plan");
+  assert.equal(fake.calls.planPrint_, 1, "one print of the plan tabs");
   const rev = await measured(fake, { key: keys.Aron, action: "rev", args: {} });
   assert.deepEqual(rev.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 1, props: 3 }, "the 20-second check: People's name column only");
+  assert.equal(fake.calls.planPrint_, undefined, "no print within the minute");
   const shared = await measured(fake, { key: SHARED, actor: "Mika", action: "load", args: {} });
   assert.deepEqual(shared.cost, { sheetReads: 12, peopleRows: 1, peopleNames: 0, props: 3 }, "load on the shared key");
   const sharedRev = await measured(fake, { key: SHARED, actor: "Mika", action: "rev", args: {} });

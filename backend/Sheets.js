@@ -128,6 +128,20 @@ function updateWhere_(tab, column, value, patch) {
   return null;
 }
 
+// A print of the plan tabs (issue 155): the SHA-256, in hex, of every cell
+// of each tab named that the Sheet has, in the order given, so a change
+// written by any hand shows as a different print. null when none is there.
+// Only ever compared, never logged or sent.
+function planPrint_(tabs) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var parts = [];
+  tabs.forEach(function (tab) {
+    var sh = ss.getSheetByName(tab);
+    if (sh) parts.push([tab, sh.getDataRange().getValues()]);
+  });
+  return parts.length ? sha256Hex_(JSON.stringify(parts)) : null;
+}
+
 // Whether a tab's row 1 has this column (an older Sheet may lack one until migrate).
 function hasColumn_(tab, column) {
   var sh = sheet_(tab);

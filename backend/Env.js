@@ -53,13 +53,14 @@ function newPersonKey_() {
   return Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
 }
 
-// Runs fn under the script lock. If the lock is not free within 8 seconds,
-// returns the busy envelope instead (handle_ adds rev). Sheet writes are
+// Runs fn under the script lock. If the lock is not free within 8 seconds
+// (waitMs, when given: the plan look of issue 155 waits one), returns the
+// busy envelope instead (handle_ adds rev). Sheet writes are
 // buffered: they are flushed before the lock is let go, so the next request
 // never reads the Sheet without them.
-function withLock_(fn) {
+function withLock_(fn, waitMs) {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(8000)) {
+  if (!lock.tryLock(typeof waitMs === "number" && waitMs > 0 ? waitMs : 8000)) {
     return { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." };
   }
   try {

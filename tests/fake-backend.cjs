@@ -309,6 +309,14 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       }
     },
     deskReady_: () => !!props.TICKET_DESK_URL && !!props.TICKET_DESK_KEY,
+    // Same as Sheets.js (issue 155): a print of the named tabs the Sheet has,
+    // every stored cell, in the order given; null when none is there.
+    // Test-only: a test changes fake.tables directly to play an edit made
+    // outside the app (the Sheets API, a script).
+    planPrint_(tabs) {
+      const parts = tabs.filter((t) => P.TABS[t] && !missingTabs.has(t)).map((t) => [t, tables[t]]);
+      return parts.length ? sha256(JSON.stringify(parts)) : null;
+    },
     cacheGet_: (key) => (Object.prototype.hasOwnProperty.call(scriptCache, key) ? scriptCache[key] : null),
     cachePut_(key, value) {
       scriptCache[key] = String(value);
