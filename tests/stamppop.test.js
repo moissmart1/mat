@@ -4,7 +4,7 @@
 // definition, name and date here is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dueStamp, countWord } from "../js/stamppop.js";
+import { dueStamp, countWord, stampReturn } from "../js/stamppop.js";
 import { bookStampSVG, groupDay } from "../js/stampbook.js";
 
 const day = (n, extra = {}) => ({ id: "d" + n, date: "2030-01-" + String(n).padStart(2, "0"), name_ja: "日" + n, name_en: "Day " + n, place: "Place " + n, motif: "lantern", ink: "ai", shape: "round", ...extra });
@@ -42,6 +42,21 @@ test("stamp zero pressed, the day's not: the day's; both pressed: nothing", () =
   const t = at(6, 9);
   assert.equal(id(dueStamp(S({ stamps: [press("Aron", "iss")] }), t)), "day:d6");
   assert.equal(dueStamp(S({ stamps: [press("Aron", "iss"), press("Aron", "d6")] }), t), null);
+});
+
+test("Not now skips just that trip day and leaves the roll call due", () => {
+  const options = { dismissedDay: "2030-01-06" };
+  const held = S({ stamps: [press("Aron", "iss")] });
+  assert.equal(dueStamp(held, at(6, 20), options), null);
+  assert.equal(id(dueStamp(held, at(7, 9), options)), "day:d7");
+  assert.equal(id(dueStamp(S(), at(6, 20), options)), "zero:iss");
+});
+
+test("a pressed card returns to Days at 30 minutes away", () => {
+  const halfHour = 30 * 60 * 1000;
+  assert.equal(stampReturn(halfHour - 1, true), null);
+  assert.equal(stampReturn(halfHour, true), "days");
+  assert.equal(stampReturn(halfHour + 1, false), "check");
 });
 
 test("a day with no definition brings nothing up (stamp zero still does, if due)", () => {

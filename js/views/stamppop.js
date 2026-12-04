@@ -4,8 +4,8 @@
 // and on the trip, each day's stamp the same way. Which one is due is
 // js/stamppop.js (dueStamp); this draws it and presses it.
 //
-// mountStampPop(phone, store, { now, where, ready, isBusy, owner })
-//   -> { tryOpen(), close(restoreFocus), isOpen(), update() }
+// mountStampPop(phone, store, { now, where, ready, isBusy, owner, storage })
+//   -> { tryOpen(), close(restoreFocus), isOpen(), isPressed(), update() }
 // - now(): the real time (the phone's clock). where: the phone's position, for
 //   the 現地 chop. ready: { model(), subscribe(fn) }, this phone's line about no
 //   signal (the roll call's small line). isBusy(): true while anything else is
@@ -15,14 +15,14 @@
 //   for stamp zero).
 // - tryOpen() is called by js/app.js at an open: the page's start, or a return
 //   to the app after 30 minutes or more away. Never a tab change.
-// - Not now (also the scrim and Escape) closes it until the next open; nothing
-//   is stored. A press is the book's own press (js/views/stampbook.js
+// - Not now (also the scrim and Escape) leaves a day stamp in its row for today.
+//   Stamp zero waits until the next open. A press is the book's own press (js/views/stampbook.js
 //   pressDef): the same row in the Sheet's Stamps tab, shown in History, lifted
 //   from there. Once pressed, it never comes up again, on any of the person's
 //   phones: the press is theirs, in state.stamps.
 // - The press: the ring is replaced by the stamp (its own tilt, wet ink, the
 //   thud, the 現地 chop when the phone was in the place), the words change, Done
-//   is added and takes focus. It never closes by itself, except when the stamp
+//   is added and takes focus. It closes on a new open or if the stamp
 //   leaves state.stamps (the backend refused it; the store's notice says why).
 // - Positions never leave the phone: only a yes goes with a press.
 // Every word goes in with textContent; the drawing comes from bookStampSVG,
@@ -57,7 +57,7 @@ function el(tag, cls, text) {
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
-export function mountStampPop(phone, store, { now = () => Date.now(), where = null, ready = null, isBusy = () => false, owner = () => false } = {}) {
+export function mountStampPop(phone, store, { now = () => Date.now(), where = null, ready = null, isBusy = () => false, owner = () => false, storage = null } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "spopScrim";
   scrim.hidden = true;
@@ -82,6 +82,31 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
   let pressed = false;
   let pressing = false; // inside press(): the store's own change on the way is not news
   let opener = null;
+
+  const unsaved = new Map(); // A full phone still remembers until reload.
+  const dayKey = () => "mat.stampLater." + store.state.me;
+  function dismissedDay() {
+    const key = dayKey();
+    if (unsaved.has(key)) return unsaved.get(key);
+    try {
+      return storage && storage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function dismiss() {
+    if (cur && cur.kind === "day" && !pressed) {
+      const key = dayKey();
+      try {
+        storage.setItem(key, cur.def.date);
+        unsaved.delete(key);
+      } catch {
+        unsaved.set(key, cur.def.date);
+      }
+    }
+    close();
+  }
 
   const mineOf = (s) => list(s.stamps).find((x) => x && x.def === cur.def.id && x.who === s.me && !x.gone) || null;
   const ownerNow = () => ownerName(store.state.people);
@@ -256,7 +281,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     if (opened) return false;
     const s = store.state;
     if (s.status !== "ready" || isBusy()) return false;
-    const due = dueStamp(s, now(), { owner: !!owner() });
+    const due = dueStamp(s, now(), { owner: !!owner(), dismissedDay: dismissedDay() });
     if (!due) return false;
     cur = due;
     opener = document.activeElement;
@@ -307,7 +332,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
       drawSay();
       return;
     }
-    const due = dueStamp(s, now(), { owner: !!owner() });
+    const due = dueStamp(s, now(), { owner: !!owner(), dismissedDay: dismissedDay() });
     if (!due || due.def.id !== cur.def.id) {
       close(false);
       return;
@@ -316,13 +341,13 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     drawToday();
   }
 
-  later.addEventListener("click", () => close());
-  scrim.addEventListener("click", () => close());
+  later.addEventListener("click", dismiss);
+  scrim.addEventListener("click", dismiss);
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !ev.isComposing && opened) close();
+    if (ev.key === "Escape" && !ev.isComposing && opened) dismiss();
   });
   store.subscribe(update);
   if (ready && typeof ready.subscribe === "function") ready.subscribe(() => opened && drawSay());
 
-  return { tryOpen, close: (restoreFocus) => close(restoreFocus), isOpen: () => opened, update };
+  return { tryOpen, close: (restoreFocus) => close(restoreFocus), isOpen: () => opened, isPressed: () => pressed, update };
 }

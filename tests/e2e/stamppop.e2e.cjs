@@ -294,6 +294,47 @@ module.exports = [
     },
   },
   {
+    name: "Not now leaves today's stamp in its row across opens; tomorrow's stamp comes up",
+    async run({ page }) {
+      const be = backendWith({ nowMs: DEC12 });
+      await phone(page, be, { who: "Mika", nowMs: DEC12 });
+      await up(page);
+      await page.click("#spopLater");
+      await shut(page);
+      await awayFor(page, be, 30 * MIN);
+      await quiet(page);
+      await page.reload();
+      await quiet(page);
+      await page.getByRole("button", { name: /Today’s stamp is open/ }).click();
+      await atRest(page, "#book");
+      assert.equal(await page.locator('#bookGrid .bk-cell[data-def="' + TODAY + '"].is-have').count(), 0);
+      await page.click("#bookDone");
+      await awayFor(page, be, 24 * HOUR);
+      await up(page);
+      assert.equal(await page.getAttribute("#spopPress", "aria-label"), "Press the stamp for Dec 13");
+      assert.equal(presses(be).length, 0);
+    },
+  },
+  {
+    name: "a pressed roll call left over Money stays on a short return; at 30 minutes it opens on Days",
+    async run({ page }) {
+      const be = backendWith({ nowMs: DEC12 });
+      await phone(page, be, { nowMs: DEC12, tab: "money" });
+      await up(page);
+      await page.click("#spopPress");
+      await idle(page);
+      await awayFor(page, be, 29 * MIN);
+      assert.equal(await visible(page, ".rcc-done"), true);
+      await awayFor(page, be, 30 * MIN);
+      await quiet(page);
+      assert.equal(await page.getAttribute('#nav button[data-tab="days"]', "aria-current"), "page");
+      assert.deepEqual(aronStamps(be).map((r) => r.def), ["iss"]);
+      await awayFor(page, be, 30 * MIN);
+      await up(page);
+      assert.equal(await page.getAttribute("#spopPress", "aria-label"), "Press the stamp for Dec 12");
+    },
+  },
+  {
     name: "the day's stamp pressed with the phone in the place draws the chop and sends here: true; elsewhere, neither",
     async run({ page }) {
       const seed = JSON.parse(JSON.stringify(WITH_PLAN));
@@ -482,7 +523,7 @@ module.exports = [
     name: "never over the tickets: the Tickets tab showing at a 31-minute return, nothing; back on Days at the next, the stamp",
     async run({ page }) {
       const be = await withTicket(DEC12);
-      await phone(page, be, { who: "Mika", nowMs: DEC12 });
+      await phone(page, be, { who: "Aron", nowMs: DEC12 });
       await up(page);
       await page.click("#spopLater");
       await shut(page);
