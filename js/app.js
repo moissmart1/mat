@@ -524,6 +524,13 @@ function start() {
     beforeOpen: () => closeForDays(),
     onOpenLine: (to) => {
       closeForDays();
+      // Someone owed money with no e-Transfer address (#166): Money, where the slip says it,
+      // or You at the address field when it is the owner's own.
+      if (to.type === "money" || to.type === "you-mail") {
+        tabs.showTab("money", false);
+        if (to.type === "you-mail") you.open({ to: "mail" });
+        return;
+      }
       tabs.showTab("days", false);
       if (to.type === "stop") stopSheet.edit(to.id);
       else if (to.type === "stay-edit") staySheet.open(to.id, { to: to.to });
@@ -1149,6 +1156,15 @@ function start() {
       you.close(false);
       closeDaySheets();
       history.open();
+    },
+    // Owed money with no e-Transfer address (#166): You, at the address field.
+    onAddress: () => {
+      register.close();
+      line.close(false);
+      history.close(false);
+      closeDaySheets();
+      bulk.close(false);
+      you.open({ to: "mail" });
     },
   });
   // Your next ticket in the slot above the bar, on Days (js/views/nextticket.js):

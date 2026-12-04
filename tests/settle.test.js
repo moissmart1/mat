@@ -45,3 +45,53 @@ test("#163 changeText: the ring-up note says the payer and split only when they 
   // Only a ring-up says it: a change keeps its own words.
   assert.equal(changeText({ action: "edit", kind: "expense", item: gift }, who), "Changed Gift.");
 });
+
+// ---- #166: someone owed money with no e-Transfer address is told ----
+
+import { cantPayText, cantPay } from "../js/views/slip.js";
+import { owedNoAddress, missing } from "../js/check.js";
+
+test("#166 cantPayText: one name, two names, three", () => {
+  assert.equal(cantPayText(["Aron"]), "Aron can’t pay you yet: add your e-Transfer address");
+  assert.equal(cantPayText(["Aron", "Tess"]), "Aron and Tess can’t pay you yet: add your e-Transfer address");
+  assert.equal(cantPayText(["Aron", "Tess", "Jo"]), "Aron, Tess and Jo can’t pay you yet: add your e-Transfer address");
+  assert.equal(cantPayText([]), "");
+});
+
+const people = (over = {}) => ["Mika", "Aron", "Tess"].map((name) => ({ name, initials: name.slice(0, 2).toUpperCase(), etransfer: "", simplify: true, ...(over[name] || {}) }));
+const tr = (from, to, cents) => ({ from, to, cents, key: from + ">" + to });
+
+test("#166 cantPay: who owes the viewer, in the trip's order, only while the viewer has no address", () => {
+  const v = { me: "Mika", people: people(), address: { Mika: "", Aron: "", Tess: "" }, open: [tr("Tess", "Mika", 500), tr("Aron", "Mika", 200), tr("Tess", "Aron", 100)] };
+  assert.deepEqual(cantPay(v), ["Aron", "Tess"]);
+  assert.deepEqual(cantPay({ ...v, address: { ...v.address, Mika: "m@example.com" } }), []);
+  assert.deepEqual(cantPay({ ...v, me: "Tess" }), [], "Tess is owed nothing");
+  assert.deepEqual(cantPay({ ...v, me: null }), []);
+});
+
+// Mika paid C$90 for the three of them: Aron and Tess owe her C$30 each.
+const STATE = (over = {}) => ({
+  trip: { name: "Japan 2037", start: "2037-12-10", end: "2037-12-20", tz: "Asia/Tokyo" },
+  days: [{ date: "2037-12-12" }], eves: [], stops: [], stays: [],
+  people: people(over.people),
+  me: "Mika", personal: true,
+  expenses: [{ id: "e1", day: "2037-12-12", title: "Dinner", amount: 90, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], deleted: false }],
+  payments: [],
+  ...over.state,
+});
+
+test("#166 owedNoAddress: everyone owed with no address (spaces count as none), and what they are owed", () => {
+  assert.deepEqual(owedNoAddress(STATE()), [{ name: "Mika", cents: 6000 }]);
+  assert.deepEqual(owedNoAddress(STATE({ people: { Mika: { etransfer: "  " } } })), [{ name: "Mika", cents: 6000 }]);
+  assert.deepEqual(owedNoAddress(STATE({ people: { Mika: { etransfer: "m@example.com" } } })), []);
+});
+
+test("#166 the owner's trip check lists anyone owed money with no address", () => {
+  const now = Date.parse("2037-12-12T03:00:00Z");
+  const lines = missing(STATE(), now).filter((l) => l.kind === "etransfer");
+  assert.deepEqual(lines.map((l) => [l.title, l.date, l.open.type]), [["Mika is owed C$60.00 and has no e-Transfer address", "2037-12-12", "you-mail"]]);
+  // Aron paid instead: he is owed and has no address; a tap opens Money.
+  const aron = STATE({ state: { expenses: [{ ...STATE().expenses[0], paidBy: "Aron" }] }, people: { Mika: { etransfer: "m@example.com" } } });
+  const l2 = missing(aron, now).filter((l) => l.kind === "etransfer");
+  assert.deepEqual(l2.map((l) => [l.title, l.why, l.open.type]), [["Aron is owed C$60.00 and has no e-Transfer address", "Only Aron can add it, in You on their phone.", "money"]]);
+});

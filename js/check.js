@@ -5,7 +5,7 @@
 // missing(state, nowMs) -> lines, each
 //   { id, kind, date, time, label, title, why, open }
 // Only what is still ahead counts (nothing dated before today, the trip's
-// own zone, as js/ready.js reckons it). Nine kinds:
+// own zone, as js/ready.js reckons it). Ten kinds:
 //   night         a night with no stay (a run of them is one line); not a
 //                 night on a long-haul flight (the next day's zone is 3 hours
 //                 or more away from this day's, by UTC offset)
@@ -32,11 +32,15 @@
 //                 arrival QR is each person's own). Papers are for the whole
 //                 trip (they carry no day). One line for the day, naming
 //                 everyone missing; only once the tickets and papers are loaded
+//   etransfer     (#166) someone owed money on the slip with no e-Transfer
+//                 address: nobody can pay them; dated today; a tap opens
+//                 Money, or You at the address when it is the owner's own
 //   entry         (#136) a self check-in stay whose first night is today or
 //                 in the next 2 days, with nothing typed in how to get in;
 //                 a tap opens Edit stay at Getting in
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
-// { type: "stay-edit", id, to? } | { type: "stop", id } | { type: "papers" }.
+// { type: "stay-edit", id, to? } | { type: "stop", id } | { type: "papers" } |
+// { type: "money" } | { type: "you-mail" }.
 // ownerOf(state): this phone is on the first person's own link.
 //
 // The roll call (issue 96), from state.roll (the owner's load only):
@@ -50,6 +54,8 @@ import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.
 import { ticketKinds, ticketMark, whoseOf, stayPictures, paperPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
 import { groupDay, usableDefs } from "./stampbook.js";
+import { owedList } from "./money.js";
+import { dollars } from "./format.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -93,8 +99,9 @@ const PLACE_LABEL = "行先 Place";
 const NOTE_LABEL = "備考 Note";
 const PAPERS_LABEL = "書類 Papers";
 const ENTRY_LABEL = "入室 Entry";
+const PAY_LABEL = "振込先 e-Transfer";
 // The order of one date's lines: the day's papers and stays', then the stops'.
-const RANK = { papers: 0, night: 1, "stay-jp": 2, "stay-booking": 3, entry: 4, ticket: 5, codes: 6, place: 7, note: 8 };
+const RANK = { papers: 0, night: 1, "stay-jp": 2, "stay-booking": 3, entry: 4, ticket: 5, codes: 6, place: 7, note: 8, etransfer: 9 };
 // How far ahead a self check-in stay with no entry is listed (#136): its first night today or in the next 2 days.
 const ENTRY_AHEAD = 2;
 
@@ -272,6 +279,21 @@ export function missing(s, nowMs) {
     }
   }
 
+  // 9. Someone owed money with no e-Transfer address (#166): nobody can pay
+  // them. What they are owed is the slip's, under the owner's Simplify setting.
+  for (const l of owedNoAddress(s)) {
+    out.push({
+      id: "etransfer:" + l.name,
+      kind: "etransfer",
+      date: today,
+      time: "",
+      label: PAY_LABEL,
+      title: l.name + " is owed " + dollars(l.cents) + " and has no e-Transfer address",
+      why: l.name === s.me ? "Add it in You." : "Only " + l.name + " can add it, in You on their phone.",
+      open: { type: l.name === s.me ? "you-mail" : "money" },
+    });
+  }
+
   // By date; a date's papers and stays first, then its stops by time (untimed last).
   const stayKind = (l) => l.kind === "papers" || l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking" || l.kind === "entry";
   const mins = (l) => {
@@ -290,6 +312,19 @@ export function missing(s, nowMs) {
     if (ma !== mb) return ma < mb ? -1 : 1;
     return cmp(a.title, b.title) || cmp(a.open.id, b.open.id) || RANK[a.kind] - RANK[b.kind];
   });
+}
+
+// Everyone owed money on the slip who has no e-Transfer address (empty or
+// spaces), in the trip's order: [{ name, cents }] (#166). The slip's own
+// plan: live lines, the owner's Simplify setting (this is the owner's list).
+export function owedNoAddress(s) {
+  const people = list(s && s.people).filter((p) => p && typeof p.name === "string" && p.name);
+  if (!people.length) return [];
+  const names = people.map((p) => p.name);
+  const live = list(s.expenses).filter((e) => e && !e.deleted);
+  const owed = {};
+  for (const t of owedList(names, live, list(s.payments), people[0].simplify !== false)) owed[t.to] = (owed[t.to] || 0) + t.cents;
+  return people.filter((p) => owed[p.name] > 0 && !str(p.etransfer)).map((p) => ({ name: p.name, cents: owed[p.name] }));
 }
 
 // ---- the roll call (issue 96) ----

@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The settlement slip (旅費精算書): who pays whom right now, the stamp spot on
 // each open transfer, stamped payments (newest first, folded beyond two),
-// show the working, the routing sentence, the e-Transfer address, Remind and
-// the Simplify switch.
+// show the working, the routing sentence, the e-Transfer address, Remind,
+// who can't pay you yet (#166) and the Simplify switch.
 //
 // mountSlip(el, store) draws into el and redraws on store changes, but only
 // when what it shows has changed, so a stamp's hit is not restarted and a
@@ -102,6 +102,25 @@ export function payWords(toName, address) {
   const a = address === undefined || address === null ? "" : String(address).trim();
   if (!a) return { none: toName + " hasn’t added an e-Transfer address yet. Ask " + toName + " how to pay." };
   return { address: a, sub: toName + "’s e-Transfer address" };
+}
+
+// Owed money with no e-Transfer address of your own (#166): who can't pay
+// you yet, in the trip's order. "Aron can’t pay you yet: add your e-Transfer
+// address"; "Aron and Tess …"; "Aron, Tess and Jo …". Pure.
+export function cantPayText(names) {
+  const list = (names || []).filter(Boolean);
+  if (!list.length) return "";
+  const who = list.length === 1 ? list[0] : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+  return who + " can’t pay you yet: add your e-Transfer address";
+}
+
+// Who owes the viewer on the slip while the viewer has no e-Transfer address
+// (empty or spaces): their names in the trip's order, or [] (#166). s: what
+// read() gives (me, open, address, people). Pure.
+export function cantPay(v) {
+  if (!v || !v.me || (v.address && v.address[v.me])) return [];
+  const from = new Set(v.open.filter((t) => t.to === v.me && t.from !== v.me).map((t) => t.from));
+  return v.people.map((p) => p.name).filter((n) => from.has(n));
 }
 
 // The line under the form: tells someone with something to pay to send first.
@@ -209,7 +228,8 @@ function read(s) {
   return { me: s.me, simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
-export function mountSlip(slip, store) {
+// onAddress(): the viewer's own e-Transfer address field, opened (#166).
+export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   // What this phone is doing on the slip; never saved.
   // typed: the amount was changed by hand, so a sync must not overwrite it.
   // cur: what the armed amount is in, "CAD" (always on arming) or "JPY" (#100;
@@ -642,7 +662,18 @@ export function mountSlip(slip, store) {
     const foot = el("div", "slip-f", footLine(!!v.me && v.open.some((t) => t.from === v.me)));
     const but = el("div", "cf-but");
     but.append(el("b", "", "但"), el("span", "", v.purpose));
-    const body = [cols(), ...rows, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
+    // Owed money with no address to be paid at (#166): a plain line under
+    // the transfers, in the foot line's type, and its button, styled as Remind.
+    const cant = cantPay(v);
+    const noAddr = [];
+    if (cant.length) {
+      const box = el("div", "s-noaddr");
+      const add = button("s-addb", "Add your address");
+      add.id = "addAddr";
+      box.append(el("p", "", cantPayText(cant)), add);
+      noAddr.push(box);
+    }
+    const body = [cols(), ...rows, ...noAddr, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
     if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
     else slip.replaceChildren(head, notice, ...body);
@@ -826,6 +857,7 @@ export function mountSlip(slip, store) {
       ui.older = true;
       return draw();
     }
+    if (t.closest("#addAddr")) return onAddress();
     if (t.closest("#simp")) return toggleSimp();
     if (t.closest("#simpKeep")) {
       ui.ask = false;

@@ -1,4 +1,5 @@
-// Settling up (Dec 4): no double stamp of one transfer (#164).
+// Settling up (Dec 4): no double stamp of one transfer (#164), someone owed
+// money with no e-Transfer address is told (#166).
 
 const assert = require("node:assert/strict");
 const P = require("../../backend/Pure.js");
@@ -56,6 +57,37 @@ module.exports = [
       await waitRows(other, []);
       assert.equal(await other.locator("#slip .s-row.is-paid").count(), 1);
       await expectText(other, "#say", "You’re square.");
+    },
+  },
+  {
+    name: "#166 owed money with no e-Transfer address: the slip says who can't pay; its button opens the field; once saved the line goes",
+    async run({ page }) {
+      await slipReady(page, { seed: OWES, own: "Mika" });
+      await expectText(page, "#slip .s-noaddr p", "Aron can’t pay you yet: add your e-Transfer address");
+      assert.equal(await text(page, "#addAddr"), "Add your address");
+      await page.click("#addAddr");
+      await atRest(page, "#you", { message: "You opens" });
+      await until(() => page.evaluate(() => document.activeElement && document.activeElement.id === "setMail"), "the address field has the focus");
+      await page.fill("#setMail", "mika@example.test");
+      await page.click("#setMailSave");
+      await idle(page);
+      await page.click("#youDone");
+      await atRest(page, "#you", { open: false, message: "You closes" });
+      await until(async () => (await page.locator("#slip .s-noaddr").count()) === 0, "the line is gone");
+      assert.equal(await page.locator("#addAddr").count(), 0);
+    },
+  },
+  {
+    name: "#166 the line is not there for the one who owes, nor once the address is there",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, own: "Aron" });
+      await waitRows(page, ["You → Mika C$100.00"]);
+      assert.equal(await page.locator("#slip .s-noaddr").count(), 0, "Aron is owed nothing");
+      backend.fake.tables.People.find((p) => p.name === "Mika").etransfer = "mika@example.test";
+      const other = await newPhone();
+      await slipReady(other, { backend, own: "Mika" });
+      await waitRows(other, ["Aron → you C$100.00"]);
+      assert.equal(await other.locator("#slip .s-noaddr").count(), 0, "Mika has an address");
     },
   },
 ];

@@ -477,7 +477,8 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     howV.textContent = show ? "Hide" : "Show";
   }
 
-  function open() {
+  // to: "mail" opens it at the e-Transfer address field, focused (#166).
+  function open({ to = null } = {}) {
     if (opened) return;
     opened = true;
     session++;
@@ -493,7 +494,10 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     scrim.hidden = false;
     root.classList.add("you-open");
     sheet.scrollTop = 0;
-    $("youDone").focus({ preventScroll: true });
+    if (to === "mail" && !mail.disabled) {
+      mail.scrollIntoView({ block: "center" });
+      mail.focus({ preventScroll: true });
+    } else $("youDone").focus({ preventScroll: true });
   }
 
   // restoreFocus: give focus back to the You button.

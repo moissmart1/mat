@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The Money screen: where you stand, the settlement slip (js/views/slip.js)
 // and the till receipt.
-// mountMoney(root, store, { onRing(day), onLine(id), onHistory() }) draws into
+// mountMoney(root, store, { onRing(day), onLine(id), onHistory(), onAddress() }) draws into
 // root and redraws on every store change. Every figure comes from money.js and
 // format.js; text from people or the Sheet goes in with textContent only.
 
@@ -310,7 +310,7 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   return { shown: matches.length, total: all.length };
 }
 
-export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, onHistory = () => {}, now = () => Date.now() } = {}) {
+export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, onHistory = () => {}, onAddress = () => {}, now = () => Date.now() } = {}) {
   const say = el("h1");
   say.id = "say";
   const sayP = el("p");
@@ -439,7 +439,7 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   find.append(findRow, count);
   const parts = { head: rcHead, find };
   root.replaceChildren(top, slip, rc, summary);
-  mountSlip(slip, store);
+  mountSlip(slip, store, { onAddress });
 
   histBtn.addEventListener("click", () => onHistory());
   preGo.addEventListener("click", () => {
