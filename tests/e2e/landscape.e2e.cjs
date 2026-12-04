@@ -221,7 +221,9 @@ for (const size of [...SIZES, TAB]) {
         await page.click("#ring");
         await waitOpen(page, "reg");
         await page.fill("#xWhat", "Sideways tea");
-        await keys(page, "8 0");
+        // ¥800, not ¥80: since version 60 a yen amount under ¥100 asks "¥80 or C$80?"
+        // first (the small-yen guard, ringmoney.e2e.cjs); this case is ringing up an ordinary line.
+        await keys(page, "8 0 0");
         await page.click('#xPayer .seal[data-p="Aron"]');
         await until(() => page.evaluate(() => !document.getElementById("kGo").disabled), "Ring it up is on");
         await page.click("#kGo");
@@ -229,12 +231,15 @@ for (const size of [...SIZES, TAB]) {
           () => page.evaluate(() => [...document.querySelectorAll("#vMoney #rc .rc-row[data-id]")].some((r) => r.textContent.includes("Sideways tea"))),
           "the line is on the receipt",
         );
+        // The undo notice that comes up lies over neither Done nor the keys (at 667x320 it lay over Done once the words line made the display taller).
+        await expectReach(page, "#regDone");
+        await expectReach(page, '#pad .key[data-k="7"]');
         await page.click("#regDone");
         await waitClosed(page, "reg");
         await page.evaluate(() => globalThis.__matTest.store.idle());
         const saved = backend.fake.primitives.readTable_("Expenses").map(P.expenseFromRow).filter((e) => e.title === "Sideways tea");
         assert.equal(saved.length, 1);
-        assert.equal(saved[0].amount, 80);
+        assert.equal(saved[0].amount, 800);
         assert.equal(saved[0].paidBy, "Aron");
         await expectReach(page, '#nav [data-tab="days"]');
       },
