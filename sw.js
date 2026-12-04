@@ -21,7 +21,11 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
+<<<<<<< HEAD
 const SW_VERSION = "b94fdd8edf";
+=======
+const SW_VERSION = "e1217a6d6e";
+>>>>>>> pilot-d
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 

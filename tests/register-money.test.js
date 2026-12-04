@@ -5,7 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { convHint, dupOf, dupText, nextCur, usdOffered, usdNote, smallYenAsk, SMALL_YEN, openCur, yenAsk, SIGN } from "../js/views/register.js";
+import { convHint, dupOf, dupText, nextCur, usdOffered, usdNote, noteAfterEdit, kindOf, smallYenAsk, SMALL_YEN, openCur, yenAsk, SIGN } from "../js/views/register.js";
 import { shares, expenseShares } from "../js/money.js";
 import { dollars, usd } from "../js/format.js";
 
@@ -57,10 +57,13 @@ test("#144: the dollar is C$ everywhere; US$ figures read US$", () => {
   assert.deepEqual(SIGN, { JPY: "¥", CAD: "C$", USD: "US$" });
 });
 
-test("#144: US$ is offered on a day not in Japan's zone, only with a US dollar rate known", () => {
+test("#144: US$ is offered on any day (a Japan day too), only with a US dollar rate known, and never the starting currency", () => {
   assert.equal(usdOffered(STATE, "2037-12-09"), true, "the travel day on Eastern time");
   assert.equal(usdOffered(STATE, "pre"), true, "before the trip");
-  assert.equal(usdOffered(STATE, "2037-12-10"), false, "a day in Japan");
+  assert.equal(usdOffered(STATE, "2037-12-10"), true, "a day in Japan");
+  assert.equal(usdOffered(STATE, "2037-12-20"), true, "Dec 20 at Dulles on the way home");
+  assert.equal(openCur(STATE, "2037-12-20"), "JPY", "#141 still: a Japan day opens in yen");
+  assert.equal(openCur(STATE, "2037-12-09"), "CAD", "#141 still: elsewhere C$, never US$");
   for (const usdToday of [null, undefined, 0, -1, "x"]) assert.equal(usdOffered({ ...STATE, usdToday }, "2037-12-09"), false, String(usdToday));
 });
 
@@ -118,13 +121,13 @@ test("#148: the question names the line, its amount and who rang it up", () => {
 
 const yenDraft = (over = {}) => ({ amt: "60", cur: "JPY", curTouched: false, day: "2037-12-20", editId: null, orig: null, split: THREE, mode: null, parts: {}, exact: {}, ...over });
 
-test("small yen: ¥1 to ¥199 typed in yen never chosen asks once", () => {
-  assert.equal(SMALL_YEN, 200);
-  for (const amt of ["1", "60", "199"]) assert.equal(smallYenAsk(yenDraft({ amt })), true, amt);
+test("small yen: ¥1 to ¥99 typed in yen never chosen asks once", () => {
+  assert.equal(SMALL_YEN, 100);
+  for (const amt of ["1", "60", "99"]) assert.equal(smallYenAsk(yenDraft({ amt })), true, amt);
 });
 
-test("small yen: ordinary yen amounts (¥450 coffee, ¥200) never ask", () => {
-  for (const amt of ["200", "450", "9600", ""]) assert.equal(smallYenAsk(yenDraft({ amt })), false, amt);
+test("small yen: ordinary yen amounts (¥120 and ¥180 vending drinks, ¥450 coffee) never ask", () => {
+  for (const amt of ["100", "120", "180", "199", "200", "450", "9600", ""]) assert.equal(smallYenAsk(yenDraft({ amt })), false, amt);
 });
 
 test("small yen: not when yen was chosen with the key, not twice, not for dollars", () => {
@@ -137,4 +140,40 @@ test("small yen: a line being changed asks only when its amount changed", () => 
   const orig = { amount: 60, currency: "JPY" };
   assert.equal(smallYenAsk(yenDraft({ editId: "x1", orig })), false);
   assert.equal(smallYenAsk(yenDraft({ editId: "x1", orig, amt: "80" })), true);
+});
+
+// ---- fix round 1 ----
+
+test("#148 (I1): a US$ receipt is the same line on another phone with another US dollar rate", () => {
+  const stored = line({ amount: 57.3, note: "US$41.85 → C$57.30", addedBy: "Mika" });
+  const st = { ...STATE, expenses: [stored] };
+  // Aron's phone holds 0.7310: the same US$41.85 converts to C$57.25, not 57.30.
+  const mine = { day: "2037-12-09", amount: 57.25, currency: "CAD", note: usdNote(4185, 5725) };
+  assert.equal(dupOf(st, mine).id, "x1");
+  assert.equal(dupOf(st, { ...mine, note: usdNote(4186, 5725) }), null, "another US$ figure is another line");
+  assert.equal(dupOf(st, { ...mine, day: "2037-12-10" }), null, "another day");
+  assert.equal(dupOf(st, { day: "2037-12-09", amount: 57.25, currency: "CAD" }), null, "a plain C$ line is not matched by its C$ figure");
+});
+
+test("#148 (M1): the question shows the US$ figure for a US$ receipt", () => {
+  assert.equal(dupText(line({ amount: 57.3, note: "US$41.85 → C$57.30" }), "Aron"), "Already rung up: Sandwiches US$41.85 by Mika. Add another?");
+});
+
+test("#144: changing a converted US$ line keeps amount and note consistent", () => {
+  const orig = { amount: 57.3, currency: "CAD", note: "US$41.85 → C$57.30" };
+  assert.equal(noteAfterEdit(orig, { amount: 57.3, currency: "CAD" }), orig.note, "nothing moved: the note stays");
+  assert.equal(noteAfterEdit(orig, { amount: 60, currency: "CAD" }), "", "a new amount drops the stale US$ note");
+  assert.equal(noteAfterEdit(orig, { amount: 6000, currency: "JPY" }), "", "a new currency drops it too");
+  const plain = { amount: 10, currency: "CAD", note: "gate B" };
+  assert.equal(noteAfterEdit(plain, { amount: 12, currency: "CAD" }), "gate B", "another note is kept");
+  assert.equal(noteAfterEdit(null, { amount: 1, currency: "CAD" }), "");
+});
+
+test("#147: a chip tagged onto a typed name keeps its kind as the name is typed further", () => {
+  const onTyped = { label: "Dinner", kind: "food", title: "ramen", filled: false };
+  for (const name of ["ramen", "ramen ichiran", "Ichiran", " ramen "]) assert.equal(kindOf(onTyped, name), "food", name);
+  const filled = { label: "Dinner", kind: "food", title: "Dinner", filled: true };
+  assert.equal(kindOf(filled, "Dinner"), "food");
+  assert.equal(kindOf(filled, "Dinner at Ichiran"), "", "a chip-written name that is changed loses the kind");
+  assert.equal(kindOf(null, "ramen"), "");
 });

@@ -112,11 +112,12 @@ export function openCur(state, day, { line = null, kept = null } = {}) {
   return yenDay(state, day) ? "JPY" : "CAD";
 }
 
-// Whether Ring up offers US$ for `day` (issue #144): a day not in Japan's
-// zone (not yenDay: the eve, a travel day on another clock), and a US dollar
-// rate known (state.usdToday, US$ per C$). With none, never: no guessing. Pure.
-export function usdOffered(state, day) {
-  return !yenDay(state, day) && Number(state && state.usdToday) > 0;
+// Whether Ring up offers US$ (issue #144): whenever a US dollar rate is known
+// (state.usdToday, US$ per C$), on any day, a Japan day too (Dec 20 at Dulles
+// on the way home). With none, never: no guessing. It is never the starting
+// currency (openCur), only a stop on the key. Pure.
+export function usdOffered(state) {
+  return Number(state && state.usdToday) > 0;
 }
 
 // What the currency key turns `cur` into: C$ → US$ → ¥ → C$ where US$ is
@@ -161,19 +162,47 @@ export function dupOf(state, line) {
   const unit = (e) => (e.currency === "JPY" ? Math.round(Number(e.amount)) : Math.round(Number(e.amount) * 100));
   const want = unit(line);
   const all = [...((state && state.expenses) || []), ...((state && state.noRate) || [])];
-  return all.find((e) => e && !e.deleted && e.day === line.day && (e.currency === "JPY" ? "JPY" : "CAD") === line.currency && unit(e) === want) || null;
+  // A US$ receipt is also the same line when the note says the same US$ figure
+  // ("US$41.85 →"): two phones with different US dollar rates convert it to
+  // different C$ cents (I1).
+  const us = usdFigure(line.note);
+  return all.find((e) => e && !e.deleted && e.day === line.day && (
+    ((e.currency === "JPY" ? "JPY" : "CAD") === line.currency && unit(e) === want) || (us !== "" && usdFigure(e.note) === us)
+  )) || null;
+}
+
+// The "US$41.85" a converted line's note starts with, else "".
+export function usdFigure(note) {
+  const m = /^(US\$[\d,]+\.\d{2}) →/.exec(String(note || ""));
+  return m ? m[1] : "";
 }
 
 // The question for a line found by dupOf: "Already rung up: Sandwiches
 // C$41.85 by Mika. Add another?" ("by you" for this phone's person). Pure.
 export function dupText(e, me) {
   const who = e.addedBy || e.paidBy || "";
-  return "Already rung up: " + e.title + " " + typed(e) + " by " + (who && who === me ? "you" : who) + ". Add another?";
+  return "Already rung up: " + e.title + " " + (usdFigure(e.note) || typed(e)) + " by " + (who && who === me ? "you" : who) + ". Add another?";
 }
 
 // The note a US$ line is saved with (issue #144): "US$41.85 → C$57.30".
 export const usdNote = (usCents, cadCents) => usd(usCents) + " → " + dollars(cadCents);
 const USD_NOTE_RE = /^US\$[\d,]+\.\d{2} → C\$[\d,]+\.\d{2}$/;
+
+// The kind a chip gives the line (#147): a chip that wrote the name (filled)
+// holds it while the name still reads as it was; a chip tagged onto a name the
+// friend typed holds it whatever the name becomes. Pure.
+export function kindOf(tagged, name) {
+  if (!tagged) return "";
+  return tagged.filled === false || String(name).trim() === tagged.title ? tagged.kind : "";
+}
+
+// The note a changed line is saved with: its own, except a converted US$ note
+// once the amount or currency moved (the figure no longer holds). Pure.
+export function noteAfterEdit(orig, line) {
+  const was = orig ? orig.note || "" : "";
+  const moved = !!orig && (line.amount !== orig.amount || line.currency !== orig.currency);
+  return moved && USD_NOTE_RE.test(was) ? "" : was;
+}
 
 // Whether Ring it up should ask "Yen or dollars?" before ringing up this
 // draft (issue #90): an amount typed in dollars, the currency key never
@@ -199,10 +228,10 @@ export function yenAsk(d, state) {
 // A yen amount below this many yen, typed with the ¥/$ key untouched, asks
 // "¥60 or C$60?" once (pilot fix: after the trip, Dec 20 is a Japan day and
 // starts in yen, so a C$60 taxi home typed as 60 would save as ¥60).
-export const SMALL_YEN = 200;
+export const SMALL_YEN = 100;
 
 // Whether Ring it up should ask "¥60 or C$60?" (the same question as #90):
-// yen never chosen (the key untouched), a whole amount from ¥1 to ¥199, not
+// yen never chosen (the key untouched), a whole amount from ¥1 to ¥99, not
 // asked before for this entry (smallAsked), and new or with its amount
 // changed. Ordinary yen (¥450 coffee) never asks. Pure: no DOM.
 export function smallYenAsk(d) {
@@ -389,7 +418,9 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     Object.assign(draft, { editId: null, orig: null, cur: openCur(store.state, d), payer: me(), day: d });
   }
 
-  const kindNow = () => (draft.tagged && what.value.trim() === draft.tagged.title ? draft.tagged.kind : "");
+  // A chip that wrote the name holds its kind while the name still reads so; a
+    // chip tagged onto a typed name holds it whatever the name becomes (#147).
+  const kindNow = () => kindOf(draft.tagged, what.value);
   // A line being changed keeps its own rate; one with none (a yen line saved
   // with no rate, #119) takes today's when it is saved, as the backend does.
   const rate = () => (draft.orig && draft.orig.rate > 0 ? draft.orig.rate : store.state.rateToday);
@@ -718,9 +749,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       const c = usdInCad() || { cad: 0, vals: split.vals };
       return { ...line, amount: c.cad / 100, currency: "CAD", splitVals: c.vals, note: usdNote(units, c.cad) };
     }
-    const was = draft.orig ? draft.orig.note || "" : "";
-    const moved = !!draft.orig && (line.amount !== draft.orig.amount || line.currency !== draft.orig.currency);
-    return { ...line, note: moved && USD_NOTE_RE.test(was) ? "" : was };
+    return { ...line, note: noteAfterEdit(draft.orig, line) };
   }
 
   function ringUp() {
