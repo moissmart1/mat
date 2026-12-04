@@ -101,6 +101,18 @@ test("#144: a fetch made for the US dollar alone never changes today's yen rate"
   assert.deepEqual(JSON.parse(JSON.stringify(kept.getRateInfo_())), { rate: 108, source: "live", usd: 0.73 });
 });
 
+test("#144: a failure fetching only the US dollar figure leaves RATE_FAIL_AT and the yen rate alone", () => {
+  const props = { "RATE_2037-12-10": "108", RATE_LAST: "108" };
+  const w = world({ props, fetch: reply(500, {}) });
+  assert.deepEqual(JSON.parse(JSON.stringify(w.getRateInfo_())), { rate: 108, source: "live", usd: null });
+  assert.equal(Object.prototype.hasOwnProperty.call(w.props, "RATE_FAIL_AT"), false);
+  assert.equal(w.props["RATE_2037-12-10"], "108");
+  assert.ok(w.props.RATE_USD_FAIL_AT, "the US dollar waits an hour");
+  const noYen = world({ fetch: reply(500, {}) });
+  noYen.getRateInfo_();
+  assert.ok(noYen.props.RATE_FAIL_AT, "no yen rate kept: the yen still waits");
+});
+
 test("a successful rate fetch deletes the last-failure mark: the property is absent, not empty", () => {
   const w = world({ props: { RATE_FAIL_AT: "2037-12-10T00:00:00.000Z" }, fetch: reply(200, { rates: { JPY: 108.4 } }) });
   w.requireLiveRate_();

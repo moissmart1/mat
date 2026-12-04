@@ -68,7 +68,8 @@ function fetchRate_(key) {
   } catch (e) {
     error = String((e && e.message) || e);
   }
-  setProp_("RATE_FAIL_AT", nowIso_());
+  // A fetch made only for the US dollar (today's yen rate kept) never marks the yen as failed.
+  if (!(Number(getProp_(key)) > 0)) setProp_("RATE_FAIL_AT", nowIso_());
   if (usd === null) setProp_("RATE_USD_FAIL_AT", nowIso_());
   return { error: error, usd: usd };
 }

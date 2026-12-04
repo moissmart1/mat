@@ -64,16 +64,18 @@ module.exports = [
     },
   },
   {
-    name: "#144: C$ on the key and the amount; US$ offered off Japan days only with a rate; saved as C$ with the original in the note",
+    name: "#144: C$ on the key and the amount; US$ offered on any day, only with a rate; saved as C$ with the original in the note",
     async run({ page }) {
       const backend = await ready(page, { usd: 0.73 });
       await ringOpen(page);
-      // #141 still: a day in Japan opens in yen, and offers no US$.
+      // #141 still: a day in Japan opens in yen (never US$), and US$ is a stop on the key (#144: Dec 20 at Dulles).
       await expectText(page, "#xDay", "Sat 12");
       await expectText(page, "#xAmt", "¥0");
       await expectText(page, "#kCur", "¥ → C$");
       await page.click("#kCur");
-      await expectText(page, "#kCur", "C$ → ¥");
+      await expectText(page, "#kCur", "C$ → US$");
+      await page.click("#kCur");
+      await expectText(page, "#xAmt", "US$0");
       await page.click("#kCur");
       await expectText(page, "#xAmt", "¥0");
       // Before the trip: C$ first (never US$), then US$, then ¥.
