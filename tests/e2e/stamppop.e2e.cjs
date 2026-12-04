@@ -415,14 +415,13 @@ module.exports = [
       await page.click("#spopLater");
       await shut(page);
       await quiet(page);
-      // You open: a return after 31 minutes brings nothing.
+      // You open: a return after 31 minutes brings nothing (that new open then puts You away, #161).
       await page.click("#youBtn");
       await atRest(page, "#you", { message: "You opens" });
       await awayFor(page, be, 31 * MIN);
       await quiet(page);
+      await atRest(page, "#you", { open: false, message: "You is put away at the new open (#161)" });
       // The next open, with nothing up.
-      await page.click("#youDone");
-      await atRest(page, "#you", { open: false });
       await awayFor(page, be, 31 * MIN);
       await up(page);
     },

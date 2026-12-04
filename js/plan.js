@@ -208,6 +208,33 @@ export function isPast(stop, minutes, nextId = null) {
   return m !== null && m < minutes && stop.id !== nextId;
 }
 
+// A new open (issue #161): a ticket left held up stays up while its stop is
+// today (the Days clock's date, tripNow) and starts within the next
+// KEEP_TICKET_MIN minutes, or has started and is still the day's next stop
+// (R38: people open MAT again at the gate). A stop with no time, on another
+// day, gone or not on the plan: put away.
+export const KEEP_TICKET_MIN = 60;
+export function ticketStays(s, stopId, nowMs) {
+  const stops = list(s && s.stops);
+  const stop = stops.find((x) => x && x.id === stopId && !x.deleted);
+  const m = stop ? minutesOf(stop.time) : null;
+  if (m === null) return false;
+  const now = tripNow(s, nowMs);
+  if (stop.date !== now.date) return false;
+  if (m > now.minutes) return m - now.minutes <= KEEP_TICKET_MIN;
+  return nextStopId(stopsFor(stops.filter(Boolean), now.date), now.minutes) === stop.id;
+}
+
+// A return to the app on another day of the trip than the one it went into
+// the background on (issue #161): the Days clock's date at nowMs is a trip day
+// (trip.start to trip.end, the fresh load's own rule) and is not wasDate.
+export function newTripDay(s, wasDate, nowMs) {
+  const trip = s && s.trip;
+  if (!trip || !trip.start || typeof wasDate !== "string" || !wasDate) return false;
+  const today = tripNow(s, nowMs).date;
+  return today !== wasDate && today >= trip.start && !(trip.end && today > trip.end);
+}
+
 export const span = (n) => {
   if (n < 60) return n + " min";
   const h = Math.floor(n / 60);

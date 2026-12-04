@@ -5,7 +5,7 @@
 // or "used".
 //
 // mountAllDays(root, store, { clock, onPick(index) })
-//   -> { open(), close(restoreFocus), isOpen() }
+//   -> { open(), close(restoreFocus), isOpen(), typing() }
 // A field at the top finds a stop by part of its name or place (js/find.js,
 // from the trip held on the phone, so with no signal too): typing turns the
 // list into the matching stops, each with its date, time and day, the match
@@ -263,5 +263,6 @@ export function mountAllDays(root, store, { clock, onPick = () => {}, onFind = (
     });
   }
 
-  return { open, close: (restoreFocus) => close(restoreFocus), isOpen };
+  // Something typed in Find (a new open leaves the sheet up, #161).
+  return { open, close: (restoreFocus) => close(restoreFocus), isOpen, typing: () => isOpen() && field.value !== "" };
 }

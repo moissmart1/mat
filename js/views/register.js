@@ -3,14 +3,15 @@
 // number pad, quick chips, payer and split seals, a day stepper, and the
 // uneven split panel (js/views/uneven.js).
 //
-// mountRegister(root, store, { now, storage, onClose }) -> { open(day?), edit(id), close(), newOpen(), isOpen() }
+// mountRegister(root, store, { now, storage, onClose }) -> { open(day?), edit(id), close(), newOpen() -> still up, isOpen() }
 // onClose(): called each time the register closes.
 // root is the phone; the register sits at its bottom over the Money view.
 // A new entry starts in yen when the day it is for is a trip day in Japan's
 // zone, else in dollars (issue #141, openCur; fix round 1: the entry's day,
 // not today), also the next one after ringing up. While nothing is typed and
 // the ¥/$ key is untouched it follows its day: stepped to another day, or
-// left open across a 30-minute absence (newOpen). The ¥/$ key switches the
+// left open with a title typed across a 30-minute absence (newOpen; an
+// untouched pad is put away then, #161). The ¥/$ key switches the
 // one in hand (a switched entry keeps it), a line being changed keeps its own
 // currency, and a half-typed entry keeps its currency when put away and reopened.
 // Ring it up on whole dollars of $500 or more on a day in Japan, the ¥/$ key
@@ -1009,14 +1010,25 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     render();
   };
 
-  // A new open (js/app.js: back after 30 minutes or more away) while the
-  // register is up with a new entry and nothing typed: its day is today's
-  // again, and its currency follows (fix round 1, M1: left open across the flight).
+  // A new open (js/app.js: back after 30 minutes or more away, or on a new
+  // trip day; issue #161): an untouched pad (a new entry, nothing typed, no
+  // chip, the ¥/$ key and the uneven panel never used, no question up) is put
+  // away. One with anything in it stays; with no amount typed its day is
+  // today's again and its currency follows (#141 fix round 1, M1: left open
+  // across the flight). Nothing typed is ever changed. Returns true while the
+  // register is still up.
   function newOpen() {
-    if (!opened || asking || draft.editId || draft.amt !== "") return;
+    if (!opened) return false;
+    const untouched = !asking && !draft.editId && draft.amt === "" && what.value.trim() === "" && !draft.tagged && !draft.curTouched && !draft.mode;
+    if (untouched) {
+      close();
+      return false;
+    }
+    if (asking || draft.editId || draft.amt !== "") return true;
     draft.day = today();
     followDay();
     render();
+    return true;
   }
   $("dPrev").addEventListener("click", () => stepDay(-1));
   $("dNext").addEventListener("click", () => stepDay(1));
