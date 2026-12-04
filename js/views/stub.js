@@ -2,10 +2,12 @@
 // The stub: 切符 Show ticket tears the stop off the day's ticket and holds it
 // up on paper-white stock (direction A of the tickets mock-up, which the owner
 // chose). The code is on white, about 300 px wide; the facts staff ask for
-// are printed under it like a ticket's fields; Put it back, Escape or a tap
-// on the dark around it closes it.
+// are printed under it like a ticket's fields; Put it back, Escape, a tap
+// on the dark around it, or a tap where the bottom bar is under it (#142) closes it.
+// newOpen(): after 30 minutes or more away, another person's code goes back
+// to this phone's own (or the stub is put away when there is none; #142).
 //
-// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
+// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), newOpen(), close(restoreFocus), isOpen() }
 // root is the phone (#tix is added to it; css/tickets.css puts it over Days,
 // and in the computer layout inside the Days pane). keep is js/tickets.js's
 // keep. While it is up, #phone has stub-open, so a new release waits to
@@ -61,7 +63,7 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark } from "../tickets.js";
+import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -426,7 +428,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -536,7 +538,10 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   }
 
   // The band and head of a stop's stub: the day's line and number, the kind and time, the title and detail.
-  function stopHead(stop, stub, kindJp, kindEn) {
+  // flight (#140, the owner's pick C): the band says 航空券 E-ticket, not a
+  // boarding pass, with the sentence under it and "Day N"; the head has no
+  // kind line, and the boarding time (or the departure) is its big figure.
+  function stopHead(stop, stub, kindJp, kindEn, { flight = false } = {}) {
     const s = store.state;
     const days = Array.isArray(s.days) ? s.days : [];
     const i = days.findIndex((d) => d && d.date === stop.date);
@@ -546,6 +551,27 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       stub.style.setProperty("--line-ink", h.ink);
     }
     const band = el("div", "stub-band");
+    if (flight) {
+      stub.classList.add("fl-c");
+      const name = el("span", "", "航空券");
+      name.append(el("i", "", "E-ticket, not a boarding pass"));
+      band.append(name);
+      if (i >= 0) band.append(el("span", "num", "Day " + (i + 1)));
+      band.append(el("span", "fl-say", "Your boarding pass is in the airline app after check-in."));
+      const sh = el("div", "stub-h");
+      const l = el("div", "fl-l");
+      l.append(el("div", "stub-t", str(stop.title)));
+      if (str(stop.detail)) l.append(el("div", "stub-w", str(stop.detail)));
+      sh.append(l);
+      const t = flightTime(stop);
+      if (t) {
+        const box = el("div", "fl-t");
+        box.append(el("small", "", t.jp + " " + t.en), el("b", "", t.time));
+        if (t.sub) box.append(el("span", "", t.sub));
+        sh.append(box);
+      }
+      return [band, sh];
+    }
     const name = el("span", "", h.line ? h.line.jp || h.line.en : h.city || "切符");
     if (h.line && h.line.jp && h.line.en) name.append(el("i", "", h.line.en));
     const num = el("span", "num");
@@ -643,14 +669,45 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     return m1 + " " + d1 + " – " + (m1 === m2 ? d2 : m2 + " " + d2);
   }
 
-  // The per-person pages follow the swipe: the seals light, the facts follow.
+  // Another person's code in view (#142, the owner's pick A): the stub's top
+  // band turns vermilion and reads ARON’S CODE, 他人の券 Not yours on the
+  // right (a name over 10 letters alone, with "’s code, not yours" on the
+  // right). On this phone's own code, or the code for everyone, the band's
+  // own children go back as the stub drew them. A flight's sentence (#140)
+  // stays under it. who: the person whose page is in view ("" for everyone).
+  const bandKept = new WeakMap();
+  function whoseBand(ov, who) {
+    const stub = ov.querySelector(".tstub");
+    const band = stub && stub.querySelector(".stub-band");
+    if (!band) return;
+    if (!bandKept.has(band)) bandKept.set(band, [...band.children]);
+    const own = bandKept.get(band);
+    const other = typeof who === "string" && who !== "" && !sameName(who, store.state.me);
+    stub.classList.toggle("ot-a", other);
+    if (!other) {
+      band.replaceChildren(...own);
+      return;
+    }
+    const long = [...who].length > 10;
+    const not = el("span", "ot-not");
+    const jp = el("i", "", "他人の券");
+    jp.setAttribute("aria-hidden", "true");
+    not.append(jp, long ? "’s code, not yours" : "Not yours");
+    band.replaceChildren(el("span", "", who.toUpperCase() + (long ? "" : "’S CODE")), not, ...own.filter((c) => c.classList.contains("fl-say")));
+  }
+
+  // The per-person pages follow the swipe: the seals light, the facts follow,
+  // the band says whose (#142).
   function swipeSeals(ov, b, again, onPage = () => {}) {
     const pp = ov.querySelector("[data-pp]");
+    // One person's code alone has no seals: the band says whose all the same.
+    if (pp && b.order && b.order.length === 1) whoseBand(ov, b.order[0]);
     if (pp && b.order && b.order.length > 1) {
       const seals = [...ov.querySelectorAll(".who3 button")];
       const at = (n) => {
         seals.forEach((x, j) => x.firstElementChild.classList.toggle("is-on", j === n));
         groupKey = b.order[n];
+        whoseBand(ov, groupKey);
         onPage(n);
       };
       seals.forEach((x, n) => x.addEventListener("click", () => {
@@ -663,8 +720,11 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       }, { passive: true });
       const keepAt = again && groupKey !== null ? b.order.indexOf(groupKey) : 0;
       groupKey = b.order[0];
+      whoseBand(ov, groupKey);
       if (keepAt > 0) {
         requestAnimationFrame(() => {
+          // Drawn again meanwhile (a new open back on your own code): this frame is the old stub's.
+          if (!pp.isConnected) return;
           pp.scrollLeft = keepAt * pp.clientWidth;
           at(keepAt);
         });
@@ -772,7 +832,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
     const tearAt = tearing ? tearing.currentTime : null;
     const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
-    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket");
+    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket", { flight: isFlightStub(stop, pics) });
 
     const b = body(stop, k, people, s.me);
     const fbox = el("div", "stub-f");
@@ -851,7 +911,27 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     if (restoreFocus && back && back.isConnected) back.focus({ preventScroll: true });
   }
 
+  // The bottom bar (#nav) lies under the stub (issue #142): a tap where it is
+  // puts the stub away and does nothing else; the next tap reaches the bar.
+  // Only a pointer's tap (a key's click has no place), and never one on a
+  // control of the stub's own drawn there (a seal, Copy, Edit, a code, an
+  // enlarged page, Back): what shows on screen does what it says.
+  function onBar(ev) {
+    if (!ev.detail) return false;
+    // The code itself (zoomable or not) and an enlarged page are the stub's own too: a thumb on them is not for the bar.
+    if (ev.target instanceof Element && ev.target.closest("button, a, input, [role='button'], .stub-code, .zoom")) return false;
+    const nav = root.ownerDocument.getElementById("nav");
+    if (!nav || !root.contains(nav)) return false;
+    const r = nav.getBoundingClientRect();
+    return r.height > 0 && ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
+  }
+
   host.addEventListener("click", (ev) => {
+    if (onBar(ev)) {
+      ev.preventDefault();
+      close();
+      return;
+    }
     if (ev.target.closest(".zoom")) {
       // A page enlarged on its own: closing the zoom closes it all.
       if (mode === "page") close();
@@ -924,5 +1004,26 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   store.subscribe(again);
   keep.subscribe(again);
 
-  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };
+  // A new open (js/app.js: a return to the app after 30 minutes or more away,
+  // the stamp's rule; issue #142): a stub left on another person's code goes
+  // back to this phone's own code on the same ticket, or, with none of theirs
+  // on it, is put away. One on their own code, or the code for everyone, stays.
+  function newOpen() {
+    if (!isOpen() || (mode !== "stop" && mode !== "paper")) return;
+    const pages = [...host.querySelectorAll(".pp-pg")].map((p) => p.dataset.who);
+    // The page in view: by the seals, or the only one (one person's code alone has no seals).
+    const shown = groupKey !== null ? groupKey : pages.length === 1 ? pages[0] : "";
+    const me = store.state.me;
+    if (!shown || sameName(shown, me)) return;
+    const mine = pages.find((w) => w && sameName(w, me));
+    if (mine === undefined) {
+      close(false);
+      return;
+    }
+    zoomOut();
+    groupKey = mine;
+    paint(true);
+  }
+
+  return { open, newOpen, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };
 }

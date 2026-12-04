@@ -151,6 +151,8 @@ for (const size of [BIG, LAPTOP]) {
         await waitOpen(page, "reg");
         inside(await rect(page, "#reg"), await rect(page, "#vMoney"), "the register");
         assert.equal(await visible(page, "#nav #youBtn"), true, "the rail stays while the register is open");
+        // Dec 12 is a day in Japan, so it opens in yen (issue #141): dollars, for the decimal point.
+        await page.click("#kCur");
         for (const k of ["1", "2", "5", "9", "Backspace", ".", "5"]) await page.keyboard.press(k);
         assert.equal((await page.textContent("#xAmt")).replace(/\s+/g, ""), "$125.5", "the keyboard typed the amount");
         await page.click("#xWhat");
@@ -158,7 +160,7 @@ for (const size of [BIG, LAPTOP]) {
         await page.keyboard.press("Enter");
         // As on a phone, the register stays open for the next one, its display cleared.
         await until(() => page.evaluate(() => [...document.querySelectorAll("#rc .rc-row")].some((r) => r.textContent.includes("Desk tea"))), "the line is on the receipt");
-        assert.equal((await page.textContent("#xAmt")).replace(/\s+/g, ""), "$0");
+        assert.equal((await page.textContent("#xAmt")).replace(/\s+/g, ""), "¥0", "the next one starts in yen again");
         await until(() => backend.fake.tables.Expenses.some((e) => e.title === "Desk tea" && Number(e.amount) === 125.5), "the backend has it");
         const l = await layout(page);
         assert.ok(l.daysShown && l.moneyShown, "the ticket is still beside the receipt");
@@ -351,15 +353,15 @@ cases.push(
       await page.click("#xWhat");
       await page.keyboard.type("Half typed");
       const amt = () => page.evaluate(() => document.getElementById("xAmt").textContent.replace(/\s+/g, ""));
-      assert.equal(await amt(), "$42");
+      assert.equal(await amt(), "¥42");
       await page.setViewportSize(PHONE);
       await until(async () => (await rect(page, "#phone")).width === 390, "the phone fills the window");
       assert.equal(await isOpen(page, "reg"), true, "still open on the phone");
-      assert.equal(await amt(), "$42");
+      assert.equal(await amt(), "¥42");
       await page.setViewportSize(BIG);
       await until(async () => (await layout(page)).moneyShown && (await layout(page)).daysShown, "two panes again");
       assert.equal(await isOpen(page, "reg"), true, "still open");
-      assert.equal(await amt(), "$42", "the amount is kept");
+      assert.equal(await amt(), "¥42", "the amount is kept");
       assert.equal(await page.inputValue("#xWhat"), "Half typed", "the title is kept");
       inside(await rect(page, "#reg"), await rect(page, "#vMoney"), "the register lands in the Money pane");
     },
@@ -471,7 +473,7 @@ cases.push(
         for (const key of ["7", "0", "Enter"]) document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
       });
       for (const k of ["7", "0", "Enter"]) await page.keyboard.press(k);
-      assert.equal((await page.textContent("#xAmt")).replace(/\s+/g, ""), "$0", "nothing typed");
+      assert.equal((await page.textContent("#xAmt")).replace(/\s+/g, ""), "¥0", "nothing typed");
       const n = backend.fake.tables.Expenses.length;
       await page.waitForTimeout(300);
       assert.equal(backend.fake.tables.Expenses.length, n, "nothing rung up");
@@ -489,11 +491,11 @@ cases.push(
       await page.click("#ring");
       await waitOpen(page, "reg");
       for (const k of ["1", "2"]) await page.keyboard.press(k);
-      assert.equal(await amt(), "$12");
+      assert.equal(await amt(), "¥12");
       // From a field: the digit is the field's.
       await page.click("#xWhat");
       await page.keyboard.type("Tea 5");
-      assert.equal(await amt(), "$12", "a digit typed in the title stays in the title");
+      assert.equal(await amt(), "¥12", "a digit typed in the title stays in the title");
       assert.equal(await page.inputValue("#xWhat"), "Tea 5");
       // A conversion being confirmed: Safari sends Enter with keyCode 229.
       await page.evaluate(() => {
@@ -503,7 +505,7 @@ cases.push(
       await page.waitForTimeout(300);
       assert.equal(count(), n, "a confirming Enter rings nothing up");
       assert.equal(await page.evaluate(() => document.activeElement.id), "xWhat", "and the title keeps focus");
-      assert.equal(await amt(), "$12");
+      assert.equal(await amt(), "¥12");
       await page.evaluate(() => {
         document.activeElement.blur();
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true }));
@@ -512,13 +514,13 @@ cases.push(
       assert.equal(count(), n, "nor on the page");
       // With a modifier: the browser's, not the register's.
       for (const k of ["Meta+3", "Control+3", "Alt+3"]) await page.keyboard.press(k);
-      assert.equal(await amt(), "$12", "no digit with a modifier");
+      assert.equal(await amt(), "¥12", "no digit with a modifier");
       // Enter on a ticket row opens or closes the row, nothing else.
       await page.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-12"] .r[data-id="planstop1204"] .r-b').focus());
       await page.keyboard.press("Enter");
       await page.waitForTimeout(300);
       assert.equal(count(), n, "Enter on a ticket row rings nothing up");
-      assert.equal(await amt(), "$12");
+      assert.equal(await amt(), "¥12");
     },
   },
   {

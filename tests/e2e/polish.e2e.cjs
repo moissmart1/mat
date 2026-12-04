@@ -585,6 +585,9 @@ cases.push({
     await page.click("#ring");
     await waitOpen(page, "reg");
     const amt = async () => (await page.textContent("#xAmt")).replace(/\s+/g, "");
+    // Dec 12 is a day in Japan, so it opens in yen (issue #141): dollars, for the decimal point.
+    await page.click("#kCur");
+    assert.equal(await amt(), "$0");
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
     await page.keyboard.press("1");
     // The numpad of a comma keyboard: key ",", code NumpadDecimal.

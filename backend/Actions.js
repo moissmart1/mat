@@ -111,7 +111,7 @@ function planKind_(kind) {
   if (kind === "stop") {
     return {
       tab: "Stops", key: "id", deletable: true, fromRow: stopFromRow, toRow: stopToRow, missing: MSG_.noStop,
-      fields: ["date", "time", "title", "detail", "gettingThere", "travelMin", "fixed", "place", "signJp", "booked", "link", "photo", "note", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkSeat", "nameJp", "addressJp", "tkLater"],
+      fields: ["date", "time", "title", "detail", "gettingThere", "travelMin", "fixed", "place", "signJp", "booked", "link", "photo", "note", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkSeat", "nameJp", "addressJp", "tkLater", "boards"],
     };
   }
   if (kind === "stay") {
@@ -2455,9 +2455,10 @@ function factsNeedMigrate_(stop) {
 }
 
 // A stop with its Japanese for a taxi driver (#95) on a Sheet whose Stops tab lacks the columns: refused rather than dropped.
-// A real ticket still to come (version 50) on a Sheet whose Stops tab lacks tk_later: refused rather than dropped.
+// A real ticket still to come (version 50) on a Sheet whose Stops tab lacks tk_later, or a
+// boarding time (#140) on one that lacks boards: refused rather than dropped.
 function laterNeedsMigrate_(stop) {
-  return stop.tkLater !== "" && !hasColumn_("Stops", "tk_later");
+  return (stop.tkLater !== "" && !hasColumn_("Stops", "tk_later")) || (stop.boards !== "" && !hasColumn_("Stops", "boards"));
 }
 
 function driverNeedsMigrate_(stop) {

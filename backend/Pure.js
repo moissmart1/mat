@@ -9,7 +9,7 @@ var TABS = {
   // big line of its row in All days (blank: the app picks). All three typed in
   // the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
-  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"],
+  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
   // self_checkin, entry (issue 136): "yes" for a self check-in stay, and how
   // to get in (the door code first). The entry is private: never in History's
@@ -405,9 +405,12 @@ function validateStop(input, dayDates) {
   // A real ticket still to come (version 50): not a fact shown to staff.
   var later = tkLaterOf_(input.tkLater);
   if (later === null) return fail_("That ticket still to come didn’t come through properly.");
+  // When a flight boards (#140): "HH:MM" or "", typed beside "Boarding pass".
+  var boards = input.boards === undefined || input.boards === null ? "" : input.boards;
+  if (typeof boards !== "string" || (boards !== "" && !TIME_RE_.test(boards))) return fail_("Use a boarding time like 09:20.");
   return {
     ok: true,
-    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later },
+    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards },
   };
 }
 
@@ -661,6 +664,8 @@ function stopFromRow(o) {
     addressJp: cellText_(o.address_jp),
     // Typed in the Sheet too: trimmed and in any case, only the four values read; anything else is "".
     tkLater: tkLaterOf_(cellText_(o.tk_later).trim().toLowerCase()) || "",
+    // When a flight boards (#140), read as the time column is.
+    boards: cellTime_(o.boards),
   };
 }
 
@@ -799,6 +804,7 @@ function stopToRow(s) {
   put_(o, "name_jp", s.nameJp);
   put_(o, "address_jp", s.addressJp);
   put_(o, "tk_later", s.tkLater);
+  put_(o, "boards", s.boards);
   return o;
 }
 
@@ -1193,7 +1199,7 @@ function expenseDiff_(before, after) {
   return "changed " + after.title + (changed.length ? ": " + changed.join(", ") : "");
 }
 
-var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"]];
+var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"]];
 
 function stopDiff_(before, after) {
   if (before.title !== after.title) return "renamed " + before.title + " to " + after.title;

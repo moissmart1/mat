@@ -802,6 +802,23 @@ test("a real ticket still to come: set, cleared and loaded; History names it; a 
   assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "later" } })).ok, true);
 });
 
+test("a boarding time (#140): saved, loaded and refused on a Sheet without Stops.boards until migrate", async () => {
+  const call = trip();
+  const r = await call("updateStop", { id: SKY, patch: { tkLater: "boarding", boards: "09:20" } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.data.stop.boards, "09:20");
+  assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).boards, "09:20");
+  assert.equal((await call("load")).data.stops.find((s) => s.id === SKY).boards, "09:20");
+  assert.equal((await call("updateStop", { id: SKY, patch: { boards: "soon" } })).error, "bad_input");
+  assert.equal((await call("updateStop", { id: SKY, patch: { boards: "" } })).data.stop.boards, "");
+  const old = trip({ missingColumns: ["Stops.boards"] });
+  assert.equal((await old("updateStop", { id: SKY, patch: { boards: "09:20" } })).error, "needs_migrate");
+  assert.equal((await old("updateStop", { id: SKY, patch: { tkLater: "boarding", note: "x" } })).ok, true, "without a time it saves as before");
+  assert.equal((await old("load")).data.stops.find((s) => s.id === SKY).boards, "", "loads with no boarding time");
+  assert.deepEqual((await old("migrate")).data.added, ["Stops.boards"]);
+  assert.equal((await old("updateStop", { id: SKY, patch: { boards: "09:20" } })).ok, true);
+});
+
 // ---------- issue #94: papers for the whole trip (insurance, eSIM, rail pass, passport copy) ----------
 
 const PAPER = "paper0000001";

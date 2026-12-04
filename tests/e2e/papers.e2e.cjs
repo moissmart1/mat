@@ -128,7 +128,8 @@ module.exports = [
       await page.click("#papers .pp-r");
       await stubUp(page);
       await expectText(page, "#tix .oa-top span", "書類 Paper · whole trip");
-      await expectText(page, "#tix .stub-band", "旅行中Whole tripDec 10 – 20");
+      // Aron's code alone, on Mika's phone: the band says whose (#142, the owner's pick A).
+      await expectText(page, "#tix .stub-band", "ARON’S CODE他人の券Not yours");
       await expectText(page, "#tix .stub-k", "通信eSIM");
       await expectText(page, "#tix .stub-t", "eSIM");
       await expectText(page, "#tix .stub-w", "Scan it when we land");

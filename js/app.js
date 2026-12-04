@@ -59,7 +59,8 @@ const CHECK_MS = 20000;
 const TABS = ["days", "money"];
 // A demo left alone longer than this in the background is ended on return.
 const DEMO_AWAY_MS = 10 * 60 * 1000;
-// A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js).
+// A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js),
+// and a stub left on another person's code goes back to this phone's own (js/views/stub.js newOpen, #142).
 const POP_AWAY_MS = 30 * 60 * 1000;
 // A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (the owner, 2026-11-29).
 const POP_TICKET_MS = 3 * 60 * 60 * 1000;
@@ -583,7 +584,7 @@ function start() {
     clock: () => tripNow(store.state, clock.now()),
     onAdd: (id) => {
       closeForDays();
-      stopSheet.edit(id, { at: "ticket" });
+      stopSheet.edit(id, { at: "ticket", coming: true });
     },
     // A paper's Edit (issue #94): its sheet, over the papers sheet.
     onEditPaper: (id) => paperSheet.edit(id),
@@ -667,6 +668,11 @@ function start() {
     if (gone >= POP_AWAY_MS) {
       touched = false; // a new open begins
       pop.tryOpen();
+      // A stub left on someone else's code goes back to this phone's own (#142);
+      // after the stamp's try, so a stub up at the return still keeps the stamp down as before.
+      stub.newOpen();
+      // A register left open with nothing typed takes today's day and its currency (#141, fix round 1).
+      register.newOpen();
     }
   });
   // The slow timer exists only while a demo runs.
@@ -973,7 +979,7 @@ function start() {
     // Ticket part; with no reference, Show booking opens the booking sheet.
     onAdd: (id) => {
       closeForDays();
-      stopSheet.edit(id, { at: "ticket" });
+      stopSheet.edit(id, { at: "ticket", coming: true });
     },
     onBooking: (id, button) => bookingSheet.open(id, button),
     onState: (st) => {

@@ -33,16 +33,42 @@ async function ready(page, opts = {}) {
   return backend;
 }
 
+// The seed at another moment (the receipt may then show other days): the trip loaded.
+async function readyAt(page, nowMs) {
+  const backend = await open(page, { seed: SEED, nowMs });
+  await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the trip loads");
+  return backend;
+}
+
 async function ringOpen(page) {
   await page.click("#ring");
   await waitOpen(page);
 }
 
-// The register opens in dollars; this switches the entry in hand to yen.
+// On a day in Japan the register opens in yen (issue #141): this checks it.
 async function ringOpenYen(page) {
   await ringOpen(page);
-  await page.click("#kCur");
   await expectText(page, "#xAmt", "¥0");
+}
+
+// The register opens in yen on a day in Japan (issue #141); this switches the
+// entry in hand to dollars with the ¥/$ key, for the cases about dollars.
+async function ringOpenDollars(page) {
+  await ringOpen(page);
+  await expectText(page, "#xAmt", "¥0");
+  await page.click("#kCur");
+  await expectText(page, "#xAmt", "$0");
+}
+
+// Away for `ms` of the page's clock (and the backend's), then back: a return after 30 minutes is a new open.
+const setHidden = (page, hidden) => page.evaluate((h) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+async function awayFor(page, backend, ms) {
+  await setHidden(page, true);
+  await advance(page, backend, ms);
+  await setHidden(page, false);
 }
 
 // Types a line in and rings it up.
@@ -67,15 +93,15 @@ const waitRow = (page, title, check = () => true, what = "") =>
 
 module.exports = [
   {
-    name: "ring up opens on today, you paying, all three sharing",
+    name: "ring up opens on today, in yen on a day in Japan, you paying, all three sharing",
     async run({ page }) {
       await ready(page);
       assert.equal(await isOpen(page), false);
       await ringOpen(page);
       await expectText(page, "#regTitle", "Ring up");
       await expectText(page, "#xDay", "Sat 12");
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       assert.equal(await isOn(page, seal("xPayer", "Mika")), true, "Mika paid");
       assert.equal(await isOn(page, seal("xPayer", "Aron")), false);
       for (const n of ["Mika", "Aron", "Tess"]) assert.equal(await isOn(page, seal("xSplit", n)), true, n + " shares");
@@ -108,8 +134,8 @@ module.exports = [
       assert.equal(row.day, "2037-12-12");
       assert.equal(row.amt, "¥14,500");
       assert.equal(await isOpen(page), true, "the register stays open");
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       assert.equal(await page.inputValue("#xWhat"), "");
       assert.equal(await isOn(page, seal("xPayer", "Mika")), true, "Mika is still the payer");
       await expectText(page, "#xDay", "Sat 12");
@@ -139,8 +165,8 @@ module.exports = [
       await idle(page);
       assert.equal(savedTitled(backend, "Dinner").length, 0, "undone on the backend too");
 
-      // Left alone, the bar goes after 6 seconds.
-      await page.click("#kCur");
+      // Left alone, the bar goes after 6 seconds. (The next entry is in yen again: Dec 12 is in Japan, #141.)
+      await expectText(page, "#xAmt", "¥0");
       await ringUp(page, { chip: "Lunch", seq: "9 0 0" });
       await expectText(page, "#ubarT", "Rang up Lunch ¥900.");
       await advance(page, backend, 5900);
@@ -157,7 +183,7 @@ module.exports = [
       await ringUp(page, { chip: "Lunch", seq: "9 0 0" });
       await expectText(page, "#ubarT", "Rang up Lunch ¥900.");
       await advance(page, backend, 4000);
-      await page.click("#kCur");
+      await expectText(page, "#xAmt", "¥0");
       await ringUp(page, { chip: "Coffee", seq: "4 5 0" });
       await expectText(page, "#ubarT", "Rang up Coffee ¥450.");
       await advance(page, backend, 4000);
@@ -230,8 +256,7 @@ module.exports = [
     name: "dollars: two decimals at most",
     async run({ page }) {
       const backend = await ready(page);
-      await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
+      await ringOpenDollars(page);
       await keys(page, "1 2 . 5 0");
       await expectText(page, "#xAmt", "$12.50");
       await keys(page, "7");
@@ -249,46 +274,49 @@ module.exports = [
       const bus = await until(() => savedTitled(backend, "Bus")[0], "Bus saved");
       assert.deepEqual([bus.amount, bus.currency], [12.5, "CAD"]);
 
+      // The next new entry starts by the day again: yen in Japan (issue #141), also after a reload.
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
 
       await page.reload();
       await waitRows(page, 9);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
-      await page.click("#kCur");
       await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
+      await page.click("#kCur");
+      await expectText(page, "#xAmt", "$0");
     },
   },
   {
-    name: "a new expense always opens in dollars; an old mat.cur is cleared; editing keeps the line's own currency",
+    name: "on a day in Japan a new expense opens in yen; an old mat.cur is cleared; editing keeps the line's own currency (#141)",
     async run({ page }) {
-      const backend = await open(page, { seed: SEED, nowMs: NOON12, storage: { "mat.cur": "JPY" } });
+      // The old memory said dollars: it is cleared and plays no part.
+      const backend = await open(page, { seed: SEED, nowMs: NOON12, storage: { "mat.cur": "CAD" } });
       await waitRows(page, 8);
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.cur")), null, "the old memory is gone");
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
+      await page.click("#kCur");
       await ringUp(page, { title: "Tea", seq: "1 2 . 3 4" });
       const tea = await waitRow(page, "Tea");
       assert.equal(tea.amt, "$12.34");
-      assert.equal((await until(() => savedTitled(backend, "Tea")[0], "Tea saved")).currency, "CAD");
+      const teaSaved = await until(() => savedTitled(backend, "Tea")[0], "Tea saved");
+      assert.equal(teaSaved.currency, "CAD");
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
-      await page.click("#kCur");
+      await expectText(page, "#xAmt", "¥0");
       await ringUp(page, { title: "Noodles", seq: "5 0 0" });
       await waitRow(page, "Noodles");
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       await page.click("#regDone");
       await waitClosed(page);
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.cur")), null, "the key never writes it");
@@ -297,42 +325,99 @@ module.exports = [
       await waitOpen(page);
       await expectText(page, "#xAmt", "¥500");
       await expectText(page, "#kCur", "¥ → $");
+      await page.click("#regDone");
+      await waitClosed(page);
+      // A dollar line changed on a day in Japan stays in dollars.
+      await page.evaluate((id) => globalThis.__matTest.register.edit(id), teaSaved.id);
+      await waitOpen(page);
+      await expectText(page, "#xAmt", "$12.34");
+      await expectText(page, "#kCur", "$ → ¥");
     },
   },
   {
-    name: "after ringing up in yen with the keypad open, the next entry is in dollars",
+    name: "on a day in Japan Ring up starts in yen; after switching to dollars and ringing up, the next new entry is in yen again (#141)",
     async run({ page }) {
       const backend = await ready(page);
-      await ringOpenYen(page);
-      await ringUp(page, { title: "Ramen", seq: "5 0 0" });
-      await waitRow(page, "Ramen");
-      assert.equal(await isOpen(page), true);
+      await ringOpen(page);
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
+      await page.click("#kCur");
       await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
       await ringUp(page, { title: "Cab", seq: "1 2 . 3 4" });
       await waitRow(page, "Cab");
       const cab = await until(() => savedTitled(backend, "Cab")[0], "Cab saved");
       assert.deepEqual([cab.amount, cab.currency], [12.34, "CAD"]);
+      assert.equal(await isOpen(page), true);
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
+      await ringUp(page, { title: "Gyoza", seq: "5 0 0" });
+      await waitRow(page, "Gyoza");
+      const gyoza = await until(() => savedTitled(backend, "Gyoza")[0], "Gyoza saved");
+      assert.deepEqual([gyoza.amount, gyoza.currency], [500, "JPY"]);
+      // Closed and opened again: still yen.
+      await page.click("#regDone");
+      await waitClosed(page);
+      await ringOpen(page);
+      await expectText(page, "#xAmt", "¥0");
     },
   },
   {
-    name: "a half-typed entry keeps its currency when put away; an entry with no amount reopens in dollars",
+    name: "Dec 21 00:30 in Japan, after the trip: Ring up opens on Sun 20, a day in Japan, in yen (#141, fix round 1)",
+    async run({ page }) {
+      await readyAt(page, Date.parse("2037-12-21T00:30:00+09:00"));
+      await ringOpen(page);
+      await expectText(page, "#xDay", "Sun 20");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
+    },
+  },
+  {
+    name: "left open with nothing typed across 30 minutes away into a day in Japan: today's day, in yen; a switched entry keeps its dollars (#141, fix round 1)",
+    async run({ page }) {
+      const backend = await readyAt(page, Date.parse("2037-12-09T23:50:00+09:00"));
+      await ringOpen(page);
+      await expectText(page, "#xDay", "Before");
+      await expectText(page, "#xAmt", "$0");
+      await awayFor(page, backend, 31 * 60000);
+      await expectText(page, "#xDay", "Thu 10");
+      await expectText(page, "#xAmt", "¥0");
+      // Switched to dollars by the key: a day later it is still dollars.
+      await page.click("#kCur");
+      await expectText(page, "#xAmt", "$0");
+      await awayFor(page, backend, 24 * 60 * 60000);
+      await expectText(page, "#xDay", "Fri 11");
+      await expectText(page, "#xAmt", "$0");
+    },
+  },
+  {
+    name: "left open with an amount typed across 30 minutes away: its day and currency stay (#141, fix round 1)",
+    async run({ page }) {
+      const backend = await readyAt(page, Date.parse("2037-12-09T23:50:00+09:00"));
+      await ringOpen(page);
+      await keys(page, "4 5");
+      await awayFor(page, backend, 31 * 60000);
+      await expectText(page, "#xDay", "Before");
+      await expectText(page, "#xAmt", "$45");
+    },
+  },
+  {
+    name: "a half-typed entry keeps its currency when put away; an entry with no amount reopens as a new one does",
     async run({ page }) {
       await ready(page);
-      await ringOpenYen(page);
+      await ringOpenDollars(page);
       await keys(page, "5 0 0");
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "¥500");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#xAmt", "$500");
+      await expectText(page, "#kCur", "$ → ¥");
       await keys(page, "del del del");
       await page.fill("#xWhat", "Snack");
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
     },
   },
   {
@@ -385,7 +470,7 @@ module.exports = [
     name: "parts: 2, 3, 3 of $80.00",
     async run({ page }) {
       const backend = await ready(page);
-      await ringOpen(page);
+      await ringOpenDollars(page);
       await keys(page, "8 0 . 0 0");
       await page.fill("#xWhat", "Karaoke");
       await page.click("#xUneven");
@@ -445,7 +530,7 @@ module.exports = [
     name: "exact amounts: what is left to assign, and no ringing up until it is zero",
     async run({ page }) {
       const backend = await ready(page);
-      await ringOpen(page);
+      await ringOpenDollars(page);
       await keys(page, "8 0 . 0 0");
       await page.fill("#xWhat", "Hotel bar");
       await page.click("#xUneven");
@@ -473,7 +558,7 @@ module.exports = [
     name: "exact amounts: a new amount or a seal turned off shows the gap again",
     async run({ page }) {
       const backend = await ready(page);
-      await ringOpen(page);
+      await ringOpenDollars(page);
       await keys(page, "8 0 . 0 0");
       await page.fill("#xWhat", "Hotel bar");
       await page.click("#xUneven");
@@ -576,10 +661,10 @@ module.exports = [
       await expectText(page, '.rc-row[data-id="seedexp006"] .rc-amt', "¥14,500");
       await expectText(page, "#say", sayBefore);
 
-      // After an edit the register opens fresh again.
+      // After an edit the register opens fresh again, in yen on a day in Japan.
       await ringOpen(page);
       await expectText(page, "#regTitle", "Ring up");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "¥0");
       assert.equal(await page.inputValue("#xWhat"), "");
       await expectText(page, "#xDay", "Sat 12");
       assert.equal(await isOn(page, seal("xPayer", "Mika")), true);
@@ -719,15 +804,23 @@ module.exports.push({
 });
 
 // ---- "Yen or dollars?" (issue #90, look A, $500) ----
-// The plan fixture at 20:40 on Sat Dec 12 in Japan, on Aron's phone. Ring it
-// up on whole dollars of $500 or more on a day in Japan asks once first.
+// The plan fixture on the eve (20:40 on Wed Dec 9 in Japan), on Aron's phone,
+// ringing up on Sat Dec 12. Ring it up on whole dollars of $500 or more on a
+// day in Japan, the ¥/$ key untouched, asks once first.
 // Pictures only when MAT_TAB_SHOTS names a folder.
 
 const fs = require("node:fs");
 const { WITH_PLAN, makeBackend } = require("./helpers.cjs");
 
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
-const AT = Date.parse("2037-12-12T20:40:00+09:00");
+// The eve, Wed Dec 9 in Japan, before the trip: a new entry starts in dollars
+// there (issue #141). For a day in Japan it starts in yen, and an empty entry
+// follows its day when stepped (fix round 1), so the question is left for
+// digits typed in dollars on a dollar day and then stepped onto a day in
+// Japan: the question's cases ring up on Sat 12 that way (ringOpen12).
+const EVE = Date.parse("2037-12-09T20:40:00+09:00");
+// 20:40 on Sat Dec 12 in Japan, for a case that needs that day's receipt.
+const SAT12 = Date.parse("2037-12-12T20:40:00+09:00");
 const DEC9 = JSON.parse(fs.readFileSync(require("node:path").join(__dirname, "..", "fixtures", "dec9.json"), "utf8"));
 const et = (iso) => Date.parse(iso + ":00-05:00");
 
@@ -741,9 +834,21 @@ async function shot(page, name) {
 }
 
 async function askReady(page, opts = {}) {
-  const backend = await open(page, { seed: WITH_PLAN, nowMs: AT, own: "Aron", ...opts });
+  const backend = await open(page, { seed: WITH_PLAN, nowMs: EVE, own: "Aron", ...opts });
   await waitRows(page, opts.rows || 8);
   return backend;
+}
+
+// Ring up opened on the eve, in dollars, `seq` typed there (digits keep their
+// currency), and the day stepped on to Sat 12.
+async function ringOpen12(page, seq = "") {
+  await ringOpen(page);
+  await expectText(page, "#xDay", "Before");
+  if (seq) await keys(page, seq);
+  for (const d of ["Thu 10", "Fri 11", "Sat 12"]) {
+    await page.click("#dNext");
+    await expectText(page, "#xDay", d);
+  }
 }
 
 const asking = (page) => visible(page, "#xAsk");
@@ -753,11 +858,10 @@ const noAsk = async (page) => {
   assert.equal(await visible(page, "#pad"), true, "the keys are there");
 };
 
-// Dinner, typed in (default $12,000), and Ring it up: the question.
+// Dinner, typed in (default $12,000) on Sat 12, and Ring it up: the question.
 async function dinner(page, seq = "1 2 0 0 0") {
-  await ringOpen(page);
+  await ringOpen12(page, seq);
   await page.click('#xQuick .chip[data-q="Dinner"]');
-  await keys(page, seq);
   await waitGo(page, true);
   await page.click("#kGo");
 }
@@ -822,16 +926,18 @@ module.exports.push(
       assert.equal(adds(backend).length, 1);
       await expectText(page, "#ubarT", "Rang up Dinner ¥12,000.");
       assert.ok(await visible(page, "#ubarU"), "Undo is offered");
-      // R42: the next entry opens in dollars.
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      // The next entry is new, on Sat 12, a day in Japan: yen (#141, fix round 1).
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       await noAsk(page);
       assert.equal(await page.evaluate(() => document.getElementById("xWhat").inert), false, "the title takes typing again");
       await shot(page, "after-yen-390.png");
-      // The next one asks again: the key was not pressed in it (the pad is live again after 400 ms).
+      // So the next one rings up in yen with nothing to ask (the pad is live again after 400 ms).
       await advance(page, backend, 400);
       await ringUp(page, { chip: "Drinks", seq: "6 0 0" });
-      await waitAsk(page);
+      await waitRow(page, "Drinks");
+      await noAsk(page);
+      assert.equal((await until(() => savedTitled(backend, "Drinks")[0], "Drinks saved")).currency, "JPY");
     },
   },
   {
@@ -848,7 +954,8 @@ module.exports.push(
       assert.deepEqual([d.amount, d.currency, d.rate], [12000, "CAD", 111]);
       await idle(page);
       assert.equal(adds(backend).length, 1, "one line");
-      await expectText(page, "#xAmt", "$0");
+      // The next entry is new, on Sat 12: yen (#141, fix round 1).
+      await expectText(page, "#xAmt", "¥0");
       await noAsk(page);
     },
   },
@@ -905,9 +1012,8 @@ module.exports.push(
     name: "a double tap on Ring it up answers nothing",
     async run({ page }) {
       const backend = await askReady(page);
-      await ringOpen(page);
+      await ringOpen12(page, "1 2 0 0 0");
       await page.click('#xQuick .chip[data-q="Dinner"]');
-      await keys(page, "1 2 0 0 0");
       await waitGo(page, true);
       // The second tap lands where Ring it up was: on the dimmed copy.
       const go = await page.locator("#kGo").boundingBox();
@@ -937,12 +1043,25 @@ module.exports.push(
     name: "$499 rings up without a question and $500 asks",
     async run({ page }) {
       const backend = await askReady(page);
-      await ringOpen(page);
-      await ringUp(page, { chip: "Dinner", seq: "4 9 9" });
+      await ringOpen12(page, "4 9 9");
+      await page.click('#xQuick .chip[data-q="Dinner"]');
+      await waitGo(page, true);
+      await page.click("#kGo");
       await waitRow(page, "Dinner");
       await noAsk(page);
       assert.deepEqual((await until(() => savedTitled(backend, "Dinner")[0], "saved")).currency, "CAD");
-      await ringUp(page, { chip: "Lunch", seq: "5 0 0" });
+      // The next entry is on Sat 12 with nothing typed: yen (#141). $500 typed on the eve and stepped on asks.
+      await expectText(page, "#xAmt", "¥0");
+      for (const d of ["Fri 11", "Thu 10", "Before"]) {
+        await page.click("#dPrev");
+        await expectText(page, "#xDay", d);
+      }
+      await expectText(page, "#xAmt", "$0");
+      await keys(page, "5 0 0");
+      for (const d of ["Thu 10", "Fri 11", "Sat 12"]) await page.click("#dNext");
+      await expectText(page, "#xDay", "Sat 12");
+      await page.click('#xQuick .chip[data-q="Lunch"]');
+      await page.click("#kGo");
       await waitAsk(page);
       await expectText(page, "#askYen b", "¥500");
       await expectText(page, "#askCad b", "$500");
@@ -952,8 +1071,10 @@ module.exports.push(
     name: "cents typed: no question",
     async run({ page }) {
       const backend = await askReady(page);
-      await ringOpen(page);
-      await ringUp(page, { chip: "Dinner", seq: "5 0 0 . 0 0" });
+      await ringOpen12(page, "5 0 0 . 0 0");
+      await page.click('#xQuick .chip[data-q="Dinner"]');
+      await waitGo(page, true);
+      await page.click("#kGo");
       await waitRow(page, "Dinner");
       await noAsk(page);
       assert.deepEqual((await until(() => savedTitled(backend, "Dinner")[0], "saved")).amount, 500);
@@ -963,24 +1084,28 @@ module.exports.push(
     name: "the currency key pressed and pressed back: no question",
     async run({ page }) {
       const backend = await askReady(page);
+      // On the eve the key is pressed and pressed back: dollars, chosen; stepping keeps the choice.
       await ringOpen(page);
       await page.click("#kCur");
       await page.click("#kCur");
+      await expectText(page, "#kCur", "$ → ¥");
+      for (const d of ["Thu 10", "Fri 11", "Sat 12"]) await page.click("#dNext");
+      await expectText(page, "#xDay", "Sat 12");
       await expectText(page, "#kCur", "$ → ¥");
       await ringUp(page, { chip: "Dinner", seq: "1 2 0 0 0" });
       await waitRow(page, "Dinner");
       await noAsk(page);
       assert.deepEqual((await until(() => savedTitled(backend, "Dinner")[0], "saved")).currency, "CAD");
-      // The next entry is new: the key is untouched in it, so it asks.
-      await ringUp(page, { chip: "Lunch", seq: "1 2 0 0 0" });
-      await waitAsk(page);
+      // The next entry is new, with nothing typed, on Sat 12: yen (#141), so nothing to ask.
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
     },
   },
   {
     name: "\"before the trip\" never asks",
     async run({ page }) {
       const backend = await askReady(page);
-      await ringOpen(page);
+      await ringOpen12(page);
       for (const d of ["Fri 11", "Thu 10", "Before"]) {
         await page.click("#dPrev");
         await expectText(page, "#xDay", d);
@@ -1004,10 +1129,20 @@ module.exports.push(
       await noAsk(page);
       const s = await until(() => savedTitled(backend, "Lakeport parking")[0], "saved");
       assert.deepEqual([s.day, s.currency, s.amount], ["2037-12-09", "CAD", 12000]);
-      // Dec 10 on the same trip is in Japan: it asks.
+      // Stepped onto Dec 10, in Japan, with nothing typed: yen (#141, fix round 1); back on Dec 9: dollars.
       await page.click("#dNext");
       await expectText(page, "#xDay", "Thu 10");
-      await ringUp(page, { chip: "Dinner", seq: "1 2 0 0 0" });
+      await expectText(page, "#xAmt", "¥0");
+      await page.click("#dPrev");
+      await expectText(page, "#xDay", "Wed 9");
+      await expectText(page, "#xAmt", "$0");
+      // Dollars typed on Dec 9 and stepped onto Dec 10, in Japan: it asks.
+      await keys(page, "1 2 0 0 0");
+      await page.click("#dNext");
+      await expectText(page, "#xDay", "Thu 10");
+      await expectText(page, "#xAmt", "$12,000");
+      await page.click('#xQuick .chip[data-q="Dinner"]');
+      await page.click("#kGo");
       await waitAsk(page);
     },
   },
@@ -1015,9 +1150,8 @@ module.exports.push(
     name: "an exact split in whole figures: the yen answer keeps each person's figure as yen",
     async run({ page }) {
       const backend = await askReady(page);
-      await ringOpen(page);
+      await ringOpen12(page, "1 2 0 0 0");
       await page.click('#xQuick .chip[data-q="Dinner"]');
-      await keys(page, "1 2 0 0 0");
       await page.click("#xUneven");
       await page.click('#unMode [data-mode="exact"]');
       await page.fill('#un .un-row[data-p="Mika"] .un-val', "6000");
@@ -1119,7 +1253,7 @@ module.exports.push(
       await advance(page, backend, 400);
       await idle(page);
       assert.equal(adds(backend).length, 0, "nothing saved");
-      await ringOpen(page);
+      await ringOpen12(page);
       await noAsk(page);
       await expectText(page, "#xAmt", "$12,000");
       await expectText(page, "#kCur", "$ → ¥");
@@ -1130,7 +1264,7 @@ module.exports.push(
       await waitAsk(page);
       await page.evaluate(() => globalThis.__matTest.register.close());
       await waitClosed(page);
-      await ringOpen(page);
+      await ringOpen12(page);
       await noAsk(page);
     },
   },
@@ -1143,6 +1277,9 @@ module.exports.push(
       await ringOpen(page);
       await page.evaluate(() => document.activeElement && document.activeElement.blur());
       for (const k of ["1", "2", "0", "0", "0"]) await page.keyboard.press(k);
+      for (const d of ["Thu 10", "Fri 11", "Sat 12"]) await page.click("#dNext");
+      await expectText(page, "#xDay", "Sat 12");
+      await page.evaluate(() => document.activeElement && document.activeElement.blur());
       await page.click('#xQuick .chip[data-q="Dinner"]');
       await page.keyboard.press("Enter");
       await waitAsk(page);
@@ -1212,7 +1349,7 @@ module.exports.push(
   {
     name: "with no rate the question leaves out the about figures",
     async run({ page }) {
-      const backend = makeBackend(WITH_PLAN, { now: AT });
+      const backend = makeBackend(WITH_PLAN, { now: EVE });
       backend.fake.setRate(null, "none");
       await askReady(page, { backend });
       await dinner(page);
@@ -1243,6 +1380,19 @@ const doubleTapAt = async (page, p) => {
   await page.mouse.click(p.x, p.y);
   await page.mouse.click(p.x, p.y);
 };
+// From an empty entry on Sat 12 (yen): back to Before (dollars), `seq` typed, and on to Sat 12 again.
+async function dollarsOn12(page, seq) {
+  for (const d of ["Fri 11", "Thu 10", "Before"]) {
+    await page.click("#dPrev");
+    await expectText(page, "#xDay", d);
+  }
+  await expectText(page, "#xAmt", "$0");
+  await keys(page, seq);
+  for (const d of ["Thu 10", "Fri 11", "Sat 12"]) {
+    await page.click("#dNext");
+    await expectText(page, "#xDay", d);
+  }
+}
 // The key of the pad under a point, once the pad is back.
 const keyAt = (page, p) => page.evaluate(([x, y]) => { const k = document.elementFromPoint(x, y).closest(".key"); return k ? k.dataset.k : null; }, [p.x, p.y]);
 
@@ -1259,26 +1409,29 @@ module.exports.push(
       await doubleTapAt(page, right);
       await waitRow(page, "Dinner");
       assert.equal(await keyAt(page, right), "cur", "the currency key is under the second tap");
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      // Untouched: the new entry on Sat 12 is in yen (#141); a pressed key would show dollars.
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       // Left side: the digits 7 8 9 / 4 5 6 are under it.
       await advance(page, backend, 400);
-      await ringUp(page, { chip: "Lunch", seq: "1 2 0 0 0" });
+      await dollarsOn12(page, "1 2 0 0 0");
+      await page.click('#xQuick .chip[data-q="Lunch"]');
+      await page.click("#kGo");
       await waitAsk(page);
       await advance(page, backend, 400);
       const left = await pointIn(page, "#askYen", 0.3, 0.75);
       await doubleTapAt(page, left);
       await waitRow(page, "Lunch");
       assert.equal(await keyAt(page, left), "5", "a digit is under the second tap");
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       await idle(page);
       assert.deepEqual(saved(backend).filter((e) => ["Dinner", "Lunch"].includes(e.title)).map((e) => [e.title, e.amount, e.currency]), [["Dinner", 12000, "JPY"], ["Lunch", 12000, "JPY"]]);
-      // The next entry is untouched: it is in dollars and it asks; after 400 ms the pad works.
+      // The next entry is untouched, in yen on Sat 12; after 400 ms the pad works.
       await advance(page, backend, 400);
       await ringUp(page, { chip: "Drinks", seq: "6 0 0" });
-      await waitAsk(page);
-      await expectText(page, "#askCad b", "$600");
+      await waitRow(page, "Drinks");
+      assert.equal((await until(() => savedTitled(backend, "Drinks")[0], "Drinks saved")).currency, "JPY");
     },
   },
   {
@@ -1292,13 +1445,14 @@ module.exports.push(
       await doubleTapAt(page, p);
       await waitRow(page, "Dinner");
       assert.equal(await keyAt(page, p), "2", "a digit is under the second tap");
-      await expectText(page, "#xAmt", "$0");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "¥0");
+      await expectText(page, "#kCur", "¥ → $");
       await idle(page);
       assert.deepEqual(savedTitled(backend, "Dinner").map((e) => [e.amount, e.currency]), [[12000, "CAD"]]);
       await advance(page, backend, 400);
       await ringUp(page, { chip: "Lunch", seq: "7 0 0" });
-      await waitAsk(page);
+      await waitRow(page, "Lunch");
+      assert.equal((await until(() => savedTitled(backend, "Lunch")[0], "Lunch saved")).amount, 700, "the pad works");
     },
   },
   {
@@ -1332,12 +1486,18 @@ module.exports.push(
   {
     name: "a day's own Ring up on the receipt does not change the day under the question",
     async run({ page }) {
-      const backend = await askReady(page);
-      await ringOpen(page);
-      await page.click("#dPrev");
+      // On Sat 12 itself (a day in Japan) a new entry starts in yen (#141), so
+      // here the question comes from changing a dollar line of Fri 11.
+      const seed = JSON.parse(JSON.stringify(WITH_PLAN));
+      seed.expenses.push({
+        id: "seedexp013", day: "2037-12-11", title: "Dinner", amount: 650, currency: "CAD", rate: 111, paidBy: "Aron",
+        split: ["Mika", "Aron", "Tess"], splitMode: "equal", splitVals: [], note: "", kind: "food", addedBy: "Aron", deleted: false,
+      });
+      const backend = await askReady(page, { seed, rows: 9, nowMs: SAT12 });
+      await page.evaluate(() => globalThis.__matTest.register.edit("seedexp013"));
+      await waitOpen(page);
       await expectText(page, "#xDay", "Fri 11");
-      await page.click('#xQuick .chip[data-q="Dinner"]');
-      await keys(page, "1 2 0 0 0");
+      await keys(page, "del del del 1 2 0 0 0");
       await page.click("#kGo");
       await waitAsk(page);
       // Sat Dec 12's own "Ring up" on the receipt, above the register.
@@ -1346,8 +1506,10 @@ module.exports.push(
       assert.equal(await asking(page), true, "still asking");
       await advance(page, backend, 400);
       await page.click("#askYen");
-      const d = await until(() => savedTitled(backend, "Dinner")[0], "saved");
-      assert.deepEqual([d.day, d.currency], ["2037-12-11", "JPY"]);
+      await waitClosed(page);
+      await idle(page);
+      const d = saved(backend).find((x) => x.id === "seedexp013");
+      assert.deepEqual([d.day, d.currency, d.amount], ["2037-12-11", "JPY", 12000]);
     },
   },
   {

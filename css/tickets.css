@@ -166,6 +166,8 @@
 .tkp .file-for button:first-of-type::after{left:-15.5px} /* "No" and a one-letter For pill: the room is over the row's own label */
 .tkp .file-for{row-gap:14px} /* a wrapped row (the four "still to come" pills at 375 px) */
 .tkp .file-role,.tkp .tkp-later,.tkp .file-seat{margin-top:14px} /* stacked rows: 30 + 7 + 7 each */
+.tkp .tkp-boards{margin-top:12px} /* #140: under Boarding pass */
+.tkp .tkp-boards[hidden]{display:none}
 
 /* ---------- a stay's booking: look A 予約票 ----------
    Rules and type only, in the app's own ink (js/staywords.js has the words):
@@ -374,3 +376,20 @@
 #paperSheet .pp-kinds button.is-on{background:var(--ai);border-color:var(--ai);color:#fff}
 #paperSheet .pp-kinds button:disabled{opacity:.4}
 #ppDel{flex:none;padding:0 14px;border:1.5px solid var(--shu);background:none;color:var(--shu)}
+
+/* #140 C (the owner's pick): a flight's stub, the band says what it is; the boarding time is the head's big figure */
+#tix .tstub.fl-c .stub-band{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;padding:7px 8px 8px 13px}
+#tix .tstub.fl-c .stub-band>span:first-child{font-size:16px;white-space:normal}
+#tix .tstub.fl-c .stub-band .fl-say{grid-column:1 / -1;font-size:12.5px;font-weight:700;line-height:1.3;white-space:normal}
+#tix .tstub.fl-c .stub-h{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:start}
+#tix .tstub.fl-c .fl-l{min-width:0}
+#tix .fl-t{margin-top:2px;padding-left:12px;border-left:1px solid rgba(21,18,15,.38);text-align:right}
+#tix .fl-t small{display:block;font-size:11.5px;font-weight:700}
+#tix .fl-t b{display:block;font-size:29px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
+#tix .fl-t span{display:block;margin-top:2px;font-size:12.5px;font-weight:700;white-space:nowrap}
+
+/* #142 A (the owner's pick): another person's code in view, the band turns vermilion and says whose (white on #B83218, 6:1) */
+#tix .tstub.ot-a .stub-band{min-height:56px;padding:7px 10px 8px 13px;background:var(--shu-deep);color:#fff}
+#tix .tstub.ot-a .stub-band>span:first-child{font-size:25px;line-height:1.05;letter-spacing:.02em}
+#tix .ot-not{flex:none;text-align:right;font-size:13.5px;font-weight:900;line-height:1.2}
+#tix .ot-not i{display:block;margin:0;font-size:12px;font-weight:700}

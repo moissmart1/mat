@@ -13,7 +13,8 @@
 // the stop is marked at once (store.setTicketRole, Undo on the bar), not on
 // Save. The heading reads 券 Ticket or booking. Under the facts, one more pill
 // row: Real ticket still to come? No / Boarding pass / Collect there / Later
-// (tkLater), saved with the stop's other fields. A stay shows none of this.
+// (tkLater), saved with the stop's other fields; with Boarding pass, a
+// Boards time (boards, issue #140: the flight stub prints it). A stay shows none of this.
 //
 // mountTicketPart(box, store, keep, { on }) -> { fill(stop), read(), fieldsOf(stop),
 //   changed(), pending(), setBusy(on), upload(stopId), clear(), inputs() }
@@ -25,7 +26,8 @@
 // With { on: "paper" } it is a paper for the whole trip (issue #94,
 // js/views/papersheet.js): the pictures are those with t.paper === the
 // paper's id, sent with paper; no facts, no booking pills, no ticket to come.
-// - fill(stop): the stop's facts and pictures, nothing picked (stop is {} for a new one).
+// - fill(stop, { coming }): the stop's facts and pictures, nothing picked (stop is {} for a new one);
+//   coming: opened from a ticket still to come's Add (a ticket picked clears tkLater, fix round 1).
 // - read(): the facts as the backend takes them ({ tkRef, tkName, tkPeople, tkSeat }).
 // - upload(stopId) -> { saved, waiting, failed }: sends each picked picture in
 //   turn (kept in the keep first, so one that has to wait for signal is still
@@ -140,7 +142,41 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       return b;
     }));
   }
-  if (!onStay) facts.append(laterRow);
+  // When the flight boards (#140): shown while Boarding pass is the choice, saved with the facts.
+  const HHMM = /^\d{2}:\d{2}$/;
+  const timeIn = (v) => (typeof v === "string" && HHMM.test(v.trim()) ? v.trim() : "");
+  const boardsBox = el("label", "st-f st-time tkp-boards");
+  const boardsIn = el("input");
+  boardsIn.type = "time";
+  boardsIn.id = W.field + "Boards";
+  boardsBox.append(el("span", "", "Boards"), boardsIn);
+  boardsBox.hidden = true;
+  const drawBoards = () => {
+    boardsBox.hidden = later !== "boarding";
+    boardsIn.disabled = busy;
+  };
+  if (!onStay) facts.append(laterRow, boardsBox);
+  // Opened from a ticket still to come's own Add (fix round 1, I1): a picture
+  // picked as a ticket here IS what was coming, so the pills go to No and it
+  // is saved so with the picture (Undo on the bar takes both back). Dropped
+  // again, the pills are as they were. From the stop's Edit, a picture keeps
+  // the choice (a flight's e-ticket beside a boarding pass in the app).
+  let comingNow = false;
+  let comingCleared = false;
+  function followComing() {
+    if (!comingNow) return;
+    const ticket = picks.some((p) => p.role !== "booking");
+    if (ticket && later !== "") {
+      later = "";
+      comingCleared = true;
+    } else if (!ticket && comingCleared) {
+      later = laterWas;
+      comingCleared = false;
+    } else return;
+    drawLater();
+    drawBoards();
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  }
   box.replaceChildren(head, have, none, picked, pick, say, ...(onPaper ? [] : [facts]));
 
   let stop = null;
@@ -364,6 +400,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       reading -= 1;
       say.textContent = [refused ? (refused === 1 ? "That file can’t be a ticket. " : refused + " files can’t be tickets. ") + NOT_A_TICKET : "", cut].filter(Boolean).join(" ");
       drawPicked();
+      followComing();
       box.dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
@@ -378,7 +415,9 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     const lt = ev.target.closest("[data-later]");
     if (lt && !busy) {
       later = lt.dataset.later;
+      comingCleared = false; // the person's own choice stands
       drawLater();
+      drawBoards();
       box.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
@@ -389,6 +428,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       if (p) {
         p.role = role;
         drawPicked();
+        followComing();
       }
       return;
     }
@@ -417,6 +457,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       picks = picks.filter((x) => x.key !== d.dataset.drop);
       say.textContent = "";
       drawPicked();
+      followComing();
       box.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
@@ -447,28 +488,38 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   function fieldsOf(s) {
     const out = {};
     for (const [k] of FACTS) out[k] = str(s && s[k]).trim();
-    if (!onStay) out.tkLater = laterIn(s && s.tkLater);
+    if (!onStay) {
+      out.tkLater = laterIn(s && s.tkLater);
+      out.boards = timeIn(s && s.boards);
+    }
     return out;
   }
 
-  function fill(s) {
+  function fill(s, { coming = false } = {}) {
     clear();
+    comingNow = !onStay && coming === true;
+    comingCleared = false;
     stop = s && s.id ? s : null;
     for (const [k] of FACTS) fields[k].value = str(s && s[k]);
     was = fieldsOf(s);
     later = laterWas = onStay ? "" : laterIn(s && s.tkLater);
+    boardsIn.value = onStay ? "" : timeIn(s && s.boards);
     drawLater();
+    drawBoards();
     drawHave();
   }
 
   function read() {
     const out = {};
     for (const [k] of FACTS) out[k] = fields[k].value.trim();
-    if (!onStay) out.tkLater = later;
+    if (!onStay) {
+      out.tkLater = later;
+      out.boards = timeIn(boardsIn.value);
+    }
     return out;
   }
 
-  const changed = () => picks.length > 0 || reading > 0 || FACTS.some(([k]) => fields[k].value.trim() !== was[k]) || later !== laterWas;
+  const changed = () => picks.length > 0 || reading > 0 || FACTS.some(([k]) => fields[k].value.trim() !== was[k]) || later !== laterWas || (!onStay && timeIn(boardsIn.value) !== was.boards);
 
   function setBusy(on) {
     if (busy === on) return;
@@ -477,6 +528,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     pick.classList.toggle("is-off", on);
     for (const [k] of FACTS) fields[k].disabled = on;
     drawLater();
+    drawBoards();
     drawPicked();
   }
 
@@ -547,6 +599,6 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     fill, read, fieldsOf, changed, setBusy, upload, clear,
     pending: () => picks.filter((p) => p.state !== "saved").length,
     reading: () => reading > 0,
-    inputs: () => FACTS.map(([k]) => fields[k]),
+    inputs: () => [...FACTS.map(([k]) => fields[k]), ...(onStay ? [] : [boardsIn])],
   };
 }
