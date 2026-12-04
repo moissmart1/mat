@@ -110,14 +110,28 @@ const cleanMin = (v) => {
 
 // What the backend's validateStop (backend/Pure.js) would refuse in these
 // fields, in its own words, and the field to correct; null when it takes
-// them. The other limits are the fields' maxlength, the name is required
+// them, every text limit included, so a value set past a field's maxlength
+// (autofill, a script) is caught here. The name is required
 // before Save comes on, the time is cleaned and the day comes from a ticket,
 // so this is everything a save from the sheet can be refused for.
 const goodUrl = (v) => v.length <= 500 && /^https?:\/\/\S+$/i.test(v);
-function problem(v) {
+// Each text limit the backend enforces, in the order it checks them.
+const LIMITS_TEXT = [
+  ["title", 80, "Keep the name under 80 letters."],
+  ["detail", 120, "Keep the detail under 120 letters."],
+  ["gettingThere", 300, "Keep the directions under 300 letters."],
+  ["place", 200, "Keep the place under 200 letters."],
+  ["signJp", 20, "Keep the sign name under 20 letters."],
+  ["nameJp", 80, "Keep the Japanese name under 80 letters."],
+  ["addressJp", 200, "Keep the address under 200 letters."],
+];
+const FACT_KEYS = ["tkRef", "tkName", "tkPeople", "tkSeat"];
+export function problem(v) {
   if (v.travelMin > 600) return { field: "travelMin", text: "Minutes to get there must be a whole number from 0 to 600." };
+  for (const [field, max, text] of LIMITS_TEXT) if (str(v[field]).trim().length > max) return { field, text };
   if (/^https?:/i.test(v.place) && !goodUrl(v.place)) return { field: "place", text: "That map link didn’t come through properly." };
   if (v.link && !goodUrl(v.link)) return { field: "link", text: "That link has to start with https://." };
+  for (const field of FACT_KEYS) if (str(v[field]).trim().length > 60) return { field, text: "Keep each ticket detail under 60 letters." };
   return null;
 }
 
@@ -596,7 +610,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     if (why) {
       refused = why.text;
       update();
-      f[why.field].focus();
+      (f[why.field] || document.getElementById("st" + why.field[0].toUpperCase() + why.field.slice(1)) || f.title).focus();
       return;
     }
     send(now);
