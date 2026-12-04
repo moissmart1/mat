@@ -178,12 +178,22 @@ function mcpAsk_(action, args, actor) {
   return { ok: false, message: env.error === "server" ? MSG_.server : env.message };
 }
 
+// A stay as the connector may see it: never how to get in (issue 136: a door
+// code). The load leaves it out already (load_); a save's or an undo's answer
+// carries the stay as saved, so it is taken out here too.
+function mcpNoEntry_(kind, item) {
+  if (kind !== "stay" || !item || typeof item !== "object") return item;
+  var out = {};
+  Object.keys(item).forEach(function (k) { if (k !== "entry") out[k] = item[k]; });
+  return out;
+}
+
 // A write: { <kind>: the saved item, log_id }.
 function mcpWrite_(kind, action, args, who) {
   var r = mcpAsk_(action, args, who.actor);
   if (!r.ok) return r;
   var value = {};
-  value[kind] = r.data[kind];
+  value[kind] = mcpNoEntry_(kind, r.data[kind]);
   value.log_id = r.data.logId;
   return { ok: true, value: value };
 }
@@ -298,7 +308,7 @@ function mcpGetTrip_(args, who) {
       has_picture: mcpHasPicture_(t.d.people),
       days: t.d.days,
       stops: t.d.stops.filter(live),
-      stays: t.d.stays.filter(live),
+      stays: t.d.stays.filter(live).map(function (sy) { return mcpNoEntry_("stay", sy); }),
       expenses: t.expenses,
       payments: t.payments,
       owed: mcpOwed_(owedList(t.names, t.expenses, t.payments, true)),
@@ -449,7 +459,7 @@ function mcpUndo_(args, who) {
   var value = {};
   // A picture's undo answers with the person: only whether they now have one.
   if (kind === "picture") value.person = { name: r.data.person.name, has_picture: !!r.data.person.photo };
-  else value[kind] = r.data[kind];
+  else value[kind] = mcpNoEntry_(kind, r.data[kind]);
   // A "Before we go" undo through Claude never touches the planner (R49):
   // "pending" when it took off a tick the planner had taken (the put-back is
   // left to the next pull), "kept" otherwise.

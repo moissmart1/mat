@@ -11,7 +11,10 @@ var TABS = {
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
   Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
-  Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room", "address_en", "phone"],
+  // self_checkin, entry (issue 136): "yes" for a self check-in stay, and how
+  // to get in (the door code first). The entry is private: never in History's
+  // words, the release check's load or the connector.
+  Stays: ["id", "name", "name_jp", "address_jp", "first_night", "last_night", "note", "place", "link", "photo", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_room", "address_en", "phone", "self_checkin", "entry"],
   Expenses: ["id", "day", "title", "amount", "currency", "rate", "paid_by", "split", "split_mode", "split_vals", "note", "kind", "receipt", "added_by", "added_at", "deleted_at", "planner_id"],
   Settlements: ["id", "from", "to", "cad", "stamped_by", "stamped_at", "seed", "rot", "removed_at", "jpy", "rate"],
   Log: ["id", "at", "who", "via", "action", "kind", "ref", "summary", "before", "after", "undoes", "undone_by"],
@@ -426,6 +429,9 @@ function keptForm_(v, was) {
   return v.trim() === was.trim() ? { ok: true, value: was } : null;
 }
 
+// The longest entry on a self check-in stay (issue 136).
+var ENTRY_MAX_ = 200;
+
 // A stay's phone: digits, spaces, +, - and brackets, at least one digit.
 var PHONE_RE_ = /^(?=.*[0-9])[0-9 +()\-]+$/;
 
@@ -468,9 +474,14 @@ function validateStay(input, kept) {
   var phone = keptPhone || optText_(input.phone, 24, "Keep the phone number under 24 letters.");
   if (!phone.ok) return phone;
   if (!keptPhone && phone.value !== "" && !PHONE_RE_.test(phone.value)) return fail_("A phone number has only digits, spaces, +, - and brackets.");
+  // Self check-in (issue 136): a yes or no, and how to get in, line breaks kept.
+  // An entry the save leaves as it is passes unchecked, as the address for forms.
+  if (input.selfCheckin !== undefined && typeof input.selfCheckin !== "boolean") return fail_("That didn’t come through properly.");
+  var entry = keptForm_(input.entry, kept && kept.entry) || optText_(input.entry, ENTRY_MAX_, "Keep the entry under " + ENTRY_MAX_ + " letters.");
+  if (!entry.ok) return entry;
   return {
     ok: true,
-    value: { id: input.id, name: name, nameJp: nameJp.value, addressJp: addressJp.value, firstNight: input.firstNight, lastNight: input.lastNight, note: note.value, place: place.value, link: link.value, photo: photo.value, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkRoom: facts.tkRoom, addressEn: addressEn.value, phone: phone.value },
+    value: { id: input.id, name: name, nameJp: nameJp.value, addressJp: addressJp.value, firstNight: input.firstNight, lastNight: input.lastNight, note: note.value, place: place.value, link: link.value, photo: photo.value, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkRoom: facts.tkRoom, addressEn: addressEn.value, phone: phone.value, selfCheckin: input.selfCheckin === true, entry: entry.value.replace(/\r\n?/g, "\n") },
   };
 }
 
@@ -679,8 +690,13 @@ function stayFromRow(o) {
     tkRoom: cellText_(o.tk_room),
     addressEn: cellText_(o.address_en),
     phone: cellText_(o.phone),
+    // Typed in the Sheet too: "yes" (or TRUE, a ticked box) in any case is a self check-in stay.
+    selfCheckin: SELF_CHECKIN_YES_.indexOf(cellText_(o.self_checkin).trim().toLowerCase()) !== -1,
+    entry: cellText_(o.entry),
   };
 }
+
+var SELF_CHECKIN_YES_ = ["yes", "true"];
 
 function paperFromRow(o) {
   return {
@@ -812,6 +828,8 @@ function stayToRow(s) {
   put_(o, "tk_room", s.tkRoom);
   put_(o, "address_en", s.addressEn);
   put_(o, "phone", s.phone);
+  put_(o, "self_checkin", s.selfCheckin === undefined ? undefined : s.selfCheckin === true ? "yes" : "");
+  put_(o, "entry", s.entry);
   return o;
 }
 
@@ -1233,6 +1251,9 @@ function summarize(action, kind, before, after) {
       if (STAY_FACTS_.some(function (f) { return (before[f] || "") !== (after[f] || ""); })) stayChanged.push("ticket");
       if ((before.addressEn || "") !== (after.addressEn || "")) stayChanged.push("address for forms");
       if ((before.phone || "") !== (after.phone || "")) stayChanged.push("phone");
+      // Self check-in (issue 136): by those words; the entry is a door code, never in a sentence.
+      if (!!before.selfCheckin !== !!after.selfCheckin) stayChanged.push("self check-in");
+      if ((before.entry || "") !== (after.entry || "")) stayChanged.push("entry");
     }
     return "changed the stay " + stayName + (stayChanged.length ? ": " + stayChanged.join(", ") : "");
   }
@@ -2065,5 +2086,5 @@ function ticketSnap_(t, stopTitle) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_ };
+  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_ };
 }

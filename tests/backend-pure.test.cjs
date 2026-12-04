@@ -420,7 +420,7 @@ test("a Date time cell on Apps Script is read in the script's zone, and a second
 
 test("validateStay", () => {
   const stay = { id: "stayAAAA0001", name: "Asakusa hotel", firstNight: "2037-12-10", lastNight: "2037-12-12" };
-  assert.deepEqual(P.validateStay(stay).value, { ...stay, nameJp: "", addressJp: "", note: "", place: "", link: "", photo: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "" });
+  assert.deepEqual(P.validateStay(stay).value, { ...stay, nameJp: "", addressJp: "", note: "", place: "", link: "", photo: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "", selfCheckin: false, entry: "" });
   assert.equal(P.validateStay({ ...stay, lastNight: "2037-12-09" }).message, "The last night can’t be before the first.");
   assert.equal(P.validateStay({ ...stay, name: "" }).message, "Say where you’re staying.");
   assert.equal(P.validateStay({ ...stay, link: "javascript:x" }).message, "That link has to start with https://.");
@@ -431,7 +431,7 @@ test("validateStay", () => {
   assert.equal(P.validateStay({ ...stay, addressJp: "x".repeat(201) }).message, "Keep the address under 200 letters.");
 });
 test("a stay's booking: four facts at the end of Stays, both ways, each under 60 letters", () => {
-  assert.deepEqual(P.TABS.Stays.slice(-6, -2), ["tk_ref", "tk_name", "tk_people", "tk_room"]);
+  assert.deepEqual(P.TABS.Stays.slice(-8, -4), ["tk_ref", "tk_name", "tk_people", "tk_room"]);
   for (const c of ["tk_ref", "tk_name", "tk_people", "tk_room"]) assert.equal(P.isTextColumn("Stays", c), true);
   const stay = { id: "stayAAAA0001", name: "Tsubame-so Guest House", firstNight: "2037-12-10", lastNight: "2037-12-12" };
   const v = P.validateStay({ ...stay, tkRef: " TSB-4827-KQ ", tkName: "M. EXAMPLE", tkPeople: "3", tkRoom: "Tatami room for 3" }).value;
@@ -452,7 +452,7 @@ test("a stay's booking: four facts at the end of Stays, both ways, each under 60
   }
 });
 test("issue 88: a stay's address for forms and phone: two columns at the end of Stays, both ways; a stay without them reads as before", () => {
-  assert.deepEqual(P.TABS.Stays.slice(-2), ["address_en", "phone"]);
+  assert.deepEqual(P.TABS.Stays.slice(-4, -2), ["address_en", "phone"]);
   for (const c of ["address_en", "phone"]) assert.equal(P.isTextColumn("Stays", c), true, c);
   const stay = { id: "stayAAAA0001", name: "Example Inn", firstNight: "2037-12-10", lastNight: "2037-12-12" };
   const v = P.validateStay({ ...stay, addressEn: "  9-9-9 Example-cho, Sample-ku, Tokyo 100-0000 ", phone: " +81 (3) 5550-0000 " }).value;
@@ -543,8 +543,8 @@ test("stay photo: column after link, read through safeUrl, written by stayToRow"
   const t = P.TABS.Stays;
   assert.equal(t[t.indexOf("link") + 1], "photo");
   // lat and lng came later: after deleted_at, where migrate adds them; the booking's four after those.
-  // (and the address for forms and the phone after those, issue 88)
-  assert.deepEqual(t.slice(-9, -6), ["deleted_at", "lat", "lng"]);
+  // (and the address for forms and the phone after those, issue 88; self check-in and the entry after those, issue 136)
+  assert.deepEqual(t.slice(-11, -8), ["deleted_at", "lat", "lng"]);
   assert.equal(P.isTextColumn("Stays", "photo"), P.isTextColumn("Stops", "photo"));
   assert.equal(P.stayFromRow({ id: "s", photo: "https://example.org/a.jpg" }).photo, "https://example.org/a.jpg");
   for (const bad of ["=HYPERLINK(\"https://example.org/a.jpg\")", "http://example.org/a.jpg", "javascript:x", undefined]) {
@@ -558,7 +558,7 @@ test("stay rows round-trip and read safely", () => {
   assert.equal("deleted_at" in P.stayToRow(stay), false);
   assert.equal(P.stayFromRow({ id: "s", name: "N", link: "javascript:x", deleted_at: "x" }).link, "");
   assert.equal(P.stayFromRow({ id: "s", deleted_at: "x" }).deleted, true);
-  assert.deepEqual(P.TABS.Stays.slice(-9, -6), ["deleted_at", "lat", "lng"]);
+  assert.deepEqual(P.TABS.Stays.slice(-11, -8), ["deleted_at", "lat", "lng"]);
 });
 test("validateDayPatch", () => {
   assert.deepEqual(P.validateDayPatch({ city: " Tokyo ", lineColour: "#2fb6e8" }).value, { city: "Tokyo", lineColour: "#2fb6e8" });

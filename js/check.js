@@ -5,7 +5,7 @@
 // missing(state, nowMs) -> lines, each
 //   { id, kind, date, time, label, title, why, open }
 // Only what is still ahead counts (nothing dated before today, the trip's
-// own zone, as js/ready.js reckons it). Six kinds:
+// own zone, as js/ready.js reckons it). Nine kinds:
 //   night         a night with no stay (a run of them is one line); not a
 //                 night on a long-haul flight (the next day's zone is 3 hours
 //                 or more away from this day's, by UTC offset)
@@ -16,8 +16,27 @@
 //                 its cost line says free (the word, or an amount of 0)
 //   codes         a stop with per-person codes, some people holding none
 //   place         a fixed-time stop with no place and no position
+//   note          (#137) a stop today or tomorrow whose note or detail still
+//                 says "not confirmed", "unconfirmed", "not picked", "not
+//                 booked", "to confirm" or "TBC" (any case, as whole words:
+//                 "Notconfirmedly" and "unconfirmedly" are not matched);
+//                 the why quotes the words as the note has them
+//   papers        (#139) an international arrival day (a day in Japan's zone
+//                 right after a row in another zone; "Japan" and any spelling
+//                 of Asia/Tokyo are the same zone), from 3 days before it to
+//                 the day itself, while some trip person has no arrival paper
+//                 of their own in Papers: a picture with their name on a paper
+//                 of kind "other" (the only kind an arrival form can be filed
+//                 under; an insurance card, eSIM, rail pass or passport copy
+//                 never is). A picture for everyone does not count (the
+//                 arrival QR is each person's own). Papers are for the whole
+//                 trip (they carry no day). One line for the day, naming
+//                 everyone missing; only once the tickets and papers are loaded
+//   entry         (#136) a self check-in stay whose first night is today or
+//                 in the next 2 days, with nothing typed in how to get in;
+//                 a tap opens Edit stay at Getting in
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
-// { type: "stay-edit", id } | { type: "stop", id }.
+// { type: "stay-edit", id, to? } | { type: "stop", id } | { type: "papers" }.
 // ownerOf(state): this phone is on the first person's own link.
 //
 // The roll call (issue 96), from state.roll (the owner's load only):
@@ -28,7 +47,7 @@
 // shortDay(date): "Nov 25"; stampDay(date): "11.25" (the date string alone).
 
 import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.js";
-import { ticketKinds, ticketMark, whoseOf, stayPictures, sameName } from "./tickets.js";
+import { ticketKinds, ticketMark, whoseOf, stayPictures, paperPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
 import { groupDay, usableDefs } from "./stampbook.js";
 
@@ -71,8 +90,56 @@ const isFree = (detail) => {
 const STAY_LABEL = "宿泊 Stay";
 const TICKET_LABEL = "券 Ticket";
 const PLACE_LABEL = "行先 Place";
-// The order of one date's lines: the stays', then the stops'.
-const RANK = { night: 1, "stay-jp": 2, "stay-booking": 3, ticket: 4, codes: 5, place: 6 };
+const NOTE_LABEL = "備考 Note";
+const PAPERS_LABEL = "書類 Papers";
+const ENTRY_LABEL = "入室 Entry";
+// The order of one date's lines: the day's papers and stays', then the stops'.
+const RANK = { papers: 0, night: 1, "stay-jp": 2, "stay-booking": 3, entry: 4, ticket: 5, codes: 6, place: 7, note: 8 };
+// How far ahead a self check-in stay with no entry is listed (#136): its first night today or in the next 2 days.
+const ENTRY_AHEAD = 2;
+
+// A note that may have gone stale (#137): whole words, any case, any spacing.
+const STALE_RE = /(?<![\p{L}\p{N}])(?:not\s+confirmed|unconfirmed|not\s+picked|not\s+booked|to\s+confirm|tbc)(?![\p{L}\p{N}])/iu;
+// The words a stop's note or detail still says, as written (spaces made single), or "".
+export function staleWords(stop) {
+  for (const v of [stop && stop.note, stop && stop.detail]) {
+    const m = typeof v === "string" ? v.match(STALE_RE) : null;
+    if (m) return m[0].replace(/\s+/g, " ");
+  }
+  return "";
+}
+
+// Japan's zone however the Sheet spells it: "Asia/Tokyo" in any case, its
+// alias "Japan", or any id the engine resolves to Asia/Tokyo (fix round 1, M6).
+const JAPAN_NAMES = ["asia/tokyo", "japan"];
+const inJapan = (zone) => {
+  const z = String(zone || "").trim();
+  if (JAPAN_NAMES.includes(z.toLowerCase())) return true;
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: z }).resolvedOptions().timeZone === JAPAN_ZONE;
+  } catch {
+    return false;
+  }
+};
+// The paper kinds that are never the arrival form (js/views/papersheet.js);
+// "other", and a kind this phone does not know, can be (fix round 1, I2).
+const NOT_ARRIVAL = ["insurance", "esim", "pass", "passport"];
+
+// The international arrival days (#139): each row in Japan's zone whose row
+// before it (eves and days, by date) is in another zone.
+export function arrivalDays(s) {
+  const rows = list(s && s.eves)
+    .concat(list(s && s.days))
+    .filter((d) => d && typeof d.date === "string" && DATE_RE.test(d.date))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const out = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i].date === rows[i - 1].date) continue;
+    if (inJapan(zoneOf(s.trip, rows[i])) && !inJapan(zoneOf(s.trip, rows[i - 1]))) out.push(rows[i].date);
+  }
+  return out;
+}
+const PAPERS_AHEAD = 3;
 
 // "A", "A and B", "A, B and C".
 const nameList = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
@@ -133,6 +200,10 @@ export function missing(s, nowMs) {
     if (!str(stay.tkRef) && !pics.length) {
       out.push({ id: "stay-booking:" + stay.id, kind: "stay-booking", date, time: "", label: STAY_LABEL, title, why: "No booking number or page", open: { type: "stay-edit", id: stay.id } });
     }
+    // Self check-in with nothing typed in how to get in (#136), from 2 days before the first night.
+    if (stay.selfCheckin === true && !str(stay.entry) && first >= today && first <= dayPlus(today, ENTRY_AHEAD)) {
+      out.push({ id: "entry:" + stay.id, kind: "entry", date: first, time: "", label: ENTRY_LABEL, title, why: "No entry code in MAT yet", open: { type: "stay-edit", id: stay.id, to: "entry" } });
+    }
   }
 
   // 4 to 6. Stops still ahead.
@@ -159,8 +230,50 @@ export function missing(s, nowMs) {
     }
   }
 
-  // By date; a date's stays first, then its stops by time (untimed last).
-  const stayKind = (l) => l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking";
+  // 7. A stop today or tomorrow whose note still says it is not confirmed (#137).
+  const tomorrow = dayPlus(today, 1);
+  for (const stop of list(s.stops)) {
+    if (!stop || stop.deleted || typeof stop.id !== "string" || !stop.id || typeof stop.date !== "string" || stop.date < today || stop.date > tomorrow) continue;
+    const words = staleWords(stop);
+    if (!words) continue;
+    const time = str(stop.time);
+    out.push({
+      id: "note:" + stop.id,
+      kind: "note",
+      date: stop.date,
+      time,
+      label: NOTE_LABEL,
+      title: (str(stop.title) || "A stop") + (time ? ", " + time : ""),
+      why: "The note still says ‘" + words + "’. Still true?",
+      open: { type: "stop", id: stop.id },
+    });
+  }
+
+  // 8. An arrival day in Japan with someone's arrival papers not in MAT (#139).
+  if (s.ticketsReady === true && s.papersReady === true && people.length) {
+    const papers = list(s.papers).filter((p) => p && typeof p.id === "string" && p.id && !p.deleted && !NOT_ARRIVAL.includes(p.kind));
+    const holders = [];
+    for (const p of papers) for (const t of paperPictures(p, tickets)) if (str(t.who)) holders.push(str(t.who));
+    const without = people.filter((n) => !holders.some((h) => sameName(h, n)));
+    if (without.length) {
+      for (const date of arrivalDays(s)) {
+        if (today > date || today < dayPlus(date, -PAPERS_AHEAD)) continue;
+        out.push({
+          id: "papers:" + date,
+          kind: "papers",
+          date,
+          time: "",
+          label: PAPERS_LABEL,
+          title: "No arrival papers in MAT for " + nameList(without),
+          why: "The arrival form QR can go in Papers.",
+          open: { type: "papers" },
+        });
+      }
+    }
+  }
+
+  // By date; a date's papers and stays first, then its stops by time (untimed last).
+  const stayKind = (l) => l.kind === "papers" || l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking" || l.kind === "entry";
   const mins = (l) => {
     const m = minutesOf(l.time);
     return m === null || m === undefined ? Infinity : m;

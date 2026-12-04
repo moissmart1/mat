@@ -12,7 +12,12 @@
 // - stayDayNums(stay, days): the trip's day numbers, "01–03".
 // - peopleWord(v): the head count as typed, "3" as "3名".
 // - cardCell(stay, mark): the hotel card form's left cell.
+// - entryWords(stay, today, minutes): the words of how to get in to a self
+//   check-in stay (issue 136), or null when the stay is not self check-in.
 // night is js/plan.js nightOf's { total, n, state }.
+
+import { dayHead } from "./format.js";
+import { NIGHT_ENDS_MIN, dayBefore } from "./plan.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -85,4 +90,44 @@ export function cardCell(stay, mark) {
   if (ref) return { jp: "予約番号", en: "Booking no.", value: ref };
   if (mark && mark.kind === "pics") return { jp: "予約確認書", en: "Confirmation", value: mark.label };
   return { jp: "予約", en: "Booking", value: str(stay && stay.tkName) || "Booked" };
+}
+
+// How to get in to a self check-in stay (issue 136, look C), or null when it
+// is not one. today, minutes: the trip clock (js/plan.js tripNow). The night
+// in force is the card's own (nightOf): today's, or the day before's until
+// NIGHT_ENDS_MIN, so an arrival past midnight is still "tonight" (fix round
+// 1, M1). Without minutes, today's date alone. The entry's
+// first line is the code, printed large (long: over 12 letters, so a sentence
+// still fits); the lines after it go under it, as typed. Empty, it says the
+// code is not in MAT. -> { when: "tonight" | "before" | "after", head, code,
+// how, long, none, foot }; when is by the first night's date, and "tonight"
+// is drawn first in the card.
+export const ENTRY_KEPT = "On this phone. Only people on this trip see it.";
+export const ENTRY_NONE = "Not typed in yet.";
+export const ENTRY_LONG = 12;
+
+export function entryWords(stay, today, minutes) {
+  if (!stay || stay.selfCheckin !== true) return null;
+  const first = str(stay.firstNight);
+  const date = typeof today === "string" && DATE_RE.test(today) ? today : "";
+  const day = date && typeof minutes === "number" && minutes < NIGHT_ENDS_MIN ? dayBefore(date) : date;
+  const when = DATE_RE.test(first) && day === first ? "tonight" : DATE_RE.test(first) && day && day < first ? "before" : "after";
+  const head = when === "tonight" ? "Self check-in · tonight" : when === "before" ? "Self check-in · from " + dayHead(first, []).en : "Self check-in";
+  const lines = (typeof stay.entry === "string" ? stay.entry : "").split(/\r?\n/).map((l) => l.trim());
+  if (!lines.some(Boolean)) {
+    return {
+      when,
+      head,
+      code: "",
+      how: when === "before" ? "" : "See the host’s message in the booking app.",
+      long: false,
+      none: when === "before" ? "Entry code not in MAT yet" : "Entry code: not in MAT",
+      foot: ENTRY_NONE,
+    };
+  }
+  // A blank first line: the first line with words is the code.
+  const at = lines.findIndex(Boolean);
+  const big = lines[at];
+  const how = lines.slice(at + 1).filter(Boolean).join("\n");
+  return { when, head, code: big, how, long: [...big].length > ENTRY_LONG, none: "", foot: ENTRY_KEPT };
 }

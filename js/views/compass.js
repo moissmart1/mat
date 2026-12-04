@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 import { tripNow } from "../plan.js";
+import { readChoice, plainOff } from "../where.js";
 import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M } from "../compass.js";
 
 const PIN_KEY = "mat.pin.";
@@ -22,6 +23,9 @@ const MSG = {
   compassOff: "The phone didn’t allow the compass, so north is at the top. To ask again, close the app fully and reopen it.",
   locOff: "Location is off for this app. Allow it in the phone’s settings for this browser, then tap Start.",
   noLoc: "This phone can’t share its location here.",
+  // #138: worded for each case. Only declined in MAT (Not now) has no line: Use my location takes its place.
+  whereOff: "Location is off in You. Turn it on there to use the compass.",
+  whereRefused: "This phone said no to Location for MAT. Location in You says how to allow it.",
   lost: "Can’t find where you are right now. Try again in the open.",
   noStays: "No hotel tonight",
 };
@@ -153,13 +157,22 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
   const pinOf = (id) => pinOn(storage, id);
 
   const stays = () => liveStays(store.state);
-  function blocked() {
-    const disallowed = choice => choice === "off" || choice === "refused";
-    if (disallowed(where.state())) return true;
+  // Why location can't be used here, or null: "off" (Off in You), "refused"
+  // (the phone said no) or "notnow" (only declined in MAT, by Not now on the
+  // Days question, #138).
+  function stopped() {
+    const no = choice => choice === "off" || choice === "refused" || choice === "notnow";
+    const w = where.state();
+    if (no(w)) return w;
     // A second tab may have turned Location off before its storage event arrives.
-    try { return disallowed(storage.getItem("mat.where")); }
-    catch { return false; }
+    const c = readChoice(storage);
+    return no(c) ? c : null;
   }
+  const blocked = () => !!stopped();
+  // One tap on Use my location turns it on (#138): only declined in MAT, or a
+  // plain "off" from before #138 (Off in You or the old Not now, which nothing
+  // tells apart: the tap is the person's own choice, then the phone's prompt).
+  const offer = (why) => why === "notnow" || (why === "off" && where.supported() && plainOff(storage));
   const screenAngle = () => {
     try {
       if (screen.orientation && typeof screen.orientation.angle === "number") return screen.orientation.angle;
@@ -249,8 +262,11 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     }
 
     // The one line that says what is going on.
+    const why = stopped();
+    const offered = offer(why);
     if (pinning) say(MSG.pinning);
-    else if (blocked()) say("Location is off or refused. Check Location in You.");
+    else if (offered) say("");
+    else if (why) say(!where.supported() ? MSG.noLoc : why === "refused" ? MSG.whereRefused : MSG.whereOff);
     else if (locProblem) say(MSG[locProblem]);
     else if (!t) say(MSG.noSpot);
     else if (!running) say(MSG.start);
@@ -260,8 +276,9 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     else if (heading === null) say(MSG.finding);
     else say(MSG.flat);
 
-    go.hidden = !t || (running && !locProblem);
-    go.textContent = locProblem ? "Try again" : "Start";
+    // Only declined in MAT (or a plain off): one tap turns Location on, as Use it does, and starts.
+    go.hidden = offered ? false : !t || (running && !locProblem);
+    go.textContent = offered ? "Use my location" : locProblem ? "Try again" : "Start";
 
     // The pin: always on offer, so a hotel whose plan link is off can be put right.
     pinRow.hidden = false;
@@ -413,7 +430,10 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     // Close only this sheet: the hotel card under it must not see the same Escape.
     if (ev.key === "Escape" && opened && !ev.isComposing) { ev.stopImmediatePropagation(); close(); }
   });
-  go.addEventListener("click", () => start(false));
+  go.addEventListener("click", () => {
+    if (offer(stopped())) where.ask();
+    start(false);
+  });
   pinBtn.addEventListener("click", () => start(true));
   unpinBtn.addEventListener("click", () => {
     try { storage.removeItem(PIN_KEY + stayId); }
@@ -431,7 +451,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
   window.addEventListener("pagehide", pause);
   where.subscribe(render);
   window.addEventListener("storage", ev => {
-    if (ev.key === "mat.where" && ["off", "refused"].includes(ev.newValue)) pause();
+    if (ev.key === "mat.where" && ["off", "refused", "notnow"].includes(ev.newValue)) pause();
   });
   store.subscribe(() => { if (store.state.status !== "ready") close(false); else render(); });
   clock.subscribe(render);

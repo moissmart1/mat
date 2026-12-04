@@ -330,6 +330,9 @@ function start() {
     setItem: (k, v) => {
       if (!whereResetSinceKey) raw.setItem(k, v);
     },
+    removeItem: (k) => {
+      if (!whereResetSinceKey) raw.removeItem(k);
+    },
   };
   const whereCore = createWhere({ storage: whereKeep, geolocation: navigator.geolocation, permissions: navigator.permissions });
   // While no key is held nothing can be chosen: a tap on a screen left open
@@ -341,6 +344,9 @@ function start() {
     },
     turnOff: () => {
       if (!whereResetSinceKey) whereCore.turnOff();
+    },
+    decline: (date) => {
+      if (!whereResetSinceKey) whereCore.decline(date);
     },
   };
   const resetWhere = () => {
@@ -501,9 +507,10 @@ function start() {
         if (stayCard.open(id)) phone.querySelector("#stay .sy-cp")?.focus({ preventScroll: true });
       });
     },
-    onEdit: (id) => {
+    // to "entry": the card's Type it in (issue 136), Edit stay scrolled to Getting in.
+    onEdit: (id, to) => {
       stayCard.close(false);
-      staySheet.open(id);
+      staySheet.open(id, { to });
     },
     onBooking: (id, button) => stub.openStay(id, button),
   });
@@ -521,9 +528,11 @@ function start() {
       closeForDays();
       tabs.showTab("days", false);
       if (to.type === "stop") stopSheet.edit(to.id);
-      else if (to.type === "stay-edit") staySheet.open(to.id);
+      else if (to.type === "stay-edit") staySheet.open(to.id, { to: to.to });
       else if (to.type === "stay") stayCard.open(to.id);
       else if (to.type === "day") days.goDay(Math.max(0, (store.state.days || []).findIndex((d) => d && d.date === to.date)), false);
+      // No arrival papers (#139): the Papers sheet, where the QR goes.
+      else if (to.type === "papers") papers.open(document.getElementById("youBtn"));
     },
   });
   // The friends' links (issue 92): its sheet, opened from You, on the owner's phone only (js/views/links.js).

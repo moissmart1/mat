@@ -117,7 +117,7 @@ function planKind_(kind) {
   if (kind === "stay") {
     return {
       tab: "Stays", key: "id", deletable: true, fromRow: stayFromRow, toRow: stayToRow, missing: MSG_.noStay,
-      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone"],
+      fields: ["name", "nameJp", "addressJp", "firstNight", "lastNight", "note", "place", "link", "photo", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkRoom", "addressEn", "phone", "selfCheckin", "entry"],
     };
   }
   // A paper for the whole trip (issue #94): only its kind, name and note change.
@@ -495,11 +495,14 @@ function load_(holder, pre, args) {
       return st;
     }),
     stays: readTable_("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).map(function (sy) {
-      // The same for a stay's booking.
+      // The same for a stay's booking, and for how to get in (issue 136: a door code).
       if (holder && holder.kind === "check") {
         sy.tkRef = "";
         sy.tkName = "";
+        sy.entry = "";
       }
+      // The connector (Mcp.js) is never given how to get in either.
+      if (holder && holder.kind === "claude") delete sy.entry;
       return sy;
     }),
     expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow),
@@ -1272,6 +1275,16 @@ function saveStay_(args, ctx) {
     merged.id = was.id;
     input = merged;
   }
+  // A whole stay (no merge) for one already there that leaves out self
+  // check-in or how to get in keeps the row's (#136, fix round 1 M2): only
+  // the owner's Getting in sets them, never a retried bulk add.
+  if (args.merge !== true && kept && isObj_(input) && (input.selfCheckin === undefined || input.entry === undefined)) {
+    var whole = {};
+    Object.keys(input).forEach(function (k) { whole[k] = input[k]; });
+    if (whole.selfCheckin === undefined) whole.selfCheckin = kept.selfCheckin;
+    if (whole.entry === undefined) whole.entry = kept.entry;
+    input = whole;
+  }
   var v = validateStay(input, kept);
   if (!v.ok) return err_("bad_input", v.message);
   // An older Sheet has no photo column until migrate: refuse a photo rather than drop it.
@@ -1280,6 +1293,8 @@ function saveStay_(args, ctx) {
   if (stayFactsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
   // The same for the address for forms and the phone (issue 88).
   if (stayFormsNeedMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
+  // The same for self check-in and how to get in (issue 136).
+  if (stayEntryNeedsMigrate_(v.value)) return err_("needs_migrate", MSG_.needsMigrate);
   var row = findPlanRow_(plan, v.value.id);
   if (!row) return addPlanItem_("stay", v.value, ctx);
   var cur = plan.fromRow(row);
@@ -2463,6 +2478,11 @@ function stayFormsNeedMigrate_(stay) {
   return (stay.addressEn !== "" || stay.phone !== "") && (!hasColumn_("Stays", "address_en") || !hasColumn_("Stays", "phone"));
 }
 
+// A self check-in stay or its entry (issue 136) on a Sheet whose Stays tab lacks the columns: refused rather than dropped.
+function stayEntryNeedsMigrate_(stay) {
+  return (stay.selfCheckin === true || stay.entry !== "") && (!hasColumn_("Stays", "self_checkin") || !hasColumn_("Stays", "entry"));
+}
+
 // Whether a Tickets row is on one of the removed stops, stays or papers (a
 // row with no stay or paper column, before migrate, is on a stop).
 function onRemoved_(r, removedStops, removedStays, removedPapers) {
@@ -2965,6 +2985,13 @@ function movedCoords_(entry) {
   return b.lat !== a.lat || b.lng !== a.lng;
 }
 
+// Whether a logged change changed one field (both sides known and different).
+function changedIn_(entry, key) {
+  var b = entry.before, a = entry.after;
+  if (!b || !a || b[key] === undefined || a[key] === undefined) return false;
+  return JSON.stringify(b[key]) !== JSON.stringify(a[key]);
+}
+
 function undo_(args, ctx) {
   var raw = args.logId;
   var logId = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
@@ -3012,6 +3039,14 @@ function undo_(args, ctx) {
         patch.lng = "";
       }
     }
+    // Self check-in and how to get in (#136, fix round 1 I1) are written back
+    // only when that change itself changed them: a door code typed in the
+    // Sheet by hand (no Log row) must not be wiped by the undo of an older,
+    // unrelated change to the stay.
+    if (entry.kind === "stay") {
+      if (!changedIn_(entry, "selfCheckin")) delete patch.self_checkin;
+      if (!changedIn_(entry, "entry")) delete patch.entry;
+    }
     // A removed paper put back brings its pictures back: only when they fit in the trip's 120.
     if (entry.kind === "paper" && cur.deleted && !target.deleted) {
       var full = paperBackRefusal_(entry.ref);
@@ -3037,7 +3072,19 @@ function undo_(args, ctx) {
     saved = paymentFromRow(updateById_(tab, entry.ref, patch));
   }
 
-  var log = appendLog_(ctx, "undo", entry.kind, entry.ref, "undid: " + entry.summary, entry.after || cur, saved, entry.id);
+  // The undo's own row: before is the undone change's after, except, for a
+  // stay, self check-in and how to get in when that change did not change
+  // them (#136, fix round 2 R1): those are the row's own, as the undo left
+  // them, so undoing this undo never writes an old, empty code back over one
+  // typed in the Sheet.
+  var logBefore = entry.after || cur;
+  if (entry.kind === "stay" && entry.after && cur) {
+    logBefore = {};
+    Object.keys(entry.after).forEach(function (k) { logBefore[k] = entry.after[k]; });
+    if (!changedIn_(entry, "selfCheckin")) logBefore.selfCheckin = cur.selfCheckin;
+    if (!changedIn_(entry, "entry")) logBefore.entry = cur.entry;
+  }
+  var log = appendLog_(ctx, "undo", entry.kind, entry.ref, "undid: " + entry.summary, logBefore, saved, entry.id);
   updateById_("Log", entry.id, { undone_by: log.id });
   var rev = bumpRev_();
   var shown = logShape_(log);

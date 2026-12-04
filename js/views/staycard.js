@@ -40,11 +40,23 @@
 // phone as typed. Copy copies exactly what its box shows and says Copied ✓
 // for 2 s, or Not copied (the text is then selected, to copy by hand). The
 // driver's screen is not given either: it stays Japanese only.
+//
+// 入室方法 How to get in (issue 136, look C, the red-ruled box): on a self
+// check-in stay only (stay.selfCheckin), the entry the owner typed in Edit
+// stay, its first line (the door code) large and the lines after it under
+// it, with no signal like the rest of the card. On the arrival night (the
+// night in force, by the card's own night rule, is the first night) it is
+// the first thing in the card; on
+// other days it sits under the booking form (or the address). Empty, it says
+// the code is not in MAT, and on the owner's phone only (js/check.js
+// ownerOf) offers Type it in (onEdit(stayId, "entry"): Edit stay, scrolled to
+// Getting in). The entry goes in with textContent only.
 
 import { safeHref, stayMapsUrl, stayDistance, tripNow, nightOf, staySpan } from "../plan.js";
 import { copyText } from "../clip.js";
 import { stayMark } from "../tickets.js";
-import { nightsShort, nightsLong, nightLabel, stayArrow, cardCell } from "../staywords.js";
+import { nightsShort, nightsLong, nightLabel, stayArrow, cardCell, entryWords } from "../staywords.js";
+import { ownerOf } from "../check.js";
 
 const MARKUP = `
 <div class="sheet-top"><span>Where you sleep<i>宿泊</i></span><button type="button" id="stayDone">Done</button></div>
@@ -116,10 +128,43 @@ function bookingForm(stay, tag) {
   return form;
 }
 
+// 入室方法 How to get in (issue 136): the red-ruled box for one self
+// check-in stay's words (staywords.js entryWords). owner: Type it in is drawn
+// when it is empty.
+function entryBox(w, owner) {
+  const box = el("div", "en-box" + (w.none ? " is-none" : "") + (w.when === "tonight" ? "" : " is-low"));
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "How to get in");
+  const head = el("div", "en-k");
+  const title = el("span");
+  const jp = el("span", "", "入室方法");
+  jp.setAttribute("aria-hidden", "true");
+  title.append(jp, " How to get in");
+  head.append(title, el("i", "", w.head));
+  const inside = el("div", "en-in");
+  if (w.none) inside.append(el("b", "en-none", w.none));
+  else inside.append(el("b", "en-code" + (w.long ? " is-long" : ""), w.code));
+  if (w.how) inside.append(el("span", "en-how", w.how));
+  const foot = el("div", "en-kept");
+  if (w.none) {
+    foot.append(el("span", "", w.foot));
+    if (owner) {
+      const key = el("button", "en-type", "Type it in");
+      key.type = "button";
+      foot.append(key);
+    }
+  } else foot.textContent = w.foot;
+  box.append(head, inside, foot);
+  return box;
+}
+
 // The card's contents for one stay. far: "2.4 km from here", or "".
 // tag: { mark, night } when the stay has a booking, else null.
-function card(stay, far = "", tag = null) {
+// entry: entryWords for a self check-in stay, else null; owner: this phone is the owner's.
+function card(stay, far = "", tag = null, entry = null, owner = false) {
   const nodes = [];
+  // On the arrival day how to get in comes first, above the photo and the name.
+  if (entry && entry.when === "tonight") nodes.push(entryBox(entry, owner));
   const photo = safeHref(stay.photo);
   if (photo && !failedPhotos.has(photo)) {
     const img = el("img", "sy-ph");
@@ -142,6 +187,8 @@ function card(stay, far = "", tag = null) {
   const address = str(stay.addressJp);
   if (address) nodes.push(el("div", "sy-ad", address));
   if (tag) nodes.push(bookingForm(stay, tag));
+  // Other days: under the booking form, or the address.
+  if (entry && entry.when !== "tonight") nodes.push(entryBox(entry, owner));
   const ask = el("div", "sy-ask");
   ask.append(el("b", "", "ここまでお願いします"), el("span", "", "Please take me here."));
   nodes.push(ask);
@@ -312,6 +359,7 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
     else if (ev.target.closest(".sy-cp") && stayId) onCompass(stayId);
     else if (ev.target.closest(".drv")) openDriver();
     else if (ev.target.closest(".r-edit") && stayId) onEdit(stayId);
+    else if (ev.target.closest(".en-type") && stayId) onEdit(stayId, "entry");
     else if (ev.target.closest(".bk-key") && stayId) onBooking(stayId, ev.target.closest(".bk-key"));
   });
 
@@ -348,13 +396,17 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
     const tag = tagOf(stay);
     // The pictures, whether each is on this phone, and the night redraw it too.
     const pics = (store.state.tickets || []).filter((t) => t && t.stay === stay.id && !t.gone).map((t) => [t.id, !!keep && keep.have(t.id)]);
-    const sig = JSON.stringify([stay, far, tag, pics]);
+    // How to get in, by the trip clock's date (the same clock as the night's).
+    const clockNow = tripNow(store.state, clock ? clock.now() : Date.now());
+    const entry = entryWords(stay, clockNow.date, clockNow.minutes);
+    const owner = ownerOf(store.state);
+    const sig = JSON.stringify([stay, far, tag, pics, entry, owner]);
     if (sig === shown) return;
     shown = sig;
     // A key keeps focus across a redraw.
     const a = document.activeElement;
-    const had = a && sheet.contains(a) ? [".drv", ".bk-key", ".r-edit", '[data-copy="address"]', '[data-copy="phone"]'].find((c) => a.matches(c)) : null;
-    body.replaceChildren(...card(stay, far, tag));
+    const had = a && sheet.contains(a) ? [".drv", ".bk-key", ".r-edit", ".en-type", '[data-copy="address"]', '[data-copy="phone"]'].find((c) => a.matches(c)) : null;
+    body.replaceChildren(...card(stay, far, tag, entry, owner));
     if (had) {
       const key = body.querySelector(had);
       if (key) key.focus({ preventScroll: true });

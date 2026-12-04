@@ -689,4 +689,37 @@ cases.push({
   },
 });
 
+// #137 and #139 (made-up data): Dec 11 is put in Seoul, so Dec 12 (today) is
+// an arrival day in Japan with nobody's arrival papers in MAT; tonight's
+// dinner still says its table is not confirmed.
+cases.push({
+  name: "(#137, #139) a stale note and no arrival papers: two more lines on the owner's sheet, each opening its thing",
+  async run({ page }) {
+    const seed = JSON.parse(JSON.stringify(WITH_PLAN));
+    seed.days = { ...seed.days, "2037-12-11": { ...seed.days["2037-12-11"], tz: "Asia/Seoul" } };
+    seed.stops = seed.stops.map((x) => (x.id === "planstop1204" ? { ...x, note: "Table for 3, not confirmed yet" } : x));
+    await owner(page, { seed });
+    await thisPhone(page);
+    await waitCount(page, "10 missing");
+    await openSheet(page);
+    const ids = await rowIds(page);
+    assert.deepEqual(ids.slice(0, 2), ["papers:2037-12-12", "stay-booking:" + INN], "the papers line first on its day");
+    assert.ok(ids.includes("note:planstop1204"), ids.join());
+    const words = (id) => page.evaluate((i) => document.querySelector('#ckRows .ck-r[data-id="' + i + '"] .ck-b').textContent, id);
+    assert.equal(await words("papers:2037-12-12"), "書類 PapersNo arrival papers in MAT for Mika, Aron and TessThe arrival form QR can go in Papers.");
+    assert.equal(await words("note:planstop1204"), "備考 NoteDinner, 19:00The note still says ‘not confirmed’. Still true?");
+    // The papers line opens Papers; the note's, the stop.
+    await page.click('#ckRows .ck-r[data-id="papers:2037-12-12"]');
+    await atRest(page, "#check", { open: false });
+    await atRest(page, "#papers", { message: "the papers sheet opens" });
+    await page.click("#papersDone");
+    await atRest(page, "#papers", { open: false });
+    await openSheet(page);
+    await page.click('#ckRows .ck-r[data-id="note:planstop1204"]');
+    await atRest(page, "#check", { open: false });
+    await atRest(page, "#stop");
+    assert.equal(await page.inputValue("#stWhat"), "Dinner");
+  },
+});
+
 module.exports = cases;

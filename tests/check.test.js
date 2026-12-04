@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE } from "../js/check.js";
+import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE, staleWords, arrivalDays } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
@@ -303,4 +303,184 @@ test("only a fixed-time stop needs a place; a fixed one with none still does", (
   assert.deepEqual(p({}), []);
   assert.deepEqual(p({ fixed: false }), []);
   assert.deepEqual(p({ fixed: true }), ["place:q1"]);
+});
+
+// ---- #137: a note that still says not confirmed, today or tomorrow (made-up data) ----
+
+test("(#137) the stale words, in any case, as whole words, from the note or the detail", () => {
+  const w = (note, detail = "") => staleWords({ note, detail });
+  assert.equal(w("Aron’s booking is not confirmed yet."), "not confirmed");
+  assert.equal(w("NOT CONFIRMED"), "NOT CONFIRMED", "quoted as the note has it");
+  assert.equal(w("Not  confirmed\nyet"), "Not confirmed", "spaces made single");
+  assert.equal(w("Seat unconfirmed"), "unconfirmed");
+  assert.equal(w("Seats not picked"), "not picked");
+  assert.equal(w("Dinner not booked"), "not booked");
+  assert.equal(w("Time to confirm with the host"), "to confirm");
+  assert.equal(w("Platform TBC."), "TBC");
+  assert.equal(w("platform (tbc)"), "tbc");
+  assert.equal(w("", "Pickup time TBC"), "TBC", "the detail too");
+  assert.equal(w("Booked, all confirmed", "¥3,000"), "");
+  assert.equal(w("Confirmed"), "");
+  assert.equal(w("not yet"), "");
+  // Whole words only: these are not matched.
+  assert.equal(w("Notconfirmedly"), "", "no space: not the words");
+  assert.equal(w("unconfirmedly"), "", "part of a longer word");
+  assert.equal(w("TBCX"), "");
+  assert.equal(w("to confirmation"), "");
+  assert.equal(staleWords(null), "");
+  assert.equal(staleWords({ note: 5 }), "");
+});
+
+test("(#137) a stop today or tomorrow with a stale note is one line, worded and opening the stop", () => {
+  const stops = [
+    stop("n1", { date: "2037-12-05", time: "09:30", title: "Flight to Tokyo", note: "Aron’s booking is not confirmed yet." }),
+    stop("n2", { date: "2037-12-06", time: "", title: "Dinner", detail: "Table TBC", note: "" }),
+    stop("n3", { date: "2037-12-07", time: "10:00", title: "Too far ahead", note: "not confirmed" }),
+    stop("n4", { date: "2037-12-04", time: "10:00", title: "Yesterday", note: "not confirmed" }),
+    stop("n5", { date: "2037-12-05", time: "11:00", title: "Gone", note: "not confirmed", deleted: true }),
+    stop("n6", { date: "2037-12-05", time: "12:00", title: "Fine", note: "All booked" }),
+  ];
+  const lines = missing(st({ stops }), NOW).filter((l) => l.kind === "note");
+  assert.deepEqual(lines.map((l) => l.id), ["note:n1", "note:n2"]);
+  assert.deepEqual(lines[0], {
+    id: "note:n1",
+    kind: "note",
+    date: "2037-12-05",
+    time: "09:30",
+    label: "備考 Note",
+    title: "Flight to Tokyo, 09:30",
+    why: "The note still says ‘not confirmed’. Still true?",
+    open: { type: "stop", id: "n1" },
+  });
+  assert.equal(lines[1].title, "Dinner");
+  assert.equal(lines[1].why, "The note still says ‘TBC’. Still true?");
+});
+
+test("(#137) the window's edges: today from 00:00 and tomorrow to its end, by the trip's own day", () => {
+  const one = (date) => st({ stops: [stop("e1", { date, note: "not booked" })] });
+  const has = (date, at) => missing(one(date), Date.parse(at)).some((l) => l.id === "note:e1");
+  assert.equal(has("2037-12-05", "2037-12-05T00:00:00+09:00"), true, "today, just after midnight");
+  assert.equal(has("2037-12-06", "2037-12-05T00:00:00+09:00"), true, "tomorrow");
+  assert.equal(has("2037-12-07", "2037-12-05T23:59:00+09:00"), false, "the day after tomorrow, a minute before midnight");
+  assert.equal(has("2037-12-07", "2037-12-06T00:00:00+09:00"), true, "and from midnight it is tomorrow's");
+  assert.equal(has("2037-12-05", "2037-12-06T00:00:00+09:00"), false, "yesterday's is gone");
+});
+
+// ---- #139: no arrival papers (made-up data) ----
+
+const ARRIVE = [{ date: "2037-12-09", tz: "America/Toronto" }];
+const pp = (id, more = {}) => ({ id, kind: "other", title: "Paper " + id, note: "", ...more });
+const pic = (id, paper, who) => ({ id, paper, stop: "", who, page: 1, mime: "image/png" });
+const papersAt = (at, more = {}) => missing(st({ eves: ARRIVE, papersReady: true, ...more }), typeof at === "number" ? at : at.includes("T") ? Date.parse(at + ":00+09:00") : AT(at)).filter((l) => l.kind === "papers");
+
+test("(#139) the arrival days: a day in Japan right after a row in another zone; none for a trip all in Japan", () => {
+  assert.deepEqual(arrivalDays(st({ eves: ARRIVE })), ["2037-12-10"]);
+  assert.deepEqual(arrivalDays(st()), [], "no zones: the trip's own (Japan) every day");
+  assert.deepEqual(arrivalDays(st({ eves: abroad })), ["2037-12-10"], "two days abroad first");
+  // A side trip out and back: the day back counts as an arrival too.
+  const days = DAYS.map((d) => (d.date === "2037-12-14" ? { ...d, tz: "Asia/Seoul" } : d));
+  assert.deepEqual(arrivalDays(st({ eves: ARRIVE, days })), ["2037-12-10", "2037-12-15"]);
+  // A trip home zone outside Japan, with the days in Japan by their own zone.
+  const away = { trip: { start: "2037-12-10", tz: "America/Toronto" }, eves: [{ date: "2037-12-09" }], days: DAYS.map((d) => ({ ...d, tz: "Asia/Tokyo" })) };
+  assert.deepEqual(arrivalDays(away), ["2037-12-10"]);
+  assert.deepEqual(arrivalDays(null), []);
+});
+
+test("(#139, fix round 1 M6) Japan's zone however it is spelt: \"Japan\" or asia/tokyo is not abroad", () => {
+  const spelt = (tz) => DAYS.map((d) => (d.date === "2037-12-12" ? { ...d, tz } : d));
+  for (const tz of ["Japan", "japan", "Asia/Tokyo", "asia/tokyo", " Asia/Tokyo "]) assert.deepEqual(arrivalDays(st({ days: spelt(tz) })), [], tz + ": no false arrival day on Dec 13");
+  // An eve spelt "Japan" before the trip's Japan days: no arrival at all.
+  assert.deepEqual(arrivalDays(st({ eves: [{ date: "2037-12-09", tz: "Japan" }] })), []);
+  // A trip whose home zone is spelt "Japan": its days are Japan's; a Toronto eve still makes Dec 10 the arrival.
+  assert.deepEqual(arrivalDays(st({ trip: { start: "2037-12-10", tz: "Japan" }, eves: ARRIVE })), ["2037-12-10"]);
+  // Another zone is still abroad, and a zone that is no zone falls back to the trip's.
+  assert.deepEqual(arrivalDays(st({ days: spelt("Asia/Seoul") })), ["2037-12-13"]);
+  assert.deepEqual(arrivalDays(st({ days: spelt("Nowhere/Atall") })), []);
+});
+
+test("(#139, fix round 1 I2) only a paper of kind other is an arrival paper: insurance, eSIM, rail pass and passport copy never hide the line", () => {
+  const at = "2037-12-08";
+  const title = (kind) => (papersAt(at, { papers: [pp("p1", { kind })], tickets: [pic("t1", "p1", "Aron")] })[0] || { title: "" }).title;
+  for (const kind of ["insurance", "esim", "pass", "passport"]) assert.equal(title(kind), "No arrival papers in MAT for Mika, Aron and Tess", kind + " is never the arrival form");
+  assert.equal(title("other"), "No arrival papers in MAT for Mika and Tess");
+  assert.equal(title("arrival"), "No arrival papers in MAT for Mika and Tess", "a kind this phone does not know is read as other, as Papers shows it");
+  assert.equal(title(undefined), "No arrival papers in MAT for Mika and Tess", "no kind: other");
+  // Each person's eSIM QR in Papers, nobody's arrival QR: the line still names everyone.
+  const esims = papersAt(at, { papers: [pp("e1", { kind: "esim" })], tickets: [pic("t1", "e1", "Mika"), pic("t2", "e1", "Aron"), pic("t3", "e1", "Tess")] });
+  assert.equal(esims.length, 1);
+  assert.equal(esims[0].title, "No arrival papers in MAT for Mika, Aron and Tess");
+});
+
+test("(#139) from 3 days before the arrival day to the day itself: one line naming everyone missing, opening Papers", () => {
+  const got = papersAt("2037-12-07");
+  assert.deepEqual(got, [
+    {
+      id: "papers:2037-12-10",
+      kind: "papers",
+      date: "2037-12-10",
+      time: "",
+      label: "書類 Papers",
+      title: "No arrival papers in MAT for Mika, Aron and Tess",
+      why: "The arrival form QR can go in Papers.",
+      open: { type: "papers" },
+    },
+  ]);
+  assert.equal(papersAt("2037-12-06T23:59").length, 0, "4 days before: not yet");
+  assert.equal(papersAt("2037-12-07T00:00").length, 1, "3 days before, from midnight");
+  assert.equal(papersAt("2037-12-10T23:59").length, 1, "the day itself, to its end");
+  assert.equal(papersAt("2037-12-11T00:00").length, 0, "the day after: gone");
+  // The eve is Toronto's day while it lasts: Dec 9 evening there is still within the window.
+  assert.equal(papersAt(Date.parse("2037-12-09T20:00:00-05:00")).length, 1);
+  assert.equal(papersAt("2037-12-08", { eves: [] }).length, 0, "a trip all in Japan has no arrival day");
+});
+
+test("(#139) a person with their own paper picture is not named; a picture for everyone, a gone one or a deleted paper does not count", () => {
+  const at = "2037-12-08";
+  const names = (papers, tickets) => (papersAt(at, { papers, tickets })[0] || { title: "" }).title;
+  assert.equal(names([pp("p1")], [pic("t1", "p1", "Aron")]), "No arrival papers in MAT for Mika and Tess");
+  assert.equal(names([pp("p1")], [pic("t1", "p1", "aron "), pic("t2", "p1", "Tess")]), "No arrival papers in MAT for Mika", "names match as elsewhere");
+  assert.equal(names([pp("p1"), pp("p2")], [pic("t1", "p1", "Aron"), pic("t2", "p2", "Tess"), pic("t3", "p2", "Mika")]), "", "everyone has one: no line");
+  assert.equal(names([pp("p1")], [pic("t1", "p1", "")]), "No arrival papers in MAT for Mika, Aron and Tess", "a picture for everyone is nobody's own QR");
+  assert.equal(names([pp("p1")], [{ ...pic("t1", "p1", "Aron"), gone: true }]), "No arrival papers in MAT for Mika, Aron and Tess", "a gone picture");
+  assert.equal(names([pp("p1", { deleted: true })], [pic("t1", "p1", "Aron")]), "No arrival papers in MAT for Mika, Aron and Tess", "a deleted paper");
+  assert.equal(names([], [{ id: "t1", stop: "s1", who: "Aron", page: 1 }]), "No arrival papers in MAT for Mika, Aron and Tess", "a stop's ticket is not a paper");
+  // Not known until the tickets and the papers are loaded: no line (fix round 1, M7).
+  assert.equal(papersAt(at, { ticketsReady: false }).length, 0);
+  assert.equal(papersAt(at, { papersReady: false }).length, 0);
+  assert.equal(papersAt(at, { papersReady: undefined }).length, 0);
+});
+
+test("(#139) the papers line comes first on its day, before the day's stays and stops", () => {
+  const lines = missing(st({ eves: ARRIVE, papersReady: true, stays: [full("sA", "2037-12-09", "2037-12-09"), full("sB", "2037-12-11", "2037-12-19")], stops: [stop("x1", { date: "2037-12-10", fixed: true, place: "" })] }), AT("2037-12-08"));
+  assert.deepEqual(lines.filter((l) => l.date === "2037-12-10").map((l) => l.kind), ["papers", "night", "ticket", "place"]);
+});
+
+// ---- #136: a self check-in stay with no entry ----
+
+test("(#136) a self check-in stay with no entry: listed from 2 days before its first night, opening Edit stay at Getting in", () => {
+  const flat = full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true });
+  const s = st({ stays: [COVER[0], flat] });
+  const line = (now) => missing(s, now).find((l) => l.kind === "entry");
+  assert.equal(line(AT("2037-12-12")), undefined, "3 days before: not yet");
+  const l = line(AT("2037-12-13"));
+  assert.deepEqual(l, { id: "entry:sB", kind: "entry", date: "2037-12-15", time: "", label: "入室 Entry", title: "Stay sB, 5 nights", why: "No entry code in MAT yet", open: { type: "stay-edit", id: "sB", to: "entry" } });
+  assert.ok(line(AT("2037-12-14")));
+  assert.ok(line(AT("2037-12-15")), "on the arrival day itself");
+  assert.equal(line(AT("2037-12-16")), undefined, "after the first night: no longer");
+});
+
+test("(#136) no line when the entry is typed in, when the stay is not self check-in, or when it is removed", () => {
+  const at = AT("2037-12-14");
+  const has = (flat) => missing(st({ stays: [COVER[0], flat] }), at).some((l) => l.kind === "entry");
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, entry: "4271 #" })), false);
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, entry: "   " })), true, "spaces alone are empty");
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: false })), false);
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { entry: "" })), false, "an older backend: no selfCheckin");
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, deleted: true })), false);
+});
+
+test("(#136) the entry line sits with its day's stay lines, after the booking line", () => {
+  const flat = full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, tkRef: "" });
+  const lines = missing(st({ stays: [COVER[0], flat], stops: [stop("x1", { date: "2037-12-15", fixed: true, place: "" })] }), AT("2037-12-14")).filter((l) => l.date === "2037-12-15");
+  assert.deepEqual(lines.map((l) => l.kind), ["stay-booking", "entry", "ticket", "place"]);
 });
