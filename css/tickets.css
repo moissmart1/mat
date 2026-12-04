@@ -354,3 +354,8 @@
 #tix .fl-t b{display:block;font-size:29px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
 #tix .fl-t span{display:block;margin-top:2px;font-size:12.5px;font-weight:700;white-space:nowrap}
 
+/* #142 A (the owner's pick): another person's code in view, the band turns vermilion and says whose (white on #B83218, 6:1) */
+#tix .tstub.ot-a .stub-band{min-height:56px;padding:7px 10px 8px 13px;background:var(--shu-deep);color:#fff}
+#tix .tstub.ot-a .stub-band>span:first-child{font-size:25px;line-height:1.05;letter-spacing:.02em}
+#tix .ot-not{flex:none;text-align:right;font-size:13.5px;font-weight:900;line-height:1.2}
+#tix .ot-not i{display:block;margin:0;font-size:12px;font-weight:700}

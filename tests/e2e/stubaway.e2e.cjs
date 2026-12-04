@@ -195,6 +195,29 @@ module.exports = [
     },
   },
   {
+    name: "the covered bottom bar at 320: a seal of the stub's own drawn over the bar does what it says, and the stub stays",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      const be = await ticketed(["Mika", "Aron", "Tess"]);
+      await ready(page, { backend: be, me: "Aron" });
+      await showTicket(page);
+      // Scroll the stub so Tess's seal sits where the bar is under it.
+      const at = await page.evaluate(() => {
+        const ov = document.querySelector("#tix .ov");
+        const seal = document.querySelector("#tix .who3 button:nth-child(3)");
+        const nav = document.getElementById("nav").getBoundingClientRect();
+        ov.scrollTop += seal.getBoundingClientRect().top + seal.offsetHeight / 2 - (nav.top + nav.height / 2);
+        const r = seal.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return { x, y, overBar: y >= nav.top && y < nav.bottom, hit: !!document.elementFromPoint(x, y).closest(".who3 button:nth-child(3)") };
+      });
+      assert.deepEqual([at.overBar, at.hit], [true, true], "Tess's seal is over the bar and takes the tap");
+      await page.mouse.click(at.x, at.y);
+      await waitInView(page, "Tess", "the seal shows Tess's code");
+      assert.equal(await stubUp(page), true, "the stub stays up");
+    },
+  },
+  {
     name: "the covered bottom bar: a tap on Money puts the stub away and stays on Days; the next tap goes to Money",
     async run({ page }) {
       const be = await ticketed(["Mika", "Aron", "Tess"]);

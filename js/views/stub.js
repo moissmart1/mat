@@ -669,14 +669,45 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     return m1 + " " + d1 + " – " + (m1 === m2 ? d2 : m2 + " " + d2);
   }
 
-  // The per-person pages follow the swipe: the seals light, the facts follow.
+  // Another person's code in view (#142, the owner's pick A): the stub's top
+  // band turns vermilion and reads ARON’S CODE, 他人の券 Not yours on the
+  // right (a name over 10 letters alone, with "’s code, not yours" on the
+  // right). On this phone's own code, or the code for everyone, the band's
+  // own children go back as the stub drew them. A flight's sentence (#140)
+  // stays under it. who: the person whose page is in view ("" for everyone).
+  const bandKept = new WeakMap();
+  function whoseBand(ov, who) {
+    const stub = ov.querySelector(".tstub");
+    const band = stub && stub.querySelector(".stub-band");
+    if (!band) return;
+    if (!bandKept.has(band)) bandKept.set(band, [...band.children]);
+    const own = bandKept.get(band);
+    const other = typeof who === "string" && who !== "" && !sameName(who, store.state.me);
+    stub.classList.toggle("ot-a", other);
+    if (!other) {
+      band.replaceChildren(...own);
+      return;
+    }
+    const long = [...who].length > 10;
+    const not = el("span", "ot-not");
+    const jp = el("i", "", "他人の券");
+    jp.setAttribute("aria-hidden", "true");
+    not.append(jp, long ? "’s code, not yours" : "Not yours");
+    band.replaceChildren(el("span", "", who.toUpperCase() + (long ? "" : "’S CODE")), not, ...own.filter((c) => c.classList.contains("fl-say")));
+  }
+
+  // The per-person pages follow the swipe: the seals light, the facts follow,
+  // the band says whose (#142).
   function swipeSeals(ov, b, again, onPage = () => {}) {
     const pp = ov.querySelector("[data-pp]");
+    // One person's code alone has no seals: the band says whose all the same.
+    if (pp && b.order && b.order.length === 1) whoseBand(ov, b.order[0]);
     if (pp && b.order && b.order.length > 1) {
       const seals = [...ov.querySelectorAll(".who3 button")];
       const at = (n) => {
         seals.forEach((x, j) => x.firstElementChild.classList.toggle("is-on", j === n));
         groupKey = b.order[n];
+        whoseBand(ov, groupKey);
         onPage(n);
       };
       seals.forEach((x, n) => x.addEventListener("click", () => {
@@ -689,6 +720,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       }, { passive: true });
       const keepAt = again && groupKey !== null ? b.order.indexOf(groupKey) : 0;
       groupKey = b.order[0];
+      whoseBand(ov, groupKey);
       if (keepAt > 0) {
         requestAnimationFrame(() => {
           pp.scrollLeft = keepAt * pp.clientWidth;
@@ -879,9 +911,12 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
 
   // The bottom bar (#nav) lies under the stub (issue #142): a tap where it is
   // puts the stub away and does nothing else; the next tap reaches the bar.
-  // Only a pointer's tap (a key's click has no place).
+  // Only a pointer's tap (a key's click has no place), and never one on a
+  // control of the stub's own drawn there (a seal, Copy, Edit, a code to
+  // enlarge, Back): what shows on screen does what it says.
   function onBar(ev) {
     if (!ev.detail) return false;
+    if (ev.target instanceof Element && ev.target.closest("button, a, input, [role='button']")) return false;
     const nav = root.ownerDocument.getElementById("nav");
     if (!nav || !root.contains(nav)) return false;
     const r = nav.getBoundingClientRect();
