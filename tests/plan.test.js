@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain, tidyLine } from "../js/plan.js";
+import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain, tidyLine, ticketStays, newTripDay, KEEP_TICKET_MIN } from "../js/plan.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { start: "2037-12-10", end: "2037-12-20", tz: TZ };
@@ -581,4 +581,38 @@ test("tripOver: after the last day on the plan by the Days clock; no days, never
   assert.equal(tripOver(s, Date.parse("2037-12-20T10:30:00-05:00")), true, "a phone on Toronto time: Japan's day has turned");
   assert.equal(tripOver({ ...s, days: [] }, Date.parse("2038-01-01T00:00:00Z")), false);
   assert.equal(tripOver(null, Date.parse("2038-01-01T00:00:00Z")), false);
+});
+
+// ---- a new open (issue #161) ----
+test("#161: a ticket held up stays at a new open while its stop is today and within the next hour, or under way", () => {
+  const s = { trip: TRIP, days: DAYS, stops: [stop("lunch", "12:30"), stop("sky", "14:00", { travelMin: 30 }), stop("dinner", "19:00"), stop("pass", ""), stop("tmrw", "09:00", { date: "2037-12-13" }), stop("gone", "13:30", { deleted: true })] };
+  assert.equal(KEEP_TICKET_MIN, 60);
+  const t = (hhmm, date = "2037-12-12") => at(date + "T" + hhmm + ":00+09:00");
+  // Starts within the next 60 minutes: kept; 61 minutes ahead: put away.
+  assert.equal(ticketStays(s, "sky", t("13:00")), true);
+  assert.equal(ticketStays(s, "sky", t("12:59")), false);
+  // Under way: still the day's next stop (R38, 30 minutes of grace).
+  assert.equal(ticketStays(s, "sky", t("14:00")), true);
+  assert.equal(ticketStays(s, "sky", t("14:29")), true);
+  assert.equal(ticketStays(s, "sky", t("14:30")), false);
+  // Over: a stop whose time is gone and is no longer next.
+  assert.equal(ticketStays(s, "lunch", t("13:20")), false);
+  // Not today, no time, deleted, unknown: put away.
+  assert.equal(ticketStays(s, "tmrw", t("23:30")), false);
+  assert.equal(ticketStays(s, "tmrw", t("08:30", "2037-12-13")), true, "tomorrow's ticket on its own morning");
+  assert.equal(ticketStays(s, "pass", t("13:00")), false);
+  assert.equal(ticketStays(s, "gone", t("13:20")), false);
+  assert.equal(ticketStays(s, "nope", t("13:20")), false);
+  assert.equal(ticketStays(null, "sky", t("13:20")), false);
+});
+
+test("#161: a return on another day of the trip than the one it went away on", () => {
+  const s = { trip: TRIP, days: DAYS };
+  assert.equal(newTripDay(s, "2037-12-12", at("2037-12-13T00:05:00+09:00")), true, "across midnight");
+  assert.equal(newTripDay(s, "2037-12-12", at("2037-12-12T23:55:00+09:00")), false, "the same day");
+  assert.equal(newTripDay(s, "2037-12-09", at("2037-12-10T00:05:00+09:00")), true, "the eve into the first day");
+  assert.equal(newTripDay(s, "2037-12-08", at("2037-12-09T08:00:00+09:00")), false, "before the trip");
+  assert.equal(newTripDay(s, "2037-12-20", at("2037-12-21T08:00:00+09:00")), false, "after the trip");
+  assert.equal(newTripDay(s, null, at("2037-12-13T00:05:00+09:00")), false, "never seen hidden");
+  assert.equal(newTripDay({}, "2037-12-12", at("2037-12-13T00:05:00+09:00")), false, "no trip");
 });

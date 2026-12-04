@@ -6,7 +6,7 @@
 // sheet is linked), the Google Sheet (the owner only) and "Report a problem".
 // One sheet, no sub-pages.
 //
-// mountYou(root, store, { onHistory(), onBulk(), onDemo(date), getKey(), screen(), where, onForget() }) -> { open(), close(restoreFocus), isOpen() }
+// mountYou(root, store, { onHistory(), onBulk(), onDemo(date), getKey(), screen(), where, onForget() }) -> { open(), close(restoreFocus), isOpen(), typing() }
 // onCheck(): Trip check was tapped (js/views/check.js); checkCount() is how many things the trip is
 // still missing, or null when this is not the owner's phone (the row is then hidden: it is not in use there).
 // phone: { model(), subscribe(fn) } says the line "This phone" (js/ready.js youRow); onPhone(): its row was tapped, to open the sheet.
@@ -909,5 +909,6 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     drawListNotice();
   }
 
-  return { open, close: (restoreFocus) => close(restoreFocus), isOpen: () => opened, setListNotice };
+  // An address typed and not saved yet (a new open leaves the sheet up, #161).
+  return { open, close: (restoreFocus) => close(restoreFocus), isOpen: () => opened, setListNotice, typing: () => opened && mail.value.trim() !== shownMail };
 }

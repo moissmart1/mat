@@ -48,7 +48,7 @@ import { mountCheck } from "./views/check.js";
 import { mountLinks } from "./views/links.js";
 import { copyText } from "./clip.js";
 import { mountBookingSheet } from "./views/bookingsheet.js";
-import { tripNow, tripOver, zoneOf, daySpan, instantOf, minutesOf } from "./plan.js";
+import { tripNow, tripOver, zoneOf, daySpan, instantOf, minutesOf, ticketStays, newTripDay } from "./plan.js";
 import { slotModel } from "./nextticket.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
@@ -653,10 +653,39 @@ function start() {
   const endStaleDemo = (away) => {
     if (clock.demoDay() && (away > DEMO_AWAY_MS || realToday() !== demoOn)) clock.stop();
   };
+  let hiddenDay = null; // the Days clock's date (real time) when the page went out of sight
+  // A new open (issue #161): what was left up is put away, except a ticket
+  // whose stop is today and starts within the hour or is under way (js/plan.js
+  // ticketStays; a stub on another person's code goes back to this phone's
+  // own, #142), a register with anything typed in it (an untouched one is put
+  // away; #141 fix round 1), a sheet with something typed and not saved, and a
+  // form being filled in (a stop, a stay, a paper, tickets being added) with
+  // what is under it. Only what is on screen changes, never what is typed,
+  // saved or queued. The Links sheet is never put away: a link just made lives
+  // only on screen until it is handed over. True when something stays up.
+  const putAway = () => {
+    const ticket = stub.newOpen((id) => ticketStays(store.state, id, clock.now()));
+    const receipt = register.newOpen();
+    if ([stopSheet, staySheet, paperSheet, bulk].some((x) => x.isOpen())) return true;
+    let kept = ticket || receipt || links.isOpen();
+    for (const x of [line, you, allDays]) {
+      if (x.typing()) kept = true;
+      else x.close(false);
+    }
+    for (const x of [bookingSheet, compass, stayCard, driver, papers, history, book, ready, tripCheck]) x.close(false);
+    return kept;
+  };
+  // Then the screen a fresh load opens on (the tabs' opening rule without the
+  // kept tab): Days, or Money after the trip while something is left to settle (#99).
+  const openFresh = () => {
+    borrowed = false;
+    tabs.showTab(tripOver(store.state, Date.now()) && unsettled(store.state) ? "money" : "days", false);
+  };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       hiddenAt = Date.now();
       popHiddenAt = hiddenAt;
+      hiddenDay = realToday();
       return;
     }
     const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
@@ -664,19 +693,18 @@ function start() {
     endStaleDemo(away);
     const gone = popHiddenAt === null ? 0 : Date.now() - popHiddenAt;
     popHiddenAt = null;
+    // A new open: 30 minutes or more away (the stamp's rule), or back on another trip day (#161).
     const onReturn = stampReturn(gone, pop.isPressed());
-    if (onReturn) {
-      touched = false; // a new open begins
-      if (onReturn === "days") {
-        pop.close(false);
-        tabs.showTab("days", false);
-      } else pop.tryOpen();
-      // A stub left on someone else's code goes back to this phone's own (#142);
-      // after the stamp's try, so a stub up at the return still keeps the stamp down as before.
-      stub.newOpen();
-      // A register left open with nothing typed takes today's day and its currency (#141, fix round 1).
-      register.newOpen();
-    }
+    const newDay = newTripDay(store.state, hiddenDay, Date.now());
+    hiddenDay = null;
+    if (!onReturn && !newDay) return;
+    touched = false; // a new open begins
+    if (onReturn === "days") {
+      pop.close(false);
+      tabs.showTab("days", false);
+    } else if (onReturn) pop.tryOpen();
+    // After the stamp's try, so anything up at the return still keeps the stamp down as before (#142).
+    if (!putAway()) openFresh();
   });
   // The slow timer exists only while a demo runs.
   let demoGuard = null;

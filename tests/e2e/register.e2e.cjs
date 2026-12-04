@@ -372,16 +372,18 @@ module.exports = [
     },
   },
   {
-    name: "left open with nothing typed across 30 minutes away into a day in Japan: today's day, in yen; a switched entry keeps its dollars (#141, fix round 1)",
+    name: "left open untouched across 30 minutes away into a day in Japan: put away, and Ring up opens on today's day in yen; a switched entry stays up and keeps its dollars (#141 fix round 1, #161)",
     async run({ page }) {
       const backend = await readyAt(page, Date.parse("2037-12-09T23:50:00+09:00"));
       await ringOpen(page);
       await expectText(page, "#xDay", "Before");
       await expectText(page, "#xAmt", "C$0");
       await awayFor(page, backend, 31 * 60000);
+      await waitClosed(page);
+      await ringOpen(page);
       await expectText(page, "#xDay", "Thu 10");
       await expectText(page, "#xAmt", "¥0");
-      // Switched to dollars by the key: a day later it is still dollars.
+      // Switched to dollars by the key: it stays up, and a day later it is still dollars.
       await page.click("#kCur");
       await expectText(page, "#xAmt", "C$0");
       await awayFor(page, backend, 24 * 60 * 60000);

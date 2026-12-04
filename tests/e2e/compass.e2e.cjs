@@ -266,7 +266,7 @@ cases.push({
     assert.equal(await page.evaluate(() => document.activeElement.classList.contains("sy-cp")), true);
   },
 }, {
-  name: "the stamp pop-up never opens over the compass",
+  name: "the stamp pop-up never opens over the compass (the new open then puts the compass away, #161)",
   async run({ page }) {
     const backend = await setup(page, { pop: true, how: "0", own: "Aron", nowMs: Date.parse("2037-11-28T23:00:00+09:00") });
     await enter(page);
@@ -281,10 +281,10 @@ cases.push({
     await away(31 * 60000);
     await page.evaluate(() => window.__matTest.store.idle());
     assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp over the compass");
-    assert.equal(await page.evaluate(() => document.getElementById("compass").classList.contains("is-open")), true, "the compass stays");
-    // Control: with the compass shut, the same return does bring the stamp up.
-    await page.click("#cpDone");
-    await atRest(page, "#compass", { open: false });
+    // The same new open then puts the compass away (#161); the stamp waits for the next open.
+    await atRest(page, "#compass", { open: false, message: "the compass is put away at the new open (#161)" });
+    assert.equal(await page.evaluate(() => document.getElementById("spop").classList.contains("is-open")), false, "no stamp at this open");
+    // Control: with the compass shut, the next return does bring the stamp up.
     await away(31 * 60000);
     await atRest(page, "#spop", { message: "the stamp comes up once the compass is shut" });
   },

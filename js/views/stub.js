@@ -4,7 +4,9 @@
 // chose). The code is on white, about 300 px wide; the facts staff ask for
 // are printed under it like a ticket's fields; Put it back, Escape, a tap
 // on the dark around it, or a tap where the bottom bar is under it (#142) closes it.
-// newOpen(): after 30 minutes or more away, another person's code goes back
+// newOpen(stays): after 30 minutes or more away, or on a new trip day (#161), a
+// ticket that is over or not today and anything else held up is put away; one
+// that stays (stays(stopId)) but shows another person's code goes back
 // to this phone's own (or the stub is put away when there is none; #142).
 //
 // mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), newOpen(), close(restoreFocus), isOpen() }
@@ -1005,24 +1007,34 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   keep.subscribe(again);
 
   // A new open (js/app.js: a return to the app after 30 minutes or more away,
-  // the stamp's rule; issue #142): a stub left on another person's code goes
-  // back to this phone's own code on the same ticket, or, with none of theirs
-  // on it, is put away. One on their own code, or the code for everyone, stays.
-  function newOpen() {
-    if (!isOpen() || (mode !== "stop" && mode !== "paper")) return;
+  // the stamp's rule, or on a new trip day; issues #142, #161). stays(stopId):
+  // whether a stop's ticket stays up (js/plan.js ticketStays: today, within
+  // the hour or under way). Anything else held up (a ticket that is over or
+  // not today, a stay's booking, a paper, an enlarged page) is put away. A
+  // ticket that stays, left on another person's code, goes back to this
+  // phone's own code on the same ticket, or, with none of theirs on it, is put
+  // away. One on their own code, or the code for everyone, stays.
+  // Returns true while the stub is still up.
+  function newOpen(stays = () => false) {
+    if (!isOpen()) return false;
+    if (mode !== "stop" || !stays(stopId)) {
+      close(false);
+      return false;
+    }
     const pages = [...host.querySelectorAll(".pp-pg")].map((p) => p.dataset.who);
     // The page in view: by the seals, or the only one (one person's code alone has no seals).
     const shown = groupKey !== null ? groupKey : pages.length === 1 ? pages[0] : "";
     const me = store.state.me;
-    if (!shown || sameName(shown, me)) return;
+    if (!shown || sameName(shown, me)) return true;
     const mine = pages.find((w) => w && sameName(w, me));
     if (mine === undefined) {
       close(false);
-      return;
+      return false;
     }
     zoomOut();
     groupKey = mine;
     paint(true);
+    return true;
   }
 
   return { open, newOpen, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };

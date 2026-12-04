@@ -2,7 +2,7 @@
 // The line sheet: what opens when an expense on the receipt is tapped. Your
 // share, who rang it up, a note, that line's history, edit and delete.
 //
-// mountLine(root, store, { onEdit(id) }) -> { open(id), close(), isOpen() }
+// mountLine(root, store, { onEdit(id) }) -> { open(id), close(), isOpen(), typing() }
 // root is the phone. The sheet draws from store.state and redraws on every
 // store change; it closes itself when its line is no longer on the receipt.
 // Text from people or the Sheet goes in with textContent only.
@@ -310,5 +310,7 @@ export function mountLine(root, store, { onEdit = () => {} } = {}) {
     else render();
   });
 
-  return { open, close: (restoreFocus) => close(restoreFocus), isOpen: () => sheet.classList.contains("is-open") };
+  const isOpen = () => sheet.classList.contains("is-open");
+  // A note typed and not saved yet (a new open leaves the sheet up, #161).
+  return { open, close: (restoreFocus) => close(restoreFocus), isOpen, typing: () => isOpen() && note.value.trim() !== shownNote };
 }
