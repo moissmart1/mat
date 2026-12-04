@@ -19,7 +19,8 @@
 #xWhat::placeholder{color:rgba(31,38,27,.55);font-weight:500}
 #xAmt{text-shadow:1.5px 1.5px 0 rgba(31,38,27,.16);font-size:35px;font-weight:900;line-height:1.1;white-space:nowrap;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 .lcd-2{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-top:2px}
-#xConv{font-variant-numeric:tabular-nums;white-space:pre}
+#xConv{font-variant-numeric:tabular-nums;min-width:0;margin-left:8px;text-align:right;overflow-wrap:anywhere} /* #143: two lines on a narrow phone rather than cut off */
+.lcd-2 .step{flex:none}
 .step{display:flex;align-items:center;gap:2px}
 .step button{border:0;background:none;color:var(--lcd-ink);font-weight:900;font-size:20px;width:30px;height:28px;padding:0}
 .step button:disabled{opacity:.3}
@@ -70,6 +71,8 @@
 .ask-y span i,.ask-d span i{display:block;font-weight:500;opacity:.8;font-variant-numeric:tabular-nums}
 .ask-d span i{display:inline;margin-left:6px}
 @media (max-width:350px){ .ask-y{padding:0 12px} .ask-y b{font-size:30px} .ask-d{padding:0 12px} .ask-d b{font-size:19px} .ask-y span,.ask-d span{font-size:12.5px} }
+.dup p{grid-column:1 / -1;margin:0;padding:12px 16px;border-radius:8px;background:var(--paper);color:var(--print);box-shadow:var(--paper-edge);font-weight:700;font-size:15px;line-height:1.35}
+.dup .ask-d,.dup .ask-b{grid-column:span 2;justify-content:center;text-align:center;font-weight:900;font-size:15px}
 .ask[hidden]{display:none}
 .ask:focus{outline:none}
 .ask button:active{transform:translateY(1.5px)}

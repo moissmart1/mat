@@ -37,7 +37,7 @@ test("freshText and historySentence", () => {
   assert.equal(freshText(Date.parse("2037-12-12T13:20:00")), "Up to date 13:20");
   assert.equal(historySentence({ who: "Aron", summary: "rang up Tempura ¥101", via: "app" }), "Aron rang up Tempura ¥101");
   assert.equal(historySentence({ who: "Aron", summary: "renamed A to B", via: "claude" }), "Aron renamed A to B (through Claude)");
-  assert.equal(historySentence({ who: "Mika", summary: "rang up Rail pass $221.52", via: "planner" }), "Mika rang up Rail pass $221.52 (from the planner)");
+  assert.equal(historySentence({ who: "Mika", summary: "rang up Rail pass C$221.52", via: "planner" }), "Mika rang up Rail pass C$221.52 (from the planner)");
 });
 
 test("localDay is the phone's own day, and empty for no time", () => {

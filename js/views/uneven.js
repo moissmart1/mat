@@ -2,13 +2,13 @@
 // The uneven split panel (#un), opened from the register. It works on the
 // register's draft: draft.mode ("parts" | "exact" | null), draft.parts
 // ({ name: 1..99 }), draft.exact ({ name: typed string }), plus the draft's
-// amt, cur, rate and split. It changes those and calls onChange(); the
+// amt, cur, rate, usdRate and split. It changes those and calls onChange(); the
 // register redraws everything, this panel included, through render().
 //
 // Amounts are handled in whole units of the entered currency: yen, or cents.
 
-import { expenseShares } from "../money.js";
-import { yen, dollars } from "../format.js";
+import { expenseShares, sharesWeighted } from "../money.js";
+import { yen, dollars, usd } from "../format.js";
 
 export const MAX_PARTS = 99;
 const MAX_DIGITS = 8;
@@ -31,7 +31,16 @@ export function toUnits(str, cur) {
 
 // Whole units back to the number the backend takes (12.5 for 1250 cents).
 export const fromUnits = (units, cur) => (cur === "JPY" ? units : units / 100);
-export const showUnits = (units, cur) => (cur === "JPY" ? yen(units) : dollars(units));
+export const showUnits = (units, cur) => (cur === "JPY" ? yen(units) : cur === "USD" ? usd(units) : dollars(units));
+
+// Whole units of the entered currency in Canadian cents, or null with no rate
+// to turn them by: yen at rate (yen per C$), US cents at usdRate (US$ per C$,
+// issue #144), rounded to the cent as the money page rounds a yen line (cadCents).
+export function inCadCents(units, cur, rate, usdRate) {
+  if (cur === "JPY") return rate > 0 ? Math.round((units / rate) * 100) : null;
+  if (cur === "USD") return usdRate > 0 ? Math.round(units / usdRate) : null;
+  return units;
+}
 
 // What a typed amount can hold: digits, and for dollars one point and two decimals.
 export function cleanAmount(str, cur) {
@@ -163,7 +172,10 @@ export function mountUneven(host, { onChange }) {
     const total = toUnits(d.amt, d.cur);
     const split = splitOf(d);
     let cents = null;
-    if (d.mode === "parts" && total > 0 && (d.cur === "CAD" || d.rate > 0)) {
+    if (d.mode === "parts" && total > 0 && d.cur === "USD") {
+      const cad = inCadCents(total, "USD", d.rate, d.usdRate);
+      if (cad > 0) cents = sharesWeighted(cad, d.split, d.split.map((n) => d.parts[n] || 1));
+    } else if (d.mode === "parts" && total > 0 && (d.cur === "CAD" || d.rate > 0)) {
       cents = expenseShares({ amount: fromUnits(total, d.cur), currency: d.cur, rate: d.rate, split: d.split, splitMode: "parts", splitVals: d.split.map((n) => d.parts[n] || 1) });
     }
     for (const row of rows.children) {
@@ -172,7 +184,7 @@ export function mountUneven(host, { onChange }) {
       const amt = row.querySelector(".un-amt");
       if (d.mode === "exact") {
         val.inputMode = d.cur === "JPY" ? "numeric" : "decimal";
-        val.placeholder = d.cur === "JPY" ? "¥0" : "$0.00";
+        val.placeholder = d.cur === "JPY" ? "¥0" : d.cur === "USD" ? "US$0.00" : "C$0.00";
         const v = d.exact[name] || "";
         if (val.value !== v) val.value = v;
         const u = toUnits(v, d.cur);

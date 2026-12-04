@@ -378,7 +378,7 @@ test("get_trip gives the trip, names only, the days, and only live stops, stays,
   const pays = [{ from: "Aron", to: "Mika", cad: 25 }];
   assert.deepEqual(t.owed, money.owedList(NAMES, live, pays, true).map((x) => ({ from: x.from, to: x.to, amount: dollars(x.cents) })));
   assert.deepEqual(t.owed_direct, money.owedList(NAMES, live, pays, false).map((x) => ({ from: x.from, to: x.to, amount: dollars(x.cents) })));
-  for (const o of t.owed.concat(t.owed_direct)) assert.match(o.amount, /^\$\d{1,3}(,\d{3})*\.\d{2}$/);
+  for (const o of t.owed.concat(t.owed_direct)) assert.match(o.amount, /^C\$\d{1,3}(,\d{3})*\.\d{2}$/);
 });
 
 test("get_trip leaves out the lines the app sets aside, as the app's maths does", () => {
@@ -780,7 +780,7 @@ test("sync_payments brings the planner's payments in, each credited to who paid,
   assert.deepEqual(fake.tables.Log.map((l) => [l.who, l.via]), [["Mika", "planner"]]); // credited to who paid, not the person in the link
   assert.deepEqual(ok(fake, "sync_payments", {}), { added: 0, changed: 0, same: 1, removed: 0, not_counted: [], problems: [{ id: "P5", message: "Only payments split equally can be brought in.", row: 3, what: "Rail pass" }], more: false, capped: false });
   const h = ok(fake, "get_history", {});
-  assert.equal(h.entries[0].sentence, "Mika rang up Rail pass $221.52 (from the planner)");
+  assert.equal(h.entries[0].sentence, "Mika rang up Rail pass C$221.52 (from the planner)");
   assert.equal(badArgs(fake, "sync_payments", { id: "x" }), "Invalid params: unknown argument id.");
   // R40: the tie to the planner is the backend's own business.
   const seen = JSON.stringify([call(fake, "get_trip", {}), call(fake, "get_history", { limit: 200 }), call(fake, "add_expense", { title: "Tea", amount: 300, currency: "JPY", paid_by: "Mika" })]);

@@ -42,11 +42,11 @@ test("yenDigits: digits only, no commas, no leading zeros, at most 9", () => {
 });
 
 test("yen to cents and back: Math.round((yen / rate) * 100), whole yen the other way", () => {
-  assert.equal(yenCents(24000, 111), 21622, "¥24,000 at 111 = $216.22");
-  assert.equal(yenCents(1, 111), 1, "¥1 at 111 = $0.01");
+  assert.equal(yenCents(24000, 111), 21622, "¥24,000 at 111 = C$216.22");
+  assert.equal(yenCents(1, 111), 1, "¥1 at 111 = C$0.01");
   assert.equal(yenCents(24000, 113.46), 21153);
   assert.equal(yenCents(5, 111), 5);
-  assert.equal(centsYen(22173, 111), 24612, "$221.73 at 111 = ¥24,612.03, whole yen");
+  assert.equal(centsYen(22173, 111), 24612, "C$221.73 at 111 = ¥24,612.03, whole yen");
   assert.equal(centsYen(21622, 111), 24000);
   assert.equal(centsYen(1, 111), 1);
   // Dollars to yen and back gives the same cents whenever a yen is worth less
@@ -58,11 +58,11 @@ test("yen to cents and back: Math.round((yen / rate) * 100), whole yen the other
 });
 
 test("convWords: what it stamps, at which rate, and what stays to pay", () => {
-  assert.deepEqual(convWords("24000", 111, 22173), { stamps: "$216.22", small: "¥24,000 at ¥111.00 to the dollar, today’s rate. $5.51 stays to pay." });
+  assert.deepEqual(convWords("24000", 111, 22173), { stamps: "C$216.22", small: "¥24,000 at ¥111.00 to the dollar, today’s rate. C$5.51 stays to pay." });
   // Exactly what is owed, or more: nothing stays to pay.
-  assert.deepEqual(convWords("24612", 111, 22173), { stamps: "$221.73", small: "¥24,612 at ¥111.00 to the dollar, today’s rate." });
-  assert.deepEqual(convWords("30000", 111, 22173), { stamps: "$270.27", small: "¥30,000 at ¥111.00 to the dollar, today’s rate." });
-  assert.deepEqual(convWords("1", 111, 22173), { stamps: "$0.01", small: "¥1 at ¥111.00 to the dollar, today’s rate. $221.72 stays to pay." });
+  assert.deepEqual(convWords("24612", 111, 22173), { stamps: "C$221.73", small: "¥24,612 at ¥111.00 to the dollar, today’s rate." });
+  assert.deepEqual(convWords("30000", 111, 22173), { stamps: "C$270.27", small: "¥30,000 at ¥111.00 to the dollar, today’s rate." });
+  assert.deepEqual(convWords("1", 111, 22173), { stamps: "C$0.01", small: "¥1 at ¥111.00 to the dollar, today’s rate. C$221.72 stays to pay." });
   assert.equal(convWords("", 111, 22173), null);
   assert.equal(convWords("0", 111, 22173), null);
   assert.equal(convWords("24000", null, 22173), null);
@@ -87,5 +87,5 @@ test("rateWords: the line never says today's rate when it is not (fix round 1)",
   assert.equal(rateWords("last", noon12, noon12), "the last rate fetched");
   assert.equal(rateWords("live", null, noon12), "the last rate fetched");
   assert.equal(rateWords(null, noon12, noon12), "the last rate fetched");
-  assert.equal(convWords("24000", 111, 22173, "the stand-in rate").small, "¥24,000 at ¥111.00 to the dollar, the stand-in rate. $5.51 stays to pay.");
+  assert.equal(convWords("24000", 111, 22173, "the stand-in rate").small, "¥24,000 at ¥111.00 to the dollar, the stand-in rate. C$5.51 stays to pay.");
 });

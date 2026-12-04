@@ -19,6 +19,7 @@ function world({ props = {}, fetch } = {}) {
       getProperty: (k) => { calls.push("prop:" + k); return Object.prototype.hasOwnProperty.call(props, k) ? props[k] : null; },
       setProperty: (k, v) => { props[k] = String(v); },
       deleteProperty: (k) => { delete props[k]; },
+      getProperties: () => { calls.push("props"); return { ...props }; },
     }) },
     CacheService: { getScriptCache: () => ({
       get: (k) => (cache.has(k) ? cache.get(k) : null),
@@ -58,12 +59,46 @@ test("tripKey_ keeps the key in the script cache for six hours, reading Script P
 
 test("getRateInfo_ says live for a fetched rate, last for an earlier day's, fallback for 111 (F7)", () => {
   const live = world({ fetch: reply(200, { rates: { JPY: 108.4 } }) });
-  assert.deepEqual(JSON.parse(JSON.stringify(live.getRateInfo_())), { rate: 108.4, source: "live" });
+  assert.deepEqual(JSON.parse(JSON.stringify(live.getRateInfo_())), { rate: 108.4, source: "live", usd: null });
   assert.equal(live.getRate_(), 108.4);
   const last = world({ props: { RATE_LAST: "107.9" }, fetch: reply(500, {}) });
-  assert.deepEqual(JSON.parse(JSON.stringify(last.getRateInfo_())), { rate: 107.9, source: "last" });
+  assert.deepEqual(JSON.parse(JSON.stringify(last.getRateInfo_())), { rate: 107.9, source: "last", usd: null });
   const none = world({ fetch: () => { throw new Error("DNS error"); } });
-  assert.deepEqual(JSON.parse(JSON.stringify(none.getRateInfo_())), { rate: 111, source: "fallback" });
+  assert.deepEqual(JSON.parse(JSON.stringify(none.getRateInfo_())), { rate: 111, source: "fallback", usd: null });
+});
+
+// Issue #144: US dollars per Canadian dollar from the same fetch, kept as the
+// yen rate is; its fallback is the last good figure, else null (never guessed).
+test("#144: getRateInfo_ keeps today's US dollar figure from the same fetch, falls back to the last one, else null", () => {
+  const both = world({ fetch: reply(200, { rates: { JPY: 108.4, USD: 0.7312 } }) });
+  assert.deepEqual(JSON.parse(JSON.stringify(both.getRateInfo_())), { rate: 108.4, source: "live", usd: 0.7312 });
+  assert.equal(both.props["RATE_USD_2037-12-10"], "0.7312");
+  assert.equal(both.props.RATE_USD_LAST, "0.7312");
+  assert.equal(both.calls.filter((c) => c.startsWith("fetch:")).length, 1, "one fetch for both");
+  // Kept for the day: no second fetch.
+  both.getRateInfo_();
+  assert.equal(both.calls.filter((c) => c.startsWith("fetch:")).length, 1);
+
+  const lastUsd = world({ props: { RATE_LAST: "107.9", RATE_USD_LAST: "0.72" }, fetch: reply(500, {}) });
+  assert.deepEqual(JSON.parse(JSON.stringify(lastUsd.getRateInfo_())), { rate: 107.9, source: "last", usd: 0.72 });
+
+  const absurd = world({ fetch: reply(200, { rates: { JPY: 108.4, USD: 72 } }) });
+  assert.deepEqual(JSON.parse(JSON.stringify(absurd.getRateInfo_())), { rate: 108.4, source: "live", usd: null });
+  assert.equal(absurd.props["RATE_USD_2037-12-10"], undefined);
+  assert.ok(absurd.props.RATE_USD_FAIL_AT, "the US dollar waits an hour before it is asked again");
+  absurd.getRateInfo_();
+  assert.equal(absurd.calls.filter((c) => c.startsWith("fetch:")).length, 1);
+});
+
+test("#144: a fetch made for the US dollar alone never changes today's yen rate", () => {
+  const w = world({ props: { "RATE_2037-12-10": "108", RATE_LAST: "108" }, fetch: reply(200, { rates: { JPY: 109.9, USD: 0.73 } }) });
+  assert.deepEqual(JSON.parse(JSON.stringify(w.getRateInfo_())), { rate: 108, source: "live", usd: 0.73 });
+  assert.equal(w.props["RATE_2037-12-10"], "108");
+  assert.equal(w.props.RATE_LAST, "108");
+  assert.equal(w.props["RATE_USD_2037-12-10"], "0.73");
+  // Both kept today: no fetch at all.
+  const kept = world({ props: { "RATE_2037-12-10": "108", "RATE_USD_2037-12-10": "0.73" }, fetch: () => { throw new Error("not called"); } });
+  assert.deepEqual(JSON.parse(JSON.stringify(kept.getRateInfo_())), { rate: 108, source: "live", usd: 0.73 });
 });
 
 test("a successful rate fetch deletes the last-failure mark: the property is absent, not empty", () => {

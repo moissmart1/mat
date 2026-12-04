@@ -108,12 +108,12 @@ const over = (me, owed) => overFor(seedState({ me, people: PEOPLE }), DEC21, owe
 
 test("after the last day: the trip is over, and what is left for me, opening Money", () => {
   const oneOwe = owedOf([{ from: "Aron", to: "Mika", cents: 22173 }], { Mika: 22173, Aron: -22173, Tess: 0 });
-  assert.deepEqual(over("Aron", oneOwe), { kind: "over", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mika $221.73 · open Money", go: "money", aria: "The trip is over. You owe Mika $221.73. Open Money" });
-  assert.equal(over("Mika", oneOwe).l2, "Aron owes you $221.73 · open Money");
+  assert.deepEqual(over("Aron", oneOwe), { kind: "over", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mika C$221.73 · open Money", go: "money", aria: "The trip is over. You owe Mika C$221.73. Open Money" });
+  assert.equal(over("Mika", oneOwe).l2, "Aron owes you C$221.73 · open Money");
   const two = owedOf([{ from: "Aron", to: "Mika", cents: 20000 }, { from: "Tess", to: "Mika", cents: 2173 }], { Mika: 22173, Aron: -20000, Tess: -2173 });
-  assert.equal(over("Mika", two).l2, "You’re owed $221.73 in all · open Money");
+  assert.equal(over("Mika", two).l2, "You’re owed C$221.73 in all · open Money");
   const owesTwo = owedOf([{ from: "Mika", to: "Aron", cents: 20000 }, { from: "Mika", to: "Tess", cents: 2173 }], { Mika: -22173, Aron: 20000, Tess: 2173 });
-  assert.equal(over("Mika", owesTwo).l2, "You owe $221.73 in all · open Money");
+  assert.equal(over("Mika", owesTwo).l2, "You owe C$221.73 in all · open Money");
   assert.equal(over("Tess", oneOwe).l2, "1 payment still open · open Money", "nothing for me, one for the others");
   assert.equal(over("Tess", owedOf([{ from: "Aron", to: "Mika", cents: 100 }, { from: "Aron", to: "Mika", cents: 200 }], { Mika: 300, Aron: -300, Tess: 0 })).l2, "2 payments still open · open Money");
   assert.equal(over("Tess", oneOwe).aria, "The trip is over. 1 payment still open. Open Money");
@@ -157,7 +157,7 @@ test("after the last day with yen lines still waiting for a rate: no amount, no 
 test("after the last day with a provisional settlement: the amount says provisional; nothing open says the balance is provisional", () => {
   const oneOwe = { list: [{ from: "Aron", to: "Mika", cents: 22173 }], bal: { Mika: 22173, Aron: -22173, Tess: 0 } };
   const m = over("Aron", () => ({ ...oneOwe, provisional: true }));
-  assert.deepEqual([m.l2, m.aria], ["You owe Mika $221.73, provisional · open Money", "The trip is over. You owe Mika $221.73, provisional. Open Money"]);
+  assert.deepEqual([m.l2, m.aria], ["You owe Mika C$221.73, provisional · open Money", "The trip is over. You owe Mika C$221.73, provisional. Open Money"]);
   const none = over("Aron", () => ({ list: [], bal: {}, provisional: true }));
   assert.deepEqual([none.l2, none.go], ["Provisional balance · open Money", "money"]);
 });

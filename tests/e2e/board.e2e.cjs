@@ -219,7 +219,7 @@ module.exports = [
         const b = document.querySelector("#vDays .brd.is-over");
         return { tag: b.tagName, small: b.querySelector(".led-big small").textContent, big: b.querySelector(".led-big b").textContent, l1: b.querySelector(".led-1").textContent, l2: b.querySelector(".led-2").textContent, aria: b.getAttribute("aria-label"), clocks: document.querySelectorAll("#vDays .clk-c").length };
       });
-      assert.deepEqual(s, { tag: "BUTTON", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mika $221.73 · open Money", aria: "The trip is over. You owe Mika $221.73. Open Money", clocks: 0 });
+      assert.deepEqual(s, { tag: "BUTTON", small: "全日程", big: "終了", l1: "The trip is over.", l2: "You owe Mika C$221.73 · open Money", aria: "The trip is over. You owe Mika C$221.73. Open Money", clocks: 0 });
       await page.click("#brdOver");
       await until(() => page.evaluate(() => document.getElementById("vMoney").classList.contains("is-active") && !document.getElementById("vDays").classList.contains("is-active")), "Money shows");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "days", "Money for what is left is not kept as the choice");

@@ -587,24 +587,24 @@ cases.push({
     const amt = async () => (await page.textContent("#xAmt")).replace(/\s+/g, "");
     // Dec 12 is a day in Japan, so it opens in yen (issue #141): dollars, for the decimal point.
     await page.click("#kCur");
-    assert.equal(await amt(), "$0");
+    assert.equal(await amt(), "C$0");
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
     await page.keyboard.press("1");
     // The numpad of a comma keyboard: key ",", code NumpadDecimal.
     await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", code: "NumpadDecimal", bubbles: true, cancelable: true })));
     await page.keyboard.press("5");
-    assert.equal(await amt(), "$1.5");
+    assert.equal(await amt(), "C$1.5");
     await page.keyboard.press("Backspace");
     await page.keyboard.press("Backspace");
     await page.keyboard.press("Backspace");
     await page.keyboard.press(",");
     await page.keyboard.press("2");
-    assert.equal(await amt(), "$0.2");
+    assert.equal(await amt(), "C$0.2");
     await page.keyboard.press("Backspace");
     await page.keyboard.press("Backspace");
     await page.keyboard.press(".");
     await page.keyboard.press("7");
-    assert.equal(await amt(), "$0.7", "the full stop still does");
+    assert.equal(await amt(), "C$0.7", "the full stop still does");
   },
 });
 cases.push({

@@ -17,7 +17,7 @@ async function shot(page, name) {
   await page.screenshot({ path: SHOTS + "/" + name });
 }
 
-// Task 2's chain: Mika owes Aron $10, Aron owes Tess $10.
+// Task 2's chain: Mika owes Aron C$10, Aron owes Tess C$10.
 const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
 const CHAIN = [
   line({ id: "chainexp001", title: "Izakaya", amount: 20, paidBy: "Aron", split: ["Mika", "Aron"] }),
@@ -59,12 +59,12 @@ async function stubShare(page, how) {
 
 module.exports = [
   {
-    name: "Simplify is on: one routed row, Mika → Tess $10.00, with its routing sentence",
+    name: "Simplify is on: one routed row, Mika → Tess C$10.00, with its routing sentence",
     async run({ page }) {
       await ready(page);
       assert.equal(await isOn(page), true);
-      await waitRows(page, ["You → Tess $10.00"]);
-      await expectText(page, "#say", "You owe Tess $10.00.");
+      await waitRows(page, ["You → Tess C$10.00"]);
+      await expectText(page, "#say", "You owe Tess C$10.00.");
       await expectText(page, row("Mika>Tess") + " .s-route", ROUTE);
       assert.equal(await page.locator(row("Mika>Tess") + " button.remind").count(), 0, "Mika is not owed: no Remind");
     },
@@ -73,14 +73,14 @@ module.exports = [
     name: "the working: tapping the amount prints paid, share and sent; tapping 'paid' lists the lines",
     async run({ page }) {
       await ready(page);
-      await waitRows(page, ["You → Tess $10.00"]);
+      await waitRows(page, ["You → Tess C$10.00"]);
       assert.equal(await page.locator(".s-work").count(), 0, "closed until asked");
       await page.click(row("Mika>Tess") + " .s-amt");
       const lines = await until(async () => {
         const l = await page.$$eval(row("Mika>Tess") + " .s-work .s-wl", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
         return l.length ? l : null;
       }, "the working opens");
-      assert.deepEqual(lines, ["You paid $0.00", "Your share came to $10.00", "Already sent $0.00"]);
+      assert.deepEqual(lines, ["You paid C$0.00", "Your share came to C$10.00", "Already sent C$0.00"]);
       assert.equal(await page.getAttribute(row("Mika>Tess") + " .s-amt", "aria-expanded"), "true");
       await page.click(row("Mika>Tess") + " .s-work [data-paid]");
       await expectText(page, row("Mika>Tess") + " .s-lines", "Nothing yet.");
@@ -94,23 +94,23 @@ module.exports = [
     async run({ page }) {
       const pay = { id: "chainpay001", from: "Mika", to: "Aron", cad: 4, seed: 9, rot: 1 };
       await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } }, payments: [pay] } });
-      await waitRows(page, ["Mika → Aron $6.00", "Aron → you $10.00"]);
+      await waitRows(page, ["Mika → Aron C$6.00", "Aron → you C$10.00"]);
       await page.click(row("Aron>Tess") + " .s-amt");
       const lines = await until(async () => {
         const l = await page.$$eval(row("Aron>Tess") + " .s-work .s-wl", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
         return l.length ? l : null;
       }, "the working opens");
-      assert.deepEqual(lines, ["Aron paid $20.00", "Aron’s share came to $20.00", "Already sent $0.00", "Already received $4.00"]);
+      assert.deepEqual(lines, ["Aron paid C$20.00", "Aron’s share came to C$20.00", "Already sent C$0.00", "Already received C$4.00"]);
       await page.click(row("Aron>Tess") + " .s-work [data-paid]");
       const paid = await page.$$eval(row("Aron>Tess") + " .s-lines li", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
-      assert.deepEqual(paid, ["Izakaya $20.00"]);
+      assert.deepEqual(paid, ["Izakaya C$20.00"]);
     },
   },
   {
     name: "turning Simplify off asks once; Keep leaves it on; Turn off saves simplify false",
     async run({ page }) {
       const backend = await ready(page);
-      await waitRows(page, ["You → Tess $10.00"]);
+      await waitRows(page, ["You → Tess C$10.00"]);
       await page.click("#simp");
       await expectText(page, "#simpAsk .simp-q", ASK);
       assert.ok(await visible(page, "#simpAsk"));
@@ -129,8 +129,8 @@ module.exports = [
       assert.deepEqual(setPersonCalls(backend).map((r) => r.args), [{ name: "Mika", patch: { simplify: false } }]);
 
       // Off: each direct debt, no routing sentence.
-      await waitRows(page, ["You → Aron $10.00", "Aron → Tess $10.00"]);
-      await expectText(page, "#say", "You owe Aron $10.00.");
+      await waitRows(page, ["You → Aron C$10.00", "Aron → Tess C$10.00"]);
+      await expectText(page, "#say", "You owe Aron C$10.00.");
       assert.equal(await page.locator("#slip .s-route").count(), 0);
 
       // On again: no question, saved at once.
@@ -139,7 +139,7 @@ module.exports = [
       await until(() => isOn(page), "the switch is on");
       await idle(page);
       assert.equal(person(backend, "Mika").simplify, true);
-      await waitRows(page, ["You → Tess $10.00"]);
+      await waitRows(page, ["You → Tess C$10.00"]);
     },
   },
   {
@@ -147,7 +147,7 @@ module.exports = [
     async run({ page }) {
       await ready(page, { me: "Tess", seed: { ...SEED, people: { Mika: { simplify: false } } } });
       assert.equal(await isOn(page), true);
-      await waitRows(page, ["Mika → you $10.00"]);
+      await waitRows(page, ["Mika → you C$10.00"]);
       await expectText(page, row("Mika>Tess") + " .s-route", "Mika pays you because Mika owes Aron and Aron owes you. Fewer payments, same totals.");
     },
   },
@@ -167,13 +167,13 @@ module.exports = [
     name: "if turning Simplify off gets no reply, the switch goes back and the bar says it is checking",
     async run({ page }) {
       const backend = await ready(page);
-      await waitRows(page, ["You → Tess $10.00"]);
+      await waitRows(page, ["You → Tess C$10.00"]);
       backend.failWith = "network";
       await page.click("#simp");
       await page.click("#simpOff");
       await expectText(page, "#ubarT", "Couldn’t confirm that. Checking…");
       await until(() => isOn(page), "the switch is back on");
-      await waitRows(page, ["You → Tess $10.00"]);
+      await waitRows(page, ["You → Tess C$10.00"]);
       backend.failWith = null;
     },
   },
@@ -182,14 +182,14 @@ module.exports = [
     async run({ page }) {
       await stubShare(page, "ok");
       await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { etransfer: "t@example.com" } } } });
-      await waitRows(page, ["Mika → you $10.00"]);
+      await waitRows(page, ["Mika → you C$10.00"]);
       assert.equal(await page.locator('#slip button.remind[data-key="Mika>Tess"]').count(), 1);
       await page.click('#slip button.remind[data-key="Mika>Tess"]');
       const shared = await until(async () => {
         const s = await page.evaluate(() => globalThis.__shared);
         return s.length ? s : null;
       }, "share is called");
-      assert.deepEqual(shared, [{ text: "Mika, you owe me $10.00 for the Japan trip. e-Transfer: t@example.com" }]);
+      assert.deepEqual(shared, [{ text: "Mika, you owe me C$10.00 for the Japan trip. e-Transfer: t@example.com" }]);
       assert.equal(await visible(page, "#ubar"), false, "a share says nothing on the bar");
     },
   },
@@ -198,7 +198,7 @@ module.exports = [
     async run({ page }) {
       await stubShare(page, "reject");
       await ready(page, { me: "Tess" });
-      await waitRows(page, ["Mika → you $10.00"]);
+      await waitRows(page, ["Mika → you C$10.00"]);
       await page.click('#slip button.remind[data-key="Mika>Tess"]');
       await until(() => page.evaluate(() => globalThis.__shared.length === 1), "share is called");
       await idle(page);
@@ -210,17 +210,17 @@ module.exports = [
     async run({ page }) {
       await stubShare(page, "none");
       await ready(page, { me: "Tess" });
-      await waitRows(page, ["Mika → you $10.00"]);
+      await waitRows(page, ["Mika → you C$10.00"]);
       await page.click('#slip button.remind[data-key="Mika>Tess"]');
       await expectText(page, "#ubarT", "Copied. Paste it in your chat.");
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Mika, you owe me $10.00 for the Japan trip.");
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Mika, you owe me C$10.00 for the Japan trip.");
     },
   },
   {
     name: "no Remind where the viewer is not the one owed",
     async run({ page }) {
       await ready(page, { me: "Tess", seed: { ...SEED, people: { Tess: { simplify: false } } } });
-      await waitRows(page, ["Mika → Aron $10.00", "Aron → you $10.00"]);
+      await waitRows(page, ["Mika → Aron C$10.00", "Aron → you C$10.00"]);
       assert.equal(await page.locator('#slip button.remind[data-key="Mika>Aron"]').count(), 0);
       assert.equal(await page.locator('#slip button.remind[data-key="Aron>Tess"]').count(), 1);
       assert.equal(await page.locator("#slip button.remind").count(), 1);

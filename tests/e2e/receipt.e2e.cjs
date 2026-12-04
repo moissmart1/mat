@@ -98,8 +98,8 @@ module.exports = [
       assert.equal(lines[2], "Prepared Sat Dec 12, 13:21 Japan time", "prepared line: " + lines[2]);
       assert.match(lines[3], /^Last loaded Sat Dec 12, 13:2\d Japan time$/);
       assert.ok(lines.some((l) => l.startsWith("Before the trip · ")), "Before the trip, not pre");
-      assert.ok(lines.some((l) => /paid ¥[\d,]+ \(\$[\d,]+\.\d\d at [\d.]+ JPY\/CAD\)$/.test(l)), "a yen line with its rate");
-      for (const l of lines.filter((x) => / paid \$/.test(x))) assert.doesNotMatch(l, /JPY\/CAD/, "no rate on a dollar line: " + l);
+      assert.ok(lines.some((l) => /paid ¥[\d,]+ \(C\$[\d,]+\.\d\d at [\d.]+ JPY\/CAD\)$/.test(l)), "a yen line with its rate");
+      for (const l of lines.filter((x) => / paid C\$/.test(x))) assert.doesNotMatch(l, /JPY\/CAD/, "no rate on a dollar line: " + l);
       assert.doesNotMatch(body, /Provisional|\bpre\b|\d{4}-\d\d-\d\dT|undefined|NaN| JPY \(| CAD,/);
       // Drawn in the receipt's own style: the heading as a receipt day heading, Copy summary as Ring up.
       const look = await page.evaluate(() => {
@@ -238,10 +238,10 @@ module.exports = [
       await expectText(page, "#say", sentence(standing("Mika", owedList(NAMES, exps, SEED.payments, true), bal)));
       const cents = exps.reduce((a, e) => a + cadCents(e), 0);
       await expectText(page, "#sayP", "The trip so far is " + dollars(cents) + ", about ¥438,340, across 8 receipts.");
-      assert.equal(dollars(cents), "$3,949.01");
+      assert.equal(dollars(cents), "C$3,949.01");
       // Figures in the summary are bold and bright; the words around them stay dim.
       const figs = await page.$$eval("#sayP b", (els) => els.map((b) => [b.textContent, getComputedStyle(b).fontWeight, getComputedStyle(b).color]));
-      assert.deepEqual(figs.map((f) => f[0]), ["$3,949.01", "¥438,340", "8"]);
+      assert.deepEqual(figs.map((f) => f[0]), ["C$3,949.01", "¥438,340", "8"]);
       const textColour = await page.evaluate(() => getComputedStyle(document.body).color);
       for (const [, weight, colour] of figs) {
         assert.equal(weight, "700");
@@ -323,7 +323,7 @@ module.exports = [
       await waitRows(page, 9);
       await expectText(page, '.rc-group[data-day="2037-12-11"] .rc-day .rc-city', "Tokyo");
       assert.equal(await page.locator('.rc-group[data-day="2037-12-10"] .rc-city').count(), 0, "no city, none shown");
-      await expectText(page, '.rc-row[data-id="seedexp010"] .rc-amt', "$730.00");
+      await expectText(page, '.rc-row[data-id="seedexp010"] .rc-amt', "C$730.00");
       assert.ok((await text(page, '.rc-group[data-day="pre"] .rc-sub')).includes("¥480,030"));
     },
   },

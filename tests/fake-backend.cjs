@@ -29,8 +29,9 @@
 // fake.beforeConnectorWrite (test-only: set it to run code just before a
 // request the connector makes reaches handle_), fake.primitives (the in-memory helpers), fake.props (Script
 // Properties), fake.propReads (every Script Properties key read, in order),
-// fake.setRate(rate, source) (today's rate and where it came from: "live",
-// "last" or "fallback"; default 111, "live"), fake.planner ({ rows, fails,
+// fake.setRate(rate, source, usd) (today's rate and where it came from: "live",
+// "last" or "fallback"; default 111, "live"; usd: US dollars per Canadian
+// dollar, default null, none known), fake.planner ({ rows, fails,
 // reads }: the planner's Payments tab; fails makes reading it throw, with the
 // planner's id in the error's text; reads counts the reads; also tabs (the
 // other tabs by name, which its writes change as Sheets would), writes (every
@@ -139,7 +140,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   const tableReads = {};
   const sheetCalls = { hasTab: 0, hasColumn: 0, orNull: 0 };
   const propReads = [];
-  const rate = { rate: RATE, source: "live" };
+  const rate = { rate: RATE, source: "live", usd: null };
   const cache = {}; // the script cache, for the trip key
   let lockWaited = 0; // ms the in-memory lock has made callers wait
   // The stand-in geocoder (Env.js geocode_): answer(query, region) -> { lat, lng } | null, or throws.
@@ -314,7 +315,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     },
     clockMs_: () => Date.now() + lockWaited,
     getRate_: () => rate.rate,
-    getRateInfo_: () => ({ rate: rate.rate, source: rate.source }),
+    getRateInfo_: () => ({ rate: rate.rate, source: rate.source, usd: rate.usd }),
     nowIso_: () => now(),
     sheetUrl_: () => SHEET_URL,
     // Same as Env.js: 20 letters and digits, starting with a letter.
@@ -539,9 +540,10 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   fake.tableReads = tableReads;
   fake.sheetCalls = sheetCalls;
   fake.propReads = propReads;
-  fake.setRate = (r, source) => {
+  fake.setRate = (r, source, usd) => {
     rate.rate = r;
     rate.source = source;
+    if (usd !== undefined) rate.usd = usd;
   };
   return fake;
 }

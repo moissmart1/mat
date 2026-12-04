@@ -14,17 +14,17 @@ const STATE = {
   ],
 };
 
-// A new entry of $12,000 on Sat Dec 12, the currency key untouched.
+// A new entry of C$12,000 on Sat Dec 12, the currency key untouched.
 const draft = (over = {}) => ({
   amt: "12000", cur: "CAD", curTouched: false, day: "2037-12-12", editId: null, orig: null,
   split: ["Mika", "Aron", "Tess"], mode: null, parts: {}, exact: {}, ...over,
 });
 
-test("the figure is $500, in cents (issue #90)", () => {
+test("the figure is C$500, in cents (issue #90)", () => {
   assert.equal(YEN_ASK_CENTS, 50000);
 });
 
-test("a new whole-dollar entry of $500 or more on a day in Japan asks", () => {
+test("a new whole-dollar entry of C$500 or more on a day in Japan asks", () => {
   assert.equal(yenAsk(draft(), STATE), true);
   assert.equal(yenAsk(draft({ amt: "500" }), STATE), true);
 });
@@ -43,7 +43,7 @@ test("3: cents typed anywhere: no question", () => {
   assert.equal(yenAsk(draft({ amt: "1200.50" }), STATE), false);
 });
 
-test("4: below the figure: no question ($499, $499.99)", () => {
+test("4: below the figure: no question (C$499, C$499.99)", () => {
   assert.equal(yenAsk(draft({ amt: "499" }), STATE), false);
   assert.equal(yenAsk(draft({ amt: "499.99" }), STATE), false);
   assert.equal(yenAsk(draft({ amt: "" }), STATE), false);

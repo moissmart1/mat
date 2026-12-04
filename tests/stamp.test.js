@@ -59,18 +59,18 @@ test("a slip is settled when nothing is open and something was stamped", () => {
   assert.equal(settledOf([], []), null, "nobody ever owed anybody");
   const s = settledOf([], [st("b", 250, "2037-12-19T12:00:00Z", { seed: 31 }), st("a", 250.5, "2037-12-14T12:00:00Z")]);
   assert.deepEqual(s, { count: 2, cents: 50050, day: "2037-12-19", seed: 31 });
-  assert.deepEqual(filedText(s), { head: "Settled Sat Dec 19", sub: "2 payments, $500.50 in all" });
-  assert.equal(filedText({ count: 1, cents: 7200, day: "2037-12-14" }).sub, "1 payment, $72.00 in all");
+  assert.deepEqual(filedText(s), { head: "Settled Sat Dec 19", sub: "2 payments, C$500.50 in all" });
+  assert.equal(filedText({ count: 1, cents: 7200, day: "2037-12-14" }).sub, "1 payment, C$72.00 in all");
 });
 
 test("Remind says who, how much and where to send it", () => {
   const people = [{ name: "Mika", etransfer: "mika@example.com" }];
   assert.equal(
     remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, people),
-    "Aron, you owe me $250.30 for the Japan trip. e-Transfer: mika@example.com",
+    "Aron, you owe me C$250.30 for the Japan trip. e-Transfer: mika@example.com",
   );
-  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, [{ name: "Mika", etransfer: "" }]), "Aron, you owe me $250.30 for the Japan trip.");
-  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, []), "Aron, you owe me $250.30 for the Japan trip.");
+  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, [{ name: "Mika", etransfer: "" }]), "Aron, you owe me C$250.30 for the Japan trip.");
+  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, []), "Aron, you owe me C$250.30 for the Japan trip.");
 });
 
 test("what was sent is read as dollars and cents, on the string", () => {
@@ -85,7 +85,7 @@ test("what was sent is read as dollars and cents, on the string", () => {
   assert.equal(sentCents("250,3"), 25030);
   assert.equal(sentCents(".5"), 50);
   assert.equal(sentCents(",05"), 5);
-  for (const bad of ["", ".", ",", "0", "0.00", ",00", "-5", "100000.01", "250.301", "250,301", "2,500", "1,2,3", "1.2,3", "$250", "abc", "1e3", "5.", "5,", "12 3", "Infinity"]) {
+  for (const bad of ["", ".", ",", "0", "0.00", ",00", "-5", "100000.01", "250.301", "250,301", "2,500", "1,2,3", "1.2,3", "C$250", "abc", "1e3", "5.", "5,", "12 3", "Infinity"]) {
     assert.equal(sentCents(bad), null, JSON.stringify(bad));
   }
 });

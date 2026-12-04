@@ -6,10 +6,10 @@ test("yen and dollars", () => {
   assert.equal(yen(14500), "¥14,500");
   assert.equal(yen(438340), "¥438,340");
   assert.equal(yen(0), "¥0");
-  assert.equal(dollars(13063), "$130.63");
-  assert.equal(dollars(5), "$0.05");
-  assert.equal(dollars(394901), "$3,949.01");
-  assert.equal(dollars(0), "$0.00");
+  assert.equal(dollars(13063), "C$130.63");
+  assert.equal(dollars(5), "C$0.05");
+  assert.equal(dollars(394901), "C$3,949.01");
+  assert.equal(dollars(0), "C$0.00");
 });
 
 test("#6: ownerName is the first person by order, or the organiser with no trip", () => {
@@ -19,8 +19,8 @@ test("#6: ownerName is the first person by order, or the organiser with no trip"
 
 test("typed shows the figure as entered", () => {
   assert.equal(typed({ amount: 4200, currency: "JPY" }), "¥4,200");
-  assert.equal(typed({ amount: 130, currency: "CAD" }), "$130.00");
-  assert.equal(typed({ amount: 12.5, currency: "CAD" }), "$12.50");
+  assert.equal(typed({ amount: 130, currency: "CAD" }), "C$130.00");
+  assert.equal(typed({ amount: 12.5, currency: "CAD" }), "C$12.50");
 });
 
 test("dayHead", () => {
@@ -57,10 +57,10 @@ test("clock is the phone's local time", () => {
 });
 
 test("sentence", () => {
-  assert.equal(sentence({ kind: "owed", who: "Aron", cents: 25030 }), "Aron owes you $250.30.");
-  assert.equal(sentence({ kind: "owed", who: null, cents: 57657 }), "You’re owed $576.57.");
-  assert.equal(sentence({ kind: "owe", who: "Mika", cents: 28829 }), "You owe Mika $288.29.");
-  assert.equal(sentence({ kind: "owe", who: null, cents: 600 }), "You owe $6.00.");
+  assert.equal(sentence({ kind: "owed", who: "Aron", cents: 25030 }), "Aron owes you C$250.30.");
+  assert.equal(sentence({ kind: "owed", who: null, cents: 57657 }), "You’re owed C$576.57.");
+  assert.equal(sentence({ kind: "owe", who: "Mika", cents: 28829 }), "You owe Mika C$288.29.");
+  assert.equal(sentence({ kind: "owe", who: null, cents: 600 }), "You owe C$6.00.");
   assert.equal(sentence({ kind: "square", who: null, cents: 0 }), "You’re square.");
   assert.equal(sentence({ kind: "even", who: null, cents: 0 }), "You’re even overall.");
 });
@@ -72,7 +72,7 @@ test("changeText", () => {
   assert.equal(changeText({ action: "delete", kind: "expense", item: dinner }), "Deleted Dinner.");
   assert.equal(changeText({ action: "restore", kind: "expense", item: dinner }), "Brought back Dinner.");
   const pay = { from: "Aron", to: "Mika", cad: 250 };
-  assert.equal(changeText({ action: "stamp", kind: "payment", item: pay }), "Stamped $250.00 to Mika.");
+  assert.equal(changeText({ action: "stamp", kind: "payment", item: pay }), "Stamped C$250.00 to Mika.");
   assert.equal(changeText({ action: "unstamp", kind: "payment", item: pay }), "Stamp removed.");
   assert.equal(changeText({ action: "restamp", kind: "payment", item: pay }), "Stamp put back.");
   assert.equal(changeText({ action: "undo", kind: "expense", item: dinner }), "Undone.");

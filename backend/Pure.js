@@ -1161,7 +1161,7 @@ function money_(n, currency) {
   var s = currency === "JPY" ? String(Math.round(Math.abs(n))) : Math.abs(n).toFixed(2);
   var parts = s.split(".");
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return (neg ? "-" : "") + (currency === "JPY" ? "\u00a5" : "$") + parts.join(".");
+  return (neg ? "-" : "") + (currency === "JPY" ? "\u00a5" : "C$") + parts.join(".");
 }
 
 function same_(a, b) { return JSON.stringify(a) === JSON.stringify(b); }

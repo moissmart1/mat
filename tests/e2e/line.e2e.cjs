@@ -75,7 +75,7 @@ module.exports = [
       const { dollars } = await import("../../js/format.js");
       const e = SEED.expenses.find((x) => x.title === "Shibuya dinner");
       const mine = dollars(expenseShares({ ...e, deleted: false })["Mika"]);
-      assert.equal(mine, "$43.55");
+      assert.equal(mine, "C$43.55");
       await expectText(page, "#lnShare", "Your share " + mine);
       const body = await text(page, "#lineBody");
       assert.ok(body.includes("Shibuya dinner"), body);
@@ -288,7 +288,7 @@ module.exports = [
       await page.click("#ring");
       await waitRegOpen(page);
       await page.fill("#xWhat", "Bento");
-      await keys(page, "1 2 0");
+      await keys(page, "1 2 0 0");
       await page.click("#kGo");
       const row = await waitRow(page, "Bento", (r) => r.cls.includes("is-failed"), "failed");
       await page.click("#regDone");
@@ -299,7 +299,7 @@ module.exports = [
       assert.equal(await visible(page, "#lnEdit"), false, "an unsaved line cannot be edited");
       assert.equal(await visible(page, "#lnNote"), false, "or noted");
       await expectText(page, "#lnLog", "Not saved yet.");
-      await expectText(page, "#lnShare", /^Your share \$\d+\.\d\d$/);
+      await expectText(page, "#lnShare", /^Your share C\$\d+\.\d\d$/);
 
       backend.failWith = null;
       await page.click("#lnRetry");
@@ -317,7 +317,7 @@ module.exports = [
       await page.click("#ring");
       await waitRegOpen(page);
       await page.fill("#xWhat", "Bento");
-      await keys(page, "1 2 0");
+      await keys(page, "1 2 0 0");
       await page.click("#kGo");
       const row = await waitRow(page, "Bento", (r) => r.cls.includes("is-failed"), "failed");
       await page.click("#regDone");
@@ -342,7 +342,7 @@ module.exports = [
       await page.click("#ring");
       await waitRegOpen(page);
       await page.fill("#xWhat", "Ferry");
-      await keys(page, "9 0");
+      await keys(page, "9 0 0");
       await page.click("#kGo");
       const row = await waitRow(page, "Ferry", (r) => r.cls.includes("is-pending"), "pending");
       await page.click("#regDone");

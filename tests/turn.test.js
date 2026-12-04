@@ -23,18 +23,18 @@ test("names whoever is furthest ahead of their share, same figure as balances()"
   assert.deepEqual(r.rows[0], { name: "Mika", paid: 30000, share: 12000, sent: 0, received: 0, put: 30000, ahead: 18000, sentTo: [], backFrom: [] });
 });
 
-test("exactly $40.00 from even is within: hidden; one cent more shows", () => {
-  // Mika pays $120 for all three: Mika +$80, the others -$40 each.
+test("exactly C$40.00 from even is within: hidden; one cent more shows", () => {
+  // Mika pays C$120 for all three: Mika +C$80, the others -C$40 each.
   assert.equal(GAP_CENTS, 4000);
-  // Mika +$40.00, Aron -$40.00, Tess even.
+  // Mika +C$40.00, Aron -C$40.00, Tess even.
   const at = [E({ amount: 80, paidBy: "Mika", split: ["Mika", "Aron"] })];
   assert.equal(paidMost(P, at, []), null);
   const over = [E({ amount: 80.02, paidBy: "Mika", split: ["Mika", "Aron"] })];
   assert.deepEqual(paidMost(P, over, []).names, ["Mika"]);
 });
 
-test("someone behind by more than $40 shows the line even when nobody is that far ahead", () => {
-  // Aron -$59.99, Mika +$30.00, Tess +$29.99.
+test("someone behind by more than C$40 shows the line even when nobody is that far ahead", () => {
+  // Aron -C$59.99, Mika +C$30.00, Tess +C$29.99.
   const ex = [E({ amount: 30, paidBy: "Mika", split: ["Aron"] }), E({ amount: 29.99, paidBy: "Tess", split: ["Aron"] })];
   const r = paidMost(P, ex, []);
   assert.ok(r);
@@ -61,7 +61,7 @@ test("payments between people count: sent adds, received takes away", () => {
   assert.equal(by.Aron.ahead, 0);
   assert.equal(by.Tess.ahead, -5000);
   assert.deepEqual(by.Mika.backFrom, ["Aron", "Tess"]);
-  // Everyone now within $40.00 of even: hidden.
+  // Everyone now within C$40.00 of even: hidden.
   assert.equal(paidMost(P, ex, [pay("Aron", "Mika", 100), pay("Tess", "Mika", 60)]), null);
   // Payments alone can make someone the one furthest ahead.
   const r2 = paidMost(P, [E({ amount: 30, paidBy: "Mika" })], [pay("Tess", "Aron", 100)]);
@@ -78,17 +78,17 @@ test("the line says you for the viewer", () => {
 
 test("the reasoning's words", () => {
   const row = (o) => ({ name: "Aron", paid: 21200, share: 64000, sent: 0, received: 0, put: 21200, ahead: 0, sentTo: [], backFrom: [], ...o });
-  assert.deepEqual(reasonText(row(), "Mika", true, dollars), { head: "Aron has paid $212.00 of a $640.00 share", sub: "" });
-  assert.deepEqual(reasonText(row({ name: "Mika" }), "Mika", true, dollars), { head: "You have paid $212.00 of a $640.00 share", sub: "" });
+  assert.deepEqual(reasonText(row(), "Mika", true, dollars), { head: "Aron has paid C$212.00 of a C$640.00 share", sub: "" });
+  assert.deepEqual(reasonText(row({ name: "Mika" }), "Mika", true, dollars), { head: "You have paid C$212.00 of a C$640.00 share", sub: "" });
   assert.deepEqual(
     reasonText(row({ name: "Tess", paid: 56800, sent: 7200, put: 64000, sentTo: ["Mika"] }), "Mika", false, dollars),
-    { head: "Tess: $640.00 of $640.00", sub: "$568.00 for the group, $72.00 sent to you" },
+    { head: "Tess: C$640.00 of C$640.00", sub: "C$568.00 for the group, C$72.00 sent to you" },
   );
   assert.deepEqual(
     reasonText(row({ name: "Mika", paid: 114000, received: 7200, put: 106800, backFrom: ["Tess"] }), "Mika", false, dollars),
-    { head: "You: $1,068.00 of $640.00", sub: "$1,140.00 for the group, $72.00 back from Tess" },
+    { head: "You: C$1,068.00 of C$640.00", sub: "C$1,140.00 for the group, C$72.00 back from Tess" },
   );
-  assert.equal(reasonText(row({ sent: 500, sentTo: ["Mika", "Tess"] }), "Mika", false, dollars).sub, "$212.00 for the group, $5.00 sent");
+  assert.equal(reasonText(row({ sent: 500, sentTo: ["Mika", "Tess"] }), "Mika", false, dollars).sub, "C$212.00 for the group, C$5.00 sent");
 });
 
 test("the share card: tenths of a share, a half box, and +n past ten", () => {

@@ -14,7 +14,7 @@ const shot = async (page, name) => {
   await page.screenshot({ path: SHOTS + "/" + name + ".png" });
 };
 
-// The seed's open transfers (Simplify on): Tess → Mika $1,121.35, Aron → Mika $221.73.
+// The seed's open transfers (Simplify on): Tess → Mika C$1,121.35, Aron → Mika C$221.73.
 // TESS already stamped leaves Aron's as the last one open.
 const pay = (n, from, cad, at) => ({ id: "sealpay" + n + "aaaa", from, to: "Mika", cad, seed: 300 + n, rot: 3, stampedBy: "Mika", stampedAt: at, removed: false });
 const TESS = pay(1, "Tess", 1121.35, "2037-12-11T03:00:00.000Z");
@@ -138,7 +138,7 @@ module.exports = [
       assert.equal(filed.inert, true, "the folded payments cannot be reached");
       assert.ok(await visible(page, "#unfile"));
       await expectText(page, "#slip .stub b", "Settled Sat Dec 12");
-      await expectText(page, "#slip .stub > span", "Settled Sat Dec 122 payments, $1,343.08 in all");
+      await expectText(page, "#slip .stub > span", "Settled Sat Dec 122 payments, C$1,343.08 in all");
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#slip .holes")).display), "flex");
       await expectText(page, "#say", "You’re square.");
 
@@ -159,12 +159,12 @@ module.exports = [
       await advance(page, backend, 520);
       await advance(page, backend, 1100);
       await until(async () => (await state(page)).filed, "filed");
-      await expectText(page, "#ubarT", "Stamped $221.73 to Mika.");
+      await expectText(page, "#ubarT", "Stamped C$221.73 to Mika.");
       await page.click("#ubarU");
       await until(async () => (await state(page)).open === 1, "the open row is back");
       assert.deepEqual(await state(page), { filed: false, seal: null, fold: false, inert: null, foldHeight: null, open: 1, paid: 1 });
       assert.equal(await page.locator("#slip .holes, #slip .stub").count(), 0);
-      await expectText(page, "#say", "Aron owes you $221.73.");
+      await expectText(page, "#say", "Aron owes you C$221.73.");
     },
   },
   {

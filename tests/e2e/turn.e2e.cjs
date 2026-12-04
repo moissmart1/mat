@@ -1,7 +1,7 @@
 // Whose turn (mock-up 3A, reworded by the owner): one quiet line in the register
 // under the quick chips, "Paid the most so far: <name>", and on a tap each
 // person's figures against their share. No ring on a seal, nothing that makes
-// anyone the payer. Hidden with no lines, and while everyone is within $40.00
+// anyone the payer. Hidden with no lines, and while everyone is within C$40.00
 // of even. Held at 393x852, 320x568, 844x390 and 1440x900.
 
 const assert = require("node:assert/strict");
@@ -112,7 +112,7 @@ module.exports = [
       await until(() => visible(page, "#xWhy"), "the reasoning opens");
       assert.equal(await page.getAttribute("#xTurn", "aria-expanded"), "true");
       await expectText(page, "#xWhy .ws-t span", "Paid so far, against each share");
-      assert.deepEqual(await heads(page), ["You have paid $2,648.65 of a $1,305.57 share", "Aron: $1,100.00 of $1,321.73", "Tess: $200.36 of $1,321.71"]);
+      assert.deepEqual(await heads(page), ["You have paid C$2,648.65 of a C$1,305.57 share", "Aron: C$1,100.00 of C$1,321.73", "Tess: C$200.36 of C$1,321.71"]);
       assert.deepEqual(await subs(page), ["", "", ""], "nothing was sent or received yet");
       assert.deepEqual(await page.$$eval("#xWhy .ws-r .mini", (els) => els.map((e) => e.textContent)), ["MI", "AR", "TE"]);
       // Ten boxes each; Mika is past his share (+10), Tess has a box and a half.
@@ -144,7 +144,7 @@ module.exports = [
       assert.equal(await page.evaluate(() => document.querySelector('#xPayer .seal[data-p="Aron"]').classList.contains("is-on")), true);
       await page.click("#xTurn");
       await until(() => visible(page, "#xWhy"), "the reasoning opens");
-      assert.deepEqual(await heads(page), ["Mika has paid $2,648.65 of a $1,305.57 share", "You: $1,100.00 of $1,321.73", "Tess: $200.36 of $1,321.71"]);
+      assert.deepEqual(await heads(page), ["Mika has paid C$2,648.65 of a C$1,305.57 share", "You: C$1,100.00 of C$1,321.73", "Tess: C$200.36 of C$1,321.71"]);
     },
   },
   {
@@ -155,8 +155,8 @@ module.exports = [
       await expectText(page, "#xTurn", "Paid the most so far: you");
       await page.click("#xTurn");
       await until(() => visible(page, "#xWhy"), "the reasoning opens");
-      assert.deepEqual(await heads(page), ["You have paid $2,426.92 of a $1,305.57 share", "Aron: $1,321.73 of $1,321.73", "Tess: $200.36 of $1,321.71"]);
-      assert.deepEqual(await subs(page), ["$2,648.65 for the group, $221.73 back from Aron", "$1,100.00 for the group, $221.73 sent to you", ""]);
+      assert.deepEqual(await heads(page), ["You have paid C$2,426.92 of a C$1,305.57 share", "Aron: C$1,321.73 of C$1,321.73", "Tess: C$200.36 of C$1,321.71"]);
+      assert.deepEqual(await subs(page), ["C$2,648.65 for the group, C$221.73 back from Aron", "C$1,100.00 for the group, C$221.73 sent to you", ""]);
     },
   },
   {
@@ -169,16 +169,16 @@ module.exports = [
     },
   },
   {
-    name: "hidden while everyone is within $40.00 of even, shown one cent past it",
+    name: "hidden while everyone is within C$40.00 of even, shown one cent past it",
     async run({ page }) {
-      // Mika +$40.00, Aron -$40.00, Tess even.
+      // Mika +C$40.00, Aron -C$40.00, Tess even.
       const backend = await ready(page, { seed: { expenses: [line({ id: "turnexp0001", title: "Bento", amount: 80, paidBy: "Mika", split: ["Mika", "Aron"] })], payments: [] } });
       await ringOpen(page);
       assert.equal(await visible(page, "#xTurn"), false);
       // Another phone rings up a cent more: the line comes up while the register is open.
       await backend.handle({ key: "test-key", actor: "Tess", via: "app", action: "addExpense", args: { expense: { id: "turnexp0002", title: "Gum", amount: 0.02, currency: "CAD", rate: 111, paidBy: "Mika", split: ["Aron"], splitMode: "equal", splitVals: [], day: "2037-12-12", note: "", kind: "" } } });
       await page.evaluate(() => globalThis.__matTest.store.refresh());
-      await until(() => visible(page, "#xTurn"), "the line shows once someone is past $40.00");
+      await until(() => visible(page, "#xTurn"), "the line shows once someone is past C$40.00");
       await expectText(page, "#xTurn", "Paid the most so far: you");
     },
   },

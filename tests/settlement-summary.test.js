@@ -41,17 +41,17 @@ test("the summary uses the slip's figures, plain wording, and only settlement fi
   assert.equal(lines[2], "Prepared Sun Dec 20, 14:12 Japan time");
   assert.equal(lines[3], "Last loaded Sun Dec 20, 13:58 Japan time");
   for (const line of [
-    "Before the trip · Train · A paid ¥15,000 ($150.00 at 100 JPY/CAD)",
-    "  Split equally: A $75.00, B $75.00",
-    "Fri Dec 11 · Ramen · A paid ¥4,000 ($40.00 at 100 JPY/CAD)",
-    "  Split by parts: A $10.00, B $30.00",
+    "Before the trip · Train · A paid ¥15,000 (C$150.00 at 100 JPY/CAD)",
+    "  Split equally: A C$75.00, B C$75.00",
+    "Fri Dec 11 · Ramen · A paid ¥4,000 (C$40.00 at 100 JPY/CAD)",
+    "  Split by parts: A C$10.00, B C$30.00",
     // A dollar line: no rate.
-    "Sat Dec 12 · Lunch · B paid $45.00",
-    "B → A  $2.00",
+    "Sat Dec 12 · Lunch · B paid C$45.00",
+    "B → A  C$2.00",
     "C is even",
     "Remaining transfers (simplified)",
   ]) assert.ok(lines.includes(line), line);
-  assert.ok(lines.some((l) => / owes \$\d/.test(l)) && lines.some((l) => / is owed \$\d/.test(l)));
+  assert.ok(lines.some((l) => / owes C\$\d/.test(l)) && lines.some((l) => / is owed C\$\d/.test(l)));
 });
 
 test("Provisional only when this phone has money lines the Sheet hasn't confirmed (#21's signal)", () => {
@@ -101,8 +101,8 @@ test("#119: one held line: said after Last loaded, listed in its place in yen wi
   // In its place, oldest first: after Ramen (Dec 11, 03:00), before Lunch (Dec 12).
   const i = lines.indexOf("Fri Dec 11 · Onsen entry · B paid ¥3,000 (not counted yet, no rate)");
   assert.ok(i > 0);
-  assert.equal(lines[i - 1], "  Split by parts: A $10.00, B $30.00");
-  assert.equal(lines[i + 1], "Sat Dec 12 · Lunch · B paid $45.00", "no split line under a held line");
+  assert.equal(lines[i - 1], "  Split by parts: A C$10.00, B C$30.00");
+  assert.equal(lines[i + 1], "Sat Dec 12 · Lunch · B paid C$45.00", "no split line under a held line");
   // Balances, payments and transfers are those without the line.
   const tail = (t) => t.slice(t.indexOf("\nRecorded payments"));
   assert.equal(tail(text), tail(plain));
@@ -142,9 +142,9 @@ test("#100: a payment handed over in yen says its yen in Recorded payments; its 
   const state = trip();
   state.payments = [{ id: "p1", from: "B", to: "A", cad: 216.22, jpy: 24000, rate: 111, stampedAt: "2037-12-13T00:00:00Z" }];
   const lines = summaryText(settlementSummary(state, AT)).split("\n");
-  assert.ok(lines.includes("B → A  $216.22 (¥24,000 at ¥111.00)"));
+  assert.ok(lines.includes("B → A  C$216.22 (¥24,000 at ¥111.00)"));
   const dollarsOnly = trip();
   dollarsOnly.payments = [{ id: "p1", from: "B", to: "A", cad: 216.22, stampedAt: "2037-12-13T00:00:00Z" }];
   assert.deepEqual(settlementSummary(state, AT).balances, settlementSummary(dollarsOnly, AT).balances);
-  assert.ok(summaryText(settlementSummary(dollarsOnly, AT)).split("\n").includes("B → A  $216.22"));
+  assert.ok(summaryText(settlementSummary(dollarsOnly, AT)).split("\n").includes("B → A  C$216.22"));
 });

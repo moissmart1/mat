@@ -76,8 +76,8 @@ export const rateText = (rate) => "¥" + rate.toFixed(2);
 export function paidYenText(p) {
   return p && Number(p.jpy) > 0 && Number(p.rate) > 0 ? yen(p.jpy) + " at " + rateText(Number(p.rate)) : "";
 }
-// The line under a yen amount, before the second tap: { stamps: "$216.22",
-// small: "¥24,000 at ¥111.00 to the dollar, today’s rate. $5.51 stays to pay." },
+// The line under a yen amount, before the second tap: { stamps: "C$216.22",
+// small: "¥24,000 at ¥111.00 to the dollar, today’s rate. C$5.51 stays to pay." },
 // or null when the box holds no amount. owedCents: what the transfer is;
 // which: rateWords() for the rate.
 export function convWords(digits, rate, owedCents, which = "today’s rate") {
@@ -91,7 +91,7 @@ export function convWords(digits, rate, owedCents, which = "today’s rate") {
   };
 }
 // The key beside the amount, from the register (js/views/register.js kCur).
-const CUR_KEY = { CAD: ["$ → ¥", "Enter it in yen"], JPY: ["¥ → $", "Enter it in dollars"] };
+const CUR_KEY = { CAD: ["C$ → ¥", "Enter it in yen"], JPY: ["¥ → C$", "Enter it in dollars"] };
 // "24000" -> "24,000" for the yen box.
 const grouped = (digits) => (digits ? yen(Number(digits)).slice(1) : "");
 
@@ -339,7 +339,7 @@ export function mountSlip(slip, store) {
       input.autocomplete = "off";
       input.setAttribute("aria-label", inYen ? "Amount handed over, in yen" : "Amount sent, in dollars");
       input.value = inYen ? grouped(ui.amt) : ui.amt;
-      amt.append(el("span", "s-cur", inYen ? "¥" : "$"), input);
+      amt.append(el("span", "s-cur", inYen ? "¥" : "C$"), input);
       // The register's key: only with a rate on the phone (never guessed).
       if (v.rate) {
         const [label, aria] = CUR_KEY[ui.cur];
