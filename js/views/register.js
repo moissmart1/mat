@@ -46,6 +46,24 @@ export const CHIPS = [
   { label: "Shopping", kind: "shopping" },
 ];
 
+// The words line on the display (#149): who paid and who is in the split, as
+// a list of parts: a string is plain text, { b } a name in bold, { out } the
+// boxed "not ..." at the end. Names only, never "you": a second person reads it
+// over a shoulder. Order is the trip's order of people. Pure.
+export function whoWords(payer, split, names, mode) {
+  const inSplit = names.filter((n) => (split || []).includes(n));
+  const out = names.filter((n) => !inSplit.includes(n));
+  const list = (arr) => arr.flatMap((n, i) => (i ? [", ", { b: n }] : [{ b: n }]));
+  const parts = payer ? [{ b: payer }, " paid · "] : [];
+  const uneven = !!mode && mode !== "equal";
+  if (inSplit.length > 4) parts.push(uneven ? "split unevenly " : "split ", { b: String(inSplit.length) }, " ways");
+  else if (uneven) parts.push("split unevenly: ", ...list(inSplit));
+  else if (inSplit.length === 1 && names.length > 1) parts.push("for ", { b: inSplit[0] }, " only");
+  else parts.push("split ", ...list(inSplit));
+  if (out.length) parts.push(" · ", { out: "not " + out.join(", ") });
+  return parts;
+}
+
 const MAX_DIGITS = 8;
 // The biggest amount the backend takes (validateExpense in backend/Pure.js):
 // 10,000,000 in either currency, in the register's units (yen, or cents).
@@ -204,11 +222,12 @@ const MARKUP = `
     <div class="step"><button type="button" id="dPrev" aria-label="Earlier day">‹</button><span id="xDay"></span><button type="button" id="dNext" aria-label="Later day">›</button></div>
     <span id="xConv"></span>
   </div>
+  <div class="lcd-3" id="xSay" aria-live="polite"></div>
 </div>
 <div class="chips" id="xQuick"></div>
 <button type="button" class="turn" id="xTurn" aria-expanded="false" aria-controls="xWhy" hidden><span><u id="xTurnL"></u></span></button>
 <div class="why-slip" id="xWhy" hidden></div>
-<div class="who">
+<div class="who who-b">
   <div><span class="who-l">paid</span><span class="seals" id="xPayer"></span></div>
   <div><span class="who-l who-split">split<button type="button" id="xUneven">Uneven</button></span><span class="seals" id="xSplit"></span></div>
 </div>
@@ -519,6 +538,16 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-pressed", String(on));
     }
+
+    // The words line, read back on the display (#149). Names go in as text nodes.
+    const say = $("xSay");
+    const nodes = whoWords(draft.payer, draft.split, store.state.people.map((p) => p.name), split.mode).map((part) => {
+      if (typeof part === "string") return document.createTextNode(part);
+      if (part.b !== undefined) return el("b", "", part.b);
+      return el("span", "is-out", part.out);
+    });
+    const sayText = nodes.map((n) => n.textContent).join("");
+    if (say.textContent !== sayText || !say.firstChild) say.replaceChildren(...nodes);
 
     $("regTitle").textContent = draft.editId ? "Change this line" : "Ring up";
     if (draft.editId) go.textContent = "Save";

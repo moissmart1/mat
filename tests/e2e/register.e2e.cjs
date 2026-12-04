@@ -1561,3 +1561,73 @@ module.exports.push(
     },
   },
 );
+
+// The words line on the display (#149 B): who paid and who is in the split.
+const say149 = (page) => text(page, "#xSay");
+module.exports.push(
+  {
+    name: "#149 the words line reads back who paid and who splits, through a tap, a tap back and a new payer",
+    async run({ page }) {
+      await ready(page);
+      await ringOpen(page);
+      await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "the start");
+      await page.click(seal("xSplit", "Mika"));
+      await until(async () => (await say149(page)) === "Mika paid · split Aron, Tess · not Mika", "Mika out");
+      assert.equal(await text(page, "#xSay .is-out"), "not Mika");
+      assert.equal(await page.getAttribute("#xSay", "aria-live"), "polite");
+      await page.click(seal("xSplit", "Mika"));
+      await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "Mika back");
+      await page.click(seal("xPayer", "Tess"));
+      await until(async () => (await say149(page)) === "Tess paid · split Mika, Aron, Tess", "a new payer");
+      await page.click(seal("xSplit", "Mika"));
+      await page.click(seal("xSplit", "Tess"));
+      await until(async () => (await say149(page)) === "Tess paid · for Aron only · not Mika, Tess", "one only");
+      // The last person in the split cannot be tapped out and the line does not change.
+      await page.click(seal("xSplit", "Aron"));
+      await page.waitForTimeout(150);
+      assert.equal(await say149(page), "Tess paid · for Aron only · not Mika, Tess");
+      assert.equal(await isOn(page, seal("xSplit", "Aron")), true);
+    },
+  },
+  {
+    name: "#149 the words line with Uneven on, and on a line opened for editing",
+    async run({ page }) {
+      await ready(page);
+      await ringOpen(page);
+      await keys(page, "3 0 0 0");
+      await page.click("#xUneven");
+      await until(() => visible(page, "#un"), "#un opens");
+      await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "equal still");
+      await page.click('#un .un-row[data-p="Mika"] .un-plus');
+      await until(async () => (await say149(page)) === "Mika paid · split unevenly: Mika, Aron, Tess", "uneven");
+    },
+  },
+  {
+    name: "#149 the words line when editing a seeded line",
+    async run({ page }) {
+      await ready(page);
+      await page.evaluate(() => globalThis.__matTest.register.edit("seedexp006"));
+      await waitOpen(page);
+      await until(async () => (await say149(page)) === "Tess paid · split Mika, Aron, Tess", "the line's own payer and split");
+    },
+  },
+  {
+    name: "#149 at 320 x 568 the register fits: its top at or below 0, no sideways scroll, the line inside the display",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await ready(page);
+      await ringOpen(page);
+      await page.click(seal("xSplit", "Mika"));
+      await until(async () => (await say149(page)).endsWith("not Mika"), "Mika out");
+      await atRest(page, "#reg", { message: "the register at rest" });
+      const fit = await page.evaluate(() => {
+        const reg = document.getElementById("reg");
+        const r = reg.getBoundingClientRect();
+        const lcd = document.querySelector(".lcd").getBoundingClientRect();
+        const say = document.getElementById("xSay").getBoundingClientRect();
+        return { top: r.top >= -0.5, sideways: reg.scrollWidth <= reg.clientWidth && document.documentElement.scrollWidth <= innerWidth, inside: say.left >= lcd.left && say.right <= lcd.right + 0.5 };
+      });
+      assert.deepEqual(fit, { top: true, sideways: true, inside: true });
+    },
+  },
+);

@@ -36,6 +36,19 @@
 .who>div{display:flex;align-items:center;gap:6px}
 .who-l{color:var(--dim);font-size:12.5px;font-weight:700;margin-right:2px}
 .seals{display:flex;gap:6px}
+/* ================= #149 B: the double ring, read back on the display ================= */
+/* On: the filled seal gets a second ring, as a registered seal is printed. Off: smaller, dashed, empty.
+   The words are the display's third line (#149 B). */
+.who-b .seal{transition:transform .12s ease-out, box-shadow .12s}
+.who-b .seal.is-on{box-shadow:0 0 0 2px var(--ground), 0 0 0 3.5px var(--shu)}
+.who-b .seal:not(.is-on){transform:scale(.8);border-style:dashed;border-color:var(--lamp-off);color:var(--dim)}
+.who-b .seals{gap:9px}
+.who-b .who-l{margin-right:4px}
+.lcd-3{margin-top:5px;padding-top:5px;border-top:1px dashed rgba(31,38,27,.45);font-size:13.5px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.lcd-3 b{font-weight:900}
+.lcd-3 .is-out{font-weight:900;padding:0 5px 1px;border:1.5px solid var(--lcd-ink);border-radius:2px;white-space:nowrap}
+@media (max-width:370px){ .who-b .seals{gap:8px} }
+.reg.is-ask .lcd-3{opacity:.3}
 /* A narrow phone (a 320 px screen): the two seal rows do not fit side by side, so the split row goes under the paid one. */
 @media (max-width:370px){ .who{flex-wrap:wrap;row-gap:6px} }
 /* "split" with the Uneven button under it, so both seal rows fit a 390 px phone. */
