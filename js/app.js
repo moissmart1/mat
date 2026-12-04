@@ -669,7 +669,7 @@ function start() {
       touched = false; // a new open begins
       if (onReturn === "days") {
         pop.close(false);
-        tabs.showTab("days");
+        tabs.showTab("days", false);
       } else pop.tryOpen();
       // A stub left on someone else's code goes back to this phone's own (#142);
       // after the stamp's try, so a stub up at the return still keeps the stamp down as before.
