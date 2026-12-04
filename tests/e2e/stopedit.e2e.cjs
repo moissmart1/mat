@@ -516,6 +516,20 @@ module.exports = [
     },
   },
   {
+    name: "a detail longer than its box (set by a script) is refused on that field before Save (issue 156)",
+    async run({ page }) {
+      const backend = await ready(page);
+      await openAdd(page);
+      await page.fill("#stWhat", "Tower Records");
+      await page.evaluate(() => { document.getElementById("stDetail").value = "d".repeat(130); document.getElementById("stDetail").dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.click("#stSave");
+      await expectText(page, "#stMsg", "Keep the detail under 120 letters.");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "stDetail", "the field to correct has focus");
+      assert.equal(await isOpen(page, "stop"), true);
+      assert.equal(backend.requests.filter((r) => r.action === "addStop").length, 0, "nothing sent");
+    },
+  },
+  {
     name: "a place that starts like a link must be a good one",
     async run({ page }) {
       await ready(page);
