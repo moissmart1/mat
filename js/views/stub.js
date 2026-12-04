@@ -63,7 +63,7 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark } from "../tickets.js";
+import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -428,7 +428,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -538,7 +538,10 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   }
 
   // The band and head of a stop's stub: the day's line and number, the kind and time, the title and detail.
-  function stopHead(stop, stub, kindJp, kindEn) {
+  // flight (#140, the owner's pick C): the band says 航空券 E-ticket, not a
+  // boarding pass, with the sentence under it and "Day N"; the head has no
+  // kind line, and the boarding time (or the departure) is its big figure.
+  function stopHead(stop, stub, kindJp, kindEn, { flight = false } = {}) {
     const s = store.state;
     const days = Array.isArray(s.days) ? s.days : [];
     const i = days.findIndex((d) => d && d.date === stop.date);
@@ -548,6 +551,27 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       stub.style.setProperty("--line-ink", h.ink);
     }
     const band = el("div", "stub-band");
+    if (flight) {
+      stub.classList.add("fl-c");
+      const name = el("span", "", "航空券");
+      name.append(el("i", "", "E-ticket, not a boarding pass"));
+      band.append(name);
+      if (i >= 0) band.append(el("span", "num", "Day " + (i + 1)));
+      band.append(el("span", "fl-say", "Your boarding pass is in the airline app after check-in."));
+      const sh = el("div", "stub-h");
+      const l = el("div", "fl-l");
+      l.append(el("div", "stub-t", str(stop.title)));
+      if (str(stop.detail)) l.append(el("div", "stub-w", str(stop.detail)));
+      sh.append(l);
+      const t = flightTime(stop);
+      if (t) {
+        const box = el("div", "fl-t");
+        box.append(el("small", "", t.jp + " " + t.en), el("b", "", t.time));
+        if (t.sub) box.append(el("span", "", t.sub));
+        sh.append(box);
+      }
+      return [band, sh];
+    }
     const name = el("span", "", h.line ? h.line.jp || h.line.en : h.city || "切符");
     if (h.line && h.line.jp && h.line.en) name.append(el("i", "", h.line.en));
     const num = el("span", "num");
@@ -774,7 +798,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
     const tearAt = tearing ? tearing.currentTime : null;
     const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
-    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket");
+    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket", { flight: isFlightStub(stop, pics) });
 
     const b = body(stop, k, people, s.me);
     const fbox = el("div", "stub-f");

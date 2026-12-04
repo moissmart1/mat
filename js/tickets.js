@@ -785,6 +785,24 @@ export function bookingOf(stop, tickets, have) {
   return { n: pages.length, saved: pages.every((t) => have(t.id)), ref: s(stop.tkRef), name: s(stop.tkName) };
 }
 
+// A flight's stub (#140, the owner's pick C): a stop with ticket pictures
+// whose real boarding pass is in the airline's app (tkLater "boarding"): the
+// picture is an e-ticket. Nothing is guessed from the title. pics: the
+// stop's live ticket pictures (bookings left out).
+export const isFlightStub = (stop, pics) => !!stop && stop.tkLater === "boarding" && Array.isArray(pics) && pics.length > 0;
+
+// The big figure on a flight stub's head (#140 C): { jp, en, time, sub }:
+// the boarding time, with "departs HH:MM" under it when the stop has a time;
+// else the departure alone (no line under it); null with neither.
+export function flightTime(stop) {
+  const hhmm = (v) => (typeof v === "string" && /^\d{2}:\d{2}$/.test(v.trim()) ? v.trim() : "");
+  const boards = hhmm(stop && stop.boards);
+  const departs = hhmm(stop && stop.time);
+  if (boards) return { jp: "搭乗", en: "Boards", time: boards, sub: departs ? "departs " + departs : "" };
+  if (departs) return { jp: "出発", en: "Departs", time: departs, sub: "" };
+  return null;
+}
+
 // A real ticket still to come (version 50): the stop's tkLater when it is one
 // of the three, else "".
 const LATER = ["boarding", "pickup", "later"];

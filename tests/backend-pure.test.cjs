@@ -318,7 +318,7 @@ const STOP = { id: "stopAAAA0001", date: "2037-12-12", title: " Shibuya Sky ", t
 
 test("validateStop fills the blanks and trims", () => {
   const v = P.validateStop(STOP, DATES);
-  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "" });
+  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "", boards: "" });
 });
 test("validateStop refuses what it must", () => {
   const bad = (patch, message) => assert.deepEqual(P.validateStop({ ...STOP, ...patch }, DATES), { ok: false, message });
@@ -355,7 +355,7 @@ test("a stop's Japanese for a taxi driver (#95): taken trimmed, kept to the stay
   bad({ nameJp: 5 }, "That didn’t come through properly.");
   assert.equal(P.validateStop({ ...STOP, nameJp: "あ".repeat(80), addressJp: "あ".repeat(200) }, DATES).ok, true);
   // Both columns at the end of Stops, after the ticket's facts: an existing Sheet never shifts.
-  assert.deepEqual(P.TABS.Stops.slice(-7), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later"]);
+  assert.deepEqual(P.TABS.Stops.slice(-8), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"]);
   // A row round-trips both; a row from before migrate (no columns) reads them as "".
   const s = P.validateStop({ ...STOP, nameJp: "鳥花", addressJp: "架空県湖畔市1-2-3" }, DATES).value;
   const row = P.stopToRow(s);
@@ -899,6 +899,22 @@ test("validateStop: tkLater is \"\", boarding, pickup or later; anything else is
   assert.equal(P.stopFromRow({ id: "a" }).tkLater, "");
   assert.equal(P.stopToRow({ ...STOP, tkLater: "pickup" }).tk_later, "pickup");
   assert.equal(P.summarize("edit", "stop", { ...STOP, title: "Shibuya Sky", tkLater: "" }, { ...STOP, title: "Shibuya Sky", tkLater: "boarding" }), "changed Shibuya Sky: ticket to come");
+});
+
+// ---------- #140: when a flight boards ----------
+
+test("validateStop: boards is \"\" or HH:MM; anything else is refused; the Sheet's cell reads as the time column does", () => {
+  assert.equal(P.validateStop(STOP, DATES).value.boards, "");
+  assert.equal(P.validateStop({ ...STOP, boards: null }, DATES).value.boards, "");
+  assert.equal(P.validateStop({ ...STOP, tkLater: "boarding", boards: "09:20" }, DATES).value.boards, "09:20");
+  for (const bad of ["9:20", "24:00", "09:60", "soon", 920, true, {}]) assert.deepEqual(P.validateStop({ ...STOP, boards: bad }, DATES), { ok: false, message: "Use a boarding time like 09:20." });
+  assert.equal(P.stopFromRow({ id: "a", boards: "09:20" }).boards, "09:20");
+  assert.equal(P.stopFromRow({ id: "a", boards: " 9:05 " }).boards, "09:05", "typed by hand, as the time column");
+  assert.equal(P.stopFromRow({ id: "a", boards: 0.25 }).boards, "06:00", "a time the Sheet made a number");
+  assert.equal(P.stopFromRow({ id: "a", boards: "whenever" }).boards, "");
+  assert.equal(P.stopFromRow({ id: "a" }).boards, "", "a row from before migrate");
+  assert.equal(P.stopToRow({ ...STOP, boards: "09:20" }).boards, "09:20");
+  assert.equal(P.summarize("edit", "stop", { ...STOP, title: "Kumo Air 204", boards: "" }, { ...STOP, title: "Kumo Air 204", boards: "09:20" }), "changed Kumo Air 204: boarding time");
 });
 
 // ---------- #91: the Book Now tab's optional Who column ----------
