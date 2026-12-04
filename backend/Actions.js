@@ -3069,7 +3069,19 @@ function undo_(args, ctx) {
     saved = paymentFromRow(updateById_(tab, entry.ref, patch));
   }
 
-  var log = appendLog_(ctx, "undo", entry.kind, entry.ref, "undid: " + entry.summary, entry.after || cur, saved, entry.id);
+  // The undo's own row: before is the undone change's after, except, for a
+  // stay, self check-in and how to get in when that change did not change
+  // them (#136, fix round 2 R1): those are the row's own, as the undo left
+  // them, so undoing this undo never writes an old, empty code back over one
+  // typed in the Sheet.
+  var logBefore = entry.after || cur;
+  if (entry.kind === "stay" && entry.after && cur) {
+    logBefore = {};
+    Object.keys(entry.after).forEach(function (k) { logBefore[k] = entry.after[k]; });
+    if (!changedIn_(entry, "selfCheckin")) logBefore.selfCheckin = cur.selfCheckin;
+    if (!changedIn_(entry, "entry")) logBefore.entry = cur.entry;
+  }
+  var log = appendLog_(ctx, "undo", entry.kind, entry.ref, "undid: " + entry.summary, logBefore, saved, entry.id);
   updateById_("Log", entry.id, { undone_by: log.id });
   var rev = bumpRev_();
   var shown = logShape_(log);

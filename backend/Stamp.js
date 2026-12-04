@@ -1,2 +1,2 @@
 // Written by scripts/stamp-backend.mjs (npm run stamp). Do not edit.
-var BACKEND_STAMP = "c105acec9d";
+var BACKEND_STAMP = "987fdd2813";

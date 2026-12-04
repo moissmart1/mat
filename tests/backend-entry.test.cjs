@@ -207,3 +207,36 @@ test("fix round 1 M2: a whole-stay save of an existing stay that leaves them out
   now = await stayIn(call);
   assert.deepEqual([now.selfCheckin, now.entry], [false, ""]);
 });
+
+// Fix round 2, R1: one tap further: undoing the undo keeps the hand-typed code too.
+test("fix round 2 R1: note edit, code typed in the Sheet, Undo, Undo again: the note comes back and the code stays", async () => {
+  const call = trip();
+  assert.equal((await call("saveStay", { stay: { id: STAY, note: "Late check-in" }, merge: true }, "Aron")).ok, true);
+  rowOf(call).self_checkin = "yes";
+  rowOf(call).entry = ENTRY;
+  const first = (await call("history")).data.entries[0];
+  const u1 = await call("undo", { logId: first.id }, "Aron");
+  assert.equal(u1.ok, true, u1.message);
+  assert.deepEqual([rowOf(call).note, rowOf(call).self_checkin, rowOf(call).entry], ["", "yes", ENTRY]);
+  const u2 = await call("undo", { logId: u1.data.logId }, "Aron");
+  assert.equal(u2.ok, true, u2.message);
+  assert.deepEqual([rowOf(call).note, rowOf(call).self_checkin, rowOf(call).entry], ["Late check-in", "yes", ENTRY]);
+  // And once more, back to no note: the code still stays.
+  const u3 = await call("undo", { logId: u2.data.logId }, "Aron");
+  assert.equal(u3.ok, true, u3.message);
+  assert.deepEqual([rowOf(call).note, rowOf(call).self_checkin, rowOf(call).entry], ["", "yes", ENTRY]);
+  const s = await stayIn(call);
+  assert.deepEqual([s.selfCheckin, s.entry], [true, ENTRY]);
+});
+
+test("fix round 2 R1: an entry change, its undo and the undo of that undo still take it away and put it back", async () => {
+  const call = trip();
+  await setEntry(call);
+  const h = (await call("history")).data.entries[0];
+  const u1 = await call("undo", { logId: h.id });
+  assert.deepEqual([rowOf(call).self_checkin, rowOf(call).entry], ["", ""]);
+  const u2 = await call("undo", { logId: u1.data.logId });
+  assert.equal(u2.ok, true, u2.message);
+  assert.deepEqual([rowOf(call).self_checkin, rowOf(call).entry], ["yes", ENTRY]);
+});
+

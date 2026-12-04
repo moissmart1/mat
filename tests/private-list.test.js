@@ -68,7 +68,13 @@ test("#136, fix round 1 I2: a stay's entry: its first line from 6 letters and ev
   assert.ok(out.has("482913"));
   assert.ok(out.has("730215"), "digits on a later line too");
   assert.equal(out.has("8806"), false);
-  assert.ok(out.has("Key box"), "a first line of 7");
+  assert.equal(out.has("Key box"), false, "fix round 2 R2: words alone are no code");
   assert.equal(out.has("55012"), false, "5 digits are not scanned for");
   assert.equal(out.has(""), false);
+});
+
+test("#136, fix round 2 R2: a first line of words only is never listed, however long; one with a digit is", () => {
+  const out = privateStrings({ people: trip.people, stays: [{ id: "y1", entry: "Lockbox by the gate\nCode in the app" }, { id: "y2", entry: "Box 12 #\nthen up" }] }, {});
+  assert.equal(out.has("Lockbox by the gate"), false);
+  assert.ok(out.has("Box 12 #"));
 });
