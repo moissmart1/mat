@@ -93,7 +93,7 @@ const STAMP_DROPPED = "That stamp’s day has closed.";
 // A stop as the backend gives it back, before the fields are filled in.
 const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", nameJp: "", addressJp: "" };
 // The same for a stay (bulk add's "Add the stay").
-const STAY_BLANK = { name: "", nameJp: "", addressJp: "", firstNight: "", lastNight: "", note: "", place: "", link: "", photo: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "" };
+const STAY_BLANK = { name: "", nameJp: "", addressJp: "", firstNight: "", lastNight: "", note: "", place: "", link: "", photo: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "", selfCheckin: false, entry: "" };
 // The same for a paper (issue #94).
 const PAPER_BLANK = { kind: "other", title: "", note: "", addedBy: "", addedAt: "" };
 // Every History read and undo says this phone knows papers (issue #94): the

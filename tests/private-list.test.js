@@ -51,3 +51,30 @@ test("#101: a load with no Sheet address (not the owner's key) is refused, so th
   assert.match(loadProblem(null), /did not answer \(no answer\)/);
   assert.equal(loadProblem({ ok: true, data: { sheetUrl: "https://example.test/spreadsheets/d/" + "a".repeat(30) + "/edit" } }), "");
 });
+
+test("#136, fix round 1 I2: a stay's entry: its first line from 6 letters and every run of 6+ digits in any line; a 4 or 5 digit code is not listed", () => {
+  const out = privateStrings({ people: trip.people, stays: [
+    { id: "y1", entry: "4271 #\nKey box left of the door." },
+    { id: "y2", entry: "Gate 482913 then\nside door 730215" },
+    { id: "y3", entry: "8806" },
+    { id: "y4", entry: "Key box\n55012" },
+    { id: "y5", entry: "" },
+    { id: "y6" },
+  ] }, {});
+  assert.ok(out.has("4271 #"), "a first line of 6");
+  assert.equal(out.has("4271"), false, "4 digits alone are not scanned for");
+  assert.equal(out.has("Key box left of the door."), false, "lines after the first are not listed");
+  assert.ok(out.has("Gate 482913 then"));
+  assert.ok(out.has("482913"));
+  assert.ok(out.has("730215"), "digits on a later line too");
+  assert.equal(out.has("8806"), false);
+  assert.equal(out.has("Key box"), false, "fix round 2 R2: words alone are no code");
+  assert.equal(out.has("55012"), false, "5 digits are not scanned for");
+  assert.equal(out.has(""), false);
+});
+
+test("#136, fix round 2 R2: a first line of words only is never listed, however long; one with a digit is", () => {
+  const out = privateStrings({ people: trip.people, stays: [{ id: "y1", entry: "Lockbox by the gate\nCode in the app" }, { id: "y2", entry: "Box 12 #\nthen up" }] }, {});
+  assert.equal(out.has("Lockbox by the gate"), false);
+  assert.ok(out.has("Box 12 #"));
+});

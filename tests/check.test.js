@@ -454,3 +454,33 @@ test("(#139) the papers line comes first on its day, before the day's stays and 
   const lines = missing(st({ eves: ARRIVE, papersReady: true, stays: [full("sA", "2037-12-09", "2037-12-09"), full("sB", "2037-12-11", "2037-12-19")], stops: [stop("x1", { date: "2037-12-10", fixed: true, place: "" })] }), AT("2037-12-08"));
   assert.deepEqual(lines.filter((l) => l.date === "2037-12-10").map((l) => l.kind), ["papers", "night", "ticket", "place"]);
 });
+
+// ---- #136: a self check-in stay with no entry ----
+
+test("(#136) a self check-in stay with no entry: listed from 2 days before its first night, opening Edit stay at Getting in", () => {
+  const flat = full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true });
+  const s = st({ stays: [COVER[0], flat] });
+  const line = (now) => missing(s, now).find((l) => l.kind === "entry");
+  assert.equal(line(AT("2037-12-12")), undefined, "3 days before: not yet");
+  const l = line(AT("2037-12-13"));
+  assert.deepEqual(l, { id: "entry:sB", kind: "entry", date: "2037-12-15", time: "", label: "入室 Entry", title: "Stay sB, 5 nights", why: "No entry code in MAT yet", open: { type: "stay-edit", id: "sB", to: "entry" } });
+  assert.ok(line(AT("2037-12-14")));
+  assert.ok(line(AT("2037-12-15")), "on the arrival day itself");
+  assert.equal(line(AT("2037-12-16")), undefined, "after the first night: no longer");
+});
+
+test("(#136) no line when the entry is typed in, when the stay is not self check-in, or when it is removed", () => {
+  const at = AT("2037-12-14");
+  const has = (flat) => missing(st({ stays: [COVER[0], flat] }), at).some((l) => l.kind === "entry");
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, entry: "4271 #" })), false);
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, entry: "   " })), true, "spaces alone are empty");
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: false })), false);
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { entry: "" })), false, "an older backend: no selfCheckin");
+  assert.equal(has(full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, deleted: true })), false);
+});
+
+test("(#136) the entry line sits with its day's stay lines, after the booking line", () => {
+  const flat = full("sB", "2037-12-15", "2037-12-19", { selfCheckin: true, tkRef: "" });
+  const lines = missing(st({ stays: [COVER[0], flat], stops: [stop("x1", { date: "2037-12-15", fixed: true, place: "" })] }), AT("2037-12-14")).filter((l) => l.date === "2037-12-15");
+  assert.deepEqual(lines.map((l) => l.kind), ["stay-booking", "entry", "ticket", "place"]);
+});
