@@ -183,7 +183,7 @@ test("addPayment, removePayment, restorePayment toggle removed and log stamp, un
   assert.equal(back.data.payment.removed, false);
   const hist = await historyAll(call);
   assert.deepEqual(hist.map((e) => e.action), ["restamp", "unstamp", "stamp"]);
-  assert.equal(hist[2].summary, "stamped Aron → Mika $25.00");
+  assert.equal(hist[2].summary, "stamped Aron → Mika C$25.00");
   assert.equal((await call("load")).data.payments.length, 1);
   assert.equal((await call("removePayment", { id: "nosuchpay1" })).error, "not_found");
 });
@@ -705,6 +705,14 @@ test("load says where today's rate came from: live by default, or what the fake 
   call.fake.setRate(109.5, "last");
   assert.deepEqual([(await call("load")).data.rateToday, (await call("load")).data.rateSource], [109.5, "last"]);
   assert.equal((await call("addExpense", { expense: ramen() })).data.expense.rate, 109.5, "an add takes the same rate");
+});
+
+test("#144: load gives today's US dollar figure beside the yen rate, or null when none is known", async () => {
+  const call = client();
+  assert.equal((await call("load")).data.usdToday, null);
+  call.fake.setRate(109.5, "live", 0.7312);
+  const d = (await call("load")).data;
+  assert.deepEqual([d.rateToday, d.usdToday], [109.5, 0.7312]);
 });
 
 test("changing an e-Transfer address is logged without the address; a Simplify flip alone is not (F9)", async () => {
@@ -1271,7 +1279,7 @@ test("a first pull adds each included payment as an expense, as addExpense would
   assert.equal(exps.length, 2, "nothing for the personal, the unknown payer or the not-included rows");
   const log = call.fake.tables.Log;
   assert.deepEqual(log.map((l) => [l.who, l.via, l.action, l.kind]), [["Mika", "planner", "add", "expense"], ["Aron", "planner", "add", "expense"]]);
-  assert.deepEqual(log.map((l) => l.summary), ["rang up Rail pass $221.52", "rang up Noodle bar ¥3,600"]);
+  assert.deepEqual(log.map((l) => l.summary), ["rang up Rail pass C$221.52", "rang up Noodle bar ¥3,600"]);
   const hist = await historyAll(call);
   assert.deepEqual(hist.map((e) => e.via), ["planner", "planner"]);
   const u = await call("undo", { logId: hist[0].id });
@@ -1327,7 +1335,7 @@ test("a changed amount_cad changes that one expense: one edit, before/after diff
   assert.deepEqual(r.data, reply({ changed: 1, same: 1 }));
   assert.equal(call.fake.tables.Log.length, logs + 1);
   const edit = call.fake.tables.Log.at(-1);
-  assert.deepEqual([edit.who, edit.via, edit.action, edit.ref, edit.summary], ["Mika", "planner", "edit", id, "changed Rail pass $221.52 → $230.10"] /* who paid, not the phone that asked */);
+  assert.deepEqual([edit.who, edit.via, edit.action, edit.ref, edit.summary], ["Mika", "planner", "edit", id, "changed Rail pass C$221.52 → C$230.10"] /* who paid, not the phone that asked */);
   const before = JSON.parse(edit.before);
   const after = JSON.parse(edit.after);
   assert.deepEqual(Object.keys(after).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k])), ["amount"]);
@@ -2016,7 +2024,7 @@ test("#100: a payment with jpy and rate is stored, loaded and logged with its ye
   const load = await call("load");
   assert.deepEqual([load.data.payments[0].jpy, load.data.payments[0].rate], [24000, 111]);
   const hist = await historyAll(call);
-  assert.equal(hist[0].summary, "stamped Aron → Mika $216.22 (¥24,000 at ¥111.00)");
+  assert.equal(hist[0].summary, "stamped Aron → Mika C$216.22 (¥24,000 at ¥111.00)");
   // ¥1 at 111 is a cent.
   const one = await call("addPayment", { payment: stampOf({ id: "pay0000002", cad: 0.01, jpy: 1, rate: 111 }) });
   assert.equal(one.ok, true);
@@ -2057,7 +2065,7 @@ test("#100: an older Sheet with no jpy or rate on Settlements: a yen payment say
   assert.equal(plain.ok, true);
   assert.equal("jpy" in plain.data.payment, false);
   assert.equal("rate" in plain.data.payment, false);
-  assert.equal((await historyAll(call))[0].summary, "stamped Aron → Mika $25.00");
+  assert.equal((await historyAll(call))[0].summary, "stamped Aron → Mika C$25.00");
   // migrate adds the two headers at the end of Settlements, then the yen payment saves.
   const m = await call("migrate", {}, AS(undefined));
   assert.deepEqual(m.data.added, ["Settlements.jpy", "Settlements.rate"]);

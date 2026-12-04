@@ -59,18 +59,18 @@ test("a slip is settled when nothing is open and something was stamped", () => {
   assert.equal(settledOf([], []), null, "nobody ever owed anybody");
   const s = settledOf([], [st("b", 250, "2037-12-19T12:00:00Z", { seed: 31 }), st("a", 250.5, "2037-12-14T12:00:00Z")]);
   assert.deepEqual(s, { count: 2, cents: 50050, day: "2037-12-19", seed: 31 });
-  assert.deepEqual(filedText(s), { head: "Settled Sat Dec 19", sub: "2 payments, $500.50 in all" });
-  assert.equal(filedText({ count: 1, cents: 7200, day: "2037-12-14" }).sub, "1 payment, $72.00 in all");
+  assert.deepEqual(filedText(s), { head: "Settled Sat Dec 19", sub: "2 payments, C$500.50 in all" });
+  assert.equal(filedText({ count: 1, cents: 7200, day: "2037-12-14" }).sub, "1 payment, C$72.00 in all");
 });
 
 test("Remind says who, how much and where to send it", () => {
   const people = [{ name: "Mika", etransfer: "mika@example.com" }];
   assert.equal(
     remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, people),
-    "Aron, you owe me $250.30 for the Japan trip. e-Transfer: mika@example.com",
+    "Aron, you owe me C$250.30 for the Japan trip. e-Transfer: mika@example.com",
   );
-  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, [{ name: "Mika", etransfer: "" }]), "Aron, you owe me $250.30 for the Japan trip.");
-  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, []), "Aron, you owe me $250.30 for the Japan trip.");
+  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, [{ name: "Mika", etransfer: "" }]), "Aron, you owe me C$250.30 for the Japan trip.");
+  assert.equal(remindText("Mika", { from: "Aron", to: "Mika", cents: 25030 }, []), "Aron, you owe me C$250.30 for the Japan trip.");
 });
 
 test("what was sent is read as dollars and cents, on the string", () => {
@@ -85,18 +85,33 @@ test("what was sent is read as dollars and cents, on the string", () => {
   assert.equal(sentCents("250,3"), 25030);
   assert.equal(sentCents(".5"), 50);
   assert.equal(sentCents(",05"), 5);
-  for (const bad of ["", ".", ",", "0", "0.00", ",00", "-5", "100000.01", "250.301", "250,301", "2,500", "1,2,3", "1.2,3", "$250", "abc", "1e3", "5.", "5,", "12 3", "Infinity"]) {
+  for (const bad of ["", ".", ",", "0", "0.00", ",00", "-5", "100000.01", "250.301", "250,301", "2,500", "1,2,3", "1.2,3", "C$250", "abc", "1e3", "5.", "5,", "12 3", "Infinity"]) {
     assert.equal(sentCents(bad), null, JSON.stringify(bad));
   }
 });
 
-test("the routing sentence says who is paid through whom, from the viewer's side", async () => {
+const flat = (parts) => parts.map((p) => (typeof p === "string" ? p : p.b !== undefined ? p.b : p.i)).join("");
+
+test("the routing sentence says who is paid through whom, from the viewer's side (older wording, no balances)", async () => {
   const { routeSentence } = await import("../js/views/working.js");
   const row = { from: "Mika", to: "Tess", cents: 1000 };
-  assert.equal(routeSentence(row, "Aron", "Mika"), "You pay Tess because you owe Aron and Aron owes Tess. Fewer payments, same totals.");
-  assert.equal(routeSentence(row, "Aron", "Tess"), "Mika pays you because Mika owes Aron and Aron owes you. Fewer payments, same totals.");
-  assert.equal(routeSentence(row, "Aron", "Aron"), "Mika pays Tess because Mika owes you and you owe Tess. Fewer payments, same totals.");
-  assert.equal(routeSentence(row, "others", "Mika"), "You pay Tess to cover what the others owe. Fewer payments, same totals.");
+  assert.equal(flat(routeSentence(row, "Aron", "Mika")), "You pay Tess because you owe Aron and Aron owes Tess. Fewer payments, same totals.");
+  assert.equal(flat(routeSentence(row, "Aron", "Tess")), "Mika pays you because Mika owes Aron and Aron owes you. Fewer payments, same totals.");
+  assert.equal(flat(routeSentence(row, "Aron", "Aron")), "Mika pays Tess because Mika owes you and you owe Tess. Fewer payments, same totals.");
+  assert.equal(flat(routeSentence(row, "others", "Mika")), "You pay Tess to cover what the others owe. Fewer payments, same totals.");
+});
+
+test("#151 routing sentence, wording 1: from the two balances, for the viewer as payer, receiver and neither", async () => {
+  const { routeSentence } = await import("../js/views/working.js");
+  const bal = { Mika: 2700, Aron: -77100, Tess: 74400 };
+  const row = { from: "Aron", to: "Tess", cents: 74400 };
+  assert.equal(flat(routeSentence(row, "Mika", "Aron", bal)), "You owe C$771.00 in all and Tess gets back C$744.00, so you pay Tess. Fewest payments.");
+  assert.equal(flat(routeSentence(row, "Mika", "Tess", bal)), "Aron owes C$771.00 in all and you get back C$744.00, so Aron pays you. Fewest payments.");
+  assert.equal(flat(routeSentence(row, "Mika", "Mika", bal)), "Aron owes C$771.00 in all and Tess gets back C$744.00, so Aron pays Tess. Fewest payments.");
+  assert.equal(flat(routeSentence({ from: "Aron", to: "Mika", cents: 2700 }, "Tess", "Tess", bal)), "Aron owes C$771.00 in all and Mika gets back C$27.00, so Aron pays Mika. Fewest payments.");
+  assert.deepEqual(routeSentence(row, "Mika", "Tess", bal).filter((p) => typeof p === "object"), [{ b: "C$771.00" }, { b: "C$744.00" }]);
+  // Balances that do not show what the row says: the older wording.
+  assert.equal(flat(routeSentence(row, "Mika", "Tess", { Aron: 0, Tess: 0 })), "Aron pays you because Aron owes Mika and Mika owes you. Fewer payments, same totals.");
 });
 
 test("the working: paid, share, sent, and received only when not zero", async () => {

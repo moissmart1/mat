@@ -4,18 +4,79 @@
 // drawWorking builds DOM, with every name and title set as textContent.
 
 import { dollars, pt, typed } from "../format.js";
-import { working } from "../money.js";
+import { working, cadCents } from "../money.js";
 
 const you = (name, me, cap) => (name === me ? (cap ? "You" : "you") : name);
 // "pay" for you, "pays" for anyone else.
 const verb = (name, me, base) => (name === me ? base : base + "s");
 
-// Why a routed row sends money to someone the payer did not directly owe.
-export function routeSentence(row, via, me) {
+// Why a routed row sends money to someone the payer did not directly owe
+// (#151): a list of parts (a string is plain text, { b } a figure or name in
+// bold). From the two people's balances (bal: cents each, as balances() gives
+// them): "Aron owes C$771.00 in all and you get back C$744.00, so Aron pays
+// you. Fewest payments." True for any number of people. Without the balances,
+// or when they do not show what the row says, the older wording is used.
+export function routeSentence(row, via, me, bal) {
+  const owes = bal && bal[row.from] < 0 ? -bal[row.from] : 0;
+  const back = bal && bal[row.to] > 0 ? bal[row.to] : 0;
+  if (owes > 0 && back > 0) {
+    const f = row.from === me;
+    const t = row.to === me;
+    return [
+      you(row.from, me, true), f ? " owe " : " owes ", { b: dollars(owes) }, " in all and ",
+      you(row.to, me), t ? " get back " : " gets back ", { b: dollars(back) }, ", so ",
+      you(row.from, me), " ", verb(row.from, me, "pay"), " ", you(row.to, me), ". Fewest payments.",
+    ];
+  }
   const head = you(row.from, me, true) + " " + verb(row.from, me, "pay") + " " + you(row.to, me);
-  if (via === "others") return head + " to cover what the others owe. Fewer payments, same totals.";
-  return head + " because " + you(row.from, me) + " " + verb(row.from, me, "owe") + " " + you(via, me) +
-    " and " + you(via, me) + " " + verb(via, me, "owe") + " " + you(row.to, me) + ". Fewer payments, same totals.";
+  if (via === "others") return [head + " to cover what the others owe. Fewer payments, same totals."];
+  return [head + " because " + you(row.from, me) + " " + verb(row.from, me, "owe") + " " + you(via, me) +
+    " and " + you(via, me) + " " + verb(via, me, "owe") + " " + you(row.to, me) + ". Fewer payments, same totals."];
+}
+
+// How it adds up for `name` (#151): { b: name } paid X, share Y, gets back Z.
+// w is money.js working(); balCents is that person's balance from the
+// settlement (balances()): paid - share + sent - received, so the last figure
+// is the settlement's own, never worked out again here. Parts: a string is
+// plain text, { b } the name, { i } a figure. The viewer is "You".
+export function whyWords(name, w, balCents, me) {
+  const you2 = name === me;
+  const parts = [{ b: you2 ? "You" : name }, " paid ", { i: dollars(w.paid) }, ", share ", { i: dollars(w.share) }];
+  if (w.sent > 0) parts.push(", sent ", { i: dollars(w.sent) });
+  if (w.received > 0) parts.push(", had ", { i: dollars(w.received) }, " back");
+  if (balCents > 0) parts.push(you2 ? ", get back " : ", gets back ", { i: dollars(balCents) });
+  else if (balCents < 0) parts.push(you2 ? ", owe " : ", owes ", { i: dollars(-balCents) });
+  else parts.push(you2 ? ", are even" : ", is even");
+  return parts;
+}
+
+// Every person's line: the viewer's first, then the others in the trip's order.
+// [{ name, me, parts }]. bal: balances().
+export function whyLines(names, me, bal, live, payments) {
+  const order = names.includes(me) ? [me, ...names.filter((n) => n !== me)] : names;
+  return order.map((n) => ({ name: n, me: n === me, parts: whyWords(n, working(n, live, payments), bal[n], me) }));
+}
+
+// Before the trip and on it, from the counted lines only (a yen line with no
+// rate is not in `live`'s figures, as everywhere else): { pre: { n, cents }, trip: { n, cents } }.
+export function beforeTrip(live) {
+  const out = { pre: { n: 0, cents: 0 }, trip: { n: 0, cents: 0 } };
+  for (const e of live) {
+    const g = e.day === "pre" ? out.pre : out.trip;
+    g.n += 1;
+    g.cents += cadCents(e);
+  }
+  return out;
+}
+
+// A list of parts as DOM nodes inside `node`, names and figures as text.
+export function fillParts(node, parts) {
+  node.replaceChildren(...parts.map((p) => {
+    if (typeof p === "string") return document.createTextNode(p);
+    const k = p.b !== undefined ? "b" : "i";
+    return el(k, "", p[k]);
+  }));
+  return node;
 }
 
 // The working for `name`, from money.js working(): [{ label, cents, paid? }].

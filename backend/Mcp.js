@@ -248,7 +248,7 @@ function mcpDollars_(cents) {
   var v = Math.round(cents);
   var abs = Math.abs(v);
   var c = String(abs % 100);
-  return (v < 0 ? "-" : "") + "$" + String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + (c.length < 2 ? "0" + c : c);
+  return (v < 0 ? "-" : "") + "C$" + String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + (c.length < 2 ? "0" + c : c);
 }
 
 function mcpPositive_(n) {

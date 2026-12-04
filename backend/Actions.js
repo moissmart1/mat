@@ -509,6 +509,8 @@ function load_(holder, pre, args) {
     payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
+    // US dollars per Canadian dollar (issue #144), or null: then no US$ is offered.
+    usdToday: rate.usd === undefined ? null : rate.usd,
     // The Sheet's address holds its id: only the owner's own link is sent
     // it (issue 101). Friends, the check key, the retired shared key and
     // the connector get "", so it is on no other phone or cache.

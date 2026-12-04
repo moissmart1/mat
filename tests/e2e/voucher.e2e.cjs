@@ -112,7 +112,7 @@ module.exports = [
       assert.deepEqual(await page.$$eval("#slip .s-row.is-open .s-who", (els) => els.map((e) => e.textContent)), ["Tess → you", "Aron → you"]);
       await page.click('#slip .s-row[data-key="Aron>Mika"] button.remind');
       await until(() => page.evaluate(() => globalThis.__shared.length === 1), "Remind shares");
-      assert.equal(await page.evaluate(() => globalThis.__shared[0].text), "Aron, you owe me $221.73 for the Japan trip. e-Transfer: mika@example.com");
+      assert.equal(await page.evaluate(() => globalThis.__shared[0].text), "Aron, you owe me C$221.73 for the Japan trip. e-Transfer: mika@example.com");
       await page.click('#slip .s-row[data-key="Tess>Mika"] button.s-amt');
       await until(() => visible(page, "#slip .s-work"), "the working opens");
       await page.click(SPOT("Aron>Mika"));

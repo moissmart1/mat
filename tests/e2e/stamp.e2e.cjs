@@ -50,7 +50,7 @@ async function arm(page, key) {
   await until(async () => (await armed(page)).includes(key), key + " is armed");
 }
 
-// The seed's open transfers with Simplify on: Tess → Mika $1,121.35, Aron → Mika $221.73.
+// The seed's open transfers with Simplify on: Tess → Mika C$1,121.35, Aron → Mika C$221.73.
 const pay = (o) => ({ id: "seedpay" + o.n + "aaaa", from: o.from || "Aron", to: o.to || "Mika", cad: o.cad, seed: o.seed || 100 + o.n, rot: o.rot === undefined ? 2 : o.rot, stampedBy: o.by, stampedAt: o.at, removed: false });
 
 module.exports = [
@@ -120,7 +120,7 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await waitOpen(page, 2);
-      await expectText(page, "#say", "You’re owed $1,343.08.");
+      await expectText(page, "#say", "You’re owed C$1,343.08.");
       await arm(page, "Aron>Mika");
       await page.click(spot("Aron>Mika"));
       // Drawn at once, with the hit, before the backend answers.
@@ -132,10 +132,10 @@ module.exports = [
       assert.equal(rows.length, 1);
       assert.deepEqual({ from: rows[0].from, to: rows[0].to, cad: rows[0].cad, stampedBy: rows[0].stampedBy }, { from: "Aron", to: "Mika", cad: 221.73, stampedBy: "Mika" });
       const [paid] = await paidRows(page);
-      assert.deepEqual(paid, { id: rows[0].id, who: "Aron → you", amt: "$221.73", sub: "Paid " + TODAY + ". Nothing more to send." });
+      assert.deepEqual(paid, { id: rows[0].id, who: "Aron → you", amt: "C$221.73", sub: "Paid " + TODAY + ". Nothing more to send." });
       assert.deepEqual((await openRows(page)).map((r) => r.key), ["Tess>Mika"], "open transfers first, the transfer is gone");
-      await expectText(page, "#say", "Tess owes you $1,121.35.");
-      await expectText(page, "#ubarT", "Stamped $221.73 to Mika.");
+      await expectText(page, "#say", "Tess owes you C$1,121.35.");
+      await expectText(page, "#ubarT", "Stamped C$221.73 to Mika.");
       assert.ok(await visible(page, "#ubarU"));
 
       await page.click("#ubarU");
@@ -143,7 +143,7 @@ module.exports = [
       await waitOpen(page, 2);
       await idle(page);
       assert.equal(saved(backend)[0].removed, true, "undone on the backend (marked, never erased)");
-      await expectText(page, "#say", "You’re owed $1,343.08.");
+      await expectText(page, "#say", "You’re owed C$1,343.08.");
     },
   },
   {
@@ -161,12 +161,12 @@ module.exports = [
       assert.deepEqual({ from: rows[0].from, to: rows[0].to, cad: rows[0].cad }, { from: "Tess", to: "Mika", cad: 100 });
       const open = await openRows(page);
       assert.deepEqual(open, [
-        { key: "Tess>Mika", who: "Tess → you", amt: "$1,021.35" },
-        { key: "Aron>Mika", who: "Aron → you", amt: "$221.73" },
+        { key: "Tess>Mika", who: "Tess → you", amt: "C$1,021.35" },
+        { key: "Aron>Mika", who: "Aron → you", amt: "C$221.73" },
       ]);
       const paid = await paidRows(page);
       assert.equal(paid.length, 1);
-      assert.deepEqual({ who: paid[0].who, amt: paid[0].amt, sub: paid[0].sub }, { who: "Tess → you", amt: "$100.00", sub: "Paid " + TODAY + "." }, "still more to send: no 'Nothing more to send.'");
+      assert.deepEqual({ who: paid[0].who, amt: paid[0].amt, sub: paid[0].sub }, { who: "Tess → you", amt: "C$100.00", sub: "Paid " + TODAY + "." }, "still more to send: no 'Nothing more to send.'");
       // The stamped row comes after every open row.
       const order = await page.$$eval("#slip .s-row", (els) => els.map((e) => (e.classList.contains("is-paid") ? "paid" : "open")));
       assert.deepEqual(order, ["open", "open", "paid"]);
@@ -202,7 +202,7 @@ module.exports = [
       await waitOpen(page, 2);
       await arm(page, "Aron>Mika");
       assert.equal(await page.inputValue("#stampAmt"), "221.73");
-      // Another phone: Mika paid $30 that Aron and Mika share, so Aron owes $15 more.
+      // Another phone: Mika paid C$30 that Aron and Mika share, so Aron owes C$15 more.
       const lunch = { id: "otherexp001", day: "2037-12-12", title: "Lunch", amount: 30, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], note: "", kind: "" };
       await otherPhone(backend, "Tess", "addExpense", { expense: lunch });
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
@@ -232,7 +232,7 @@ module.exports = [
       await advance(page, backend, 200);
       await until(async () => (await armed(page)).length === 0, "disarmed after 8 s");
       assert.equal(await page.locator("#stampAmt").count(), 0);
-      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "$221.73");
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "C$221.73");
     },
   },
   {
@@ -298,11 +298,11 @@ module.exports = [
       const payments = [10, 20, 30, 40].map((cad, i) => pay({ n: i + 1, cad, at: at(240 - i * 60) }));
       await ready(page, { seed: { ...SEED, payments } });
       await until(async () => (await paidRows(page)).length === 2, "two stamped rows show");
-      assert.deepEqual((await paidRows(page)).map((r) => r.amt), ["$40.00", "$30.00"], "newest first");
+      assert.deepEqual((await paidRows(page)).map((r) => r.amt), ["C$40.00", "C$30.00"], "newest first");
       await expectText(page, "#older", "2 earlier payments");
       await page.click("#older");
       await until(async () => (await paidRows(page)).length === 4, "all four show");
-      assert.deepEqual((await paidRows(page)).map((r) => r.amt), ["$40.00", "$30.00", "$20.00", "$10.00"]);
+      assert.deepEqual((await paidRows(page)).map((r) => r.amt), ["C$40.00", "C$30.00", "C$20.00", "C$10.00"]);
       assert.equal(await page.locator("#older").count(), 0);
     },
   },

@@ -58,7 +58,7 @@ test("a recorded payment reduces the debt; an overpayment flips it", () => {
   ]);
 });
 
-// Mika owes Aron $10, Aron owes Tess $10.
+// Mika owes Aron C$10, Aron owes Tess C$10.
 const chain = [
   E({ amount: 20, currency: "CAD", paidBy: "Aron", split: ["Mika", "Aron"] }),
   E({ amount: 20, currency: "CAD", paidBy: "Tess", split: ["Aron", "Tess"] }),

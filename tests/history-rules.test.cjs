@@ -6,24 +6,24 @@ const stamp = { id: "p1", from: "Aron", to: "Mika", cad: 250, removed: false };
 
 test("every kind of change reads as one plain sentence", () => {
   assert.equal(P.summarize("add", "expense", null, taxi), "rang up Taxi back ¥3,600");
-  assert.equal(P.summarize("add", "expense", null, { ...taxi, amount: 12.5, currency: "CAD" }), "rang up Taxi back $12.50");
+  assert.equal(P.summarize("add", "expense", null, { ...taxi, amount: 12.5, currency: "CAD" }), "rang up Taxi back C$12.50");
   assert.equal(P.summarize("edit", "expense", { ...taxi, amount: 13500 }, { ...taxi, amount: 14500 }), "changed Taxi back ¥13,500 → ¥14,500");
   assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, title: "Taxi home" }), "renamed Taxi back to Taxi home");
   assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, paidBy: "Mika", note: "late" }), "changed Taxi back: payer, note");
   assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, split: ["Aron"], day: "2037-12-12" }), "changed Taxi back: split, day");
   assert.equal(P.summarize("delete", "expense", taxi, { ...taxi, deleted: true }), "deleted Taxi back ¥3,600");
   assert.equal(P.summarize("restore", "expense", { ...taxi, deleted: true }, taxi), "brought back Taxi back ¥3,600");
-  assert.equal(P.summarize("stamp", "payment", null, stamp), "stamped Aron → Mika $250.00");
-  assert.equal(P.summarize("unstamp", "payment", stamp, { ...stamp, removed: true }), "removed the stamp Aron → Mika $250.00");
-  assert.equal(P.summarize("restamp", "payment", { ...stamp, removed: true }, stamp), "put back the stamp Aron → Mika $250.00");
+  assert.equal(P.summarize("stamp", "payment", null, stamp), "stamped Aron → Mika C$250.00");
+  assert.equal(P.summarize("unstamp", "payment", stamp, { ...stamp, removed: true }), "removed the stamp Aron → Mika C$250.00");
+  assert.equal(P.summarize("restamp", "payment", { ...stamp, removed: true }, stamp), "put back the stamp Aron → Mika C$250.00");
 });
 
 test("edit sentences: kind-only, money precedence, currency change, thousands", () => {
   assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, kind: "transport" }), "changed Taxi back");
   assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, amount: 4000, title: "Taxi home", note: "x" }), "changed Taxi home ¥3,600 → ¥4,000");
-  assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, amount: 25, currency: "CAD" }), "changed Taxi back ¥3,600 → $25.00");
-  assert.equal(P.summarize("edit", "expense", { ...taxi, amount: 25, currency: "CAD" }, { ...taxi, amount: 1250, currency: "CAD" }), "changed Taxi back $25.00 → $1,250.00");
-  assert.equal(P.summarize("add", "expense", null, { ...taxi, amount: 1250, currency: "CAD" }), "rang up Taxi back $1,250.00");
+  assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, amount: 25, currency: "CAD" }), "changed Taxi back ¥3,600 → C$25.00");
+  assert.equal(P.summarize("edit", "expense", { ...taxi, amount: 25, currency: "CAD" }, { ...taxi, amount: 1250, currency: "CAD" }), "changed Taxi back C$25.00 → C$1,250.00");
+  assert.equal(P.summarize("add", "expense", null, { ...taxi, amount: 1250, currency: "CAD" }), "rang up Taxi back C$1,250.00");
   assert.equal(P.summarize("edit", "expense", taxi, { ...taxi, splitMode: "parts", splitVals: [1, 2] }), "changed Taxi back: split");
 });
 

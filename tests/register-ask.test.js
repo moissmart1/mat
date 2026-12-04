@@ -14,17 +14,17 @@ const STATE = {
   ],
 };
 
-// A new entry of $12,000 on Sat Dec 12, the currency key untouched.
+// A new entry of C$12,000 on Sat Dec 12, the currency key untouched.
 const draft = (over = {}) => ({
   amt: "12000", cur: "CAD", curTouched: false, day: "2037-12-12", editId: null, orig: null,
   split: ["Mika", "Aron", "Tess"], mode: null, parts: {}, exact: {}, ...over,
 });
 
-test("the figure is $500, in cents (issue #90)", () => {
+test("the figure is C$500, in cents (issue #90)", () => {
   assert.equal(YEN_ASK_CENTS, 50000);
 });
 
-test("a new whole-dollar entry of $500 or more on a day in Japan asks", () => {
+test("a new whole-dollar entry of C$500 or more on a day in Japan asks", () => {
   assert.equal(yenAsk(draft(), STATE), true);
   assert.equal(yenAsk(draft({ amt: "500" }), STATE), true);
 });
@@ -43,7 +43,7 @@ test("3: cents typed anywhere: no question", () => {
   assert.equal(yenAsk(draft({ amt: "1200.50" }), STATE), false);
 });
 
-test("4: below the figure: no question ($499, $499.99)", () => {
+test("4: below the figure: no question (C$499, C$499.99)", () => {
   assert.equal(yenAsk(draft({ amt: "499" }), STATE), false);
   assert.equal(yenAsk(draft({ amt: "499.99" }), STATE), false);
   assert.equal(yenAsk(draft({ amt: "" }), STATE), false);
@@ -95,4 +95,33 @@ test("exact split in whole figures asks; any cents in it does not", () => {
 
 test("a parts split asks; parts are not money", () => {
   assert.equal(yenAsk(draft({ mode: "parts", parts: { Mika: 2, Aron: 1, Tess: 1 } }), STATE), true);
+});
+
+// The words line (#149 B).
+import { whoWords } from "../js/views/register.js";
+const flat = (parts) => parts.map((p) => (typeof p === "string" ? p : p.b !== undefined ? p.b : p.out)).join("");
+const NAMES = ["Mika", "Aron", "Tess"];
+
+test("#149 whoWords: everyone in", () => {
+  const p = whoWords("Tess", NAMES, NAMES, "equal");
+  assert.equal(flat(p), "Tess paid · split Mika, Aron, Tess");
+  assert.deepEqual(p[0], { b: "Tess" });
+});
+test("#149 whoWords: one out, two out, one only", () => {
+  assert.equal(flat(whoWords("Tess", ["Aron", "Tess"], NAMES, "equal")), "Tess paid · split Aron, Tess · not Mika");
+  assert.deepEqual(whoWords("Tess", ["Aron", "Tess"], NAMES, "equal").at(-1), { out: "not Mika" });
+  assert.equal(flat(whoWords("Tess", ["Tess"], NAMES, "equal")), "Tess paid · for Tess only · not Mika, Aron");
+  assert.equal(flat(whoWords("Tess", ["Aron"], NAMES, "equal")), "Tess paid · for Aron only · not Mika, Tess");
+});
+test("#149 whoWords: names come in the trip's order, not the split's", () => {
+  assert.equal(flat(whoWords("Tess", ["Tess", "Mika"], NAMES, "equal")), "Tess paid · split Mika, Tess · not Aron");
+});
+test("#149 whoWords: uneven", () => {
+  assert.equal(flat(whoWords("Tess", NAMES, NAMES, "parts")), "Tess paid · split unevenly: Mika, Aron, Tess");
+  assert.equal(flat(whoWords("Tess", ["Aron", "Tess"], NAMES, "exact")), "Tess paid · split unevenly: Aron, Tess · not Mika");
+});
+test("#149 whoWords: more than four in the split is a count", () => {
+  const five = ["A", "B", "C", "D", "E", "F"];
+  assert.equal(flat(whoWords("A", five.slice(0, 5), five, "equal")), "A paid · split 5 ways · not F");
+  assert.equal(flat(whoWords("A", five, five, "equal")), "A paid · split 6 ways");
 });

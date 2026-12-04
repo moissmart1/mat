@@ -20,12 +20,20 @@ export function yen(n) {
   return (v < 0 ? "-" : "") + "¥" + grouped(Math.abs(v));
 }
 
-// Integer cents: dollars(13063) -> "$130.63".
-export function dollars(cents) {
+// Integer cents with a sign before them: "C$130.63".
+const cash = (sign, cents) => {
   const v = Math.round(cents);
   const abs = Math.abs(v);
-  return (v < 0 ? "-" : "") + "$" + grouped(Math.floor(abs / 100)) + "." + String(abs % 100).padStart(2, "0");
-}
+  return (v < 0 ? "-" : "") + sign + grouped(Math.floor(abs / 100)) + "." + String(abs % 100).padStart(2, "0");
+};
+
+// Integer Canadian cents: dollars(13063) -> "C$130.63". The app's dollar is
+// Canadian, and says so wherever it shows (issue #144).
+export const dollars = (cents) => cash("C$", cents);
+
+// Integer US cents: usd(4185) -> "US$41.85" (issue #144: rung up in US
+// dollars, saved in Canadian).
+export const usd = (cents) => cash("US$", cents);
 
 // The figure as it was entered: yen for a yen line, dollars for a dollar line.
 export function typed(e) {

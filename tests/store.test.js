@@ -2587,7 +2587,7 @@ test("#119: saving a held line on the phone gives it today's rate: counted at on
   assert.equal(server.rate, 111);
   assert.equal(byId(p.store.state.expenses, "exp00012").rate, 111);
   assert.deepEqual(p.store.state.noRate, []);
-  // ¥3,000 at 111 = $27.03 (2702.7 rounds up), 901 cents each.
+  // ¥3,000 at 111 = C$27.03 (2702.7 rounds up), 901 cents each.
   const names = p.store.state.people.map((x) => x.name);
   assert.deepEqual(balances(names, p.store.state.expenses, p.store.state.payments), { Mika: 4765, Aron: -1531, Tess: -3234 });
   const h = await backend(fake, "history", { ref: "exp00012" });
@@ -2757,7 +2757,7 @@ test("#100: a stamp in yen sends cad, jpy and rate; shown at once with its yen; 
   const row = p.fake.tables.Settlements[0];
   assert.deepEqual([Number(row.cad), Number(row.jpy), Number(row.rate)], [216.22, 24000, 111]);
   assert.deepEqual(q.store.state.payments.map((x) => [x.cad, x.jpy, x.rate, "pending" in x]), [[216.22, 24000, 111, false]]);
-  // Balances read cad only: as a plain $216.22 stamp.
+  // Balances read cad only: as a plain C$216.22 stamp.
   const names = q.store.state.people.map((x) => x.name);
   const plain = q.store.state.payments.map((x) => ({ from: x.from, to: x.to, cad: x.cad }));
   assert.deepEqual(balances(names, q.store.state.expenses, q.store.state.payments), balances(names, q.store.state.expenses, plain));

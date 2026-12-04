@@ -116,7 +116,7 @@ module.exports = [
     name: "on the shared link: switching person stores mat.me and #say follows; each person's address shows read-only, with the line to open your own link (security)",
     async run({ page }) {
       const backend = await ready(page, { seed: { ...SEED, people: { Mika: { etransfer: "mika@example.test" }, Aron: { etransfer: "aron@example.test" } } } });
-      await expectText(page, "#say", "You’re owed $1,343.08.");
+      await expectText(page, "#say", "You’re owed C$1,343.08.");
       await openYou(page);
       assert.equal(await text(page, "#setWhoH"), "Which one are you?");
       assert.equal(await page.locator("#setWho [data-me]").count(), 3);
@@ -127,7 +127,7 @@ module.exports = [
       assert.equal(await text(page, "#setMailS"), "Open your own link to change this.");
 
       await pick(page, "Aron");
-      await expectText(page, "#say", "You owe Mika $221.73.");
+      await expectText(page, "#say", "You owe Mika C$221.73.");
       assert.equal(await page.getAttribute('#setWho [data-me="Aron"]', "aria-pressed"), "true");
       assert.equal(await page.getAttribute('#setWho [data-me="Mika"]', "aria-pressed"), "false");
       await waitMail(page, "aron@example.test");
@@ -145,7 +145,7 @@ module.exports = [
     name: "on your own link: You shows only you, with no choice; your own address is editable; the backend refuses anyone else's (security)",
     async run({ page }) {
       const backend = await ready(page, { own: "Aron", seed: { ...SEED, people: { Mika: { etransfer: "mika@example.test" } } } });
-      await expectText(page, "#say", "You owe Mika $221.73.");
+      await expectText(page, "#say", "You owe Mika C$221.73.");
       await openYou(page);
       assert.equal(await text(page, "#setWhoH"), "This phone is");
       assert.equal(await page.locator("#setWho [data-me]").count(), 1);
@@ -635,7 +635,7 @@ module.exports = [
       await waitYouClosed(page);
       await page.evaluate(() => document.getElementById("histBtn").click());
       await until(
-        () => page.$$eval("#tape .tp-row .tp-s", (els) => els.some((e) => e.textContent === "Mika rang up Rail pass $221.52 (from the planner)")),
+        () => page.$$eval("#tape .tp-row .tp-s", (els) => els.some((e) => e.textContent === "Mika rang up Rail pass C$221.52 (from the planner)")),
         "History says the line came from the planner",
       );
       const seen = await page.evaluate(() => [document.body.innerHTML, JSON.stringify({ ...localStorage })].join("|"));

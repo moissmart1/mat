@@ -9,6 +9,7 @@ import { standing, jpyOf, cadCents, shares, expenseShares } from "../money.js";
 import { tripDay } from "../time.js";
 import { tripNow } from "../plan.js";
 import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
+import { beforeTrip } from "./working.js";
 import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime, ownerName } from "../format.js";
 import { copyText } from "../clip.js";
 import { fillSeal } from "../picture.js";
@@ -314,6 +315,13 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   say.id = "say";
   const sayP = el("p");
   sayP.id = "sayP";
+  // Before the trip and on it, each its own count and sum (#151 A).
+  const sayPre = el("p", "say-pre");
+  sayPre.id = "sayPre";
+  sayPre.hidden = true;
+  const preGo = el("button", "", "See them");
+  preGo.type = "button";
+  preGo.id = "sayPreGo";
   const histBtn = el("button", "hist-btn", "履歴 History");
   histBtn.type = "button";
   histBtn.id = "histBtn";
@@ -335,7 +343,7 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   provisionalNote.id = "moneyProvisional";
   provisionalNote.setAttribute("role", "status");
   provisionalNote.hidden = true;
-  top.append(say, provisionalNote, sayP, rateNote, asideNote, histBtn);
+  top.append(say, provisionalNote, sayP, sayPre, rateNote, asideNote, histBtn);
   const slip = el("div", "slip cf");
   slip.id = "slip";
   const rc = el("div", "rc");
@@ -434,6 +442,10 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   mountSlip(slip, store);
 
   histBtn.addEventListener("click", () => onHistory());
+  preGo.addEventListener("click", () => {
+    const group = rc.querySelector('.rc-group[data-day="pre"]');
+    if (group) group.scrollIntoView({ block: "start" });
+  });
   const act = (target) => {
     if (target.closest("#fresh")) return store.refresh();
     if (target.closest("#rcClear, #rcShowAll")) return clearFind();
@@ -497,6 +509,19 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
     // Yen lines with no rate are not in those figures (#119).
     const held = heldOf(s);
     if (held.length) sayP.append(" " + held.length + " more in yen " + (held.length === 1 ? "is" : "are") + " not counted yet.");
+    // Before the trip: its own line, from the counted lines only. Not printed when there are none.
+    const split = beforeTrip(live);
+    sayPre.hidden = split.pre.n === 0;
+    if (split.pre.n) {
+      const over = tripDay(s.trip, now(), tripNow(s, now()).date) === "post";
+      const before = el("span", "");
+      before.append("Before the trip: ", el("b", "", dollars(split.pre.cents)), " in ", el("b", "", String(split.pre.n)), split.pre.n === 1 ? " booking. " : " bookings. ", preGo);
+      const on = el("span", "");
+      on.append(over ? "On the trip: " : "On the trip so far: ", el("b", "", dollars(split.trip.cents)), " in ", el("b", "", String(split.trip.n)), split.trip.n === 1 ? " receipt." : " receipts.");
+      const hadFocus = document.activeElement === preGo;
+      sayPre.replaceChildren(before, on);
+      if (hadFocus) preGo.focus({ preventScroll: true }); // a redraw must not drop keyboard focus from See them
+    }
     rateNote.hidden = s.rateSource !== "fallback";
     rateNote.textContent = rateNote.hidden ? "" : standInRate(s.people);
     const aside = setAsideText(s.setAside, s.people);

@@ -57,7 +57,7 @@ async function ringOpenDollars(page) {
   await ringOpen(page);
   await expectText(page, "#xAmt", "¥0");
   await page.click("#kCur");
-  await expectText(page, "#xAmt", "$0");
+  await expectText(page, "#xAmt", "C$0");
 }
 
 // Away for `ms` of the page's clock (and the backend's), then back: a return after 30 minutes is a new open.
@@ -101,7 +101,7 @@ module.exports = [
       await expectText(page, "#regTitle", "Ring up");
       await expectText(page, "#xDay", "Sat 12");
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       assert.equal(await isOn(page, seal("xPayer", "Mika")), true, "Mika paid");
       assert.equal(await isOn(page, seal("xPayer", "Aron")), false);
       for (const n of ["Mika", "Aron", "Tess"]) assert.equal(await isOn(page, seal("xSplit", n)), true, n + " shares");
@@ -121,7 +121,7 @@ module.exports = [
       await page.click('#xQuick .chip[data-q="Dinner"]');
       await expectText(page, "#xAmt", "¥14,500");
       const conv = await text(page, "#xConv");
-      assert.ok(conv.includes("÷3") && conv.includes("≈ $"), "conversion: " + conv);
+      assert.ok(conv.startsWith("≈ C$") && conv.endsWith(" each"), "conversion: " + conv);
       await waitGo(page, true);
 
       const printed = await page.evaluate(() => {
@@ -135,7 +135,7 @@ module.exports = [
       assert.equal(row.amt, "¥14,500");
       assert.equal(await isOpen(page), true, "the register stays open");
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       assert.equal(await page.inputValue("#xWhat"), "");
       assert.equal(await isOn(page, seal("xPayer", "Mika")), true, "Mika is still the payer");
       await expectText(page, "#xDay", "Sat 12");
@@ -217,7 +217,7 @@ module.exports = [
       const taxi = await until(() => savedTitled(backend, "Taxi to port")[0], "Taxi to port saved");
       assert.equal(taxi.kind, "");
 
-      await ringUp(page, { chip: "Onsen", seq: "1 5 0" });
+      await ringUp(page, { chip: "Onsen", seq: "1 5 0 0" });
       assert.equal((await until(() => savedTitled(backend, "Onsen")[0], "Onsen saved")).kind, "activity");
       assert.equal(await page.getAttribute("#xWhat", "maxlength"), "80");
     },
@@ -239,7 +239,7 @@ module.exports = [
 
       // Two clicks in the same task: the second finds the key disabled.
       await page.click('#xQuick .chip[data-q="Groceries"]');
-      await keys(page, "5 0");
+      await keys(page, "5 0 0");
       await waitGo(page, true);
       await page.evaluate(() => {
         const go = document.getElementById("kGo");
@@ -258,19 +258,19 @@ module.exports = [
       const backend = await ready(page);
       await ringOpenDollars(page);
       await keys(page, "1 2 . 5 0");
-      await expectText(page, "#xAmt", "$12.50");
+      await expectText(page, "#xAmt", "C$12.50");
       await keys(page, "7");
-      await expectText(page, "#xAmt", "$12.50");
+      await expectText(page, "#xAmt", "C$12.50");
       await keys(page, "del");
-      await expectText(page, "#xAmt", "$12.5");
+      await expectText(page, "#xAmt", "C$12.5");
       await keys(page, "00");
-      await expectText(page, "#xAmt", "$12.50", undefined);
+      await expectText(page, "#xAmt", "C$12.50", undefined);
       const conv = await text(page, "#xConv");
-      assert.ok(conv.includes("÷3") && conv.includes("≈ ¥1,388"), "conversion: " + conv);
+      assert.ok(conv.startsWith("≈ ¥1,388 · ") && conv.endsWith(" each"), "conversion: " + conv);
       await page.fill("#xWhat", "Bus");
       await page.click("#kGo");
       const row = await waitRow(page, "Bus");
-      assert.equal(row.amt, "$12.50");
+      assert.equal(row.amt, "C$12.50");
       const bus = await until(() => savedTitled(backend, "Bus")[0], "Bus saved");
       assert.deepEqual([bus.amount, bus.currency], [12.5, "CAD"]);
 
@@ -279,15 +279,15 @@ module.exports = [
       await waitClosed(page);
       await ringOpen(page);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
 
       await page.reload();
       await waitRows(page, 9);
       await ringOpen(page);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await page.click("#kCur");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
     },
   },
   {
@@ -299,11 +299,11 @@ module.exports = [
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.cur")), null, "the old memory is gone");
       await ringOpen(page);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await page.click("#kCur");
       await ringUp(page, { title: "Tea", seq: "1 2 . 3 4" });
       const tea = await waitRow(page, "Tea");
-      assert.equal(tea.amt, "$12.34");
+      assert.equal(tea.amt, "C$12.34");
       const teaSaved = await until(() => savedTitled(backend, "Tea")[0], "Tea saved");
       assert.equal(teaSaved.currency, "CAD");
       await page.click("#regDone");
@@ -316,7 +316,7 @@ module.exports = [
       await waitClosed(page);
       await ringOpen(page);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await page.click("#regDone");
       await waitClosed(page);
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.cur")), null, "the key never writes it");
@@ -324,14 +324,14 @@ module.exports = [
       await page.evaluate((id) => globalThis.__matTest.register.edit(id), noodles.id);
       await waitOpen(page);
       await expectText(page, "#xAmt", "¥500");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await page.click("#regDone");
       await waitClosed(page);
       // A dollar line changed on a day in Japan stays in dollars.
       await page.evaluate((id) => globalThis.__matTest.register.edit(id), teaSaved.id);
       await waitOpen(page);
-      await expectText(page, "#xAmt", "$12.34");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "C$12.34");
+      await expectText(page, "#kCur", "C$ → ¥");
     },
   },
   {
@@ -340,16 +340,16 @@ module.exports = [
       const backend = await ready(page);
       await ringOpen(page);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await page.click("#kCur");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
       await ringUp(page, { title: "Cab", seq: "1 2 . 3 4" });
       await waitRow(page, "Cab");
       const cab = await until(() => savedTitled(backend, "Cab")[0], "Cab saved");
       assert.deepEqual([cab.amount, cab.currency], [12.34, "CAD"]);
       assert.equal(await isOpen(page), true);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await ringUp(page, { title: "Gyoza", seq: "5 0 0" });
       await waitRow(page, "Gyoza");
       const gyoza = await until(() => savedTitled(backend, "Gyoza")[0], "Gyoza saved");
@@ -368,7 +368,7 @@ module.exports = [
       await ringOpen(page);
       await expectText(page, "#xDay", "Sun 20");
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
     },
   },
   {
@@ -377,16 +377,16 @@ module.exports = [
       const backend = await readyAt(page, Date.parse("2037-12-09T23:50:00+09:00"));
       await ringOpen(page);
       await expectText(page, "#xDay", "Before");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
       await awayFor(page, backend, 31 * 60000);
       await expectText(page, "#xDay", "Thu 10");
       await expectText(page, "#xAmt", "¥0");
       // Switched to dollars by the key: a day later it is still dollars.
       await page.click("#kCur");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
       await awayFor(page, backend, 24 * 60 * 60000);
       await expectText(page, "#xDay", "Fri 11");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
     },
   },
   {
@@ -397,7 +397,7 @@ module.exports = [
       await keys(page, "4 5");
       await awayFor(page, backend, 31 * 60000);
       await expectText(page, "#xDay", "Before");
-      await expectText(page, "#xAmt", "$45");
+      await expectText(page, "#xAmt", "C$45");
     },
   },
   {
@@ -409,15 +409,15 @@ module.exports = [
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
-      await expectText(page, "#xAmt", "$500");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "C$500");
+      await expectText(page, "#kCur", "C$ → ¥");
       await keys(page, "del del del");
       await page.fill("#xWhat", "Snack");
       await page.click("#regDone");
       await waitClosed(page);
       await ringOpen(page);
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
     },
   },
   {
@@ -429,7 +429,7 @@ module.exports = [
       await expectText(page, "#xDay", "Fri 11");
       await page.click("#dPrev");
       await expectText(page, "#xDay", "Thu 10");
-      await ringUp(page, { title: "Locker", seq: "7 0" });
+      await ringUp(page, { title: "Locker", seq: "7 0 0" });
       const row = await waitRow(page, "Locker");
       assert.equal(row.day, "2037-12-10");
       assert.equal((await until(() => savedTitled(backend, "Locker")[0], "Locker saved")).day, "2037-12-10");
@@ -442,21 +442,25 @@ module.exports = [
     },
   },
   {
-    name: "split seals: one off is ÷2, the last stays on",
+    name: "split seals: one off splits two ways, the last stays on (#143: each share in C$, one person the total only)",
     async run({ page }) {
       await ready(page);
       await ringOpen(page);
       await keys(page, "3 0 0 0");
-      assert.ok((await text(page, "#xConv")).includes("÷3"));
+      const three = await text(page, "#xConv");
+      assert.ok(three.endsWith(" each"), three);
+      const total = three.split(" · ")[0];
       await page.click(seal("xSplit", "Aron"));
-      await until(async () => (await text(page, "#xConv")).includes("÷2"), "÷2");
+      await until(async () => { const t = await text(page, "#xConv"); return t !== three && t.endsWith(" each"); }, "two ways");
+      const two = await text(page, "#xConv");
+      assert.equal(two.split(" · ")[0], total, "the same total, a bigger share");
       assert.equal(await isOn(page, seal("xSplit", "Aron")), false);
       await page.click(seal("xSplit", "Tess"));
-      await until(async () => (await text(page, "#xConv")).includes("÷1"), "÷1");
+      await until(async () => (await text(page, "#xConv")) === total, "one person: the total only");
       await page.click(seal("xSplit", "Mika"));
       assert.equal(await isOn(page, seal("xSplit", "Mika")), true, "the last seal cannot be turned off");
       await page.click(seal("xSplit", "Aron"));
-      await until(async () => (await text(page, "#xConv")).includes("÷2"), "back to ÷2");
+      await until(async () => (await text(page, "#xConv")) === two, "back to two ways");
 
       // A person who is out of the split has no row in the panel.
       await page.click("#xUneven");
@@ -467,7 +471,7 @@ module.exports = [
     },
   },
   {
-    name: "parts: 2, 3, 3 of $80.00",
+    name: "parts: 2, 3, 3 of C$80.00",
     async run({ page }) {
       const backend = await ready(page);
       await ringOpenDollars(page);
@@ -495,7 +499,7 @@ module.exports = [
         await page.click('#un .un-row[data-p="' + n + '"] .un-plus');
       }
       assert.deepEqual(await page.$$eval("#un .un-val", (els) => els.map((e) => e.textContent)), ["2", "3", "3"]);
-      assert.deepEqual(await page.$$eval("#un .un-amt", (els) => els.map((e) => e.textContent)), ["$20.00", "$30.00", "$30.00"]);
+      assert.deepEqual(await page.$$eval("#un .un-amt", (els) => els.map((e) => e.textContent)), ["C$20.00", "C$30.00", "C$30.00"]);
       await expectText(page, "#unLeft", "");
 
       await page.click("#unDone");
@@ -539,7 +543,7 @@ module.exports = [
       assert.deepEqual(await page.$$eval("#un .un-val", (els) => els.map((e) => e.inputMode)), ["decimal", "decimal", "decimal"]);
       await page.fill('#un .un-row[data-p="Mika"] .un-val', "50");
       await page.fill('#un .un-row[data-p="Aron"] .un-val', "20");
-      await expectText(page, "#unLeft", "$10.00 left to assign");
+      await expectText(page, "#unLeft", "C$10.00 left to assign");
       await waitGo(page, false);
       await page.fill('#un .un-row[data-p="Tess"] .un-val', "10");
       await expectText(page, "#unLeft", "");
@@ -572,12 +576,12 @@ module.exports = [
       await page.click("#unDone");
       await until(async () => !(await visible(page, "#un")), "#un closes");
       await keys(page, "del");
-      await expectText(page, "#xAmt", "$80.0");
+      await expectText(page, "#xAmt", "C$80.0");
       await waitGo(page, true);
       await keys(page, "del del del del 9 0");
-      await expectText(page, "#xAmt", "$90");
+      await expectText(page, "#xAmt", "C$90");
       await until(() => visible(page, "#unLeft"), "the panel reopens on what is left");
-      await expectText(page, "#unLeft", "$10.00 left to assign");
+      await expectText(page, "#unLeft", "C$10.00 left to assign");
       await waitGo(page, false);
       await page.fill('#un .un-row[data-p="Tess"] .un-val', "20");
       await expectText(page, "#unLeft", "");
@@ -588,7 +592,7 @@ module.exports = [
       await until(async () => !(await visible(page, "#un")), "#un closes");
       await page.click(seal("xSplit", "Tess"));
       await until(() => visible(page, "#unLeft"), "the panel reopens after a seal is turned off");
-      await expectText(page, "#unLeft", "$20.00 left to assign");
+      await expectText(page, "#unLeft", "C$20.00 left to assign");
       await waitGo(page, false);
       await page.fill('#un .un-row[data-p="Aron"] .un-val', "40");
       await waitGo(page, true);
@@ -644,7 +648,7 @@ module.exports = [
       await expectText(page, "#kGo", "Save");
       assert.equal(await page.inputValue("#xWhat"), "Shibuya dinner");
       await expectText(page, "#xAmt", "¥14,500");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await expectText(page, "#xDay", "Fri 11");
       assert.equal(await isOn(page, seal("xPayer", "Tess")), true);
       assert.equal(await isOn(page, seal("xPayer", "Mika")), false);
@@ -737,7 +741,7 @@ module.exports = [
       const backend = await ready(page);
       backend.failWith = "bad_input";
       await ringOpen(page);
-      await ringUp(page, { title: "Bento", seq: "1 2 0" });
+      await ringUp(page, { title: "Bento", seq: "1 2 0 0" });
       const row = await waitRow(page, "Bento", (r) => r.cls.includes("is-failed"), "failed");
       assert.ok(row.text.includes("not saved, tap to retry"));
       assert.equal(savedTitled(backend, "Bento").length, 0);
@@ -777,7 +781,7 @@ module.exports = [
 // ---- fix wave ----
 
 module.exports.push({
-  name: "the keypad stops at the backend's limit: ¥10,000,000 and $10,000,000",
+  name: "the keypad stops at the backend's limit: ¥10,000,000 and C$10,000,000",
   async run({ page }) {
     const backend = await ready(page);
     await ringOpenYen(page);
@@ -788,13 +792,13 @@ module.exports.push({
     await keys(page, "0");
     await expectText(page, "#xAmt", "¥10,000,000");
     await page.click("#kCur");
-    await expectText(page, "#xAmt", "$10,000,000");
+    await expectText(page, "#xAmt", "C$10,000,000");
     await keys(page, "del del del del del del del del 9 9 9 9 9 9 9 9");
-    await expectText(page, "#xAmt", "$9,999,999");
+    await expectText(page, "#xAmt", "C$9,999,999");
     await keys(page, "del del del del del del del 1 0 0 0 0 0 0 1");
-    await expectText(page, "#xAmt", "$1,000,000");
+    await expectText(page, "#xAmt", "C$1,000,000");
     await keys(page, "0");
-    await expectText(page, "#xAmt", "$10,000,000");
+    await expectText(page, "#xAmt", "C$10,000,000");
     await page.fill("#xWhat", "Big");
     await waitGo(page, true);
     await page.click("#kGo");
@@ -803,9 +807,9 @@ module.exports.push({
   },
 });
 
-// ---- "Yen or dollars?" (issue #90, look A, $500) ----
+// ---- "Yen or dollars?" (issue #90, look A, C$500) ----
 // The plan fixture on the eve (20:40 on Wed Dec 9 in Japan), on Aron's phone,
-// ringing up on Sat Dec 12. Ring it up on whole dollars of $500 or more on a
+// ringing up on Sat Dec 12. Ring it up on whole dollars of C$500 or more on a
 // day in Japan, the ¥/$ key untouched, asks once first.
 // Pictures only when MAT_TAB_SHOTS names a folder.
 
@@ -858,7 +862,7 @@ const noAsk = async (page) => {
   assert.equal(await visible(page, "#pad"), true, "the keys are there");
 };
 
-// Dinner, typed in (default $12,000) on Sat 12, and Ring it up: the question.
+// Dinner, typed in (default C$12,000) on Sat 12, and Ring it up: the question.
 async function dinner(page, seq = "1 2 0 0 0") {
   await ringOpen12(page, seq);
   await page.click('#xQuick .chip[data-q="Dinner"]');
@@ -891,8 +895,8 @@ module.exports.push(
       await atRest(page, "#reg", { message: "the register at rest" });
       assert.deepEqual(await askShown(page), {
         amt: "?12,000", conv: "Yen or dollars?",
-        yen: ["¥12,000", "yen", "about $108.11"], cad: ["$12,000", "dollars", "about ¥1,332,000"],
-        yenLabel: "Ring up 12,000 yen, about $108.11", cadLabel: "Ring up 12,000 dollars, about ¥1,332,000",
+        yen: ["¥12,000", "yen", "about C$108.11"], cad: ["C$12,000", "dollars", "about ¥1,332,000"],
+        yenLabel: "Ring up 12,000 yen, about C$108.11", cadLabel: "Ring up 12,000 dollars, about ¥1,332,000",
         back: "‹ Back to the keys", off: "Ringit up",
       });
       assert.equal(await visible(page, "#pad"), false, "the keys are put away");
@@ -928,7 +932,7 @@ module.exports.push(
       assert.ok(await visible(page, "#ubarU"), "Undo is offered");
       // The next entry is new, on Sat 12, a day in Japan: yen (#141, fix round 1).
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await noAsk(page);
       assert.equal(await page.evaluate(() => document.getElementById("xWhat").inert), false, "the title takes typing again");
       await shot(page, "after-yen-390.png");
@@ -941,7 +945,7 @@ module.exports.push(
     },
   },
   {
-    name: "the dollar answer rings up $12,000",
+    name: "the dollar answer rings up C$12,000",
     async run({ page }) {
       const backend = await askReady(page);
       await dinner(page);
@@ -949,7 +953,7 @@ module.exports.push(
       await advance(page, backend, 400);
       await page.click("#askCad");
       const row = await waitRow(page, "Dinner");
-      assert.equal(row.amt, "$12,000.00");
+      assert.equal(row.amt, "C$12,000.00");
       const d = await until(() => savedTitled(backend, "Dinner")[0], "Dinner saved");
       assert.deepEqual([d.amount, d.currency, d.rate], [12000, "CAD", 111]);
       await idle(page);
@@ -968,15 +972,15 @@ module.exports.push(
       await advance(page, backend, 400);
       await page.click("#askBack");
       await noAsk(page);
-      await expectText(page, "#xAmt", "$12,000");
-      await expectText(page, "#xConv", "÷3 ≈ ¥1,332,000");
+      await expectText(page, "#xAmt", "C$12,000");
+      await expectText(page, "#xConv", "≈ ¥1,332,000 · C$4,000.00 each");
       assert.equal(await page.evaluate(() => [document.getElementById("xWhat"), document.querySelector(".who")].some((n) => n.inert)), false);
       await idle(page);
       assert.equal(adds(backend).length, 0, "nothing saved");
       // Typing goes on (400 ms after Back): the amount can be put right before ringing up.
       await advance(page, backend, 400);
       await keys(page, "del");
-      await expectText(page, "#xAmt", "$1,200");
+      await expectText(page, "#xAmt", "C$1,200");
       await page.click("#kGo");
       await waitAsk(page);
       await expectText(page, "#askYen b", "¥1,200");
@@ -1040,7 +1044,7 @@ module.exports.push(
     },
   },
   {
-    name: "$499 rings up without a question and $500 asks",
+    name: "C$499 rings up without a question and C$500 asks",
     async run({ page }) {
       const backend = await askReady(page);
       await ringOpen12(page, "4 9 9");
@@ -1050,13 +1054,13 @@ module.exports.push(
       await waitRow(page, "Dinner");
       await noAsk(page);
       assert.deepEqual((await until(() => savedTitled(backend, "Dinner")[0], "saved")).currency, "CAD");
-      // The next entry is on Sat 12 with nothing typed: yen (#141). $500 typed on the eve and stepped on asks.
+      // The next entry is on Sat 12 with nothing typed: yen (#141). C$500 typed on the eve and stepped on asks.
       await expectText(page, "#xAmt", "¥0");
       for (const d of ["Fri 11", "Thu 10", "Before"]) {
         await page.click("#dPrev");
         await expectText(page, "#xDay", d);
       }
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
       await keys(page, "5 0 0");
       for (const d of ["Thu 10", "Fri 11", "Sat 12"]) await page.click("#dNext");
       await expectText(page, "#xDay", "Sat 12");
@@ -1064,7 +1068,7 @@ module.exports.push(
       await page.click("#kGo");
       await waitAsk(page);
       await expectText(page, "#askYen b", "¥500");
-      await expectText(page, "#askCad b", "$500");
+      await expectText(page, "#askCad b", "C$500");
     },
   },
   {
@@ -1088,17 +1092,17 @@ module.exports.push(
       await ringOpen(page);
       await page.click("#kCur");
       await page.click("#kCur");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#kCur", "C$ → ¥");
       for (const d of ["Thu 10", "Fri 11", "Sat 12"]) await page.click("#dNext");
       await expectText(page, "#xDay", "Sat 12");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#kCur", "C$ → ¥");
       await ringUp(page, { chip: "Dinner", seq: "1 2 0 0 0" });
       await waitRow(page, "Dinner");
       await noAsk(page);
       assert.deepEqual((await until(() => savedTitled(backend, "Dinner")[0], "saved")).currency, "CAD");
       // The next entry is new, with nothing typed, on Sat 12: yen (#141), so nothing to ask.
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
     },
   },
   {
@@ -1135,12 +1139,12 @@ module.exports.push(
       await expectText(page, "#xAmt", "¥0");
       await page.click("#dPrev");
       await expectText(page, "#xDay", "Wed 9");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
       // Dollars typed on Dec 9 and stepped onto Dec 10, in Japan: it asks.
       await keys(page, "1 2 0 0 0");
       await page.click("#dNext");
       await expectText(page, "#xDay", "Thu 10");
-      await expectText(page, "#xAmt", "$12,000");
+      await expectText(page, "#xAmt", "C$12,000");
       await page.click('#xQuick .chip[data-q="Dinner"]');
       await page.click("#kGo");
       await waitAsk(page);
@@ -1184,7 +1188,7 @@ module.exports.push(
       // Only the payer: saved at once.
       await page.evaluate(() => globalThis.__matTest.register.edit("seedexp012"));
       await waitOpen(page);
-      await expectText(page, "#xAmt", "$650");
+      await expectText(page, "#xAmt", "C$650");
       await page.click(seal("xPayer", "Mika"));
       await page.click("#kGo");
       await waitClosed(page);
@@ -1195,12 +1199,12 @@ module.exports.push(
       await page.evaluate(() => globalThis.__matTest.register.edit("seedexp012"));
       await waitOpen(page);
       await keys(page, "del del del 1 2 0 0 0");
-      await expectText(page, "#xAmt", "$12,000");
+      await expectText(page, "#xAmt", "C$12,000");
       await page.click("#kGo");
       await waitAsk(page);
       await atRest(page, "#reg", { message: "the register at rest" });
       const shown = await askShown(page);
-      assert.deepEqual([shown.off, shown.yenLabel, shown.cadLabel], ["Save", "Save as 12,000 yen, about $108.11", "Save as 12,000 dollars, about ¥1,332,000"]);
+      assert.deepEqual([shown.off, shown.yenLabel, shown.cadLabel], ["Save", "Save as 12,000 yen, about C$108.11", "Save as 12,000 dollars, about ¥1,332,000"]);
       await expectText(page, "#regTitle", "Change this line");
       await shot(page, "ask-edit-390.png");
       await advance(page, backend, 400);
@@ -1214,7 +1218,7 @@ module.exports.push(
       // The next opening is a new entry, in dollars.
       await ringOpen(page);
       await expectText(page, "#regTitle", "Ring up");
-      await expectText(page, "#xAmt", "$0");
+      await expectText(page, "#xAmt", "C$0");
       await noAsk(page);
     },
   },
@@ -1255,8 +1259,8 @@ module.exports.push(
       assert.equal(adds(backend).length, 0, "nothing saved");
       await ringOpen12(page);
       await noAsk(page);
-      await expectText(page, "#xAmt", "$12,000");
-      await expectText(page, "#kCur", "$ → ¥");
+      await expectText(page, "#xAmt", "C$12,000");
+      await expectText(page, "#kCur", "C$ → ¥");
       assert.equal(await page.inputValue("#xWhat"), "Dinner");
       assert.equal(await page.evaluate(() => document.getElementById("xWhat").inert), false);
       // Something else closing it (a Days sheet, the trip taken off) clears it the same.
@@ -1298,7 +1302,7 @@ module.exports.push(
       await page.keyboard.press("Escape");
       await noAsk(page);
       assert.equal(await isOpen(page), true, "Escape is Back, the register stays");
-      await expectText(page, "#xAmt", "$12,000");
+      await expectText(page, "#xAmt", "C$12,000");
       // Enter rings up again: it asks again.
       await page.keyboard.press("Enter");
       await waitAsk(page);
@@ -1356,7 +1360,7 @@ module.exports.push(
       await waitAsk(page);
       await atRest(page, "#reg", { message: "the register at rest" });
       const shown = await askShown(page);
-      assert.deepEqual([shown.yen, shown.cad, shown.yenLabel, shown.cadLabel], [["¥12,000", "yen", null], ["$12,000", "dollars", null], "Ring up 12,000 yen", "Ring up 12,000 dollars"]);
+      assert.deepEqual([shown.yen, shown.cad, shown.yenLabel, shown.cadLabel], [["¥12,000", "yen", null], ["C$12,000", "dollars", null], "Ring up 12,000 yen", "Ring up 12,000 dollars"]);
       await shot(page, "ask-no-rate-390.png");
       // Dollars (a yen line with no rate at all cannot be totalled on the receipt, before and after this change).
       await advance(page, backend, 400);
@@ -1386,7 +1390,7 @@ async function dollarsOn12(page, seq) {
     await page.click("#dPrev");
     await expectText(page, "#xDay", d);
   }
-  await expectText(page, "#xAmt", "$0");
+  await expectText(page, "#xAmt", "C$0");
   await keys(page, seq);
   for (const d of ["Thu 10", "Fri 11", "Sat 12"]) {
     await page.click("#dNext");
@@ -1401,7 +1405,7 @@ module.exports.push(
     name: "a double tap on Yen presses nothing on the pad that comes back: not the currency key, not a digit",
     async run({ page }) {
       const backend = await askReady(page);
-      // Right quarter, lower half: the "$ → ¥" key is under it.
+      // Right quarter, lower half: the "C$ → ¥" key is under it.
       await dinner(page);
       await waitAsk(page);
       await advance(page, backend, 400);
@@ -1411,10 +1415,10 @@ module.exports.push(
       assert.equal(await keyAt(page, right), "cur", "the currency key is under the second tap");
       // Untouched: the new entry on Sat 12 is in yen (#141); a pressed key would show dollars.
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       // Left side: the digits 7 8 9 / 4 5 6 are under it.
       await advance(page, backend, 400);
-      await dollarsOn12(page, "1 2 0 0 0");
+      await dollarsOn12(page, "1 3 0 0 0"); // not Dinner's ¥12,000 again: that would ask "Already rung up" (#148)
       await page.click('#xQuick .chip[data-q="Lunch"]');
       await page.click("#kGo");
       await waitAsk(page);
@@ -1424,9 +1428,9 @@ module.exports.push(
       await waitRow(page, "Lunch");
       assert.equal(await keyAt(page, left), "5", "a digit is under the second tap");
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await idle(page);
-      assert.deepEqual(saved(backend).filter((e) => ["Dinner", "Lunch"].includes(e.title)).map((e) => [e.title, e.amount, e.currency]), [["Dinner", 12000, "JPY"], ["Lunch", 12000, "JPY"]]);
+      assert.deepEqual(saved(backend).filter((e) => ["Dinner", "Lunch"].includes(e.title)).map((e) => [e.title, e.amount, e.currency]), [["Dinner", 12000, "JPY"], ["Lunch", 13000, "JPY"]]);
       // The next entry is untouched, in yen on Sat 12; after 400 ms the pad works.
       await advance(page, backend, 400);
       await ringUp(page, { chip: "Drinks", seq: "6 0 0" });
@@ -1446,7 +1450,7 @@ module.exports.push(
       await waitRow(page, "Dinner");
       assert.equal(await keyAt(page, p), "2", "a digit is under the second tap");
       await expectText(page, "#xAmt", "¥0");
-      await expectText(page, "#kCur", "¥ → $");
+      await expectText(page, "#kCur", "¥ → C$");
       await idle(page);
       assert.deepEqual(savedTitled(backend, "Dinner").map((e) => [e.amount, e.currency]), [[12000, "CAD"]]);
       await advance(page, backend, 400);
@@ -1467,8 +1471,8 @@ module.exports.push(
         await doubleTapAt(page, p);
         await noAsk(page);
         assert.equal(await keyAt(page, p), k, k + " is under the second tap");
-        await expectText(page, "#xAmt", "$12,000");
-        await expectText(page, "#kCur", "$ → ¥");
+        await expectText(page, "#xAmt", "C$12,000");
+        await expectText(page, "#kCur", "C$ → ¥");
         // Ring it up, 400 ms later, still asks (no cents were typed by the second tap).
         await advance(page, backend, 400);
         await page.click("#kGo");
@@ -1478,7 +1482,7 @@ module.exports.push(
       await page.click("#askBack");
       await advance(page, backend, 400);
       await keys(page, "del");
-      await expectText(page, "#xAmt", "$1,200");
+      await expectText(page, "#xAmt", "C$1,200");
       await idle(page);
       assert.equal(adds(backend).length, 0, "nothing saved");
     },
@@ -1518,11 +1522,11 @@ module.exports.push(
       const backend = await askReady(page);
       await dinner(page);
       await waitAsk(page);
-      await expectText(page, "#askYen i", "about $108.11");
+      await expectText(page, "#askYen i", "about C$108.11");
       backend.fake.setRate(120, "live");
       await page.evaluate(() => globalThis.__matTest.store.refresh());
       await idle(page);
-      await expectText(page, "#askYen i", "about $100.00");
+      await expectText(page, "#askYen i", "about C$100.00");
       await expectText(page, "#askCad i", "about ¥1,440,000");
       await expectText(page, "#xAmt", "?12,000");
       await expectText(page, "#xConv", "Yen or dollars?");
@@ -1554,6 +1558,96 @@ module.exports.push(
       assert.deepEqual(backend.requests.filter((r) => r.action === "updateExpense").map((r) => r.args.patch), [{ amount: 12000 }]);
       const e = saved(backend).find((x) => x.id === "seedexp012");
       assert.deepEqual([e.amount, e.currency, e.rate], [12000, "CAD", 111]);
+    },
+  },
+);
+
+// The words line on the display (#149 B): who paid and who is in the split.
+const say149 = (page) => text(page, "#xSay");
+module.exports.push(
+  {
+    name: "#149 the words line reads back who paid and who splits, through a tap, a tap back and a new payer",
+    async run({ page }) {
+      await ready(page);
+      await ringOpen(page);
+      await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "the start");
+      await atRest(page, "#reg", { message: "the register at rest" });
+      await shot(page, "149-B-all-390.png");
+      await page.click(seal("xSplit", "Mika"));
+      await until(async () => (await say149(page)) === "Mika paid · split Aron, Tess · not Mika", "Mika out");
+      await shot(page, "149-B-390.png");
+      assert.equal(await text(page, "#xSay .is-out"), "not Mika");
+      assert.equal(await page.getAttribute("#xSay", "aria-live"), "polite");
+      await page.click(seal("xSplit", "Mika"));
+      await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "Mika back");
+      await page.click(seal("xPayer", "Tess"));
+      await until(async () => (await say149(page)) === "Tess paid · split Mika, Aron, Tess", "a new payer");
+      await page.click(seal("xSplit", "Mika"));
+      await page.click(seal("xSplit", "Tess"));
+      await until(async () => (await say149(page)) === "Tess paid · for Aron only · not Mika, Tess", "one only");
+      // The last person in the split cannot be tapped out and the line does not change.
+      await page.click(seal("xSplit", "Aron"));
+      await page.waitForTimeout(150);
+      assert.equal(await say149(page), "Tess paid · for Aron only · not Mika, Tess");
+      assert.equal(await isOn(page, seal("xSplit", "Aron")), true);
+    },
+  },
+  {
+    name: "#149 the words line with Uneven on, and on a line opened for editing",
+    async run({ page }) {
+      await ready(page);
+      await ringOpen(page);
+      await keys(page, "3 0 0 0");
+      await page.click("#xUneven");
+      await until(() => visible(page, "#un"), "#un opens");
+      await until(async () => (await say149(page)) === "Mika paid · split Mika, Aron, Tess", "equal still");
+      await page.click('#un .un-row[data-p="Mika"] .un-plus');
+      await until(async () => (await say149(page)) === "Mika paid · split unevenly: Mika, Aron, Tess", "uneven");
+    },
+  },
+  {
+    name: "#149 the words line when editing a seeded line",
+    async run({ page }) {
+      await ready(page);
+      await page.evaluate(() => globalThis.__matTest.register.edit("seedexp006"));
+      await waitOpen(page);
+      await until(async () => (await say149(page)) === "Tess paid · split Mika, Aron, Tess", "the line's own payer and split");
+    },
+  },
+  {
+    name: "#149 at 320 x 568 the register fits: its top at or below 0, no sideways scroll, the line inside the display",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await ready(page);
+      await ringOpen(page);
+      const measure = () => page.evaluate(() => {
+        const reg = document.getElementById("reg");
+        const r = reg.getBoundingClientRect();
+        const lcd = document.querySelector(".lcd").getBoundingClientRect();
+        const say = document.getElementById("xSay").getBoundingClientRect();
+        const go = document.getElementById("kGo").getBoundingClientRect();
+        return { top: r.top >= -0.5, goShown: go.top >= 0 && go.bottom <= innerHeight + 0.5, sideways: reg.scrollWidth <= reg.clientWidth && document.documentElement.scrollWidth <= innerWidth, inside: say.left >= lcd.left && say.right <= lcd.right + 0.5, regTop: Math.round(r.top) };
+      });
+      const expectFit = (m, what) => {
+        const { regTop, ...rest } = m;
+        assert.deepEqual(rest, { top: true, goShown: true, sideways: true, inside: true }, what + " " + JSON.stringify(m));
+      };
+      await atRest(page, "#reg", { message: "the register at rest" });
+      expectFit(await measure(), "nothing typed");
+      // An ordinary amount and a six-figure one with cents, all three in the split (the hint at its longest), then with Mika out.
+      await page.fill("#xWhat", "Dinner");
+      for (const [seq, what] of [["8 6 . 4 9", "ordinary"], ["1 2 3 4 5 6 . 7 8", "six-figure"]]) {
+        await keys(page, seq);
+        await waitGo(page, true);
+        await shot(page, "register-320-" + what + ".png");
+        expectFit(await measure(), what + " three in the split");
+        await page.click(seal("xSplit", "Mika"));
+        await until(async () => (await say149(page)).endsWith("not Mika"), "Mika out");
+        expectFit(await measure(), what + " Mika out");
+        await page.click(seal("xSplit", "Mika"));
+        await until(async () => !(await say149(page)).endsWith("not Mika"), "Mika back");
+        for (let i = 0; i < seq.split(" ").length; i++) await page.click('#pad .key[data-k="del"]');
+      }
     },
   },
 );

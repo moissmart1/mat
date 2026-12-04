@@ -66,16 +66,16 @@ module.exports = [
       const f = await figures(page);
       assert.deepEqual(f, {
         no: "レシート No.0009",
-        // Dec 11's counted lines: $130.63 + $67.57 + $32.43 + $16.22; yen with the held ¥3,000.
-        daySub: "小計 subtotal$246.85¥30,400",
+        // Dec 11's counted lines: C$130.63 + C$67.57 + C$32.43 + C$16.22; yen with the held ¥3,000.
+        daySub: "小計 subtotalC$246.85¥30,400",
         dayHeld: "保留1 line in yen not counted yet¥3,000",
         heldAfterSub: true,
         total: "¥441,340",
-        inDollars: "in dollars$3,949.01",
+        inDollars: "in dollarsC$3,949.01",
         totHeld: "保留1 line in yen not counted yet¥3,000",
         totHeldBeforeEach: true,
         each: "1人あたり each, about¥147,114",
-        say: "The trip so far is $3,949.01, about ¥438,340, across 8 receipts. 1 more in yen is not counted yet.",
+        say: "The trip so far is C$3,949.01, about ¥438,340, across 8 receipts. 1 more in yen is not counted yet.",
         aside: true,
       });
       await shot(page, "119-day", dec11 + " .rc-held");
@@ -146,7 +146,7 @@ module.exports = [
       await atRest(page, "#line", { open: false });
       await atRest(page, "#reg");
       await expectText(page, "#regTitle", "Change this line");
-      await expectText(page, "#xConv", "÷3 ≈ $27.03");
+      await expectText(page, "#xConv", "≈ C$27.03 · C$9.01 each");
       await page.click("#kGo");
       await atRest(page, "#reg", { open: false, message: "the register closes after Save" });
       await page.evaluate(() => globalThis.__matTest.store.idle());
@@ -154,12 +154,12 @@ module.exports = [
       const row = backend.fake.tables.Expenses.find((r) => r.id === "seedexp010");
       assert.equal(Number(row.rate), 111);
       const f = await figures(page);
-      assert.equal(f.daySub, "小計 subtotal$273.88¥30,400", "$246.85 + $27.03");
+      assert.equal(f.daySub, "小計 subtotalC$273.88¥30,400", "C$246.85 + C$27.03");
       assert.equal(f.dayHeld, null);
       assert.equal(f.totHeld, null);
-      assert.equal(f.inDollars, "in dollars$3,976.04");
+      assert.equal(f.inDollars, "in dollarsC$3,976.04");
       assert.equal(f.total, "¥441,340");
-      assert.equal(f.say, "The trip so far is $3,976.04, about ¥441,340, across 9 receipts.");
+      assert.equal(f.say, "The trip so far is C$3,976.04, about ¥441,340, across 9 receipts.");
       assert.equal(f.no, "レシート No.0009");
     },
   },
