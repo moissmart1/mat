@@ -134,8 +134,42 @@ export function sentence(s) {
   return "You’re square.";
 }
 
-// The undo bar's line for the store's lastChange.
-export function changeText(c) {
+// The words line on the display (#149): who paid and who is in the split, as
+// a list of parts: a string is plain text, { b } a name in bold, { out } the
+// boxed "not ..." at the end. Names only, never "you": a second person reads it
+// over a shoulder. Order is the trip's order of people. Pure.
+export function whoWords(payer, split, names, mode) {
+  const inSplit = names.filter((n) => (split || []).includes(n));
+  const out = names.filter((n) => !inSplit.includes(n));
+  const list = (arr) => arr.flatMap((n, i) => (i ? [", ", { b: n }] : [{ b: n }]));
+  const parts = payer ? [{ b: payer }, " paid · "] : [];
+  const uneven = !!mode && mode !== "equal";
+  if (inSplit.length > 4) parts.push(uneven ? "split unevenly " : "split ", { b: String(inSplit.length) }, " ways");
+  else if (uneven) parts.push("split unevenly: ", ...list(inSplit));
+  else if (inSplit.length === 1 && names.length > 1) parts.push("for ", { b: inSplit[0] }, " only");
+  else parts.push("split ", ...list(inSplit));
+  if (out.length) parts.push(" · ", { out: "not " + out.join(", ") });
+  return parts;
+}
+
+// What the ring-up note adds after the amount (#163): who paid and who is in
+// the split, in the words line's own words (whoWords) without its boxed
+// "not ..." part, whenever the payer is not this phone's person (me) or the
+// split is not everyone; else "". e: the line; names: the trip's people in
+// order. Pure.
+export function ringWords(e, me, names) {
+  if (!e || !Array.isArray(names) || !names.length) return "";
+  const split = Array.isArray(e.split) ? e.split : [];
+  const everyone = names.every((n) => split.includes(n));
+  if (e.paidBy === me && everyone) return "";
+  const parts = whoWords(e.paidBy, split, names, e.splitMode);
+  if (parts.length && typeof parts[parts.length - 1] === "object" && parts[parts.length - 1].out !== undefined) parts.splice(-2, 2);
+  return parts.map((x) => (typeof x === "string" ? x : x.b)).join("");
+}
+
+// The undo bar's line for the store's lastChange. who: { me, names } (the
+// phone's person and the trip's people), for the ring-up note's words (#163).
+export function changeText(c, who = null) {
   const item = c.item || {};
   if (c.kind === "stop") {
     switch (c.action) {
@@ -188,7 +222,10 @@ export function changeText(c) {
     }
   }
   switch (c.action) {
-    case "add": return "Rang up " + item.title + " " + typed(item) + ".";
+    case "add": {
+      const words = who ? ringWords(item, who.me, who.names) : "";
+      return "Rang up " + item.title + " " + typed(item) + (words ? " · " + words : "") + ".";
+    }
     case "edit": return "Changed " + item.title + ".";
     case "delete": return "Deleted " + item.title + ".";
     case "restore": return "Brought back " + item.title + ".";

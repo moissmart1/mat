@@ -30,7 +30,7 @@
 
 import { defaultRingDay, newId } from "../time.js";
 import { tripNow, zoneOf } from "../plan.js";
-import { yen, dollars, usd, typed, pt, dayShort } from "../format.js";
+import { yen, dollars, usd, typed, pt, dayShort, whoWords } from "../format.js";
 import { mountUneven, splitOf, toUnits, fromUnits, inCadCents } from "./uneven.js";
 import { shares, sharesWeighted } from "../money.js";
 import { isWide } from "../shape.js";
@@ -47,23 +47,9 @@ export const CHIPS = [
   { label: "Shopping", kind: "shopping" },
 ];
 
-// The words line on the display (#149): who paid and who is in the split, as
-// a list of parts: a string is plain text, { b } a name in bold, { out } the
-// boxed "not ..." at the end. Names only, never "you": a second person reads it
-// over a shoulder. Order is the trip's order of people. Pure.
-export function whoWords(payer, split, names, mode) {
-  const inSplit = names.filter((n) => (split || []).includes(n));
-  const out = names.filter((n) => !inSplit.includes(n));
-  const list = (arr) => arr.flatMap((n, i) => (i ? [", ", { b: n }] : [{ b: n }]));
-  const parts = payer ? [{ b: payer }, " paid · "] : [];
-  const uneven = !!mode && mode !== "equal";
-  if (inSplit.length > 4) parts.push(uneven ? "split unevenly " : "split ", { b: String(inSplit.length) }, " ways");
-  else if (uneven) parts.push("split unevenly: ", ...list(inSplit));
-  else if (inSplit.length === 1 && names.length > 1) parts.push("for ", { b: inSplit[0] }, " only");
-  else parts.push("split ", ...list(inSplit));
-  if (out.length) parts.push(" · ", { out: "not " + out.join(", ") });
-  return parts;
-}
+// whoWords (#149, the words line on the display) lives in js/format.js, so the
+// undo bar's ring-up note can say the same words (#163).
+export { whoWords };
 
 const MAX_DIGITS = 8;
 // The biggest amount the backend takes (validateExpense in backend/Pure.js):
@@ -111,6 +97,15 @@ export function openCur(state, day, { line = null, kept = null } = {}) {
   if (line) return line.currency === "JPY" ? "JPY" : "CAD";
   if (kept && kept.amt) return kept.cur === "JPY" ? "JPY" : "CAD";
   return yenDay(state, day) ? "JPY" : "CAD";
+}
+
+// The payer a receipt opens with (#163): this phone's own person (me), so a
+// payer picked for one receipt never carries to the next. Only a half-typed
+// entry put away with Done (an amount typed) keeps its own payer, as it keeps
+// its currency (#141), while that payer is still on the trip. Pure.
+export function openPayer(draft, me, names) {
+  const kept = !!draft && draft.amt !== "" && (names || []).includes(draft.payer);
+  return kept ? draft.payer : me;
 }
 
 // Whether Ring up offers US$ (issue #144): whenever a US dollar rate is known
@@ -811,6 +806,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     } finally {
       resetLine();
       draft.cur = openCur(store.state, draft.day); // the next entry is a new expense, on the same day
+      draft.payer = me(); // paid by this phone's person again (#163); the split starts as everyone, as before
       render();
     }
     printLine(id);
@@ -859,7 +855,8 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     if (asking) return;
     if (draft.editId) startFresh(day);
     else {
-      if (!names().includes(draft.payer)) draft.payer = me();
+      // Paid by this phone's person, unless a half-typed entry keeps its own (#163).
+      draft.payer = openPayer(draft, me(), names());
       if (!draft.split.length) draft.split = names();
       draft.day = day || today();
       // A half-typed entry put away with Done keeps its own currency, so its
@@ -1024,6 +1021,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     const untouched = !asking && !draft.editId && draft.amt === "" && what.value.trim() === "" && !draft.tagged && !draft.curTouched && !draft.mode && !draft.chosen;
     if (untouched) {
       close();
+      startFresh(); // the next open is a new receipt: this phone's person paying, today, its currency (#163)
       return false;
     }
     if (asking || draft.editId || draft.amt !== "" || draft.chosen) return true;
