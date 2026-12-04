@@ -59,7 +59,8 @@ const CHECK_MS = 20000;
 const TABS = ["days", "money"];
 // A demo left alone longer than this in the background is ended on return.
 const DEMO_AWAY_MS = 10 * 60 * 1000;
-// A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js).
+// A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js),
+// and a stub left on another person's code goes back to this phone's own (js/views/stub.js newOpen, #142).
 const POP_AWAY_MS = 30 * 60 * 1000;
 // A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (the owner, 2026-11-29).
 const POP_TICKET_MS = 3 * 60 * 60 * 1000;
@@ -658,6 +659,9 @@ function start() {
     if (gone >= POP_AWAY_MS) {
       touched = false; // a new open begins
       pop.tryOpen();
+      // A stub left on someone else's code goes back to this phone's own (#142);
+      // after the stamp's try, so a stub up at the return still keeps the stamp down as before.
+      stub.newOpen();
     }
   });
   // The slow timer exists only while a demo runs.

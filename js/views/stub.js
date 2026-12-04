@@ -2,10 +2,12 @@
 // The stub: 切符 Show ticket tears the stop off the day's ticket and holds it
 // up on paper-white stock (direction A of the tickets mock-up, which the owner
 // chose). The code is on white, about 300 px wide; the facts staff ask for
-// are printed under it like a ticket's fields; Put it back, Escape or a tap
-// on the dark around it closes it.
+// are printed under it like a ticket's fields; Put it back, Escape, a tap
+// on the dark around it, or a tap where the bottom bar is under it (#142) closes it.
+// newOpen(): after 30 minutes or more away, another person's code goes back
+// to this phone's own (or the stub is put away when there is none; #142).
 //
-// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), close(restoreFocus), isOpen() }
+// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), newOpen(), close(restoreFocus), isOpen() }
 // root is the phone (#tix is added to it; css/tickets.css puts it over Days,
 // and in the computer layout inside the Days pane). keep is js/tickets.js's
 // keep. While it is up, #phone has stub-open, so a new release waits to
@@ -851,7 +853,23 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     if (restoreFocus && back && back.isConnected) back.focus({ preventScroll: true });
   }
 
+  // The bottom bar (#nav) lies under the stub (issue #142): a tap where it is
+  // puts the stub away and does nothing else; the next tap reaches the bar.
+  // Only a pointer's tap (a key's click has no place).
+  function onBar(ev) {
+    if (!ev.detail) return false;
+    const nav = root.ownerDocument.getElementById("nav");
+    if (!nav || !root.contains(nav)) return false;
+    const r = nav.getBoundingClientRect();
+    return r.height > 0 && ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
+  }
+
   host.addEventListener("click", (ev) => {
+    if (onBar(ev)) {
+      ev.preventDefault();
+      close();
+      return;
+    }
     if (ev.target.closest(".zoom")) {
       // A page enlarged on its own: closing the zoom closes it all.
       if (mode === "page") close();
@@ -924,5 +942,26 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   store.subscribe(again);
   keep.subscribe(again);
 
-  return { open, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };
+  // A new open (js/app.js: a return to the app after 30 minutes or more away,
+  // the stamp's rule; issue #142): a stub left on another person's code goes
+  // back to this phone's own code on the same ticket, or, with none of theirs
+  // on it, is put away. One on their own code, or the code for everyone, stays.
+  function newOpen() {
+    if (!isOpen() || (mode !== "stop" && mode !== "paper")) return;
+    const pages = [...host.querySelectorAll(".pp-pg")].map((p) => p.dataset.who);
+    // The page in view: by the seals, or the only one (one person's code alone has no seals).
+    const shown = groupKey !== null ? groupKey : pages.length === 1 ? pages[0] : "";
+    const me = store.state.me;
+    if (!shown || sameName(shown, me)) return;
+    const mine = pages.find((w) => w && sameName(w, me));
+    if (mine === undefined) {
+      close(false);
+      return;
+    }
+    zoomOut();
+    groupKey = mine;
+    paint(true);
+  }
+
+  return { open, newOpen, openStay: (id, from = null) => open(id, from, { stay: true }), openPaper: (id, from = null) => open(id, from, { paper: true }), openPage, close, isOpen };
 }
