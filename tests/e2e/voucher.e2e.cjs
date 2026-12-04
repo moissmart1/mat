@@ -96,9 +96,10 @@ module.exports = [
         who: getComputedStyle(document.querySelector("#slip .s-who")).color,
       }));
       assert.deepEqual(ink, { title: "rgb(40, 64, 143)", who: "rgb(21, 18, 15)" });
-      // Order: head, column heads, the rows, 但, the foot, Simplify.
+      // Order: head, column heads, the rows, 内訳 How it adds up, 但, the foot, Simplify.
+      // Version 60 (#151, the owner's pick A) prints 内訳 under the transfers, before 但.
       const order = await page.$$eval("#slip > *", (els) => els.map((e) => e.className.split(" ")[0]));
-      assert.deepEqual(order, ["cf-h", "slip-provisional", "cf-cols", "s-row", "s-row", "cf-but", "slip-f", "simp"]);
+      assert.deepEqual(order, ["cf-h", "slip-provisional", "cf-cols", "s-row", "s-row", "cf-why", "cf-but", "slip-f", "simp"]);
     },
   },
   {
