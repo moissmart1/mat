@@ -25,6 +25,7 @@ import { mountUndoBar } from "./views/ubar.js";
 import { mountNet } from "./views/net.js";
 import { mountTodos } from "./views/todos.js";
 import { mountStampBook } from "./views/stampbook.js";
+import { stampReturn } from "./stamppop.js";
 import { mountStampPop } from "./views/stamppop.js";
 import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
@@ -59,9 +60,6 @@ const CHECK_MS = 20000;
 const TABS = ["days", "money"];
 // A demo left alone longer than this in the background is ended on return.
 const DEMO_AWAY_MS = 10 * 60 * 1000;
-// A return to the app after this long away is an open: the stamp comes up again if it is due (js/stamppop.js),
-// and a stub left on another person's code goes back to this phone's own (js/views/stub.js newOpen, #142).
-const POP_AWAY_MS = 30 * 60 * 1000;
 // A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (the owner, 2026-11-29).
 const POP_TICKET_MS = 3 * 60 * 60 * 1000;
 // How often a running demo checks that the real day is still the one it started on.
@@ -544,7 +542,7 @@ function start() {
   // The stamp book, a panel like History, opened from the Days bar or today's ticket.
   const book = mountStampBook(phone, store, { where });
   // The stamp that comes up on open: stamp zero (the roll call) until it is pressed, each trip
-  // day's stamp the same way (js/views/stamppop.js). Never over anything else: while a sheet,
+  // day's stamp until pressed or dismissed (js/views/stamppop.js). Never over anything else: while a sheet,
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
   // tried again at the next open.
   const nextTicketSoon = (s) => {
@@ -572,6 +570,7 @@ function start() {
     return sheetOpen();
   };
   const pop = mountStampPop(phone, store, {
+    storage: raw,
     where,
     ready: { model: () => ready.model(), subscribe: (fn) => ready.subscribe(fn) },
     isBusy: popBusy,
@@ -665,9 +664,13 @@ function start() {
     endStaleDemo(away);
     const gone = popHiddenAt === null ? 0 : Date.now() - popHiddenAt;
     popHiddenAt = null;
-    if (gone >= POP_AWAY_MS) {
+    const onReturn = stampReturn(gone, pop.isPressed());
+    if (onReturn) {
       touched = false; // a new open begins
-      pop.tryOpen();
+      if (onReturn === "days") {
+        pop.close(false);
+        tabs.showTab("days", false);
+      } else pop.tryOpen();
       // A stub left on someone else's code goes back to this phone's own (#142);
       // after the stamp's try, so a stub up at the return still keeps the stamp down as before.
       stub.newOpen();

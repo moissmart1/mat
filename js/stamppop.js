@@ -2,12 +2,12 @@
 // Which stamp comes up when MAT is opened, without a screen. Pure: no DOM, safe
 // to import in Node.
 //
-// dueStamp(state, nowMs, { owner }) -> null | { kind, def, defs, no }
+// dueStamp(state, nowMs, { owner, dismissedDay }) -> null | { kind, def, defs, no }
 //   kind "zero": the book's issue stamp (the roll call): open, not held by this
 //     person, and this person is not the owner (who calls the roll). From now
 //     until the book closes, trip days included.
 //   kind "day": the stamp dated today (the Days clock's day, as the Days
-//     summary reckons it): open and not held. Everyone, the owner too.
+//     summary reckons it): open, not held or dismissed. Everyone, the owner too.
 // Zero wins; only one comes up at an open. null when the trip is not loaded,
 // nobody is chosen, or neither is due. A press still queued is already in
 // state.stamps (the store shows it at once), so it counts as held; a stamp
@@ -21,7 +21,7 @@ import { tripNow } from "./plan.js";
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
-export function dueStamp(state, nowMs, { owner = false } = {}) {
+export function dueStamp(state, nowMs, { owner = false, dismissedDay = "" } = {}) {
   if (!state || state.status !== "ready" || typeof state.me !== "string" || !state.me) return null;
   const defs = usableDefs(state.stampDefs);
   const mine = new Set();
@@ -31,8 +31,14 @@ export function dueStamp(state, nowMs, { owner = false } = {}) {
   const today = tripNow(state, nowMs).date;
   const days = defs.filter((d) => d.date);
   const day = days.find((d) => d.date === today);
-  if (day && stateOf(day, defs, mine, nowMs) === "open") return { kind: "day", def: day, defs, no: days.indexOf(day) + 1 };
+  if (day && today !== dismissedDay && stateOf(day, defs, mine, nowMs) === "open") return { kind: "day", def: day, defs, no: days.indexOf(day) + 1 };
   return null;
+}
+
+// A short return leaves the card alone. A new open puts a finished card away.
+export function stampReturn(away, pressed) {
+  if (away < 30 * 60 * 1000) return null;
+  return pressed ? "days" : "check";
 }
 
 const WORDS = ["none", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
