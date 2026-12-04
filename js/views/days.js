@@ -29,7 +29,8 @@
 //   onDriver(stopId, button): an open stop's 行先 block (its Japanese for a
 //   taxi driver) was tapped.
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
-//   back to the screen then does not move the rail (R32).
+//   back to the screen then does not move the rail (R32) until it closes; a
+//   later day than Days was last seen on is kept till then (#162).
 // - goDay(index, smooth): a jump that names the day: its ticket into view,
 //   back to its top from blank ground, today's next stop on screen. day():
 //   the date of the ticket in view.
@@ -1091,6 +1092,22 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     timer = setInterval(tick, running);
   }
   let leftOn = null; // the trip-zone date when Days was last on screen
+  // Days on screen again: on a later trip day than leftOn, the rail goes to
+  // today's ticket. A sheet over Days still in use counts as being looked at
+  // (R32): the earlier date is then kept, and this is tried again each time
+  // something over the day comes or goes, so closing it glides to today
+  // (issue #162: a ticket left up overnight, put back in the morning).
+  function catchUp(smooth = false) {
+    if (!leftOn || !timer) return;
+    const s = store.state;
+    if (tripReady(s) && dates.length && held()) return;
+    const back = leftOn;
+    leftOn = null;
+    if (!tripReady(s) || !dates.length) return;
+    const nowMs = clock.now();
+    const today = tripNow(s, nowMs).date;
+    if (today > back) jump(openDayIndex({ ...s.trip, tz: tzOf(s) }, dates.map((date) => ({ date })), nowMs, today), smooth);
+  }
   function wake() {
     const live = document.visibilityState !== "hidden" && root.classList.contains("is-active");
     const s = store.state;
@@ -1098,22 +1115,19 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       running = period();
       timer = setInterval(tick, running);
       tick();
-      const back = leftOn;
-      leftOn = null;
-      // A sheet over Days still in use counts as being looked at.
-      if (back && tripReady(s) && dates.length && !held()) {
-        const nowMs = clock.now();
-        const today = tripNow(s, nowMs).date;
-        if (today > back) jump(openDayIndex({ ...s.trip, tz: tzOf(s) }, dates.map((date) => ({ date })), nowMs, today));
-      }
+      catchUp();
     } else if (!live && timer) {
       clearInterval(timer);
       timer = null;
-      leftOn = tripReady(s) ? tripNow(s, clock.now()).date : null;
+      // A date still kept from an earlier day (a sheet was over Days, #162) stays the one to compare with.
+      if (!leftOn) leftOn = tripReady(s) ? tripNow(s, clock.now()).date : null;
     }
   }
   document.addEventListener("visibilitychange", wake);
   new MutationObserver(wake).observe(root, { attributes: true, attributeFilter: ["class"] });
+  // The stub, the booking sheet, the stop sheet and Edit stay (held()) mark the phone while they are up.
+  const heldOn = root.closest(".phone");
+  if (heldOn) new MutationObserver(() => catchUp(true)).observe(heldOn, { attributes: true, attributeFilter: ["class"] });
   // The next ticket's slot comes up over the foot of the day (its tickets
   // arrive after the day is drawn): today's next stop is brought clear of it.
   const phoneEl = root.closest(".phone");

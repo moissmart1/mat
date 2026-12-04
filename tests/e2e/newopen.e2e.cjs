@@ -223,4 +223,29 @@ module.exports = [
       await until(async () => (await inView(page)) === D13, "Dec 13 is in view");
     },
   },
+  {
+    name: "#162: tomorrow's ticket left up overnight, back in the morning within its hour: it stays up over yesterday; Put it back glides to today",
+    async run({ page }) {
+      const at = jp("2037-12-12T22:00:00");
+      const be = makeBackend(WITH_PLAN, { now: at });
+      const moved = await as(be, "updateStop", { id: DINNER, patch: { date: D13, time: "08:30" } });
+      assert.equal(moved.ok, true, moved.message);
+      await addPic(be, DINNER, "Mika", 41);
+      await ready(page, at, be);
+      await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
+      // The next ticket card on Days: tomorrow's 08:30.
+      await until(() => page.evaluate(() => { const b = document.getElementById("ntBtn"); return !!b && b.getClientRects().length > 0; }), "the next ticket card shows");
+      await page.click("#ntBtn");
+      await until(() => page.evaluate(() => !!document.querySelector("#tix .tstub")), "the stub is up");
+      await awayFor(page, be, 10 * 60 * MIN);
+      await idle(page);
+      // 08:00 on Dec 13: the ticket is within its hour, so it stays; the rail stays where it was under it.
+      assert.equal(await stubUp(page), true, "the ticket stays up");
+      assert.equal(await inView(page), D12, "under the ticket, the rail has not moved");
+      await page.click("#tix [data-close]");
+      await until(async () => !(await stubUp(page)), "Put it back");
+      await until(async () => (await inView(page)) === D13, "Dec 13 is in view");
+      await expectText(page, "#dayCount", /^Day 4 of 11 ?today$/);
+    },
+  },
 ];
