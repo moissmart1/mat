@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createWhere, ASK_GAP_MS, OPTIONS, askDue, readChoice, readDeclined } from "../js/where.js";
+import { createWhere, ASK_GAP_MS, OPTIONS, askDue, readChoice, readDeclined, plainOff } from "../js/where.js";
 
 const NOW = Date.parse("2037-12-15T13:20:00+09:00");
 
@@ -658,25 +658,31 @@ test("(#138) Off in You stays off for good: it carries the You mark, and Not now
   assert.equal(readChoice(s), "notnow");
 });
 
-test("(#138) upgrade: the old plain off (Not now before #138, never Off in You) reads as declined before today, so it is asked once more", () => {
+test("(#138, fix round 1 I1) upgrade: a plain off from before #138 (Off in You or the old Not now: nothing tells them apart) reads as off and is never asked again", () => {
   const s = mem({ "mat.where": "off" });
   const g = phone();
   const w = createWhere({ ...T, storage: s, geolocation: g, now: () => NOW, doc: doc() });
   w.start();
-  assert.equal(w.state(), "notnow");
+  assert.equal(w.state(), "off");
   assert.equal(w.declinedOn(), "");
-  assert.equal(readDeclined(s), "");
-  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-12"), true, "asked on its next day");
-  assert.equal(g.calls.length, 0, "but nothing is asked of the phone by itself");
+  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-12"), false, "the Days question never comes back (#109)");
+  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-31"), false);
+  assert.equal(g.calls.length, 0);
   assert.equal(w.current(), null);
-  // Not now again: now it is that day's, and not asked again until the next.
-  w.decline("2037-12-12");
-  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-12"), false);
-  assert.equal(askDue(w.state(), w.declinedOn(), "2037-12-13"), true);
-  // Nothing about it reads as Off in You.
-  assert.equal(readChoice(mem({ "mat.where": "off", "mat.whereOff": "you" })), "off");
-  assert.equal(readChoice(mem({ "mat.where": "off", "mat.whereOff": "other" })), "notnow");
+  // Only the Compass tells it apart, to offer its one tap.
+  assert.equal(plainOff(s), true);
+  assert.equal(plainOff(mem({ "mat.where": "off", "mat.whereOff": "you" })), false, "Off in You from this version");
+  assert.equal(plainOff(mem({ "mat.where": "notnow" })), false);
+  assert.equal(plainOff(mem({ "mat.where": "on" })), false);
+  assert.equal(plainOff(null), false);
+  // Turned on (that one tap, or You), then off in You: from then on it carries the mark.
+  w.ask();
+  w.turnOff();
+  assert.equal(plainOff(s), false);
+  assert.equal(readChoice(s), "off");
+  assert.equal(readChoice(mem({ "mat.where": "off", "mat.whereOff": "other" })), "off");
   assert.equal(readChoice(mem({ "mat.where": "nonsense" })), "unset");
+  assert.equal(readDeclined(mem({ "mat.whereDay": "soon" })), "");
 });
 
 test("(#138) a stored Not now from another tab is not an Off to follow; a You Off from another tab still is", async () => {

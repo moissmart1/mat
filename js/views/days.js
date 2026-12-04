@@ -11,7 +11,8 @@
 // - where: the phone's position (js/where.js), or null. While its choice is
 //   unset, today's ticket with a next stop asks (.tk-ask): Use it asks
 //   the phone; Not now means not today (#138): declined on the Days clock's
-//   date, asked again on a later day (where.js askDue). Never asked while the
+//   date at the real time (a demo's day is never stored), asked again on a
+//   later day (where.js askDue). Never asked while the
 //   phone has no signal (the store's online false). Location Off in You
 //   stays off: never asked again.
 // - onHotel(key): the strip's hotel key was tapped (the compass on tonight's
@@ -744,8 +745,10 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       return;
     }
     if (where && ev.target.closest(".tk-ask .no")) {
+      // The real day (never a demo's, as the stamp count): Not now on a demo
+      // of a later day must not hold the question off until that day.
       const s = store.state;
-      where.decline(tripReady(s) ? tripNow(s, clock.now()).date : "");
+      where.decline(tripReady(s) ? tripNow(s, Date.now()).date : "");
       return;
     }
     if (ev.target.closest(".tk-stampline")) {

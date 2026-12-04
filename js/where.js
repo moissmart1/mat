@@ -17,8 +17,10 @@
 //   (#109). "notnow" is Not now on the Days question (decline): only declined
 //   in MAT, on the day it was tapped (declinedOn(), "YYYY-MM-DD"), so it is
 //   asked again on a later day (askDue). An "off" stored without the You mark
-//   is the old Not now from before #138 (it wrote a plain "off"): it reads as
-//   "notnow" on no date (declinedOn() ""), so it is asked once more.
+//   (plainOff) is from before #138, when Off in You and Not now both wrote a
+//   plain "off" and nothing tells them apart: it reads as "off", so the Days
+//   question never comes back (#109 holds for everyone who chose Off); only
+//   the Compass offers its one-tap Use my location for it (fix round 1, I1 (c)).
 // - ask(): only from a tap (Use it, or the You row): the phone's own prompt
 //   comes with the first request. The choice is "on" at once; the phone's no
 //   makes it "refused", quietly, and nothing is asked again until a person
@@ -45,7 +47,7 @@
 //   choice is looked at again on coming back on screen, before each request
 //   and before an answer is taken, and a stored "off" this tab did not write
 //   is followed (never overwritten with "refused" or "on"). It writes the You
-//   mark with it (mat.whereOff), so it is never read as an old Not now.
+//   mark with it (mat.whereOff), so the Compass never takes it for a plain off.
 // - decline(date): Not now on the Days question (#138): "notnow" on that
 //   date, nothing turned off; ask() (Use it, You's row, the Compass's Use my
 //   location) turns it on as from unset.
@@ -61,20 +63,29 @@ export const DAY_KEY = "mat.whereDay";
 export const OFF_KEY = "mat.whereOff";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// The choice as storage holds it (#138): "on", "off" (You's Off), "refused",
-// "notnow" (Not now, and the old plain "off" without the You mark) or "unset".
+// The choice as storage holds it (#138): "on", "off" (You's Off, and the
+// plain "off" from before #138), "refused", "notnow" (Not now) or "unset".
 export function readChoice(storage) {
   try {
     const v = storage && storage.getItem(KEY);
-    if (v === "on" || v === "refused" || v === "notnow") return v;
-    if (v === "off") return storage.getItem(OFF_KEY) === "you" ? "off" : "notnow";
-    return "unset";
+    return v === "on" || v === "off" || v === "refused" || v === "notnow" ? v : "unset";
   } catch {
     return "unset";
   }
 }
 
-// The date Not now was tapped, or "" (the old plain "off": before any day).
+// An "off" stored before #138, without the You mark: Off in You or the old
+// Not now, which nothing tells apart. Read as "off"; the Compass alone offers
+// Use my location for it.
+export function plainOff(storage) {
+  try {
+    return !!storage && storage.getItem(KEY) === "off" && storage.getItem(OFF_KEY) !== "you";
+  } catch {
+    return false;
+  }
+}
+
+// The date Not now was tapped, or "" (none kept: before any day).
 export function readDeclined(storage) {
   try {
     const d = storage && storage.getItem(DAY_KEY);

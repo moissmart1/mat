@@ -158,7 +158,8 @@ for (const choice of ["off", "refused"]) cases.push({
 // it does, and starts the compass.
 for (const [label, keys] of [
   ["Not now today", { "mat.where": "notnow", "mat.whereDay": "2037-12-12" }],
-  ["the old plain off", { "mat.where": "off", "mat.whereOff": null }],
+  // A plain off from before #138 (Off in You or the old Not now: nothing tells them apart, fix round 1 I1 (c)).
+  ["a plain off from before #138", { "mat.where": "off", "mat.whereOff": null }],
 ]) cases.push({
   name: "(#138) " + label + ": the Compass offers Use my location, and one tap turns Location on and starts",
   async run({ page }) {

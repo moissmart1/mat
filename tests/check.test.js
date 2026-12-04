@@ -371,7 +371,7 @@ test("(#137) the window's edges: today from 00:00 and tomorrow to its end, by th
 const ARRIVE = [{ date: "2037-12-09", tz: "America/Toronto" }];
 const pp = (id, more = {}) => ({ id, kind: "other", title: "Paper " + id, note: "", ...more });
 const pic = (id, paper, who) => ({ id, paper, stop: "", who, page: 1, mime: "image/png" });
-const papersAt = (at, more = {}) => missing(st({ eves: ARRIVE, ...more }), typeof at === "number" ? at : at.includes("T") ? Date.parse(at + ":00+09:00") : AT(at)).filter((l) => l.kind === "papers");
+const papersAt = (at, more = {}) => missing(st({ eves: ARRIVE, papersReady: true, ...more }), typeof at === "number" ? at : at.includes("T") ? Date.parse(at + ":00+09:00") : AT(at)).filter((l) => l.kind === "papers");
 
 test("(#139) the arrival days: a day in Japan right after a row in another zone; none for a trip all in Japan", () => {
   assert.deepEqual(arrivalDays(st({ eves: ARRIVE })), ["2037-12-10"]);
@@ -384,6 +384,31 @@ test("(#139) the arrival days: a day in Japan right after a row in another zone;
   const away = { trip: { start: "2037-12-10", tz: "America/Toronto" }, eves: [{ date: "2037-12-09" }], days: DAYS.map((d) => ({ ...d, tz: "Asia/Tokyo" })) };
   assert.deepEqual(arrivalDays(away), ["2037-12-10"]);
   assert.deepEqual(arrivalDays(null), []);
+});
+
+test("(#139, fix round 1 M6) Japan's zone however it is spelt: \"Japan\" or asia/tokyo is not abroad", () => {
+  const spelt = (tz) => DAYS.map((d) => (d.date === "2037-12-12" ? { ...d, tz } : d));
+  for (const tz of ["Japan", "japan", "Asia/Tokyo", "asia/tokyo", " Asia/Tokyo "]) assert.deepEqual(arrivalDays(st({ days: spelt(tz) })), [], tz + ": no false arrival day on Dec 13");
+  // An eve spelt "Japan" before the trip's Japan days: no arrival at all.
+  assert.deepEqual(arrivalDays(st({ eves: [{ date: "2037-12-09", tz: "Japan" }] })), []);
+  // A trip whose home zone is spelt "Japan": its days are Japan's; a Toronto eve still makes Dec 10 the arrival.
+  assert.deepEqual(arrivalDays(st({ trip: { start: "2037-12-10", tz: "Japan" }, eves: ARRIVE })), ["2037-12-10"]);
+  // Another zone is still abroad, and a zone that is no zone falls back to the trip's.
+  assert.deepEqual(arrivalDays(st({ days: spelt("Asia/Seoul") })), ["2037-12-13"]);
+  assert.deepEqual(arrivalDays(st({ days: spelt("Nowhere/Atall") })), []);
+});
+
+test("(#139, fix round 1 I2) only a paper of kind other is an arrival paper: insurance, eSIM, rail pass and passport copy never hide the line", () => {
+  const at = "2037-12-08";
+  const title = (kind) => (papersAt(at, { papers: [pp("p1", { kind })], tickets: [pic("t1", "p1", "Aron")] })[0] || { title: "" }).title;
+  for (const kind of ["insurance", "esim", "pass", "passport"]) assert.equal(title(kind), "No arrival papers in MAT for Mika, Aron and Tess", kind + " is never the arrival form");
+  assert.equal(title("other"), "No arrival papers in MAT for Mika and Tess");
+  assert.equal(title("arrival"), "No arrival papers in MAT for Mika and Tess", "a kind this phone does not know is read as other, as Papers shows it");
+  assert.equal(title(undefined), "No arrival papers in MAT for Mika and Tess", "no kind: other");
+  // Each person's eSIM QR in Papers, nobody's arrival QR: the line still names everyone.
+  const esims = papersAt(at, { papers: [pp("e1", { kind: "esim" })], tickets: [pic("t1", "e1", "Mika"), pic("t2", "e1", "Aron"), pic("t3", "e1", "Tess")] });
+  assert.equal(esims.length, 1);
+  assert.equal(esims[0].title, "No arrival papers in MAT for Mika, Aron and Tess");
 });
 
 test("(#139) from 3 days before the arrival day to the day itself: one line naming everyone missing, opening Papers", () => {
@@ -419,11 +444,13 @@ test("(#139) a person with their own paper picture is not named; a picture for e
   assert.equal(names([pp("p1")], [{ ...pic("t1", "p1", "Aron"), gone: true }]), "No arrival papers in MAT for Mika, Aron and Tess", "a gone picture");
   assert.equal(names([pp("p1", { deleted: true })], [pic("t1", "p1", "Aron")]), "No arrival papers in MAT for Mika, Aron and Tess", "a deleted paper");
   assert.equal(names([], [{ id: "t1", stop: "s1", who: "Aron", page: 1 }]), "No arrival papers in MAT for Mika, Aron and Tess", "a stop's ticket is not a paper");
-  // Not known until the tickets are loaded: no line.
+  // Not known until the tickets and the papers are loaded: no line (fix round 1, M7).
   assert.equal(papersAt(at, { ticketsReady: false }).length, 0);
+  assert.equal(papersAt(at, { papersReady: false }).length, 0);
+  assert.equal(papersAt(at, { papersReady: undefined }).length, 0);
 });
 
 test("(#139) the papers line comes first on its day, before the day's stays and stops", () => {
-  const lines = missing(st({ eves: ARRIVE, stays: [full("sA", "2037-12-09", "2037-12-09"), full("sB", "2037-12-11", "2037-12-19")], stops: [stop("x1", { date: "2037-12-10", fixed: true, place: "" })] }), AT("2037-12-08"));
+  const lines = missing(st({ eves: ARRIVE, papersReady: true, stays: [full("sA", "2037-12-09", "2037-12-09"), full("sB", "2037-12-11", "2037-12-19")], stops: [stop("x1", { date: "2037-12-10", fixed: true, place: "" })] }), AT("2037-12-08"));
   assert.deepEqual(lines.filter((l) => l.date === "2037-12-10").map((l) => l.kind), ["papers", "night", "ticket", "place"]);
 });

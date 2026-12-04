@@ -460,7 +460,8 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     if (whereRow.hidden) return;
     const st = where.state();
     const no = st === "refused";
-    whereV.textContent = no ? "Phone said no" : st === "on" ? "On" : "Off";
+    // Not now on the Days question (#138) is not Off: it is asked again another day.
+    whereV.textContent = no ? "Phone said no" : st === "on" ? "On" : st === "notnow" ? "Not now" : "Off";
     whereV.classList.toggle("on", st === "on");
     whereV.classList.toggle("no", no);
     whereS.textContent = no ? (standalone() ? WHERE_NO_APP : WHERE_NO) : WHERE_FOR;

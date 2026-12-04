@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 import { tripNow } from "../plan.js";
-import { readChoice } from "../where.js";
+import { readChoice, plainOff } from "../where.js";
 import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M } from "../compass.js";
 
 const PIN_KEY = "mat.pin.";
@@ -159,7 +159,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
   const stays = () => liveStays(store.state);
   // Why location can't be used here, or null: "off" (Off in You), "refused"
   // (the phone said no) or "notnow" (only declined in MAT, by Not now on the
-  // Days question, #138: the Compass offers Use my location).
+  // Days question, #138).
   function stopped() {
     const no = choice => choice === "off" || choice === "refused" || choice === "notnow";
     const w = where.state();
@@ -169,6 +169,10 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     return no(c) ? c : null;
   }
   const blocked = () => !!stopped();
+  // One tap on Use my location turns it on (#138): only declined in MAT, or a
+  // plain "off" from before #138 (Off in You or the old Not now, which nothing
+  // tells apart: the tap is the person's own choice, then the phone's prompt).
+  const offer = (why) => why === "notnow" || (why === "off" && where.supported() && plainOff(storage));
   const screenAngle = () => {
     try {
       if (screen.orientation && typeof screen.orientation.angle === "number") return screen.orientation.angle;
@@ -259,8 +263,9 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
 
     // The one line that says what is going on.
     const why = stopped();
+    const offered = offer(why);
     if (pinning) say(MSG.pinning);
-    else if (why === "notnow") say("");
+    else if (offered) say("");
     else if (why) say(!where.supported() ? MSG.noLoc : why === "refused" ? MSG.whereRefused : MSG.whereOff);
     else if (locProblem) say(MSG[locProblem]);
     else if (!t) say(MSG.noSpot);
@@ -271,9 +276,9 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     else if (heading === null) say(MSG.finding);
     else say(MSG.flat);
 
-    // Only declined in MAT: one tap turns Location on, as Use it does, and starts.
-    go.hidden = why === "notnow" ? false : !t || (running && !locProblem);
-    go.textContent = why === "notnow" ? "Use my location" : locProblem ? "Try again" : "Start";
+    // Only declined in MAT (or a plain off): one tap turns Location on, as Use it does, and starts.
+    go.hidden = offered ? false : !t || (running && !locProblem);
+    go.textContent = offered ? "Use my location" : locProblem ? "Try again" : "Start";
 
     // The pin: always on offer, so a hotel whose plan link is off can be put right.
     pinRow.hidden = false;
@@ -426,7 +431,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     if (ev.key === "Escape" && opened && !ev.isComposing) { ev.stopImmediatePropagation(); close(); }
   });
   go.addEventListener("click", () => {
-    if (stopped() === "notnow") where.ask();
+    if (offer(stopped())) where.ask();
     start(false);
   });
   pinBtn.addEventListener("click", () => start(true));

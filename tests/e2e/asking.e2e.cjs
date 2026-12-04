@@ -197,9 +197,9 @@ module.exports = [
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw again");
       assert.equal(await askShown(page), false);
       await openYou(page);
-      assert.equal(await text(page, "#setWhereV"), "Off");
+      assert.equal(await text(page, "#setWhereV"), "Not now", "not Off: it is asked again another day (fix round 1, M3)");
       assert.equal(await text(page, "#setWhere > span"), "現在地Location" + "For leave-by, distances and the stamp. Your position stays on this phone. A stamp pressed in the day’s place gets a small mark the others can see.");
-      await shot(page, "6-you-off");
+      await shot(page, "6-you-notnow");
       await page.click("#setWhere");
       await until(async () => (await text(page, "#setWhereV")) === "On", "On");
       assert.equal(await calls(page), 1, "turning it on asks the phone");
@@ -250,20 +250,34 @@ module.exports = [
     },
   },
   {
-    name: "(#138) upgrade: the old Not now (a plain off, never Off in You) is asked once more; Off in You never is",
+    name: "(#138, fix round 1 I1) a plain off from before #138 is never asked again and You says Off; Off in You neither",
     async run({ page, newPhone }) {
       await geoStub(page);
       await ready(page, { storage: { "mat.where": "off", "mat.whereOff": null } });
-      await until(() => askShown(page), "the old Not now is asked once more");
-      await page.dispatchEvent(D12 + " .tk-ask .no", "click");
-      await until(async () => !(await askShown(page)), "the line goes");
-      assert.equal(await choice(page), "notnow");
-      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereDay")), "2037-12-12");
+      // Drawn with the tickets (ready waited for them): no wait needed to see it is absent.
+      assert.equal(await askShown(page), false, "never asked again (#109)");
+      await openYou(page);
+      assert.equal(await text(page, "#setWhereV"), "Off");
+      assert.equal(await choice(page), "off");
       const other = await newPhone();
       await geoStub(other);
       await ready(other, { storage: { "mat.where": "off", "mat.whereOff": "you" } });
-      // Drawn with the tickets (ready waited for them): no wait needed to see it is absent.
       assert.equal(await askShown(other), false, "Off in You stays off");
+      assert.equal(await other.evaluate(() => window.__geoCalls.length), 0);
+    },
+  },
+  {
+    name: "(#138, fix round 1 M2) Not now in a demo of a later day keeps the real day, so the question comes back the next real day",
+    async run({ page }) {
+      await geoStub(page);
+      // Dec 3, before the trip; the demo pretends it is Dec 12.
+      await ready(page, { nowMs: Date.parse("2037-12-03T10:00:00+09:00") });
+      await page.evaluate(() => globalThis.__matTest.clock.start("2037-12-12"));
+      await until(() => askShown(page), "the demo's Dec 12 ticket asks");
+      await page.dispatchEvent(D12 + " .tk-ask .no", "click");
+      await until(async () => (await choice(page)) === "notnow", "Not now is kept");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.whereDay")), "2037-12-03", "the real day, not the demo's");
+      assert.equal(await calls(page), 0);
     },
   },
   {

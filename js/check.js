@@ -22,13 +22,16 @@
 //                 "Notconfirmedly" and "unconfirmedly" are not matched);
 //                 the why quotes the words as the note has them
 //   papers        (#139) an international arrival day (a day in Japan's zone
-//                 right after a row in another zone), from 3 days before it
-//                 to the day itself, while some trip person has no paper of
-//                 their own in Papers (a picture with their name; a paper's
-//                 picture for everyone does not count, since the arrival QR
-//                 is each person's own). Papers are for the whole trip (they
-//                 carry no day). One line for the day, naming everyone missing;
-//                 only once the tickets are loaded
+//                 right after a row in another zone; "Japan" and any spelling
+//                 of Asia/Tokyo are the same zone), from 3 days before it to
+//                 the day itself, while some trip person has no arrival paper
+//                 of their own in Papers: a picture with their name on a paper
+//                 of kind "other" (the only kind an arrival form can be filed
+//                 under; an insurance card, eSIM, rail pass or passport copy
+//                 never is). A picture for everyone does not count (the
+//                 arrival QR is each person's own). Papers are for the whole
+//                 trip (they carry no day). One line for the day, naming
+//                 everyone missing; only once the tickets and papers are loaded
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
 // { type: "stay-edit", id } | { type: "stop", id } | { type: "papers" }.
 // ownerOf(state): this phone is on the first person's own link.
@@ -100,6 +103,22 @@ export function staleWords(stop) {
   return "";
 }
 
+// Japan's zone however the Sheet spells it: "Asia/Tokyo" in any case, its
+// alias "Japan", or any id the engine resolves to Asia/Tokyo (fix round 1, M6).
+const JAPAN_NAMES = ["asia/tokyo", "japan"];
+const inJapan = (zone) => {
+  const z = String(zone || "").trim();
+  if (JAPAN_NAMES.includes(z.toLowerCase())) return true;
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: z }).resolvedOptions().timeZone === JAPAN_ZONE;
+  } catch {
+    return false;
+  }
+};
+// The paper kinds that are never the arrival form (js/views/papersheet.js);
+// "other", and a kind this phone does not know, can be (fix round 1, I2).
+const NOT_ARRIVAL = ["insurance", "esim", "pass", "passport"];
+
 // The international arrival days (#139): each row in Japan's zone whose row
 // before it (eves and days, by date) is in another zone.
 export function arrivalDays(s) {
@@ -110,7 +129,7 @@ export function arrivalDays(s) {
   const out = [];
   for (let i = 1; i < rows.length; i++) {
     if (rows[i].date === rows[i - 1].date) continue;
-    if (zoneOf(s.trip, rows[i]) === JAPAN_ZONE && zoneOf(s.trip, rows[i - 1]) !== JAPAN_ZONE) out.push(rows[i].date);
+    if (inJapan(zoneOf(s.trip, rows[i])) && !inJapan(zoneOf(s.trip, rows[i - 1]))) out.push(rows[i].date);
   }
   return out;
 }
@@ -221,8 +240,8 @@ export function missing(s, nowMs) {
   }
 
   // 8. An arrival day in Japan with someone's arrival papers not in MAT (#139).
-  if (s.ticketsReady === true && people.length) {
-    const papers = list(s.papers).filter((p) => p && typeof p.id === "string" && p.id && !p.deleted);
+  if (s.ticketsReady === true && s.papersReady === true && people.length) {
+    const papers = list(s.papers).filter((p) => p && typeof p.id === "string" && p.id && !p.deleted && !NOT_ARRIVAL.includes(p.kind));
     const holders = [];
     for (const p of papers) for (const t of paperPictures(p, tickets)) if (str(t.who)) holders.push(str(t.who));
     const without = people.filter((n) => !holders.some((h) => sameName(h, n)));
