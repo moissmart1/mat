@@ -1103,6 +1103,7 @@ function start() {
     clock,
     where,
     storage: raw,
+    ready: { slip: () => ready.slip(), subscribe: (fn) => ready.subscribe(fn) },
     // The strip's hotel key: the compass on tonight's stay (focus goes back to the key).
     onHotel: () => openCompass(),
     // The strip's 全日程 終了 while something is left to settle (#99): not kept as the person's choice.
@@ -1184,7 +1185,9 @@ function start() {
     },
   });
   mountUndoBar(phone, store);
-  mountNet(phone, store, {
+  const net = mountNet(phone, store, {
+    // Days has its own notice of the first saving (#184 B): the strip leaves it there.
+    hideSaving: () => !!ready.slip() && document.getElementById("vDays").classList.contains("is-active"),
     ready: {
       model: () => ready.model(),
       subscribe: (fn) => ready.subscribe(fn),
@@ -1266,6 +1269,7 @@ function start() {
   });
   ready.subscribe(noSignalNow);
   tabs.onShown(() => {
+    net.update();
     squaresSoon();
     findItemSoon();
   });

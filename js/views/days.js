@@ -215,7 +215,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {} } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, ready = null } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -253,7 +253,43 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   // at the very top of the phone (js/views/net.js) says when this phone is
   // not ready, and the trip check is in You.
   const board = mountBoard({ onHotel, onMoney });
-  root.replaceChildren(demo, bar, board.el, rail);
+  // The notice of the first saving (#184 B): between the board and the rail, only while this phone saves
+  // its tickets for the first time (js/ready.js slipLine). Words by textContent.
+  const slip = el("div", "here-slip");
+  slip.setAttribute("role", "status");
+  slip.setAttribute("aria-live", "off"); // the count is not read at every step (rdySay says the start and the end)
+  slip.hidden = true;
+  const slipP = el("p");
+  const slipB = el("b", "", "ご案内");
+  slipB.setAttribute("aria-hidden", "true");
+  slipP.append(slipB, document.createTextNode("Your tickets, seats and door codes are here, saved so they work with no signal."));
+  const slipC = el("div", "here-c");
+  slip.append(slipP, slipC);
+  let slipSig = "";
+  function drawSlip() {
+    const line = ready ? ready.slip() : null;
+    const sig = line ? JSON.stringify(line) : "";
+    if (sig === slipSig) return;
+    slipSig = sig;
+    slip.hidden = !line;
+    if (!line) return;
+    const a = el("span");
+    const box = el("i", "box", line.jp);
+    box.setAttribute("aria-hidden", "true");
+    a.append(box, document.createTextNode(line.text));
+    const parts = [a];
+    if (line.right) parts.push(el("span", "", line.right));
+    if (line.pct !== null) {
+      const scale = el("em");
+      scale.setAttribute("aria-hidden", "true");
+      scale.style.setProperty("--at", line.pct + "%");
+      parts.push(scale);
+    }
+    slipC.replaceChildren(...parts);
+  }
+  root.replaceChildren(demo, bar, board.el, slip, rail);
+  if (ready) ready.subscribe(drawSlip);
+  drawSlip();
 
   let dates = []; // the dates of the drawn tickets, in order
   let states = []; // each one's dayState

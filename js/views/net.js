@@ -32,7 +32,7 @@ const SHOWING_LAST = "No signal. Showing what this phone last saw.";
 const NOTHING_YET = "No signal.";
 export const KEEP_OPEN = "Couldn’t save unsent changes on this device. Keep the app open to avoid losing them.";
 
-export function mountNet(root, store, { ready = null } = {}) {
+export function mountNet(root, store, { ready = null, hideSaving = () => false } = {}) {
   const strip = document.createElement("div");
   strip.className = "net";
   strip.id = "net";
@@ -91,6 +91,21 @@ export function mountNet(root, store, { ready = null } = {}) {
     words.replaceChildren(i, document.createTextNode(text));
   }
 
+  // The amber line's words, with its Japanese mark (保存中) before them, hidden from a screen reader.
+  function setGo(jp, text) {
+    const sig = jp + "|" + text;
+    if (goT.dataset.sig === sig) return;
+    goT.dataset.sig = sig;
+    if (!jp) {
+      goT.textContent = text;
+      return;
+    }
+    const i = document.createElement("i");
+    i.textContent = jp;
+    i.setAttribute("aria-hidden", "true");
+    goT.replaceChildren(i, document.createTextNode(text));
+  }
+
   function render(s) {
     const { unsent, waiting } = store.outbox();
     const m = ready ? ready.model() : null;
@@ -114,7 +129,8 @@ export function mountNet(root, store, { ready = null } = {}) {
       jp = m.strip.jp;
     } else if (m && m.strip && offline && m.kind === "wait") {
       message = m.strip.text;
-    } else if (m && m.strip && !offline && m.strip.tone === "amber") {
+    } else if (m && m.strip && !offline && m.strip.tone === "amber" && !(m.kind === "fetching" && hideSaving())) {
+      // While Days shows its own notice of the saving (#184 B) the strip leaves it: one message, one place.
       look = "amber";
     } else if (m && offline && m.kind === "nokeep" && m.why === "cache") {
       // The plan here is older than one this phone saw (issue #126): said in the plain strip, never the green line.
@@ -129,13 +145,13 @@ export function mountNet(root, store, { ready = null } = {}) {
     // Its mark only while it shows, so the strip's words are only what it says.
     put(keyJp, key.hidden ? "" : "取込");
     if (amber) {
-      put(goT, m.strip.text + (m.strip.right ? " · " + m.strip.right : ""));
+      setGo(m.strip.jp || "", m.strip.text + (m.strip.right ? " · " + m.strip.right : ""));
       go.setAttribute("aria-label", m.aria);
       put(keyT, m.strip.key);
       if (m.strip.key) key.setAttribute("aria-label", m.keyAria);
     } else {
       // Gone: its words go with it, so the strip's text is only what it says now.
-      put(goT, "");
+      setGo("", "");
       put(keyT, "");
     }
     strip.classList.toggle("is-led", look !== "");
@@ -153,4 +169,5 @@ export function mountNet(root, store, { ready = null } = {}) {
   render(store.state);
   store.subscribe(render);
   if (ready) ready.subscribe(() => render(store.state));
+  return { update: () => render(store.state) };
 }

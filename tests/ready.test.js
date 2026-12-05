@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { phoneReady, sheetFor, track, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote, youRow } from "../js/ready.js";
+import { phoneReady, sheetFor, slipLine, waitWords, track, refillWait, refillAfter, refillTick, REFILL_START, readyAnswer, seenNote, youRow } from "../js/ready.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
@@ -113,10 +113,10 @@ test("every line string, plural and singular", () => {
   assert.deepEqual(line({ tickets: [T("m1", { stop: "meiji001" })] }, {}), ["圏外OK", "Ready for no signal", "trip · 1 ticket", ""]);
   assert.deepEqual(line({ tickets: [] }, {}), ["圏外OK", "Ready for no signal", "the trip", ""]);
   assert.deepEqual(line({ online: false }, {}), ["圏外", "No signal · everything is on this phone", "", ""]);
-  assert.deepEqual(line({}, { have: three }), ["", "3 pictures not on this phone yet", "", "Fetch now"]);
-  assert.deepEqual(line({}, { have: one }), ["", "1 picture is not on this phone yet", "", "Fetch now"]);
-  assert.deepEqual(line({}, { have: three, mode: "open" }), ["", "3 pictures not on this phone yet", "", "Fetch now"]);
-  assert.deepEqual(line({}, { have: three, fetching: true, progress: { at: 2, of: 3, left: 2 } }), ["", "Fetching 2 of 3", "Keep MAT open", ""]);
+  assert.deepEqual(line({}, { have: three }), ["", "3 tickets not saved for no signal yet", "", "Fetch now"]);
+  assert.deepEqual(line({}, { have: one }), ["", "1 ticket not saved for no signal yet", "", "Fetch now"]);
+  assert.deepEqual(line({}, { have: three, mode: "open" }), ["", "3 tickets not saved for no signal yet", "", "Fetch now"]);
+  assert.deepEqual(line({}, { have: three, fetching: true, progress: { at: 2, of: 3, left: 2 } }), ["保存中", "Saving tickets for no signal · 2 of 3", "", ""]);
   assert.deepEqual(line({}, { have: three, failed: true }), ["", "3 pictures could not be fetched", "", "Try again"]);
   assert.deepEqual(line({}, { have: one, failed: true }), ["", "1 picture could not be fetched", "", "Try again"]);
   assert.deepEqual(line({ online: false }, { have: three }), ["", "3 pictures come when signal is back", "", ""]);
@@ -137,7 +137,7 @@ test("what a screen reader hears", () => {
   assert.equal(m({}, { have: lacking("s1", "s2", "s3") }).aria, "3 ticket pictures are not on this phone yet. Details");
   assert.equal(m({}, { have: lacking("s1") }).aria, "1 ticket picture is not on this phone yet. Details");
   assert.equal(m({}, { have: lacking("s1", "s2", "s3") }).keyAria, "Fetch 3 ticket pictures now");
-  assert.equal(m({}, { have: lacking("s1", "s2", "s3"), fetching: true, progress: { at: 2, of: 9, left: 8 } }).aria, "Fetching 2 of 9 ticket pictures. Details");
+  assert.equal(m({}, { have: lacking("s1", "s2", "s3"), fetching: true, progress: { at: 2, of: 9, left: 8 } }).aria, "Saving ticket pictures so they work with no signal, 2 of 9. Details");
 });
 
 test("where: Safari or the Home Screen app", () => {
@@ -153,7 +153,7 @@ test("soon: only two days and one day before, with signal, and missing, failed o
   assert.deepEqual(soon(TWO, {}, { have: lacking("s1") }), { key: "Fetch it now" });
   assert.deepEqual(soon(TWO, {}, { mode: "open" }), { key: "Fetch all 3 now" });
   assert.deepEqual(soon(TWO, {}, { failed: true }), { key: "Try again" });
-  assert.deepEqual(soon(TWO, {}, { fetching: true, progress: { at: 2, of: 3, left: 2 } }), { key: "Fetching 2 of 3" });
+  assert.deepEqual(soon(TWO, {}, { fetching: true, progress: { at: 2, of: 3, left: 2 } }), { key: "Saving 2 of 3" });
   assert.equal(soon(THREE, {}, {}), null, "three days before");
   assert.equal(soon(DAY12, {}, {}), null, "on the trip: never");
   assert.equal(soon(TWO, { online: false }, {}), null, "no signal: wait");
@@ -169,7 +169,7 @@ test("the strip: green with no signal when ready, the red sentence when missing,
   assert.deepEqual(strip(DAY12, { online: false }, {}), { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" });
   assert.deepEqual(strip(DAY12, { online: false }, { have: three }), { tone: "red", text: "No signal. 3 ticket pictures are not on this phone." });
   assert.deepEqual(strip(DAY12, { online: false }, { have: lacking("s1") }), { tone: "red", text: "No signal. 1 ticket picture is not on this phone." });
-  assert.deepEqual(strip(DAY12, {}, { have: three }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" });
+  assert.deepEqual(strip(DAY12, {}, { have: three }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" });
   assert.deepEqual(strip(TWO, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be fetched", right: "", key: "Try again" });
   assert.equal(strip(THREE, {}, { have: three }), null, "earlier than two days before: the line on Days only");
   assert.equal(strip(DAY12, {}, {}), null, "signal and ready: nothing");
@@ -186,10 +186,10 @@ test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only wh
   // wait: red, as today.
   assert.equal(strip(DAY12, { online: false }, { have: three }).tone, "red");
   // missing, failed with signal, two days before and on the trip, mode all: amber with its key.
-  assert.deepEqual(strip(TWO, {}, { have: three }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" });
+  assert.deepEqual(strip(TWO, {}, { have: three }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" });
   assert.deepEqual(strip(DAY12, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be fetched", right: "", key: "Try again" });
   // fetching: amber, its progress and Keep MAT open.
-  assert.deepEqual(strip(DAY12, {}, { have: three, fetching: true, progress: { at: 3, of: 7, left: 5 } }), { tone: "amber", text: "Fetching 3 of 7", right: "Keep MAT open", key: "" });
+  assert.deepEqual(strip(DAY12, {}, { have: three, fetching: true, progress: { at: 3, of: 7, left: 5 } }), { tone: "amber", jp: "保存中", text: "Saving tickets for no signal · 3 of 7", right: "", key: "" });
   // nokeep, two days before or on the trip: amber, the line's own words, no key.
   assert.deepEqual(strip(TWO, {}, { lasting: false }), { tone: "amber", text: "Pictures can’t be saved right now", right: "", key: "" });
   assert.deepEqual(strip(DAY12, {}, { lasting: false }), { tone: "amber", text: "Pictures can’t be saved right now", right: "", key: "" });
@@ -200,8 +200,8 @@ test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only wh
   assert.equal(strip(DAY12, {}, { have: three, mode: "open" }), null, "missing, on the trip");
   assert.equal(strip(DAY12, {}, { have: three, mode: "open", failed: true }), null, "failed");
   assert.equal(strip(DAY12, {}, { have: three, mode: "open", fetching: true }), null, "fetching");
-  assert.deepEqual(strip(TWO, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" }, "two days before");
-  assert.deepEqual(strip(ONE, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 pictures not on this phone yet", right: "", key: "Fetch now" }, "one day before");
+  assert.deepEqual(strip(TWO, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" }, "two days before");
+  assert.deepEqual(strip(ONE, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" }, "one day before");
   assert.equal(strip(THREE, {}, { have: three, mode: "open" }), null, "three days before");
   // setup, ready, and anything three days out: no strip.
   assert.equal(strip(DAY12, {}, { shell: false }), null, "setup");
@@ -341,4 +341,26 @@ test("readyAnswer: ready is true, not ready is false, still deciding is null", (
   assert.equal(readyAnswer(null), null, "not decided yet");
   assert.equal(readyAnswer(phoneReady(state(), WEEKS, env())), true);
   assert.equal(readyAnswer(phoneReady(state(), WEEKS, env({ have: lacking("s1"), fetching: true }))), null, "part-way through fetching");
+});
+
+// #184 B: the first saving on a phone, whatever the date; the notice's lower line; the fixed waiting phrase.
+test("the first pass on a phone says so whatever the date; slipLine; waitWords", () => {
+  const three = lacking("s1", "s2", "s3");
+  const pr = { at: 9, of: 76, left: 68 };
+  const first = phoneReady(state(), THREE, env({ have: three, fetching: true, progress: pr, first: true }));
+  assert.equal(first.strip.tone, "amber", "three days out, but it is the first pass");
+  assert.equal(first.strip.jp, "保存中");
+  assert.equal(first.strip.text, "Saving tickets for no signal · 9 of 76");
+  assert.equal(phoneReady(state(), THREE, env({ have: three, fetching: true, progress: pr })).strip, null, "not the first pass, three days out: as before");
+  assert.equal(phoneReady(state(), THREE, env({ have: three, first: true })).strip, null, "only a running pass is said early");
+  assert.equal(waitWords(60), "about a minute");
+  assert.equal(waitWords(120), "about a minute");
+  assert.equal(waitWords(121), "a few minutes");
+  assert.deepEqual(slipLine(first), { jp: "保存中", text: "Saving 9 of 76", right: "about a minute", pct: 11 });
+  assert.deepEqual(slipLine({ kind: "fetching", mode: "all", progress: { at: 50, of: 200, left: 150 } }), { jp: "保存中", text: "Saving 50 of 200", right: "a few minutes", pct: 25 });
+  assert.deepEqual(slipLine({ kind: "ready", mode: "all", total: 76 }), { jp: "保存済", text: "All 76 saved. Close MAT whenever you like.", right: "", pct: null });
+  assert.deepEqual(slipLine({ kind: "wait", mode: "all", n: 67 }), { jp: "圏外", text: "No signal. 67 come when signal is back.", right: "", pct: null });
+  assert.equal(slipLine({ kind: "wait", mode: "open", n: 67 }), null, "Only when I open one: no lower line");
+  assert.equal(slipLine({ kind: "failed", mode: "all", n: 3 }), null);
+  assert.equal(slipLine(null), null);
 });

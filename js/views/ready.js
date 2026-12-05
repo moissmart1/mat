@@ -24,7 +24,7 @@
 //   for starts ("Fetching 9 ticket pictures") and how it ended.
 // Every word is set with textContent.
 
-import { phoneReady, sheetFor, track, KEY_JP, refillAfter, refillTick, REFILL_START } from "../ready.js";
+import { phoneReady, sheetFor, slipLine, track, KEY_JP, refillAfter, refillTick, REFILL_START } from "../ready.js";
 import { aheadPictures, fetchMode, isFetching } from "../tickets.js";
 import { standalone } from "./first.js";
 
@@ -132,6 +132,10 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
   let asked = false; // the pass running was asked for by a person (Fetch now)
   let passing = false; // a pass that has sent a request is running (fix round I2)
   let keepSettled = false; // the keep has answered once (fix round I1): nothing is said before
+  // #184: this phone has never been ready (mat.readyOnce unset). Read once at the start, so the
+  // notice at the head of Days stays for the rest of this open and is not drawn on a later one.
+  let firstHere = read("mat.readyOnce") === null;
+  let slipOn = false; // the notice has been drawn in this open: it stays, with its last words
   const subs = new Set(); // what the line says changed (the strip, the store, the trip check)
   const env = () => ({
     have: (id) => keep.have(id),
@@ -149,6 +153,7 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     fetching: passing && isFetching(store),
     progress,
     failed,
+    first: firstHere,
   });
   // Rule 4's answer (shellKept), asked again on controllerchange, a worker changing state, the keep opening and the minute.
   let shell = testShell();
@@ -256,6 +261,16 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
       Promise.resolve(keep.reopen()).then(() => keep.lasting && update(), () => {});
     }
     if (m && m.n === 0) failed = false;
+    // The first time this phone is ready is written down (only the key, no word of the trip).
+    if (m && (m.kind === "ready" || m.kind === "ready-off") && read("mat.readyOnce") === null) {
+      try {
+        if (storage) storage.setItem("mat.readyOnce", "1");
+      } catch {
+        // private mode: it is shown again next open
+      }
+    }
+    // The notice: armed by a first pass (or no signal part-way) on a phone that was never ready.
+    if (m && firstHere && m.mode !== "open" && (m.kind === "fetching" || m.kind === "wait")) slipOn = true;
     current = m;
     // What is said, even while the sheet is closed ("" before it is decided).
     sheet.dataset.kind = m ? m.kind : "";
@@ -313,7 +328,7 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     if (forced) {
       asked = true;
       const n = missingNow(store.state, now());
-      put(say, "Fetching " + (n === 1 ? "1 ticket picture" : n + " ticket pictures"));
+      put(say, "Saving " + (n === 1 ? "1 ticket picture" : n + " ticket pictures") + " for no signal");
     }
     update();
   }
@@ -376,6 +391,8 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     },
     // Whether the first answers are in (IndexedDB, the worker): until then nothing is said.
     decided: () => keepSettled && shellKnown,
+    // The notice at the head of Days (js/ready.js slipLine): null when it is not drawn.
+    slip: () => (slipOn ? slipLine(current) : null),
     passStarted,
     passSettled,
     checkShell,

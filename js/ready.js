@@ -19,7 +19,8 @@
 //
 // phoneReady(state, nowMs, env) -> null (no line anywhere) or
 //   { kind, n, total, where, toGo, mode, soon, strip, l1, jp, right, key, aria, keyAria, items, sheet }
-// env = { have, lasting, mode, shell, kept, standalone, online, fetching, progress, failed, noStore, queueFailed, cacheFailed }
+// env = { have, lasting, mode, shell, kept, standalone, online, fetching, progress, failed, noStore, queueFailed, cacheFailed, first }
+// first: this phone has never yet been ready (mat.readyOnce unset): the strip says a first pass whatever the date.
 // noStore: this window has no lasting storage at all (no IndexedDB, or the
 // phone's storage is a stand-in in memory): a private window. Otherwise a
 // nokeep is storage that exists but did not answer (WebKit's IndexedDB hang),
@@ -71,9 +72,9 @@ function lineWords(kind, n, mode, total, progress) {
     case "ready-off":
       return { jp: "圏外", l1: "No signal · everything is on this phone", right: "" };
     case "missing":
-      return { jp: "", l1: n === 1 ? "1 picture is not on this phone yet" : n + " pictures not on this phone yet", right: "", key: "Fetch now" };
+      return { jp: "", l1: n === 1 ? "1 ticket not saved for no signal yet" : n + " tickets not saved for no signal yet", right: "", key: "Fetch now" };
     case "fetching":
-      return { jp: "", l1: "Fetching " + progress.at + " of " + progress.of, right: "Keep MAT open" };
+      return { jp: "保存中", l1: "Saving tickets for no signal · " + progress.at + " of " + progress.of, right: "" };
     case "failed":
       return { jp: "", l1: pics(n) + " could not be fetched", right: "", key: "Try again" };
     case "wait":
@@ -105,7 +106,7 @@ function ariaFor(kind, n, total, where, progress, l1) {
     case "missing":
       return tickets(n) + (n === 1 ? " is" : " are") + " not on this phone yet. Details";
     case "fetching":
-      return "Fetching " + progress.at + " of " + progress.of + " ticket pictures. Details";
+      return "Saving ticket pictures so they work with no signal, " + progress.at + " of " + progress.of + ". Details";
     case "failed":
       return tickets(n) + " could not be fetched. Details";
     default:
@@ -125,7 +126,7 @@ export function youRow(m) {
     case "missing":
       return { small: m.n === 1 ? "1 picture is not on this phone yet" : m.n + " pictures are not on this phone yet", value: m.n + " to fetch", not: true };
     case "fetching":
-      return { small: "Keep MAT open", value: m.l1, not: true };
+      return { small: "Saving tickets for no signal", value: m.progress.at + " of " + m.progress.of, not: true };
     case "failed":
       return { small: m.l1, value: "Try again", not: true };
     case "wait":
@@ -141,9 +142,26 @@ export function youRow(m) {
 
 // One and two days before (section 5): what the sheet's key says.
 function soonKey(kind, n, progress) {
-  if (kind === "fetching") return "Fetching " + progress.at + " of " + progress.of;
+  if (kind === "fetching") return "Saving " + progress.at + " of " + progress.of;
   if (kind === "failed") return "Try again";
   return n === 1 ? "Fetch it now" : "Fetch all " + n + " now";
+}
+
+// How long a pass has to go, in a fixed phrase (never seconds: they would jump).
+export const waitWords = (left) => (left <= 120 ? "about a minute" : "a few minutes");
+
+// The lower line of the notice at the head of Days (#184 B), from the model:
+// null (nothing to say there) or { jp, text, right, pct }. pct (0 to 100) only
+// while saving, for the printed scale. "Only when I open one" has no lower line.
+export function slipLine(m) {
+  if (!m || m.mode === "open") return null;
+  if (m.kind === "fetching" && m.progress) {
+    const { at, of, left } = m.progress;
+    return { jp: "保存中", text: "Saving " + at + " of " + of, right: waitWords(left), pct: of > 0 ? Math.round(((of - left) / of) * 100) : 0 };
+  }
+  if (m.kind === "ready" || m.kind === "ready-off") return { jp: "保存済", text: (m.total === 1 ? "1 saved" : "All " + m.total + " saved") + ". Close MAT whenever you like.", right: "", pct: null };
+  if (m.kind === "wait") return { jp: "圏外", text: "No signal. " + (m.n === 1 ? "1 comes" : m.n + " come") + " when signal is back.", right: "", pct: null };
+  return null;
 }
 
 // The missing pictures, one line per stop, stay or paper, in the order they are fetched.
@@ -197,6 +215,8 @@ export function phoneReady(s, nowMs, env) {
   else if (!online) kind = "ready-off";
   else kind = "ready";
   const progress = kind === "fetching" ? env.progress || { at: 1, of: n, left: n } : null;
+  // The first pass on a phone that has never been ready (mat.readyOnce): said whatever the date.
+  const first = env.first === true;
   // Private window only when there is no storage at all and this is not the Home Screen app.
   const why =
     kind !== "nokeep" ? "" : env.queueFailed === true ? "queue" : env.noStore === true && !env.standalone ? "private" : env.cacheFailed === true && env.kept === true ? "cache" : "fails";
@@ -206,7 +226,7 @@ export function phoneReady(s, nowMs, env) {
   if (kind === "ready-off") strip = { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" };
   else if (kind === "wait") strip = { tone: "red", text: "No signal. " + tickets(n) + (n === 1 ? " is" : " are") + " not on this phone." };
   // "Only when I open one" is the person's choice: no strip for it, but one and two days before.
-  else if (MISSING.includes(kind) && online && toGo <= 2 && (mode === "all" || soon)) strip = { tone: "amber", text: w.l1, right: w.right || "", key: w.key || "" };
+  else if (MISSING.includes(kind) && online && ((toGo <= 2 && (mode === "all" || soon)) || (kind === "fetching" && first))) strip = { tone: "amber", ...(w.jp ? { jp: w.jp } : {}), text: w.l1, right: w.right || "", key: w.key || "" };
   // Unsent changes not saved (why "queue"): the strip already says so in full (js/views/net.js KEEP_OPEN), not twice.
   else if (kind === "nokeep" && why !== "queue" && toGo <= 2) strip = { tone: "amber", text: w.l1, right: "", key: "" };
   return {
@@ -217,6 +237,8 @@ export function phoneReady(s, nowMs, env) {
     where,
     toGo,
     mode,
+    first,
+    progress,
     soon,
     strip,
     l1: w.l1,
