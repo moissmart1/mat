@@ -151,7 +151,7 @@ export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () 
         box.classList.add("can-zoom");
         box.tabIndex = 0;
         box.setAttribute("role", "button");
-        box.setAttribute("aria-label", "Enlarge " + img.alt.toLowerCase());
+        box.setAttribute("aria-label", "Enlarge " + (pic.who ? pic.who + "’s code" : img.alt.toLowerCase()));
       }
       box.replaceChildren(img);
       return;
