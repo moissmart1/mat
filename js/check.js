@@ -50,6 +50,14 @@
 //                 within 1 km of its pin, else the first that says check-in
 //                 or arrive; a travel leg (bus, train, a route) with minutes
 //                 to get there arrives that many minutes after its time
+//   pin           (#160) a stay whose pin is more than 3 km from the nearest
+//                 stop with a position on its first night or the day after;
+//                 any stay still ahead; a tap opens the hotel card (the pin
+//                 comes from the planner: the card's Map shows where it is)
+//   phone         (#179) a stay whose note gives a phone number and none of
+//                 them is the one Call dials (numbers starting +, 0 or "(",
+//                 9 digits or more; +81 read as 0, +1 dropped); from 4 days
+//                 before the first night to the last; a tap opens Edit stay
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
 // { type: "stay-edit", id, to? } | { type: "stop", id } | { type: "papers" } |
 // { type: "money" } | { type: "you-mail" }.
@@ -64,7 +72,7 @@
 
 import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf, stopsFor } from "./plan.js";
 import { ticketKinds, ticketMark, whoseOf, stayPictures, paperPictures, sameName } from "./tickets.js";
-import { point, metres } from "./geo.js";
+import { point, metres, distanceText } from "./geo.js";
 import { departureDay, groupDay, usableDefs } from "./stampbook.js";
 import { owedList, tripSimplify } from "./money.js";
 import { dollars } from "./format.js";
@@ -233,6 +241,15 @@ export function missing(s, nowMs) {
       if (arrives !== null && arrives > closes) {
         out.push({ id: "late:" + stay.id, kind: "late", date: first, time: "", label: STAY_LABEL, title, why: "Arrival " + hhmm(arrives) + " is after check-in closes at " + hhmm(closes) + ": contact the property.", open: { type: "stay", id: stay.id } });
       }
+    }
+    // The stay's pin far from that night's stops (#160).
+    const gap = pinGap(s, stay);
+    if (gap > PIN_FAR_M) {
+      out.push({ id: "pin:" + stay.id, kind: "pin", date, time: "", label: STAY_LABEL, title, why: "The saved pin is " + distanceText(gap) + " from this night’s stops. Right place?", open: { type: "stay", id: stay.id } });
+    }
+    // The note gives another phone number than Call (#179), from 4 days before the first night.
+    if (first <= dayPlus(today, STAY_AHEAD) && otherPhone(stay)) {
+      out.push({ id: "phone:" + stay.id, kind: "phone", date, time: "", label: STAY_LABEL, title, why: "The note gives another phone number than Call. Which is right?", open: { type: "stay-edit", id: stay.id } });
     }
     // Reads like self check-in but not marked so (#178), from 4 days before the first night.
     if (stay.selfCheckin !== true && first >= today && first <= dayPlus(today, STAY_AHEAD) && readsSelfCheckin(stay)) {
@@ -415,6 +432,47 @@ export function arrivalAt(s, stay) {
   const at = minutesOf(pick.time);
   const travel = Number(pick.travelMin);
   return TRAVEL_RE.test(str(pick.title)) && Number.isFinite(travel) && travel > 0 ? at + Math.round(travel) : at;
+}
+
+// How far a stay's pin may be from its night's stops (#160).
+const PIN_FAR_M = 3000;
+// Metres from a stay's pin to the nearest live stop with a position on its
+// first night or the day after; NaN with no pin or no such stop.
+export function pinGap(s, stay) {
+  const pin = point(stay);
+  const first = str(stay && stay.firstNight);
+  if (!pin || !DATE_RE.test(first)) return NaN;
+  const next = dayPlus(first, 1);
+  let best = NaN;
+  for (const x of list(s && s.stops)) {
+    if (!x || x.deleted || (x.date !== first && x.date !== next) || !point(x)) continue;
+    const m = metres(pin, x);
+    if (!(m >= best)) best = m;
+  }
+  return best;
+}
+
+// Phone numbers in a note (#179): a run of digits, spaces, dashes, dots and
+// brackets starting with "+", "0" or "(" (a booking number seldom does), with
+// 9 digits or more. phoneKey: the digits, "+81" read as Japan's leading 0, a
+// leading 1 on 11 digits dropped (North America).
+const PHONE_RE = /(?<![\p{L}\p{N}+(])[+(0][\d\s().-]*\d/gu;
+export function phoneKey(text) {
+  let d = str(text).replace(/\D/g, "");
+  if (d.length === 11 && d[0] === "1") d = d.slice(1);
+  else if (d.startsWith("81")) {
+    d = d.slice(2);
+    if (d[0] !== "0") d = "0" + d;
+  }
+  return d;
+}
+export const notePhones = (note) => [...str(note).matchAll(PHONE_RE)].map((m) => phoneKey(m[0])).filter((d) => d.length >= 9);
+// A stay with a phone whose note gives numbers, none of them that phone.
+export function otherPhone(stay) {
+  const own = phoneKey(stay && stay.phone);
+  if (!own) return false;
+  const found = notePhones(stay && stay.note);
+  return found.length > 0 && !found.includes(own);
 }
 
 // ---- the roll call (issue 96) ----

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { localDay } from "../js/format.js";
-import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE, staleWords, arrivalDays, checkinCloses, clockMinutes, arrivalAt } from "../js/check.js";
+import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE, staleWords, arrivalDays, checkinCloses, clockMinutes, arrivalAt, pinGap, notePhones, phoneKey } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
@@ -582,4 +582,60 @@ test("(#159) only from 4 days before the first night, and while the night is ahe
   assert.equal(lateIds([bus("16:00")], {}, AT("2037-12-15")).length, 1, "the day itself");
   assert.equal(lateIds([bus("16:00")], {}, AT("2037-12-16")).length, 0, "past");
   assert.equal(lateIds([bus("16:00", { travelMin: 0 })]).length, 0, "a leg with no minutes arrives at its time");
+});
+
+// ---- #160 part 1: the stay's pin far from that night's stops ----
+
+const pinStay = (more = {}) => full("sB", "2037-12-15", "2037-12-19", { name: "Pine Lodge", lat: 42.8, lng: 140.7, ...more });
+const pinLines = (stops, more, now = AT("2037-12-13")) => missing(st({ stays: [COVER[0], pinStay(more)], stops }), now).filter((l) => l.kind === "pin");
+// 0.06 degrees of latitude is about 6.7 km; 0.0081 about 900 m.
+const pinAt = (id, date, lat, more = {}) => stop(id, { date, time: "", title: "Stop " + id, lat, lng: 140.7, ...more });
+
+test("(#160) a pin 6.7 km from the night's stops: the line, opening the hotel card", () => {
+  const lines = pinLines([pinAt("p1", "2037-12-15", 42.86), pinAt("p2", "2037-12-16", 42.9)]);
+  assert.deepEqual(lines, [{ id: "pin:sB", kind: "pin", date: "2037-12-15", time: "", label: "宿泊 Stay", title: "Pine Lodge, 5 nights", why: "The saved pin is 6.7 km from this night’s stops. Right place?", open: { type: "stay", id: "sB" } }]);
+});
+
+test("(#160) no line at 900 m, with no pin, or with no stops that have a position", () => {
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.8081)]).length, 0, "900 m");
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.9), pinAt("p2", "2037-12-16", 42.8081)]).length, 0, "the nearest counts, the next day's too");
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.86)], { lat: "", lng: "" }).length, 0, "no pin");
+  assert.equal(pinLines([stop("p1", { date: "2037-12-15" })]).length, 0, "no stop with a position");
+  assert.equal(pinLines([pinAt("p1", "2037-12-17", 42.86)]).length, 0, "a later day's stop is not this night's");
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.86, { deleted: true })]).length, 0, "a removed stop");
+  assert.ok(Number.isNaN(pinGap(st(), pinStay())));
+});
+
+test("(#160) any stay still ahead, dated today once it has begun", () => {
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.86)], {}, AT("2037-12-01")).length, 1, "far ahead");
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.86)], {}, AT("2037-12-17"))[0].date, "2037-12-17");
+  assert.equal(pinLines([pinAt("p1", "2037-12-15", 42.86)], {}, AT("2037-12-20")).length, 0, "the stay is over");
+});
+
+// ---- #179 part: the note gives another phone number ----
+
+const phoneLines = (more, now = AT("2037-12-13")) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { name: "Pine Lodge", phone: "+81 3-1234-5678", ...more })] }), now).filter((l) => l.kind === "phone");
+
+test("(#179) the numbers in a note, read the same way as the phone field", () => {
+  assert.equal(phoneKey("+81 3-1234-5678"), "0312345678");
+  assert.equal(phoneKey("03 1234 5678"), "0312345678");
+  assert.equal(phoneKey("+81 (0)3 1234 5678"), "0312345678");
+  assert.equal(phoneKey("+1 (604) 555-0100"), "6045550100");
+  assert.deepEqual(notePhones("Call 090.1111.2222 or (03) 9999-0000. Ref 123456789. Code 4271."), ["09011112222", "0399990000"]);
+  assert.deepEqual(notePhones("Booking 2037121512, room 0412"), [], "a booking number with no +, 0 or ( in front; a short number");
+});
+
+test("(#179) another number in the note: the line, opening Edit stay", () => {
+  assert.deepEqual(phoneLines({ note: "Late arrival? Call the owner on 090-1111-2222." }), [{ id: "phone:sB", kind: "phone", date: "2037-12-15", time: "", label: "宿泊 Stay", title: "Pine Lodge, 5 nights", why: "The note gives another phone number than Call. Which is right?", open: { type: "stay-edit", id: "sB" } }]);
+});
+
+test("(#179) no line for the same number written another way, no number, no phone, or out of its days", () => {
+  assert.equal(phoneLines({ note: "Phone 03 1234 5678 before 18:00" }).length, 0, "the same number");
+  assert.equal(phoneLines({ note: "Call 090-1111-2222 or 03 1234 5678" }).length, 0, "one of the note's numbers is Call's");
+  assert.equal(phoneLines({ note: "Quiet after 22:00" }).length, 0, "no number");
+  assert.equal(phoneLines({ note: "Booking 2037121512" }).length, 0, "a booking number");
+  assert.equal(phoneLines({ phone: "", note: "Call 090-1111-2222" }).length, 0, "no phone field: Call is not there");
+  assert.equal(phoneLines({ note: "Call 090-1111-2222" }, AT("2037-12-10")).length, 0, "5 days before");
+  assert.equal(phoneLines({ note: "Call 090-1111-2222" }, AT("2037-12-11")).length, 1, "4 days before");
+  assert.equal(phoneLines({ note: "Call 090-1111-2222" }, AT("2037-12-18"))[0].date, "2037-12-18", "during the stay too");
 });
