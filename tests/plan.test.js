@@ -616,3 +616,35 @@ test("#161: a return on another day of the trip than the one it went away on", (
   assert.equal(newTripDay(s, null, at("2037-12-13T00:05:00+09:00")), false, "never seen hidden");
   assert.equal(newTripDay({}, "2037-12-12", at("2037-12-13T00:05:00+09:00")), false, "no trip");
 });
+
+// ---- #152 C: the stop the group is out for ----
+
+import { outId, outNow, OUT_AHEAD_MIN, OUT_UNDER_WAY_MIN } from "../js/plan.js";
+
+test("(#152) outId: the next stop within the hour, else the stop under way for three hours, one at most", () => {
+  const S = [
+    { id: "a", time: "09:00", title: "Temple" },
+    { id: "b", time: "12:00", title: "Lunch" },
+    { id: "c", time: "14:00", title: "Sky deck" },
+    { id: "d", time: "", title: "Shopping" },
+  ];
+  const at = (h, m = 0) => {
+    const minutes = h * 60 + m;
+    return { state: "today", minutes, nextId: nextStopId(S, minutes), stops: S };
+  };
+  assert.equal(OUT_AHEAD_MIN, 60);
+  assert.equal(OUT_UNDER_WAY_MIN, 180);
+  assert.equal(outId(at(7, 0)), null, "07:00: Temple is two hours off, nothing under way");
+  assert.equal(outId(at(8, 0)), "a", "08:00: Temple within the hour");
+  assert.equal(outId(at(9, 10)), "a", "09:10: Temple started, still next");
+  assert.equal(outId(at(10, 0)), "a", "10:00: Temple under way, Lunch two hours off");
+  assert.equal(outId(at(11, 0)), "b", "11:00: Lunch within the hour wins");
+  assert.equal(outId(at(13, 20)), "c", "13:20: the Sky deck at 14:00");
+  assert.equal(outId(at(16, 59)), "c", "under way, under three hours");
+  assert.equal(outId(at(17, 0)), null, "three hours after: gone");
+  assert.equal(outId({ ...at(13, 20), state: "ahead" }), null, "never on another day's page");
+  assert.equal(outId({ ...at(13, 20), minutes: null }), null);
+  assert.equal(outNow(S[2], at(13, 20)), true);
+  assert.equal(outNow(S[1], at(13, 20)), false);
+  assert.equal(outNow(S[3], at(13, 20)), false, "a stop with no time never");
+});

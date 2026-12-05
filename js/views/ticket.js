@@ -57,6 +57,12 @@
 //   and that night's .tk-stay row when stay is set) whose rows are
 //   drawn as any stop's, judged by its own state and minutes; local: its zone
 //   is not the trip's (現地 on the right). No ＋ Add a stop for it.
+// - out: on today's ticket, the stop the group is out for (js/plan.js outId,
+//   only when it has a place to meet), or null: its closed row carries a line
+//   under its name, .r-lost, 集合 Lost? Send the meeting spot (#152 C), that
+//   copies the meeting details as the open stop's 伝言 key does (the Days
+//   view sees to the tap). Under a stop that is under way the row is dimmed
+//   but the line is not.
 // - tix: { [stopId]: { kind, label, saved, bk } } (js/tickets.js ticketMark)
 //   for the stops that have a ticket or a booking. Ticket pictures: the 券 box
 //   under the name (solid when every picture is on this phone, dashed when one
@@ -431,7 +437,19 @@ function row(stop, model) {
     if (detail) s.append(detail);
     body.append(s);
   }
-  r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)), more(stop, tix));
+  r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)));
+  // Lost? (#152 C): its own button in the middle column, never inside .r-b (a role=button).
+  if (model.out && model.out === stop.id) {
+    const lost = el("button", "r-lost");
+    lost.type = "button";
+    lost.setAttribute("aria-label", "Lost? Copy the meeting spot for the chat");
+    const lj = el("b", "", "集合");
+    lj.setAttribute("aria-hidden", "true");
+    lost.append(lj, el("u", "", "Lost? Send the meeting spot"));
+    r.classList.add("has-lost");
+    r.append(lost);
+  }
+  r.append(more(stop, tix));
   return r;
 }
 

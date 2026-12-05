@@ -208,6 +208,27 @@ export function isPast(stop, minutes, nextId = null) {
   return m !== null && m < minutes && stop.id !== nextId;
 }
 
+// The stop the group is out for (#152 C), on today's page: the next stop
+// (nextId) when it starts within OUT_AHEAD_MIN minutes (or has started and is
+// still next); else the stop under way: the last timed stop that has gone
+// (isPast) while nothing later has started, for OUT_UNDER_WAY_MIN minutes
+// from its time. One stop at most; the next one wins. model: the Days model,
+// { state, minutes, nextId, stops } (stops in stopsFor order). outNow(stop,
+// model): whether it is this stop.
+export const OUT_AHEAD_MIN = 60;
+export const OUT_UNDER_WAY_MIN = 180;
+export function outId(model) {
+  const m = model || {};
+  if (m.state !== "today" || typeof m.minutes !== "number") return null;
+  const timed = list(m.stops).filter((x) => x && !x.deleted && typeof x.id === "string" && minutesOf(x.time) !== null);
+  const next = m.nextId ? timed.find((x) => x.id === m.nextId) : null;
+  if (next && minutesOf(next.time) - m.minutes <= OUT_AHEAD_MIN) return next.id;
+  const gone = timed.filter((x) => isPast(x, m.minutes, m.nextId));
+  const last = gone[gone.length - 1];
+  return last && m.minutes - minutesOf(last.time) < OUT_UNDER_WAY_MIN ? last.id : null;
+}
+export const outNow = (stop, model) => !!stop && typeof stop.id === "string" && outId(model) === stop.id;
+
 // A new open (issue #161): a ticket left held up stays up while its stop is
 // today (the Days clock's date, tripNow) and starts within the next
 // KEEP_TICKET_MIN minutes, or has started and is still the day's next stop

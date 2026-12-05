@@ -87,6 +87,13 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-j:empty{display:none}
 .r-b{min-width:0;border-radius:2px}
 .r.is-done{opacity:.4}
+/* 集合 Lost? Send the meeting spot (#152 C): a line on the closed row of the stop the group is out for. */
+.r-lost{grid-column:2 / -1;display:flex;align-items:center;gap:7px;min-height:44px;margin:1px 0 -6px;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
+.r-lost b{flex:none;border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-weight:900;font-size:12.5px}
+.r-lost u{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
+/* Under a stop that is under way the row is dimmed, the line is not. */
+.r.is-done.has-lost{opacity:1}
+.r.is-done.has-lost>:not(.r-lost){opacity:.4}
 .tag{display:inline-block;background:var(--print);color:var(--stock);font-size:11px;padding:1px 6px 2px;border-radius:2px;margin-right:6px;vertical-align:2px}
 /* 近い: the nearest open stop, from where you are. */
 .tag.near{background:var(--shu);color:#fff}

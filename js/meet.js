@@ -48,6 +48,14 @@ function meetBy(said, time) {
   return "";
 }
 
+// Whether meetText gives a place to meet (#152 C): the saved place in words,
+// or the sign standing in for a place that is a link; not "place not set".
+export function hasSpot(stop) {
+  const s = stop || {};
+  const place = words(s.place);
+  return isWords(place) || (place !== "" && isWords(words(s.signJp)));
+}
+
 export function meetText(stop, day, trip) {
   const s = stop || {};
   const t = words(s.title);

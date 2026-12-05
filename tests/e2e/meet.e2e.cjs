@@ -176,4 +176,60 @@ module.exports = [
       await until(() => page.evaluate((s) => /Couldn’t copy/.test(document.querySelector(s + " .r-memo-t").textContent), row), "the note says so");
     },
   },
+  // ---- #152 C: 集合 Lost? Send the meeting spot, on the closed row of the stop the group is out for ----
+  ...[[390, 844], [320, 568]].map(([width, height]) => ({
+    name: "(#152 C) at " + width + ": 13:20, the Sky deck at 14:00: the Lost line on its closed row only; a tap opens the stop and copies the meeting spot",
+    viewport: { width, height },
+    async run({ page }) {
+      await ready(page);
+      await page.click(row + " .r-b"); // closed, as people find it
+      await until(() => page.evaluate((s) => !document.querySelector(s).classList.contains("is-open"), row), "the stop closes");
+      assert.equal(await page.locator("#rail .r-lost").count(), 1, "one line on the whole rail");
+      assert.equal(await text(page, row + " .r-lost"), "集合Lost? Send the meeting spot");
+      assert.equal(await page.getAttribute(row + " .r-lost", "aria-label"), "Lost? Copy the meeting spot for the chat");
+      const look = await page.evaluate((s) => {
+        const r = document.querySelector(s);
+        const l = r.querySelector(".r-lost");
+        const b = l.getBoundingClientRect();
+        const t = r.closest(".tk").getBoundingClientRect();
+        return { own: l.parentElement === r && !l.closest(".r-b"), tall: b.height >= 44, inside: b.left >= t.left - 0.5 && b.right <= t.right + 0.5, lines: l.querySelector("u").getClientRects().length, sideways: document.documentElement.scrollWidth > innerWidth };
+      }, row);
+      assert.deepEqual(look, { own: true, tall: true, inside: true, lines: 1, sideways: false });
+      if (process.env.MAT_TAB_SHOTS) await page.screenshot({ path: process.env.MAT_TAB_SHOTS + "/152-C-" + width + ".png" });
+      await page.click(row + " .r-lost");
+      await page.clock.runFor(60);
+      await until(() => page.evaluate((s) => document.querySelector(s).classList.contains("is-open"), row), "the stop opens");
+      await until(() => page.evaluate((s) => !!document.querySelector(s + " .r-memo"), row), "the note");
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), SKY_TEXT);
+      assert.equal(await page.evaluate((s) => document.querySelector(s + " .r-memo pre").textContent, row), SKY_TEXT);
+      // A second tap copies again and leaves the stop open.
+      await page.click(row + " .r-lost");
+      await page.clock.runFor(60);
+      assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-open"), row), true);
+      assert.equal(await page.evaluate((s) => document.querySelectorAll(s + " .r-memo").length, row), 1);
+    },
+  })),
+  {
+    name: "(#152 C) 15:00, the Sky deck under way: its row is dimmed but the Lost line is not; 12:00 (lunch, no place, next): no line at all",
+    async run({ page }) {
+      await open(page, { seed: WITH_PLAN, tab: "days", nowMs: Date.parse("2037-12-12T15:00:00+09:00") });
+      await until(() => page.evaluate((s) => !!document.querySelector(s + " .r-lost"), row), "the Lost line on the Sky deck");
+      const dim = await page.evaluate((s) => {
+        const r = document.querySelector(s);
+        const op = (n) => Number(getComputedStyle(n).opacity);
+        return { done: r.classList.contains("is-done"), row: op(r), time: op(r.querySelector(".r-t")), name: op(r.querySelector(".r-b")), lost: op(r.querySelector(".r-lost")) };
+      }, row);
+      assert.deepEqual(dim, { done: true, row: 1, time: 0.4, name: 0.4, lost: 1 });
+      assert.equal(await page.locator("#rail .r-lost").count(), 1);
+    },
+  },
+  {
+    name: "(#152 C) 12:00: lunch at 12:30 is next and has no place: no Lost line anywhere",
+    async run({ page }) {
+      await open(page, { seed: WITH_PLAN, tab: "days", nowMs: Date.parse("2037-12-12T12:00:00+09:00") });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length > 0), "the tickets draw");
+      await until(() => page.evaluate(() => !!document.querySelector('.r[data-id="planstop1202"].is-next')), "lunch is next");
+      assert.equal(await page.locator("#rail .r-lost").count(), 0);
+    },
+  },
 ];

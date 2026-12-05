@@ -88,3 +88,17 @@ test("no meet-by line without a time, with nothing said, or when it would fall o
   assert.equal(meetText({ ...sky, gettingThere: "Be there 0 minutes early." }, day, trip).includes("Meet by"), false);
   assert.equal(meetText({ ...sky, gettingThere: 42 }, day, trip).includes("Meet by"), false);
 });
+
+// ---- #152 C: whether there is a spot to send ----
+
+import { hasSpot } from "../js/meet.js";
+
+test("(#152) hasSpot: a place in words, or the sign for a place that is a link; never place not set", () => {
+  assert.equal(hasSpot({ place: "Hachiko exit" }), true);
+  assert.equal(hasSpot({ place: "https://maps.example.test/x", signJp: "ハチ公口" }), true);
+  assert.equal(hasSpot({ place: "https://maps.example.test/x" }), false);
+  assert.equal(hasSpot({ place: "", signJp: "ハチ公口" }), false, "meetText says place not set then");
+  assert.equal(hasSpot({ place: "  " }), false);
+  assert.equal(hasSpot({}), false);
+  assert.equal(hasSpot(null), false);
+});

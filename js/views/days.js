@@ -64,10 +64,10 @@
 // next stop is not pulled into view. Never on a minute tick, a sync or a
 // redraw.
 
-import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN } from "../plan.js";
+import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
-import { meetText } from "../meet.js";
+import { meetText, hasSpot } from "../meet.js";
 import { copyText } from "../clip.js";
 import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
@@ -791,6 +791,18 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       if (r) onStop(r.dataset.id, { at: "ticket", coming: true });
       return;
     }
+    // Lost? on a closed row (#152 C): the stop opens (the note has its place
+    // under the keys) and its meeting details are copied as 伝言 copies them.
+    const lost = ev.target.closest(".r-lost");
+    if (lost) {
+      const r = lost.closest(".r[data-id]");
+      const key = r && r.querySelector(".r-msg");
+      if (key) {
+        if (!r.classList.contains("is-open")) toggle(r);
+        copyMeeting(r, key);
+      }
+      return;
+    }
     const msg = ev.target.closest(".r-msg");
     if (msg) {
       const r = msg.closest(".r[data-id]");
@@ -958,6 +970,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       const dayStops = stopsFor(stops, day.date);
       const nextId = state === "today" ? nextStopId(dayStops, now.minutes) : null;
       if (nextId) autoId = nextId;
+      // The stop the group is out for (#152 C), when it has a place to meet.
+      const outStop = state === "today" ? dayStops.find((x) => x.id === outId({ state, minutes: now.minutes, nextId, stops: dayStops })) : null;
       const model = {
         day,
         number: i + 1,
@@ -971,6 +985,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         // Before 04:00, today's ticket shows last night's stay (R37).
         stay: stayShownFor(stays, day.date, { today: now.date, minutes: now.minutes }),
         nextId,
+        out: outStop && hasSpot(outStop) ? outStop.id : null,
         // Only today's ticket changes with the minute; only Day 1 counts down.
         minutes: state === "today" ? now.minutes : null,
         toGo: i === 0 ? toGo : 0,
