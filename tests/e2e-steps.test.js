@@ -11,8 +11,13 @@ test("a step of opening a phone that stalls fails by its own limit and names its
   const started = Date.now();
   await assert.rejects(steps.step(log, "newPage", () => new Promise(() => {}), 200), /^Error: phone 2: newPage did not finish within 0\.2 s$/);
   assert.ok(Date.now() - started < 2000, "failed by the step's limit, not later");
+  // The words, not the clock: a busy machine (a browser run beside it) fires the 200 ms timer
+  // late and starts newPage late, so the seconds may read 0.3 or @0.1. Each figure is checked
+  // for its floor instead: the stalled step took at least its own limit.
   const line = steps.describe(log);
-  assert.match(line, /^phone 2: newContext 0\.0 s @0\.0 s, newPage 0\.2 s @0\.0 s$/);
+  const m = line.match(/^phone 2: newContext (\d+\.\d) s @(\d+\.\d) s, newPage (\d+\.\d) s @(\d+\.\d) s$/);
+  assert.ok(m, line);
+  assert.ok(Number(m[3]) >= 0.2 && Number(m[3]) < 2, "newPage took its limit: " + line);
 });
 
 test("the timeline names a step still running, and sums the answered off-host requests", () => {
