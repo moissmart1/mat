@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -1390,4 +1390,45 @@ test("lineSeatFor: a named holder's seat is on their code only; a line naming no
   assert.equal(bookingHolder({ tkName: "SMART/MIKA" }, people), "Mika");
   assert.equal(bookingHolder({ tkName: "Zed Q" }, people), "");
   assert.equal(bookingHolder({}, people), "");
+});
+
+// ---- #150: the same picture added twice is shown once ----
+
+const twin = (id, more = {}) => ({ id, stop: "s1", who: "", page: 1, mime: "image/jpeg", w: 900, h: 1200, size: 120000, at: "2037-12-01T10:00:00.000Z", ...more });
+
+test("(#150) two identical rows show once: the one added last", () => {
+  const a = twin("tk0001");
+  const b = twin("tk0002", { at: "2037-12-02T10:00:00.000Z" });
+  assert.deepEqual(distinctPictures([a, b]).map((t) => t.id), ["tk0002"]);
+  assert.deepEqual(distinctPictures([b, a]).map((t) => t.id), ["tk0002"], "whatever the order");
+  const c = twin("tk0003");
+  assert.deepEqual(distinctPictures([c, a]).map((t) => t.id), ["tk0003"], "the same time: the highest id");
+  assert.equal(ticketKinds([a, b]).kind, "one", "counted once: one code, not two pages");
+  assert.equal(ticketMark({ id: "s1" }, [a, b], () => true).label, "1 code");
+  assert.deepEqual(distinctPictures([twin("tk0001", { who: "Mika" }), twin("tk0002", { who: " mika " })]).length, 1, "names match as the backend matches them");
+});
+
+test("(#150) same page but another size, another person, another page or target: both shown", () => {
+  assert.equal(distinctPictures([twin("tk0001"), twin("tk0002", { size: 120001 })]).length, 2, "another size");
+  assert.equal(distinctPictures([twin("tk0001", { who: "Mika" }), twin("tk0002", { who: "Aron" })]).length, 2, "another person");
+  assert.equal(distinctPictures([twin("tk0001", { who: "Mika" }), twin("tk0002")]).length, 2, "one person's and everyone's");
+  assert.equal(distinctPictures([twin("tk0001"), twin("tk0002", { page: 2 })]).length, 2, "another page");
+  assert.equal(distinctPictures([twin("tk0001"), twin("tk0002", { stop: "s2" })]).length, 2, "another stop");
+  assert.equal(distinctPictures([twin("tk0001"), twin("tk0002", { role: "booking" })]).length, 2, "a booking page and a ticket");
+  assert.equal(distinctPictures([twin("tk0001", { size: "" }), twin("tk0002", { size: "" })]).length, 2, "no size: never called the same");
+});
+
+test("(#150) a removed row never wins and is never shown", () => {
+  const a = twin("tk0001");
+  const gone = twin("tk0002", { at: "2037-12-03T10:00:00.000Z", gone: true });
+  assert.deepEqual(distinctPictures([a, gone]).map((t) => t.id), ["tk0001"]);
+});
+
+test("(#150) a stay's and a paper's pictures, and a stop's booking pages, show a twin once", () => {
+  const st1 = (id, at) => twin(id, { stop: "", stay: "y1", at });
+  assert.deepEqual(stayPictures({ id: "y1" }, [st1("tk0001", "2037-12-01"), st1("tk0002", "2037-12-02")]).map((t) => t.id), ["tk0002"]);
+  const pa = (id, at) => twin(id, { stop: "", paper: "p1", who: "Tess", at });
+  assert.deepEqual(paperPictures({ id: "p1" }, [pa("tk0001", "2037-12-01"), pa("tk0002", "2037-12-02")]).map((t) => t.id), ["tk0002"]);
+  const bk = (id) => twin(id, { role: "booking" });
+  assert.equal(bookingOf({ id: "s1" }, [bk("tk0001"), bk("tk0002")], () => true).n, 1);
 });

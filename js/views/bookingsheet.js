@@ -21,7 +21,7 @@
 // - beforeOpen(): app.js closes the other sheets.
 // Every word is set with textContent.
 
-import { bookingOf, isBooking } from "../tickets.js";
+import { bookingOf, isBooking, distinctPictures } from "../tickets.js";
 import { dayHead } from "../format.js";
 import { pictureSlot, fetchPictures, missNode, staffLines } from "./stub.js";
 
@@ -68,7 +68,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
 
   const online = () => store.state.online !== false;
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
-  const pagesOf = () => (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t)).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
+  const pagesOf = () => distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t))).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
   const forget = () => {
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];

@@ -65,7 +65,7 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime } from "../tickets.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, ticketMark, isFlightStub, flightTime } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -208,7 +208,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   const stayOf = () => (store.state.stays || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   // A stop's ticket pictures (never its booking pages); a stay's booking.
   const paperOf = () => (store.state.papers || []).find((p) => p && p.id === stopId && !p.deleted) || null;
-  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : mode === "paper" ? paperPictures(paperOf(), store.state.tickets) : (store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)));
+  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : mode === "paper" ? paperPictures(paperOf(), store.state.tickets) : distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t))));
   const nowHere = () => {
     const c = clock ? clock() : null;
     return c && typeof c.date === "string" ? c : { date: "", minutes: 0 };
