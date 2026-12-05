@@ -33,6 +33,7 @@ const ASK = "Pay each person directly? You’ll make more payments. The totals a
 const ENTER = "Enter what was sent.";
 const SENDING = "Sending…";
 const CHECKING = "Checking…"; // a stamp waiting on a fresh load (#164)
+const NOT_STAMPED = "That wasn’t stamped. Tap the spot to stamp it again.";
 
 // "250", "250.3", "250.30", "250,30" (a decimal comma, as some keypads type)
 // or ".5" -> cents; anything else, zero or too much -> null. Read on the
@@ -106,9 +107,24 @@ export function payWords(toName, address) {
 }
 
 // The line where the Simplify switch is, on any phone but the owner's (#165):
-// "Simplify is on for everyone (Mo’s setting)". Pure.
+// "Simplify is on for everyone (Mika’s setting)", with the owner's name. Pure.
 export function simpLine(on, owner) {
   return "Simplify is " + (on ? "on" : "off") + " for everyone (" + owner + "’s setting)";
+}
+
+// What the backend lets a payment go over by (Pure.js OVERPAY_SLACK_CENTS_).
+const OVERPAY_SLACK_CENTS = 100;
+// The room a transfer leaves, by the plan the slip draws (Pure.js payRoom):
+// with Simplify on, the smaller of what the payer owes and the receiver is
+// owed overall; with it off, the transfer itself (the direct pair debt).
+// "" when `cents` fits, else the backend's sentence: "That is more than
+// Aron owes now (C$48.20)" ("you owe" for the viewer). v: what read() gives;
+// t: the open transfer. Pure.
+export function overText(v, t, cents) {
+  const bal = v.bal || {};
+  const room = v.simplify ? Math.max(0, Math.min(-(bal[t.from] || 0), bal[t.to] || 0)) : t.cents;
+  if (cents - room <= OVERPAY_SLACK_CENTS) return "";
+  return "That is more than " + (t.from === v.me ? "you owe" : t.from + " owes") + " now (" + dollars(room) + ")";
 }
 
 // Owed money with no e-Transfer address of your own (#166): who can't pay
@@ -232,8 +248,9 @@ function read(s) {
   const open = list.map((t) => ({ ...t, key: keyOf(t), via: simplify ? routedVia(t, directList, names) : null }));
   const stamps = s.payments.filter((p) => !p.removed).sort(newestFirst);
   const address = Object.fromEntries(s.people.map((p) => [p.name, p.etransfer ? String(p.etransfer).trim() : ""]));
-  // The Simplify switch is the owner's alone (#165): the first person by order.
-  const owner = s.people.length && s.me && s.people[0].name === s.me;
+  // The Simplify switch is the owner's alone (#165): the first person by order,
+  // on their own link (the backend takes it from no other key; review M5).
+  const owner = s.personal === true && s.people.length && s.me && s.people[0].name === s.me;
   return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
@@ -387,7 +404,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
         left.append(conv);
       }
       const sub = el("div", "s-sub");
-      if (ui.err) sub.append(el("span", "s-err", ENTER));
+      if (ui.err) sub.append(el("span", "s-err", typeof ui.err === "string" ? ui.err : ENTER));
       else sub.textContent = "Did " + (t.to === v.me ? "it land" : t.to + " get it") + "? Tap again to stamp.";
       left.append(sub);
     } else {
@@ -714,8 +731,11 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const rate = view.rate;
     let cents = inYen > 0 ? yenCents(inYen, rate) : ui.cur === "JPY" ? null : sentCents(ui.amt);
     if (cents !== null && !(cents > 0 && cents <= MAX_CENTS)) cents = null;
-    if (cents === null) {
-      ui.err = true;
+    // More than the trip's plan leaves room for: said here, before any stamp
+    // is drawn, in the backend's own words (review M3).
+    const over = cents === null ? "" : overText(view, t, cents);
+    if (cents === null || over) {
+      ui.err = over || true;
       startTimer();
       draw(true);
       return;
@@ -727,17 +747,24 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     ui.checking = key;
     draw(true);
     const payment = inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 };
-    Promise.resolve(store.stampFresh(payment)).catch(() => null).then((token) => {
-      ui.checking = null;
-      // Stamped on another phone since this one loaded: nothing saved; the
-      // undo bar says who and when, and the slip is drawn as it is now.
-      if (!token) return draw(true);
-      const lc = store.state.lastChange;
-      if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
-      draw(true);
-      thud();
-      if (!calm()) setTimeout(shake, 130);
-    });
+    Promise.resolve()
+      .then(() => store.stampFresh(payment))
+      .catch(() => {
+        // Never dropped without a word (review M2): said, and the row is back to stamp again.
+        store.notify(NOT_STAMPED);
+        return null;
+      })
+      .then((token) => {
+        ui.checking = null;
+        // Stamped on another phone since this one loaded: nothing saved; the
+        // undo bar says who and when, and the slip is drawn as it is now.
+        if (!token) return draw(true);
+        const lc = store.state.lastChange;
+        if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
+        draw(true);
+        thud();
+        if (!calm()) setTimeout(shake, 130);
+      });
   }
 
   function tapSpot(key) {

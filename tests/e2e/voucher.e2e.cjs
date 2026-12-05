@@ -109,7 +109,7 @@ module.exports = [
         globalThis.__shared = [];
         Object.defineProperty(Navigator.prototype, "share", { value: async (d) => globalThis.__shared.push(d), configurable: true, writable: true });
       });
-      await ready(page);
+      await ready(page, { own: "Mika" }); // Simplify's switch is on the owner's own link (#165)
       assert.deepEqual(await page.$$eval("#slip .s-row.is-open .s-who", (els) => els.map((e) => e.textContent)), ["Tess → you", "Aron → you"]);
       await page.click('#slip .s-row[data-key="Aron>Mika"] button.remind');
       await until(() => page.evaluate(() => globalThis.__shared.length === 1), "Remind shares");

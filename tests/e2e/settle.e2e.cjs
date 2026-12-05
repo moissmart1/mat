@@ -66,6 +66,24 @@ module.exports = [
     },
   },
   {
+    name: "#164 more than is owed, typed into the stamp: said at the spot, nothing stamped or sent; within C$1.00 it stamps",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      await waitRows(page, ["You → Mika C$100.00"]);
+      await page.click(spot("Aron>Mika"));
+      await until(() => page.locator("#stampAmt").count(), "armed");
+      await page.fill("#stampAmt", "102");
+      await page.click(spot("Aron>Mika"));
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-err', "That is more than you owe now (C$100.00)");
+      await idle(page);
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 0, "nothing sent");
+      assert.equal(await page.locator("#slip .s-row.is-paid").count(), 0, "nothing drawn");
+      await page.fill("#stampAmt", "101");
+      await page.click(spot("Aron>Mika"));
+      await until(() => saved(backend).length === 1, "C$101 is stamped");
+    },
+  },
+  {
     name: "#166 owed money with no e-Transfer address: the slip says who can't pay; its button opens the field; once saved the line goes",
     async run({ page }) {
       await slipReady(page, { seed: OWES, own: "Mika" });

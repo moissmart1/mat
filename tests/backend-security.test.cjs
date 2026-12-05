@@ -195,8 +195,10 @@ test("e-Transfer: your own on your link; anyone else's refused; any change refus
   assert.equal(cleared.ok, false, "clearing one is a change too");
   const people = (await w.as(SHARED, "load")).data.people;
   assert.deepEqual(people.map((p) => p.etransfer), ["", "a@example.com", ""]);
-  // Simplify and the same address unchanged still go through on the shared key (as before), for the owner (#165).
-  assert.equal((await w.as(SHARED, "setPerson", { name: "Mika", patch: { simplify: false, etransfer: "" } }, { actor: "Mika" })).ok, true);
+  // Simplify is the owner's, on the owner's own key only (#165, review M5): not on the shared key, whoever it says it is.
+  const sharedOwner = await w.as(SHARED, "setPerson", { name: "Mika", patch: { simplify: false, etransfer: "" } }, { actor: "Mika" });
+  assert.deepEqual([sharedOwner.ok, sharedOwner.message], [false, "Only Mika can change this"]);
+  assert.equal((await w.as(w.keys.Mika, "setPerson", { name: "Mika", patch: { simplify: false } })).ok, true);
   // Simplify is the owner's alone (#165): anyone else's is refused, on any key.
   const notOwner = await w.as(SHARED, "setPerson", { name: "Aron", patch: { simplify: false, etransfer: "a@example.com" } }, { actor: "Aron" });
   assert.deepEqual([notOwner.ok, notOwner.error, notOwner.message], [false, "bad_input", "Only Mika can change this"]);

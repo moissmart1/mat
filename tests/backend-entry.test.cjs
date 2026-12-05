@@ -165,7 +165,7 @@ test("before migrate: a save carrying either is refused with needs_migrate, neve
 test("fix round 1 I1: a code typed in the Sheet by hand survives the undo of an older, unrelated change to the stay", async () => {
   const call = trip();
   assert.equal((await call("saveStay", { stay: { id: STAY, note: "Late check-in" }, merge: true }, "Aron")).ok, true);
-  // Mo types it into the Sheet: no Log row, so the note change is still the newest.
+  // The owner types it into the Sheet: no Log row, so the note change is still the newest.
   rowOf(call).self_checkin = "yes";
   rowOf(call).entry = ENTRY;
   const h = (await call("history")).data.entries;

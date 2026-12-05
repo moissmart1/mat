@@ -57,7 +57,7 @@ module.exports = [
   {
     name: "the slip is titled 旅費精算書 and lists one row per open transfer, each with a spot",
     async run({ page }) {
-      await ready(page);
+      await ready(page, { own: "Mika" }); // the switch is on the owner's own link (#165)
       const { owedList } = await money();
       const { dollars } = await fmt();
       const list = owedList(NAMES, SEED.expenses, [], true);
@@ -188,11 +188,11 @@ module.exports = [
       await idle(page);
       assert.equal(backend.fake.tables.Settlements.length, 0, "nothing saved");
       assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 0);
-      // A good amount then goes through.
-      await page.fill("#stampAmt", "250.3");
+      // A good amount then goes through (within what Aron owes, C$221.73: #164).
+      await page.fill("#stampAmt", "200.3");
       await page.click(spot("Aron>Mika"));
-      await idle(page);
-      assert.equal(saved(backend)[0].cad, 250.3);
+      await until(() => saved(backend).length === 1, "stamped");
+      assert.equal(saved(backend)[0].cad, 200.3);
     },
   },
   {

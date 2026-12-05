@@ -193,7 +193,7 @@ test("addPayment, removePayment, restorePayment toggle removed and log stamp, un
 
 test("setPerson turns Simplify off for Mika, the owner, load shows it, rev rises and history gains nothing", async () => {
   const call = client();
-  const r = await call("setPerson", { name: "Mika", patch: { simplify: false } });
+  const r = await asOwn(call, "Mika")("setPerson", { name: "Mika", patch: { simplify: false } });
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.person, { name: "Mika", initials: "MI", etransfer: "", simplify: false, photo: "" });
   assert.equal(r.rev, 1);

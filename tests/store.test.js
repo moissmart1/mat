@@ -48,7 +48,7 @@ function memStorage(init = {}) {
 // payment is never more than is owed now).
 const OWES = { expenses: [{ id: "exp00009", day: "pre", title: "Lodge", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }] };
 
-function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep } = {}) {
+function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep, stampCheckMs } = {}) {
   fake = fake || createFakeBackend(seed);
   storage = storage || memStorage({ "mat.key": KEY, "mat.me": me });
   const net = { offline: false, knownOffline: false, failing: new Set(), lose: new Set(), garble: new Set(), override: null, holds: [], sent: [] };
@@ -75,7 +75,7 @@ function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs 
   };
   const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => storage.getItem("mat.me"), fetchImpl, isOnline: () => !net.knownOffline, ...(timeoutMs ? { timeoutMs } : {}) });
   const waits = [];
-  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}) });
+  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}), ...(stampCheckMs ? { stampCheckMs } : {}) });
   return { fake, storage, net, api, store, waits };
 }
 
@@ -1886,7 +1886,9 @@ test("refresh keeps lines that are still pending", async () => {
 });
 
 test("Person settings", async () => {
-  const one = phone();
+  // Simplify is the owner's, on the owner's own link (#165).
+  const fake = createFakeBackend();
+  const one = phone({ fake, storage: memStorage({ "mat.key": fake.personKey("Mika"), "mat.me": "Mika" }) });
   const two = phone({ fake: one.fake, storage: memStorage({ "mat.key": KEY, "mat.me": "Aron" }) });
   await one.store.boot();
   await two.store.boot();
@@ -2328,7 +2330,8 @@ test("an unconfirmed change that never landed: Undo leaves it as it was and send
 });
 
 test("a person setting whose reply is lost says it is checking and shows the backend after contact", async () => {
-  const p = phone();
+  const fake = createFakeBackend();
+  const p = phone({ fake, storage: memStorage({ "mat.key": fake.personKey("Mika"), "mat.me": "Mika" }) });
   await p.store.boot();
   p.net.lose.add("setPerson");
   await p.store.setPerson("Mika", { simplify: false });
@@ -6576,4 +6579,16 @@ test("#164 stampFresh with no signal stamps as before; the queued stamp, refused
   assert.equal(b.net.sent.filter((x) => x.action === "addPayment").length, tries, "never sent again");
   assert.equal(b.store.state.notice, null, "said once");
   assert.equal(b.store.state.payments.filter((x) => !x.removed).length, 1, "only Mika's stamp on the slip");
+});
+
+test("#164 stampFresh on weak signal: a load slower than the check's limit does not hold the stamp; it is made and sent", async () => {
+  const p = phone({ seed: OWES, me: "Aron", stampCheckMs: 30 });
+  await p.store.boot();
+  const release = p.net.hold("load");
+  const token = await p.store.stampFresh({ from: "Aron", to: "Mika", cad: 100 });
+  assert.equal(typeof token, "string", "stamped without waiting for the load");
+  assert.equal(p.store.state.payments.length, 1);
+  release();
+  await p.store.idle();
+  assert.equal(p.fake.tables.Settlements.length, 1);
 });

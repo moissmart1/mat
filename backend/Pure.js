@@ -1240,17 +1240,20 @@ function moneyLines(d, names) {
   return { expenses: expenses, payments: payments };
 }
 
-// What a payment may be, in cents, a C$1.00 slack aside: what the payer owes
-// overall and the receiver is owed overall, the smaller of the two (the
-// fewest-payments reading); or, when more, what the payer owes the receiver
-// directly (pairCents: the pay-each-person-directly reading), so a payment
-// the slip shows under either reading of Simplify is never refused.
+// What a payment may be, in cents, a C$1.00 slack aside, by the plan every
+// phone draws (the trip's one Simplify setting, #165): with Simplify on, the
+// smaller of what the payer owes overall and the receiver is owed overall
+// (a fewest-payments transfer is never more than either); with it off, what
+// the payer owes the receiver directly (pairCents, as direct() gives it).
+// Judged by the trip's setting, never the larger of the two, so a second
+// stamp of the same transfer finds no room in either plan (review I1).
 // bal: cents each, as balances() gives them. Pure.
 var OVERPAY_SLACK_CENTS_ = 100;
-function payRoom(bal, pairCents, from, to) {
+function payRoom(bal, pairCents, from, to, simplify) {
+  if (simplify === false) return Math.max(0, Number(pairCents) || 0);
   var owes = Math.max(0, -(Number(bal && bal[from]) || 0));
   var owed = Math.max(0, Number(bal && bal[to]) || 0);
-  return Math.max(Math.min(owes, owed), Math.max(0, Number(pairCents) || 0));
+  return Math.min(owes, owed);
 }
 
 // Whether a payment of `cad` dollars pays more than `room` cents by more
@@ -1286,10 +1289,14 @@ function japanClock_(iso) {
 
 // The refusal of a payment that pays too much (#164): its sentence and
 // what the phone needs to say it on its own clock. recent: a payment
-// between the same two people in the last 24 hours (recentStamp), or null;
+// between the same two people in the last 24 hours (recentStamp), or null,
+// named only when its amount covers the excess;
 // room: what may be paid, in cents (payRoom). Pure.
 function overpayRefusal(p, recent, room) {
-  if (recent) {
+  // Said only when that stamp explains the excess (review M4): a typed amount
+  // above what is left after a part payment says what is owed now instead.
+  var excess = Math.round(Number(p.cad) * 100) - room;
+  if (recent && excess <= Math.round(Number(recent.cad) * 100) + OVERPAY_SLACK_CENTS_) {
     return {
       message: (recent.stampedBy || recent.from) + " already stamped this at " + japanClock_(recent.stampedAt),
       detail: { by: recent.stampedBy || recent.from, at: recent.stampedAt },

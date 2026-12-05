@@ -101,10 +101,11 @@ export function openCur(state, day, { line = null, kept = null } = {}) {
 
 // The payer a receipt opens with (#163): this phone's own person (me), so a
 // payer picked for one receipt never carries to the next. Only a half-typed
-// entry put away with Done (an amount typed) keeps its own payer, as it keeps
-// its currency (#141), while that payer is still on the trip. Pure.
-export function openPayer(draft, me, names) {
-  const kept = !!draft && draft.amt !== "" && (names || []).includes(draft.payer);
+// entry put away with Done (an amount or a title typed: title, the field's
+// text) keeps its own payer, while that payer is still on the trip (review M7). Pure.
+export function openPayer(draft, me, names, title = "") {
+  const typedIn = !!draft && (draft.amt !== "" || String(title || "").trim() !== "");
+  const kept = typedIn && (names || []).includes(draft.payer);
   return kept ? draft.payer : me;
 }
 
@@ -856,7 +857,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     if (draft.editId) startFresh(day);
     else {
       // Paid by this phone's person, unless a half-typed entry keeps its own (#163).
-      draft.payer = openPayer(draft, me(), names());
+      draft.payer = openPayer(draft, me(), names(), what.value);
       if (!draft.split.length) draft.split = names();
       draft.day = day || today();
       // A half-typed entry put away with Done keeps its own currency, so its

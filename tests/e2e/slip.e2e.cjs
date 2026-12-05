@@ -61,7 +61,7 @@ module.exports = [
   {
     name: "Simplify is on: one routed row, Mika → Tess C$10.00, with its routing sentence",
     async run({ page }) {
-      await ready(page);
+      await ready(page, { own: "Mika" }); // the switch is the owner's, on the owner's own link (#165)
       assert.equal(await isOn(page), true);
       await waitRows(page, ["You → Tess C$10.00"]);
       await expectText(page, "#say", "You owe Tess C$10.00.");
@@ -109,7 +109,7 @@ module.exports = [
   {
     name: "turning Simplify off asks once; Keep leaves it on; Turn off saves simplify false",
     async run({ page }) {
-      const backend = await ready(page);
+      const backend = await ready(page, { own: "Mika" });
       await waitRows(page, ["You → Tess C$10.00"]);
       await page.click("#simp");
       await expectText(page, "#simpAsk .simp-q", ASK);
@@ -156,7 +156,7 @@ module.exports = [
     name: "a payment made under the routed reading settles Mika's direct reading too",
     async run({ page }) {
       const pay = { id: "chainpay002", from: "Mika", to: "Tess", cad: 10, seed: 3, rot: -2, stampedBy: "Tess" };
-      await ready(page, { seed: { ...SEED, people: { Mika: { simplify: false } }, payments: [pay] } });
+      await ready(page, { seed: { ...SEED, people: { Mika: { simplify: false } }, payments: [pay] }, own: "Mika" });
       assert.equal(await isOn(page), false);
       await until(async () => (await page.locator("#slip .s-row.is-paid").count()) === 1, "the stamped row");
       await waitRows(page, []);
@@ -167,7 +167,7 @@ module.exports = [
   {
     name: "if turning Simplify off gets no reply, the switch goes back and the bar says it is checking",
     async run({ page }) {
-      const backend = await ready(page);
+      const backend = await ready(page, { own: "Mika" });
       await waitRows(page, ["You → Tess C$10.00"]);
       backend.failWith = "network";
       await page.click("#simp");

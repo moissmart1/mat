@@ -977,9 +977,8 @@ function addPayment_(args, ctx) {
 
 // A payment that would pay more than is owed now (#164), by the sums the
 // load's lines give (Money.js, over Pure.js moneyLines): refused, nothing
-// written, rev unmoved. More than what the payer owes overall and the
-// receiver is owed overall (or, when more, what the payer owes the receiver
-// directly), by more than C$1.00. A stamp between the same two people in the
+// written, rev unmoved. More than the plan every phone draws leaves room for
+// (Pure.js payRoom, by the trip's Simplify setting), by more than C$1.00. A stamp between the same two people in the
 // last 24 hours is the likely reason: the refusal says who stamped it and when.
 // Returns the refusal's envelope, or null when it may be saved.
 function overpaid_(p, names) {
@@ -990,7 +989,7 @@ function overpaid_(p, names) {
   var bal = balances(names, lines.expenses, lines.payments);
   var pair = 0;
   direct(names, lines.expenses, lines.payments).forEach(function (t) { if (t.from === p.from && t.to === p.to) pair = t.cents; });
-  var room = payRoom(bal, pair, p.from, p.to);
+  var room = payRoom(bal, pair, p.from, p.to, tripSimplify(peopleRows_().map(personFromRow)));
   if (!overpays(p.cad, room)) return null;
   var r = overpayRefusal(p, recentStamp(lines.payments, p.from, p.to, Date.parse(nowIso_())), room);
   var env = err_("overpaid", r.message);
@@ -1033,7 +1032,8 @@ function setPerson_(args, ctx) {
   // Other people's old values stay in the Sheet, unread.
   if ("simplify" in v.value) {
     var owner = ctx.names[0];
-    if (ctx.actor !== owner || args.name !== owner) return err_("bad_input", MSG_.simplifyOwnerOnly);
+    // On the owner's own key only, as every owner-only action (review M5): the shared key's actor is the phone's word.
+    if (ctx.holder !== "person" || ctx.actor !== owner || args.name !== owner) return err_("bad_input", MSG_.simplifyOwnerOnly);
   }
   var cur = personFromRow(row);
   if (ctx.holder !== "person" && "etransfer" in v.value && v.value.etransfer !== cur.etransfer) return err_("bad_input", MSG_.ownLink);

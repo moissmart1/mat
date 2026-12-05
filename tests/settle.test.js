@@ -20,6 +20,9 @@ test("#163 openPayer: a half-typed entry keeps its payer while that person is on
   assert.equal(openPayer({ amt: "12", payer: "Aron" }, "Mika", NAMES), "Aron");
   assert.equal(openPayer({ amt: "12", payer: "Gone" }, "Mika", NAMES), "Mika");
   assert.equal(openPayer(null, "Mika", NAMES), "Mika");
+  // A title typed with no amount is half typed too (review M7).
+  assert.equal(openPayer({ amt: "", payer: "Aron" }, "Mika", NAMES, "Gift"), "Aron");
+  assert.equal(openPayer({ amt: "", payer: "Aron" }, "Mika", NAMES, "   "), "Mika");
 });
 
 test("#163 ringWords: nothing when this phone's person paid for everyone", () => {
@@ -48,7 +51,7 @@ test("#163 changeText: the ring-up note says the payer and split only when they 
 
 // ---- #166: someone owed money with no e-Transfer address is told ----
 
-import { cantPayText, cantPay, simpLine, viewerOwed } from "../js/views/slip.js";
+import { cantPayText, cantPay, simpLine, viewerOwed, overText } from "../js/views/slip.js";
 import { owedNoAddress, missing } from "../js/check.js";
 import { tripSimplify } from "../js/money.js";
 
@@ -124,4 +127,21 @@ test("#165 viewerOwed: the plan uses the owner's value when a non-owner's own ro
 test("#165 simpLine: the setting in words, with the owner's name", () => {
   assert.equal(simpLine(true, "Mika"), "Simplify is on for everyone (Mika’s setting)");
   assert.equal(simpLine(false, "Mika"), "Simplify is off for everyone (Mika’s setting)");
+});
+
+// ---- fix round 1: the slip refuses an amount the backend would (review M3) ----
+
+test("#164 overText, Simplify on: the smaller of what the payer owes and the receiver is owed, C$1.00 over allowed", () => {
+  const v = { me: "Mika", simplify: true, bal: { Mika: -4820, Aron: 4820, Tess: 0 } };
+  const t = { from: "Mika", to: "Aron", cents: 4820 };
+  assert.equal(overText(v, t, 4820), "");
+  assert.equal(overText(v, t, 4920), "", "+ C$1.00");
+  assert.equal(overText(v, t, 5000), "That is more than you owe now (C$48.20)");
+  assert.equal(overText({ ...v, me: "Aron" }, t, 5000), "That is more than Mika owes now (C$48.20)");
+});
+
+test("#164 overText, Simplify off: the direct transfer itself", () => {
+  const v = { me: "Mika", simplify: false, bal: { Mika: -1000, Aron: 0, Tess: 1000 } };
+  assert.equal(overText(v, { from: "Mika", to: "Aron", cents: 1000 }, 1000), "");
+  assert.equal(overText(v, { from: "Mika", to: "Aron", cents: 1000 }, 1200), "That is more than you owe now (C$10.00)");
 });
