@@ -997,14 +997,16 @@ function overpaid_(p, names) {
   return env;
 }
 
-// A removed stamp put back (#177, fix round 1): refused only when its payer
-// stamped a payment since the removal (Pure.js paidSince) and the put-back
-// would then pay more than is owed now (overpaid_, the new stamp's check and
+// A removed stamp put back (#177, fix rounds 1 and 2): refused only when its
+// payer has a live payment that was not live at this stamp's removal, stamped
+// or put back since (Pure.js paidSince, by the Log), and the put-back would
+// then pay more than is owed now (overpaid_, the new stamp's check and
 // words). p: { id, from, to, cad } as it would be written; removedAt: the
 // row's removed_at cell. Returns the refusal's envelope, or null.
 function putBackRefused_(p, removedAt, names) {
   var payments = readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow);
-  if (!paidSince(payments, p.from, cellStamp_(removedAt), p.id)) return null;
+  var log = logRows_().filter(function (r) { return cellText_(r.kind) === "payment"; }).map(parseLogRow);
+  if (!paidSince(payments, p.from, cellStamp_(removedAt), p.id, log)) return null;
   return overpaid_(p, names);
 }
 
