@@ -533,3 +533,16 @@ export function gateDate(date) {
 export function issueLine(date, dayNumber, mark) {
   return date.replace(/-/g, ".") + " " + mark + "発行 " + String(dayNumber).padStart(5, "0") + "-01";
 }
+
+// A stop's stub is used (#169 B): the trip clock is 2 hours or more past the
+// stop's date and time, in the zone of its day. A stop with no time counts as
+// used from the next day; a stop with no date is never used.
+export const STUB_USED_AFTER_MIN = 120;
+export function stubUsed(s, stop, nowMs) {
+  const date = stop && typeof stop.date === "string" && DATE_RE.test(stop.date) ? stop.date : "";
+  if (!date) return false;
+  const mins = minutesOf(stop.time);
+  if (mins === null) return date < tripNow(s, nowMs).date;
+  const row = rowsOf(s).find((d) => d.date === date) || null;
+  return nowMs - instantOf(zoneOf(s && s.trip, row), date, mins) >= STUB_USED_AFTER_MIN * 60000;
+}

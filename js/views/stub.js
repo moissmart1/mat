@@ -62,7 +62,7 @@
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
 // missNode and staffLines are shared with the booking sheet.
 
-import { header, nightOf, staySpan, tripNow } from "../plan.js";
+import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
@@ -435,7 +435,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now())],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -582,11 +582,12 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       }
       return [band, sh];
     }
-    const name = el("span", "", h.line ? h.line.jp || h.line.en : h.city || "切符");
-    if (h.line && h.line.jp && h.line.en) name.append(el("i", "", h.line.en));
-    const num = el("span", "num");
-    num.append(el("small", "", "D"), " " + String(i >= 0 ? i + 1 : 0).padStart(2, "0"));
-    band.append(name, num);
+    // The band names the stub's own date (#169 B), never a place; the day's line only colours it.
+    const dh = stop.date ? dayHead(stop.date, []) : null;
+    const name = el("span", "", dh ? dh.jp : "切符");
+    if (dh) name.append(el("i", "", dh.en));
+    band.append(name);
+    if (i >= 0) band.append(el("span", "num", "Day " + (i + 1)));
     const sh = el("div", "stub-h");
     const kind = el("div", "stub-k");
     const kk = el("span", "", kindJp);
@@ -597,12 +598,14 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     return [band, sh];
   }
 
-  function topLine(stop, label) {
+  // The dim line beside "Put it back" (#169 B): out of the case, then used from 2 hours after the stop's time.
+  function topLine(stop) {
     const top = el("div", "oa-top");
     const back = el("button", "", "Put it back");
     back.type = "button";
     back.dataset.close = "";
-    top.append(el("span", "", label + (stop.date ? dayHead(stop.date, []).en : "")), back);
+    const used = stubUsed(store.state, stop, Date.now());
+    top.append(el("span", "", used ? "使用済 Used · " + (stop.date ? dayHead(stop.date, []).en : "") : "手元 Out of the case"), back);
     return top;
   }
 
@@ -649,7 +652,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const foot = el("div", "stub-foot");
     foot.append(keptLine(null, true), el("span", "", "当日限り有効"));
     stub.append(...stopHead(stop, stub, w.kind[0], w.kind[1]), p, el("div", "stub-perf"), foot);
-    ov.append(topLine(stop, "切取 Torn off · "), stub);
+    ov.append(topLine(stop), stub);
     host.replaceChildren(ov);
     groupKey = null;
   }
@@ -834,7 +837,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     ov.setAttribute("role", "dialog");
     ov.setAttribute("aria-modal", "true");
     ov.setAttribute("aria-label", "Ticket: " + str(stop.title));
-    const top = topLine(stop, "切取 Torn off · ");
+    const top = topLine(stop);
 
     // A redraw while the stub is still tearing off (its pictures arriving)
     // carries the tear on from where it was, rather than jumping to the end.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain, tidyLine, ticketStays, newTripDay, KEEP_TICKET_MIN } from "../js/plan.js";
+import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain, tidyLine, ticketStays, newTripDay, KEEP_TICKET_MIN, stubUsed } from "../js/plan.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { start: "2037-12-10", end: "2037-12-20", tz: TZ };
@@ -615,4 +615,29 @@ test("#161: a return on another day of the trip than the one it went away on", (
   assert.equal(newTripDay(s, "2037-12-20", at("2037-12-21T08:00:00+09:00")), false, "after the trip");
   assert.equal(newTripDay(s, null, at("2037-12-13T00:05:00+09:00")), false, "never seen hidden");
   assert.equal(newTripDay({}, "2037-12-12", at("2037-12-13T00:05:00+09:00")), false, "no trip");
+});
+
+// #169 B: a stub is used from 2 hours after its stop's time (the zone of its day), or from the next day with no time.
+test("stubUsed: 2 hours after the stop's time, not before", () => {
+  const s = { status: "ready", trip: TRIP, days: DAYS, eves: [] };
+  const st = { id: "a", date: "2037-12-12", time: "09:00" };
+  assert.equal(stubUsed(s, st, at("2037-12-12T10:59:00+09:00")), false, "1 h 59 min after");
+  assert.equal(stubUsed(s, st, at("2037-12-12T11:00:00+09:00")), true, "2 h after");
+  assert.equal(stubUsed(s, st, at("2037-12-12T08:00:00+09:00")), false, "before");
+  assert.equal(stubUsed(s, st, at("2037-12-13T08:00:00+09:00")), true, "next day");
+});
+test("stubUsed: no time is used from the next day; no date never", () => {
+  const s = { status: "ready", trip: TRIP, days: DAYS, eves: [] };
+  const pass = { id: "p", date: "2037-12-12", time: "" };
+  assert.equal(stubUsed(s, pass, at("2037-12-12T23:30:00+09:00")), false, "the same day");
+  assert.equal(stubUsed(s, pass, at("2037-12-13T00:10:00+09:00")), true, "the next day");
+  assert.equal(stubUsed(s, { id: "n", time: "09:00" }, at("2037-12-30T12:00:00+09:00")), false);
+  assert.equal(stubUsed(s, { id: "n", date: "", time: "" }, at("2037-12-30T12:00:00+09:00")), false);
+});
+test("stubUsed: judged in the zone of the stop's day", () => {
+  const days = DAYS.map((d) => (d.date === "2037-12-12" ? { ...d, tz: "America/Toronto" } : d));
+  const s = { status: "ready", trip: TRIP, days, eves: [] };
+  const st = { id: "a", date: "2037-12-12", time: "09:00" }; // 09:00 Toronto is 23:00 Tokyo, +14 h
+  assert.equal(stubUsed(s, st, at("2037-12-12T10:59:00-05:00")), false);
+  assert.equal(stubUsed(s, st, at("2037-12-12T11:00:00-05:00")), true);
 });

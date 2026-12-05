@@ -169,7 +169,7 @@ module.exports = [
       await showTicket(page);
       const b = await band(page);
       assert.equal(b.fl, false, "not labelled an e-ticket");
-      assert.equal(b.parts[1], "D " + String(await dayNo(page)).padStart(2, "0"));
+      assert.equal(b.parts[1], "Day " + (await dayNo(page)));
       await expectText(page, "#tix .stub-k", /^切符Ticket/);
     },
   },
@@ -231,7 +231,7 @@ module.exports = [
     },
   },
   {
-    name: "#140: a rail stub is as it was: D 0N in the band, 切符 Ticket, the time on the kind line",
+    name: "#140: a rail stub's band names its date and Day N (#169 B), 切符 Ticket, the time on the kind line",
     async run({ page }) {
       const be = await ticketed({ flight: false });
       await ready(page, { backend: be, me: "Mika" });
@@ -239,7 +239,8 @@ module.exports = [
       const no = await dayNo(page);
       const b = await band(page);
       assert.equal(b.fl, false);
-      assert.equal(b.parts[1], "D " + String(no).padStart(2, "0"));
+      assert.equal(b.parts[0], "12月12日(土)Sat Dec 12");
+      assert.equal(b.parts[1], "Day " + no);
       await expectText(page, "#tix .stub-k", "切符Ticket14:00");
     },
   },

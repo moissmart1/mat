@@ -184,7 +184,8 @@ cases.push({
     await expectText(page, "#pcWin .pc-kind", "切符Ticket14:00");
     await expectText(page, "#pcWin .pc-lv", "こんどLeave by 13:30 · in 10 min");
     await expectText(page, "#pcWin .pc-st", "券3 codes · on this phone");
-    await expectText(page, "#pcWin .num", "D 03");
+    await expectText(page, "#pcWin .pc-bn", "12月12日(土)Sat Dec 12");
+    await expectText(page, "#pcWin .num", "Day 3");
     // Mika's own code (whose, issue #83): his seat.
     await expectText(page, "#pcShow", "切符Show ticketYours · Car 7 · 10A");
     // The first picture (this phone's person's) small in the window.
