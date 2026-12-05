@@ -71,9 +71,10 @@ test("no seat anywhere: the line and the label end at the time; no time on anoth
   const untimed = slotModel(sky({ tkSeat: "", time: "" }, bare), BEFORE, { have });
   assert.equal(untimed.line, "Sat Dec 12");
   assert.equal(untimed.aria, "Show your ticket: Shibuya Sky, Sat Dec 12");
-  // My own picture has no seat: the stop's.
-  const stops = slotModel(sky({}, bare), BEFORE, { have });
-  assert.equal(stops.line, "Sat Dec 12 · 14:00 · Car 7 · 10A–C");
+  // My own picture has no seat: the booking line's only when it is under my name (#170).
+  assert.equal(slotModel(sky({}, bare), BEFORE, { have }).line, "Sat Dec 12 · 14:00");
+  assert.equal(slotModel(sky({ tkName: "MIKA" }, bare), BEFORE, { have }).line, "Sat Dec 12 · 14:00", "Mika's seat is not mine");
+  assert.equal(slotModel(sky({ tkName: "ARON" }, bare), BEFORE, { have }).line, "Sat Dec 12 · 14:00 · Car 7 · 10A–C");
   // Today, no time and no seat: Today.
   assert.equal(slotModel(sky({ tkSeat: "", time: "" }, bare), NOON, { have }).line, "Today");
 });

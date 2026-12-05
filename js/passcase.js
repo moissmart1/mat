@@ -99,7 +99,8 @@ function firstPicture(pics, me, people, have) {
 function laterWhose(stop, me, people) {
   const first = str(stop.tkName).split(/\s+/)[0];
   const other = first && !sameName(first, me) && people.some((n) => sameName(n, first));
-  return { kind: other ? "all" : "mine", seat: str(stop.tkSeat), holders: [], count: 0 };
+  // The booking line's seat is the booking holder's (#170): never printed for all of us.
+  return { kind: other ? "all" : "mine", seat: other ? "" : str(stop.tkSeat), holders: [], count: 0 };
 }
 
 // A paper's kind in the case's kanji (issue #94).

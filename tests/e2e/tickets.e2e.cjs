@@ -472,4 +472,40 @@ cases.push({
   },
 });
 
+// Issue #170: the booking line's seat is the person's the booking is under (Mika's here, and this
+// phone is his): never on Aron's code; each page's own seat stands in its head; an e-ticket's seat is at the top.
+cases.push({
+  name: "#170: the organiser's seat from the booking line is only on his own page; the seat sits at the top of an e-ticket",
+  viewport: { width: 393, height: 852 },
+  async run({ page }) {
+    const backend = makeBackend(WITH_PLAN, { now: NOON12 });
+    const add = async (stop, who, seat, pg) => {
+      const r = await as(backend, "addTicket", { ticket: { id: tid(), stop, who, seat, page: pg, mime: "image/png", w: 300, h: 300, data: png(300, 300, 40 + pg + who.length) } });
+      assert.equal(r.ok, true, r.message);
+    };
+    await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MIKA", tkSeat: "Car 7 · 10A" } });
+    await add(SKY, "Mika", "", 1);
+    await add(SKY, "Aron", "", 1);
+    await add(SKY, "Tess", "Car 7 · 10C", 1);
+    await as(backend, "updateStop", { id: LUNCH, patch: { tkRef: "TEST-1230", tkSeat: "Car 3 · 5D" } });
+    await add(LUNCH, "", "", 1);
+    await add(LUNCH, "", "", 2);
+    await ready(page, { backend });
+    await showTicket(page, SKY);
+    const pages = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#tix .pp-pg")].map((p) => [p.dataset.who, p.querySelector(".stub-who > span:last-child").textContent])));
+    assert.deepEqual(await pages(), { Aron: "", Mika: "Car 7 · 10A", Tess: "Car 7 · 10C" }, "each page's head has its own seat only");
+    // This phone is Mika's: the booking is under his name, so its seat is his, in the facts too.
+    await expectText(page, "#tix .facts", /座席SeatCar 7 · 10A/);
+    await page.click("#tix .who3 button:nth-child(2)");
+    await until(async () => !/座席/.test(await text(page, "#tix .facts")), "Aron's page: no seat that is not his");
+    await page.click("#tix .who3 button:nth-child(3)");
+    await until(async () => /座席SeatCar 7 · 10C/.test(await text(page, "#tix .facts")), "Tess's own seat in the facts");
+    await closeStub(page);
+    await showTicket(page, LUNCH);
+    await expectText(page, "#tix .stub-who", "E-TICKETCar 3 · 5D");
+    await expectText(page, "#tix .facts", /座席SeatCar 3 · 5D/);
+    await noSideways(page);
+  },
+});
+
 module.exports = cases;

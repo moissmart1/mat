@@ -270,8 +270,9 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     } else if (t.first) {
       const side = el("span", "pc-side");
       side.append(thumb(t.first));
-      // Your own code: your seat under it (else the stop's).
-      const seat = t.whose && t.whose.kind === "mine" ? t.whose.seat : t.seat;
+      // Whose seat it is (whoseOf): yours under your code, the stop's under the code for all of us,
+      // none under someone else's (#170: never the booking holder's seat on everyone's).
+      const seat = t.whose ? (t.whose.kind === "none" ? "" : t.whose.seat) : t.seat;
       if (seat) side.append(seatEl(seat));
       body.append(side);
     }

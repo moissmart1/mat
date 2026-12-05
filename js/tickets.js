@@ -43,6 +43,8 @@
 //   ("pics" or "ref"; a picture on a stay has `stay` instead of `stop`).
 // - whoseOf(stop, pics, me, people): whose the stop's ticket is ("mine",
 //   "all", "none", "ref"), the seat to print and who holds a code of their own.
+// - lineSeatFor(stop, who): the booking line's seat on one person's own code
+//   (#170): only theirs when the booking is under their name, else "".
 
 // A cycle: plan.js imports ticketMark from here. Use tripNow (and anything
 // else from plan.js) only inside functions, never at this module's top level,
@@ -713,8 +715,9 @@ export const hasFacts = (stop) => !!stop && ["tkRef", "tkName", "tkPeople", "tkS
 //   per-person stop's picture for everyone when none is mine), "none" (per-
 //   person codes, none mine, none for everyone). Ticket pictures only: a stop
 //   with none (a booking, or the facts alone) is null.
-// - seat: mine, my first picture's seat by page, else the stop's; all, the
-//   stop's; none, "".
+// - seat: mine, my first picture's seat by page, else the booking line's
+//   when the booking is under my name (lineSeatFor, #170), else ""; all, the
+//   stop's (the code is everyone's, so is its booking's seat); none, "".
 // - holders: the names that have their own code, in trip order (people, the
 //   state's names in order; a name not among them after, by name); count:
 //   how many. me "" (nobody chosen) is nobody's. Names match as the backend
@@ -724,6 +727,18 @@ export const hasFacts = (stop) => !!stop && ["tkRef", "tkName", "tkPeople", "tkS
 // case (as the backend matches a name: Pure.js, Mcp.js).
 const nameKey = (n) => (typeof n === "string" ? n.trim().toLowerCase() : "");
 export const sameName = (a, b) => nameKey(a) !== "" && nameKey(a) === nameKey(b);
+
+// The seat in a stop's booking line (tkSeat) on one person's own code (#170):
+// it is the seat of the person the booking is under (tkName's first word, as
+// the backend matches a name), so it is printed only on that person's code.
+// Anyone else's code, and a booking under no name of ours or none, never
+// borrows it: "" then.
+export function lineSeatFor(stop, who) {
+  const seat = stop && typeof stop.tkSeat === "string" ? stop.tkSeat.trim() : "";
+  if (!seat) return "";
+  const first = (stop && typeof stop.tkName === "string" ? stop.tkName.trim() : "").split(/\s+/)[0];
+  return first && sameName(first, who) ? seat : "";
+}
 
 export function whoseOf(stop, pics, me, people = []) {
   if (!stop) return null;
@@ -744,7 +759,7 @@ export function whoseOf(stop, pics, me, people = []) {
   const mine = k.list.filter((t) => sameName(t.who, me)).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
   if (mine.length) {
     const own = typeof mine[0].seat === "string" ? mine[0].seat.trim() : "";
-    return out("mine", own || tkSeat);
+    return out("mine", own || lineSeatFor(stop, me));
   }
   if (k.list.some((t) => !t.who)) return out("all", tkSeat);
   return out("none", "");

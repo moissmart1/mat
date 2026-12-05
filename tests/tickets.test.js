@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -454,15 +454,17 @@ test("openOrder (issue #127): mine first, then the code for everyone, then the o
   assert.deepEqual(ids(openOrder([T("p2", "s", { page: 2 }), T("bk", "s", { role: "booking", page: 1 }), T("p1", "s", { page: 1 })], "Aron", people)), ["p1", "p2"]);
 });
 
-test("whoseOf: mine (my first picture's seat by page, else the stop's, else none), all, none; holders in trip order", () => {
+test("whoseOf: mine (my first picture's seat by page, else the booking line's when it is under my name, else none), all, none; holders in trip order", () => {
   const people = ["Mika", "Aron", "Tess"];
   const stop = { id: "s", tkSeat: "Car 7 · 10A–C" };
   // Per-person, one mine: my first page's seat.
   const pp = [T("t", "s", { who: "Tess", seat: "Car 7 · 10C" }), T("a2", "s", { who: "Aron", seat: "Car 9 · 1A", page: 2 }), T("a1", "s", { who: "Aron", seat: "Car 7 · 10B", page: 1 }), T("m", "s", { who: "Mika", seat: "Car 7 · 10A" })];
   assert.deepEqual(whoseOf(stop, pp, "Aron", people), { kind: "mine", seat: "Car 7 · 10B", holders: ["Mika", "Aron", "Tess"], count: 3 });
-  // My picture has no seat: the stop's; neither: "".
+  // My picture has no seat: the booking line's only when the booking is under my name (#170); else "".
   const noSeat = [T("a", "s", { who: "Aron" }), T("m", "s", { who: "Mika", seat: "Car 7 · 10A" })];
-  assert.equal(whoseOf(stop, noSeat, "Aron", people).seat, "Car 7 · 10A–C");
+  assert.equal(whoseOf(stop, noSeat, "Aron", people).seat, "", "a booking under no name: not my seat");
+  assert.equal(whoseOf({ ...stop, tkName: "ARON T" }, noSeat, "Aron", people).seat, "Car 7 · 10A–C");
+  assert.equal(whoseOf({ ...stop, tkName: "MIKA K" }, noSeat, "Aron", people).seat, "", "the organiser's seat is never on my code");
   assert.equal(whoseOf({ id: "s" }, noSeat, "Aron", people).seat, "");
   assert.equal(whoseOf({ id: "s", tkSeat: "  " }, noSeat, "Aron", people).seat, "");
   // Per-person, none mine, one for everyone: all, with the stop's seat.
@@ -1368,4 +1370,15 @@ test("#94 paperMark and paperPictures: the paper's own live pictures, its label 
   assert.equal(paperMark({ id: "paper0009" }, tix, () => true), null);
   // A paper's picture is never a booking page, whatever its role says.
   assert.equal(isBooking(P("z", "paper0001", { role: "booking" })), false);
+});
+
+test("lineSeatFor: the booking line's seat is only for the person the booking is under (#170)", () => {
+  const stop = { id: "s", tkName: "Mika K", tkSeat: " 14C " };
+  assert.equal(lineSeatFor(stop, "Mika"), "14C");
+  assert.equal(lineSeatFor(stop, " mika "), "14C");
+  assert.equal(lineSeatFor(stop, "Aron"), "");
+  assert.equal(lineSeatFor({ ...stop, tkName: "" }, "Mika"), "");
+  assert.equal(lineSeatFor({ ...stop, tkSeat: "" }, "Mika"), "");
+  assert.equal(lineSeatFor(stop, ""), "");
+  assert.equal(lineSeatFor(null, "Mika"), "");
 });
