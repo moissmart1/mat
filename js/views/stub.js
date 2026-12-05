@@ -62,10 +62,10 @@
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
 // missNode and staffLines are shared with the booking sheet.
 
-import { header, nightOf, staySpan } from "../plan.js";
+import { header, nightOf, staySpan, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime } from "../tickets.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -558,6 +558,9 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       stub.style.setProperty("--line-ink", h.ink);
     }
     const band = el("div", "stub-band");
+    // The planner's booking words go when the stop is already held (#185).
+    const names = (Array.isArray(s.people) ? s.people : []).map((x) => (x && typeof x.name === "string" ? x.name : "")).filter(Boolean);
+    const detail = detailShown(stop, whoseOf(stop, picsOf(), s.me, names), tripNow(s, Date.now()).date);
     if (flight) {
       stub.classList.add("fl-c");
       const name = el("span", "", "航空券");
@@ -568,7 +571,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       const sh = el("div", "stub-h");
       const l = el("div", "fl-l");
       l.append(el("div", "stub-t", str(stop.title)));
-      if (str(stop.detail)) l.append(el("div", "stub-w", str(stop.detail)));
+      if (detail) l.append(el("div", "stub-w", detail));
       sh.append(l);
       const t = flightTime(stop);
       if (t) {
@@ -590,7 +593,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     kk.append(el("i", "", kindEn));
     kind.append(kk, el("span", "", /^\d{2}:\d{2}$/.test(stop.time || "") ? stop.time : ""));
     sh.append(kind, el("div", "stub-t", str(stop.title)));
-    if (str(stop.detail)) sh.append(el("div", "stub-w", str(stop.detail)));
+    if (detail) sh.append(el("div", "stub-w", detail));
     return [band, sh];
   }
 

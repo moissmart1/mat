@@ -84,6 +84,7 @@ import { dayHead, yen, weekdayOf } from "../format.js";
 import { rng, gateStampSVG } from "../stamp.js";
 import { nightsShort, nightsLong } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
+import { detailShown } from "../tickets.js";
 import { putNoBreaks } from "./driver.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -423,7 +424,7 @@ function row(stop, model) {
   if (here) body.append(hereRow(here.dist));
   else if (near) body.append(hereRow(near.dist));
   const lead = here ? here.lead : next ? nextLine(stop, minutes) : "";
-  const detail = str(stop.detail);
+  const detail = detailShown(stop, tix ? tix.whose : null, model.today);
   if (lead || detail) {
     const s = el("div", "r-s");
     if (lead) s.append(el("b", here && here.late ? "r-lv is-late" : "r-lv", lead));
@@ -593,7 +594,7 @@ function eveStrip(eve, model) {
   h.append(left);
   if (eve.local) h.append(el("span", "", "現地"));
   const rows = el("div", "rows");
-  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, tix: model.tix, hereNext: eve.hereNext || null };
+  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null };
   rows.append(...eve.stops.map((stop) => row(stop, judged)));
   d.append(h, rows);
   if (eve.stay) d.append(stayRow(eve.stay, eve.stayTag || null));

@@ -1391,3 +1391,29 @@ test("lineSeatFor: a named holder's seat is on their code only; a line naming no
   assert.equal(bookingHolder({ tkName: "Zed Q" }, people), "");
   assert.equal(bookingHolder({}, people), "");
 });
+
+// #185: no booking words on a stop that is already held.
+import { heldDetail, detailShown } from "../js/tickets.js";
+test("heldDetail drops booking-status segments, keeps the rest in order", () => {
+  assert.equal(heldDetail("Rapid Niseko Liner · To book · 2h10"), "Rapid Niseko Liner · 2h10");
+  assert.equal(heldDetail("Book by Dec 1 | Window seat"), "Window seat");
+  assert.equal(heldDetail("Book online at the site · Not booked yet · To buy at station · Car 6"), "Car 6");
+  assert.equal(heldDetail("To book"), "");
+  assert.equal(heldDetail("  not booked  "), "");
+  assert.equal(heldDetail("Booked · Platform 3"), "Booked · Platform 3", "Booked is not a to-do");
+  assert.equal(heldDetail("Notebooked"), "Notebooked");
+  assert.equal(heldDetail("Go to book fair"), "Go to book fair");
+  assert.equal(heldDetail(""), "");
+  assert.equal(heldDetail(undefined), "");
+});
+test("detailShown: dropped when held (mine or all) or the date is today or earlier", () => {
+  const stop = { date: "2037-12-12", detail: "Express · To book" };
+  assert.equal(detailShown(stop, null, "2037-12-10"), "Express · To book");
+  assert.equal(detailShown(stop, { kind: "none" }, "2037-12-10"), "Express · To book");
+  assert.equal(detailShown(stop, { kind: "mine" }, "2037-12-10"), "Express");
+  assert.equal(detailShown(stop, { kind: "all" }, "2037-12-10"), "Express");
+  assert.equal(detailShown(stop, null, "2037-12-12"), "Express");
+  assert.equal(detailShown(stop, null, "2037-12-13"), "Express");
+  assert.equal(detailShown({ date: "2037-12-12", detail: "To book" }, null, "2037-12-12"), "");
+  assert.equal(detailShown({ date: "2037-12-12" }, null, "2037-12-12"), "");
+});

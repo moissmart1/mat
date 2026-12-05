@@ -967,6 +967,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         stops: dayStops,
         stays,
         total: dayTotalYen(expenses, day.date),
+        today: now.date,
         mark,
         // Before 04:00, today's ticket shows last night's stay (R37).
         stay: stayShownFor(stays, day.date, { today: now.date, minutes: now.minutes }),
