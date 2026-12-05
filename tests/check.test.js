@@ -674,3 +674,32 @@ test("(#179) no line for the same number written another way, no number, no phon
   assert.equal(phoneLines({ note: "Call 090-1111-2222" }, AT("2037-12-11")).length, 1, "4 days before");
   assert.equal(phoneLines({ note: "Call 090-1111-2222" }, AT("2037-12-18"))[0].date, "2037-12-18", "during the stay too");
 });
+
+// ---- fix round 1 minors: #178 negation, #179 extension, 0081, runs ----
+
+test("(#178, fix round 1) not when negated just before, nor a code for the wifi, a safe or luggage", () => {
+  const has = (note) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { note })] }), AT("2037-12-13")).some((l) => l.kind === "selfcheck");
+  assert.equal(has("No self check-in, front desk 24 hours"), false);
+  assert.equal(has("There is not a keypad"), false);
+  assert.equal(has("PIN code for the wifi is on the fridge"), false);
+  assert.equal(has("Wifi PIN code on the fridge"), false);
+  assert.equal(has("Keypad for the safe"), false);
+  assert.equal(has("Lockbox for luggage after checkout"), false);
+  assert.equal(has("No front desk"), true, "the phrase itself says no");
+  assert.equal(has("PIN code for the wifi. Door code by mail"), true, "another phrase still counts");
+  assert.equal(has("Self check-in only"), true);
+});
+
+test("(#179, fix round 1) Call's extension left off, 0081 as +81, and no run starting inside a time or price", () => {
+  assert.equal(phoneKey("03-1234-5678 ext 12"), "0312345678");
+  assert.equal(phoneKey("+81 3 1234 5678 x12"), "0312345678");
+  assert.equal(phoneKey("03-1234-5678 内線 5"), "0312345678");
+  assert.equal(phoneKey("0081 3 1234 5678"), "0312345678");
+  assert.deepEqual(notePhones("Desk until 18:00 03 1234 5678"), ["0312345678"], "not glued to the time before it");
+  assert.deepEqual(notePhones("Deposit ¥3,000 090-1111-2222"), ["09011112222"], "nor to a price");
+  assert.deepEqual(notePhones("Call 090-1111-2222 18:00 latest"), ["09011112222"], "nor runs on into a time after it");
+  assert.deepEqual(notePhones("Tel:03-1234-5678"), ["0312345678"], "after a word and a colon");
+  const lines = (phone, note) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { phone, note })] }), AT("2037-12-13")).filter((l) => l.kind === "phone").length;
+  assert.equal(lines("03-1234-5678 ext 12", "Call 03 1234 5678 after 18:00"), 0);
+  assert.equal(lines("+81 3-1234-5678", "Phone 0081 3 1234 5678"), 0);
+});
