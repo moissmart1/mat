@@ -261,3 +261,45 @@ test("#183 fix round 1 (I2): yesterday's ticket across midnight, judged by its i
   assert.equal(popQuiet(s, at(7, 0, 20), have), true);
   assert.equal(popQuiet(s, at(7, 0, 31), have), false);
 });
+
+// ---- fix round 1, item 3: the roll call on the eve ----
+// Jan 4 is the eve on Toronto's clock (its flight at 21:00 keeps it the eve until 21:30), with
+// the first stay: an airport inn for the eve's night, then the lodge from Jan 5.
+const EVE_STAYS = [
+  { id: "inn", name: "Airport inn", firstNight: "2030-01-04", lastNight: "2030-01-04" },
+  { id: "lodge", name: "Lodge", firstNight: "2030-01-05", lastNight: "2030-01-07" },
+];
+const tor = (d, h, m = 0) => Date.parse("2030-01-0" + d + "T" + String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":00-05:00");
+const EVE = (extra = {}) => S({
+  days: DAYROWS, eves: [{ date: "2030-01-04", tz: "America/Toronto" }], stays: EVE_STAYS, ticketsReady: true,
+  stops: [tStop({ id: "fl", date: "2030-01-04", time: "21:00" })], tickets: [], ...extra,
+});
+
+test("#183 fix round 1: the arrival-night quiet never holds the roll call down before the trip, nor a day stamp on the eve", () => {
+  const s = EVE();
+  assert.equal(id(dueStamp(s, tor(4, 20))), "zero:iss", "the eve at 20:00 Toronto: the roll call is due");
+  assert.equal(popQuiet(s, tor(4, 20), have, "zero"), false, "the eve's first stay does not hold the roll call down");
+  assert.equal(popQuiet(s, tor(4, 20), have, "day"), false, "nor a day stamp: the quiet starts on the trip's first day");
+  // Jan 5, the first day, the stay changes from the inn to the lodge: arrival night for the day stamp.
+  assert.equal(popQuiet(S({ days: DAYROWS, eves: [{ date: "2030-01-04" }], stays: EVE_STAYS }), at(5, 13), have, "day"), true);
+});
+
+test("#183 fix round 1: on the eve the roll call keeps today's rules: down within 3 hours before a ticket, not in the hour after", () => {
+  const before = EVE({ tickets: [tPic({ stop: "fl" })] });
+  assert.equal(popQuiet(before, tor(4, 19), have, "zero"), true, "the 3-hour rule, as in version 63");
+  const after = EVE({ stops: [tStop({ id: "fl", date: "2030-01-04", time: "19:30" }), tStop({ id: "late", date: "2030-01-04", time: "21:00" })], tickets: [tPic({ stop: "fl" })] });
+  assert.equal(popQuiet(after, tor(4, 20), have, "zero"), false, "the hour after is a day-stamp rule");
+  assert.equal(popQuiet(after, tor(4, 20), have, "day"), true);
+});
+
+test("#183 fix round 1: with no trip.start the first trip day's date is used", () => {
+  const noStart = (extra = {}) => S({ trip: { tz: "Asia/Tokyo", end: "2030-01-07" }, days: DAYROWS, ...extra });
+  assert.equal(id(dueStamp(noStart(), BEFORE)), "zero:iss");
+  assert.equal(id(dueStamp(noStart(), at(6, 9))), "day:d6", "on the trip: the day's, never stamp zero");
+  // The days arrive in any order: the earliest date is the first day.
+  assert.equal(id(dueStamp(noStart({ days: [...DAYROWS].reverse() }), at(5, 0))), "day:d5");
+  // An eve with a first stay and no trip.start: still not the trip, so no quiet; Jan 5 is.
+  const eve = EVE({ trip: { tz: "Asia/Tokyo", end: "2030-01-07" } });
+  assert.equal(popQuiet(eve, tor(4, 20), have, "day"), false);
+  assert.equal(popQuiet(S({ trip: { tz: "Asia/Tokyo" }, days: DAYROWS, eves: [{ date: "2030-01-04" }], stays: EVE_STAYS }), at(5, 13), have, "day"), true);
+});

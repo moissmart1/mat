@@ -559,9 +559,8 @@ function start() {
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
     const s = store.state;
     if (s.status !== "ready" || !s.me || clock.demoDay()) return true;
-    // Never over the tickets: the Tickets tab (the pass case) is showing. Never at the door (js/stamppop.js popQuiet,
-    // #183): the person's next ticket within 3 hours, the hour after one, or arrival night.
-    if (tabs.tab() === "tickets" || popQuiet(s, Date.now(), (x) => !!keep && keep.have(x))) return true;
+    // Never over the tickets: the Tickets tab (the pass case) is showing. Never at the door: the quiet below.
+    if (tabs.tab() === "tickets") return true;
     return sheetOpen();
   };
   const pop = mountStampPop(phone, store, {
@@ -569,6 +568,9 @@ function start() {
     where,
     ready: { model: () => ready.model(), subscribe: (fn) => ready.subscribe(fn) },
     isBusy: popBusy,
+    // Never at the door (js/stamppop.js popQuiet, #183): the person's next ticket within 3 hours; for a day
+    // stamp also the hour after one, and arrival night from the trip's first day on.
+    quiet: (due) => popQuiet(store.state, Date.now(), (x) => !!keep && keep.have(x), due.kind),
     owner: () => tripCheck.owner(),
   });
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
