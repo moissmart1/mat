@@ -682,7 +682,28 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const caret = focus && focus.a.id === "stampAmt" ? [focus.a.selectionStart, focus.a.selectionEnd] : null;
 
     const head = voucherHead(v);
-    const rows = v.open.map((t) => openRow(v, t));
+    // Owed money with no address to be paid at (#166): a plain line in the
+    // foot line's type, and its button, styled as Remind. Each payer's line
+    // goes directly under the row where that payer pays this phone's person
+    // (#182); a name with no such row keeps the old place, under the transfers.
+    const cant = cantPay(v);
+    const under = new Map();
+    const rest = [];
+    for (const name of cant) {
+      const t = v.open.find((x) => x.from === name && x.to === v.me);
+      if (t && !under.has(t.key)) under.set(t.key, name);
+      else rest.push(name);
+    }
+    let addId = "addAddr"; // the first button keeps the id the tests and focus know
+    const addBox = (names) => {
+      const box = el("div", "s-noaddr");
+      const add = button("s-addb", "Add your address");
+      if (addId) add.id = addId;
+      addId = "";
+      box.append(el("p", "", cantPayText(names)), add);
+      return box;
+    };
+    const rows = v.open.flatMap((t) => (under.has(t.key) ? [openRow(v, t), addBox([under.get(t.key)])] : [openRow(v, t)]));
     const stamps = ui.older ? v.stamps : v.stamps.slice(0, FOLD);
     if (!rows.length && !v.stamps.length) rows.push(el("div", "s-row s-none", "Nobody owes anybody."));
     for (const p of stamps) rows.push(paidRow(v, p, hits.has(p.id)));
@@ -695,17 +716,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const foot = el("div", "slip-f", footLine(!!v.me && v.open.some((t) => t.from === v.me)));
     const but = el("div", "cf-but");
     but.append(el("b", "", "但"), el("span", "", v.purpose));
-    // Owed money with no address to be paid at (#166): a plain line under
-    // the transfers, in the foot line's type, and its button, styled as Remind.
-    const cant = cantPay(v);
-    const noAddr = [];
-    if (cant.length) {
-      const box = el("div", "s-noaddr");
-      const add = button("s-addb", "Add your address");
-      add.id = "addAddr";
-      box.append(el("p", "", cantPayText(cant)), add);
-      noAddr.push(box);
-    }
+    const noAddr = rest.length ? [addBox(rest)] : [];
     const body = [cols(), ...rows, ...noAddr, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
     if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
@@ -900,7 +911,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       ui.older = true;
       return draw();
     }
-    if (t.closest("#addAddr")) return onAddress();
+    if (t.closest("button.s-addb")) return onAddress();
     if (t.closest("#simp")) return toggleSimp();
     if (t.closest("#simpKeep")) {
       ui.ask = false;

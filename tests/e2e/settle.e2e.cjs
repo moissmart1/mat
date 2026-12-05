@@ -9,6 +9,13 @@ const { NOON12, open, until, atRest, text, expectText, visible } = require("./he
 // Aron owes Mika C$100.00.
 const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
 const OWES = { expenses: [line({ id: "owesexp001", title: "Lodge", amount: 200, paidBy: "Mika", split: ["Mika", "Aron"] })], payments: [] };
+// #182: Aron owes Mika C$100.00 and Tess C$100.00 (one payer, two people owed).
+const TWO_OWED = { expenses: [
+  line({ id: "twoexp001", title: "Lodge", amount: 200, paidBy: "Mika", split: ["Mika", "Aron"] }),
+  line({ id: "twoexp002", title: "Ferry", amount: 200, paidBy: "Tess", split: ["Tess", "Aron"] }),
+], payments: [] };
+// #182: Aron and Tess each owe Mika C$100.00 (two payers, one person owed).
+const TWO_PAYERS = { expenses: [line({ id: "twopay001", title: "Onsen", amount: 300, paidBy: "Mika", split: ["Mika", "Aron", "Tess"] })], payments: [] };
 // Task 2's chain: Mika owes Aron C$10, Aron owes Tess C$10.
 const CHAIN = { expenses: [
   line({ id: "chainexp001", title: "Izakaya", amount: 20, paidBy: "Aron", split: ["Mika", "Aron"] }),
@@ -99,6 +106,50 @@ module.exports = [
       await atRest(page, "#you", { open: false, message: "You closes" });
       await until(async () => (await page.locator("#slip .s-noaddr").count()) === 0, "the line is gone");
       assert.equal(await page.locator("#addAddr").count(), 0);
+    },
+  },
+  {
+    name: "#182 one payer owes two people: the line sits directly under the viewer's row, first or last",
+    async run({ page: first, newPhone }) {
+      let page = first;
+      for (const own of ["Tess", "Mika"]) {
+        if (own !== "Tess") page = await newPhone();
+        await slipReady(page, { seed: TWO_OWED, own });
+        await until(() => page.locator("#slip .s-noaddr").count(), "the line draws");
+        const at = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll("#slip .s-row.is-open")];
+          const box = document.querySelector("#slip .s-noaddr");
+          const prev = box.previousElementSibling;
+          return { rows: rows.map((r) => r.dataset.key), after: prev && prev.classList.contains("s-row") ? prev.dataset.key : null, n: document.querySelectorAll("#slip .s-noaddr").length };
+        });
+        assert.equal(at.n, 1, own + ": one line");
+        assert.equal(at.after, "Aron>" + own, own + ": under the row where Aron pays them, in " + JSON.stringify(at.rows));
+        assert.equal(at.rows.length, 2);
+        // Mika's row comes first (the trip's order), so on Mika's phone the viewer's row is not the last: the case #182 is about.
+        if (own === "Mika") assert.deepEqual(at.rows, ["Aron>Mika", "Aron>Tess"]);
+        await expectText(page, "#slip .s-noaddr p", "Aron can’t pay you yet: add your e-Transfer address");
+        assert.equal(await text(page, "#addAddr"), "Add your address");
+      }
+      await page.click("#addAddr");
+      await atRest(page, "#you", { message: "You opens" });
+    },
+  },
+  {
+    name: "#182 two payers owe the viewer: each line under its own row, and each button opens the address field",
+    async run({ page }) {
+      await slipReady(page, { seed: TWO_PAYERS, own: "Mika" });
+      await until(async () => (await page.locator("#slip .s-noaddr").count()) === 2, "two lines");
+      const pairs = await page.evaluate(() =>
+        [...document.querySelectorAll("#slip .s-noaddr")].map((b) => [b.previousElementSibling.dataset.key, b.querySelector("p").textContent, b.querySelector("button").textContent]),
+      );
+      assert.deepEqual(pairs.sort(), [
+        ["Aron>Mika", "Aron can’t pay you yet: add your e-Transfer address", "Add your address"],
+        ["Tess>Mika", "Tess can’t pay you yet: add your e-Transfer address", "Add your address"],
+      ]);
+      assert.equal(await page.locator("#slip #addAddr").count(), 1, "one id on the page");
+      await page.locator("#slip button.s-addb").nth(1).click();
+      await atRest(page, "#you", { message: "You opens" });
+      await until(() => page.evaluate(() => document.activeElement && document.activeElement.id === "setMail"), "the address field has the focus");
     },
   },
   {
