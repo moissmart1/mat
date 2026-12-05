@@ -53,6 +53,26 @@ async function arm(page, key) {
 // The seed's open transfers with Simplify on: Tess → Mika C$1,121.35, Aron → Mika C$221.73.
 const pay = (o) => ({ id: "seedpay" + o.n + "aaaa", from: o.from || "Aron", to: o.to || "Mika", cad: o.cad, seed: o.seed || 100 + o.n, rot: o.rot === undefined ? 2 : o.rot, stampedBy: o.by, stampedAt: o.at, removed: false });
 
+// #177 fix round 1: the seeded C$221.73 stamp, removed, then Aron pays it again on his own phone.
+const SEEDED_PAY = { id: "seedpay1aaaa", from: "Aron", to: "Mika", cad: 221.73, seed: 777, rot: 4, removed: false };
+const paidIdsOf = (page) => page.$$eval("#slip .s-row.is-paid", (rows) => rows.map((r) => r.dataset.pid));
+async function readyPaid(page) {
+  const backend = await ready(page, { seed: { ...SEED, payments: [SEEDED_PAY] } });
+  await until(async () => (await paidIdsOf(page)).length === 1, "the seeded stamp");
+  return backend;
+}
+async function removeSeeded(page) {
+  const row = '#slip .s-row.is-paid[data-pid="seedpay1aaaa"]';
+  await page.click(row);
+  await page.click(row + " [data-rm]");
+  await until(async () => (await paidIdsOf(page)).length === 0, "the stamp is removed");
+}
+const aronPaysAnother = async (backend) => {
+  const r = await otherPhone(backend, "Aron", "addPayment", { payment: { id: "otherpay0001", from: "Aron", to: "Mika", cad: 221.73, seed: 5, rot: 1 } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+};
+const otherAt = (backend) => new Date(saved(backend).find((p) => p.id === "otherpay0001").stampedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 module.exports = [
   {
     name: "the slip is titled 旅費精算書 and lists one row per open transfer, each with a spot",
@@ -320,6 +340,51 @@ module.exports = [
       await idle(page);
       assert.equal(saved(backend).find((p) => p.id === pid).removed, true, "it stays removed");
       assert.equal(backend.requests.filter((r) => r.action === "undo").length, 1);
+    },
+  },
+  {
+    name: "#177 fix round 1: the undo bar's Undo of a removal refused after Aron paid another way: the words, still removed, and Aron's stamp shows at once",
+    async run({ page }) {
+      const backend = await readyPaid(page);
+      await removeSeeded(page);
+      await expectText(page, "#ubarT", "Stamp removed.");
+      await idle(page);
+      await aronPaysAnother(backend);
+      const loads = backend.requests.filter((r) => r.action === "load").length;
+      await page.click("#ubarU");
+      await expectText(page, "#ubarT", "Aron already stamped this at " + otherAt(backend));
+      await until(async () => JSON.stringify(await paidIdsOf(page)) === JSON.stringify(["otherpay0001"]), "Aron's stamp shows without waiting for the 20-second check");
+      await idle(page);
+      assert.equal(backend.requests.filter((r) => r.action === "load").length, loads + 1, "the plan is fetched once");
+      assert.equal(saved(backend).find((p) => p.id === "seedpay1aaaa").removed, true);
+    },
+  },
+  {
+    name: "#177 fix round 1: the unsure path: a removal whose reply was lost, then Undo after Aron paid another way: the words, still removed",
+    async run({ page }) {
+      const backend = await readyPaid(page);
+      const handle = backend.handle;
+      backend.handle = async (body) => {
+        const env = await handle.call(backend, body);
+        if (body.action === "removePayment") throw new Error("reply lost"); // it reached the Sheet
+        return env;
+      };
+      const row = '#slip .s-row.is-paid[data-pid="seedpay1aaaa"]';
+      await page.click(row);
+      await page.click(row + " [data-rm]");
+      await idle(page);
+      backend.handle = handle;
+      assert.equal(saved(backend).find((p) => p.id === "seedpay1aaaa").removed, true, "the removal landed");
+      await aronPaysAnother(backend);
+      // With no reply the bar says it is checking and offers no Undo; the store's undo of that change
+      // (the bar's token) is the unsure path: it asks the backend what there is to undo.
+      const token = await page.evaluate(() => { const c = globalThis.__matTest.store.state.lastChange; return c && c.token; });
+      await page.evaluate((t) => globalThis.__matTest.store.undo(t), token);
+      await expectText(page, "#ubarT", "Aron already stamped this at " + otherAt(backend));
+      await idle(page);
+      assert.ok(backend.requests.some((r) => r.action === "history"), "the unsure path asked the backend what there is to undo");
+      assert.equal(saved(backend).find((p) => p.id === "seedpay1aaaa").removed, true);
+      await until(async () => JSON.stringify(await paidIdsOf(page)) === JSON.stringify(["otherpay0001"]), "Aron's stamp shows");
     },
   },
   {
