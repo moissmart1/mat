@@ -997,6 +997,17 @@ function overpaid_(p, names) {
   return env;
 }
 
+// A removed stamp put back (#177, fix round 1): refused only when its payer
+// stamped a payment since the removal (Pure.js paidSince) and the put-back
+// would then pay more than is owed now (overpaid_, the new stamp's check and
+// words). p: { id, from, to, cad } as it would be written; removedAt: the
+// row's removed_at cell. Returns the refusal's envelope, or null.
+function putBackRefused_(p, removedAt, names) {
+  var payments = readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow);
+  if (!paidSince(payments, p.from, cellStamp_(removedAt), p.id)) return null;
+  return overpaid_(p, names);
+}
+
 function setPaymentRemoved_(args, ctx, removed) {
   var id = idArg_(args);
   if (!id) return err_("bad_input", MSG_.badId);
@@ -1004,9 +1015,10 @@ function setPaymentRemoved_(args, ctx, removed) {
   if (!row) return err_("not_found", MSG_.noPayment);
   var cur = paymentFromRow(row);
   if (cur.removed === removed) return ok_({ payment: cur, logId: null }, rev_());
-  // A removed stamp put back is a payment again: never more than is owed now (#177), as a new stamp (#164).
+  // A removed stamp put back is a payment again (#177): when its payer has stamped since the removal it
+  // may pay twice, so it is judged as a new stamp (#164); else it only reverses the removal (fix round 1).
   if (!removed) {
-    var refused = overpaid_(cur, ctx.names);
+    var refused = putBackRefused_(cur, row.removed_at, ctx.names);
     if (refused) return refused;
   }
   var saved = paymentFromRow(updateById_("Settlements", id, { removed_at: removed ? nowIso_() : "" }));
@@ -3158,9 +3170,9 @@ function undo_(args, ctx) {
   } else {
     cur = paymentFromRow(curRow);
     // An undo that puts a removed stamp back (the undo of a removal, or of the undo of a stamp)
-    // is a payment again: never more than is owed now (#177), as a new stamp (#164).
+    // is a payment again (#177): judged as setPaymentRemoved_ judges a put-back.
     if (cur.removed && !target.removed) {
-      var over = overpaid_(paymentEditableOf_(target), ctx.names);
+      var over = putBackRefused_({ id: cur.id, from: target.from, to: target.to, cad: target.cad }, curRow.removed_at, ctx.names);
       if (over) return over;
     }
     patch = paymentToRow(paymentEditableOf_(target));
