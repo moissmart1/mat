@@ -673,7 +673,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const why = whyLines(v.people.map((p) => p.name), v.me, v.bal, v.live, v.payments);
     const cents = centsNote(v.people.map((p) => p.name), v.live, v.payments);
     const sig = JSON.stringify([
-      v.me, v.owner, v.ownerName, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
+      v.me, v.owner, v.ownerName, v.simplify, v.open, why, cents, v.address, v.purpose, v.mark, v.rate, v.rateWords,
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
       { ...ui, amt: undefined, swap: undefined },
