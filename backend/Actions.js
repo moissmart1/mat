@@ -71,6 +71,8 @@ var MSG_ = {
   checkOnly: "This key can only read the trip.",
   claudeOwnerOnly: "Only {owner} can copy the Claude link.",
   notYours: "You can only change your own settings.",
+  // #165: Simplify is one switch for the whole trip, the owner's (the first person by order).
+  simplifyOwnerOnly: "Only {owner} can change this",
   ownLink: "Open your own link to change an e-Transfer address.",
   notYourClaim: "Someone else is on this one. Ask them to hand it back first.",
   // Tickets from the planner's list (auto-add).
@@ -961,6 +963,9 @@ function addPayment_(args, ctx) {
   if (existing) return ok_({ payment: paymentFromRow(existing), logId: firstLogId_("payment", id, "stamp") }, rev_());
 
   var p = v.value;
+  // Never more than is owed now (#164), by the trip's own sums.
+  var refused = overpaid_(p, ctx.names);
+  if (refused) return refused;
   p.stampedBy = ctx.actor;
   var row = paymentToRow(p);
   row.stamped_at = nowIso_();
@@ -968,6 +973,28 @@ function addPayment_(args, ctx) {
   var saved = paymentFromRow(findRow_("Settlements", id));
   var log = appendLog_(ctx, "stamp", "payment", id, summarize("stamp", "payment", null, saved), null, saved);
   return ok_({ payment: saved, logId: log.id }, bumpRev_());
+}
+
+// A payment that would pay more than is owed now (#164), by the sums the
+// load's lines give (Money.js, over Pure.js moneyLines): refused, nothing
+// written, rev unmoved. More than the plan every phone draws leaves room for
+// (Pure.js payRoom, by the trip's Simplify setting), by more than C$1.00. A stamp between the same two people in the
+// last 24 hours is the likely reason: the refusal says who stamped it and when.
+// Returns the refusal's envelope, or null when it may be saved.
+function overpaid_(p, names) {
+  var lines = moneyLines({
+    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow),
+    payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
+  }, names);
+  var bal = balances(names, lines.expenses, lines.payments);
+  var pair = 0;
+  direct(names, lines.expenses, lines.payments).forEach(function (t) { if (t.from === p.from && t.to === p.to) pair = t.cents; });
+  var room = payRoom(bal, pair, p.from, p.to, tripSimplify(peopleRows_().map(personFromRow)));
+  if (!overpays(p.cad, room)) return null;
+  var r = overpayRefusal(p, recentStamp(lines.payments, p.from, p.to, Date.parse(nowIso_())), room);
+  var env = err_("overpaid", r.message);
+  env.detail = r.detail;
+  return env;
 }
 
 function setPaymentRemoved_(args, ctx, removed) {
@@ -1000,6 +1027,14 @@ function setPerson_(args, ctx) {
   var row = null;
   peopleRows_().forEach(function (r) { if (!row && cellText_(r.name) === args.name) row = r; });
   if (!row) return err_("not_found", MSG_.noPerson);
+  // Simplify is the trip's one setting, the owner's row (#165): from anyone
+  // else, or on anyone else's row, it is refused and nothing is written.
+  // Other people's old values stay in the Sheet, unread.
+  if ("simplify" in v.value) {
+    var owner = ctx.names[0];
+    // On the owner's own key only, as every owner-only action (review M5): the shared key's actor is the phone's word.
+    if (ctx.holder !== "person" || ctx.actor !== owner || args.name !== owner) return err_("bad_input", MSG_.simplifyOwnerOnly);
+  }
   var cur = personFromRow(row);
   if (ctx.holder !== "person" && "etransfer" in v.value && v.value.etransfer !== cur.etransfer) return err_("bad_input", MSG_.ownLink);
   var changed = Object.keys(v.value).some(function (k) { return cur[k] !== v.value[k]; });

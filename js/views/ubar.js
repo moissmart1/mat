@@ -60,6 +60,12 @@ export function mountUndoBar(root, store) {
     store.undo(token); // its "Undone." replaces this line
   });
 
+  // The ring-up note's words (#163): this phone's person and the trip's people.
+  const who = (s) => {
+    const names = (s.people || []).map((p) => p.name);
+    return { me: s.me || names[0] || "", names };
+  };
+
   function render(s) {
     const c = s.lastChange;
     if (held !== null && s.heldText !== held) {
@@ -76,9 +82,9 @@ export function mountUndoBar(root, store) {
     }
     if (c && c.token !== seen) {
       seen = c.token;
-      show(changeText(c), c.canUndo ? c.token : null);
+      show(changeText(c, who(s)), c.canUndo ? c.token : null);
     } else if (c && c.token === seen && undoToken === c.token) {
-      words.textContent = changeText(c); // the saved version of the same change
+      words.textContent = changeText(c, who(s)); // the saved version of the same change
     }
   }
 

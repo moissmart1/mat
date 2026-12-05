@@ -30,7 +30,9 @@ const { png } = require("./pictures.cjs");
 // Since 2026-11-28 only a fixed-time stop is asked for a place: the three
 // place-less stops of the shared plan are made fixed here (each with a
 // reference, so none of them also asks for a ticket).
-const WITH_PLAN = { ...SHARED_PLAN, stops: SHARED_PLAN.stops.map((x) => (["planstop1202", "planstop1204", "planstop1205"].includes(x.id) ? { ...x, fixed: true, tkRef: "MADE-UP-0" } : x)) };
+// Mika, owed money on the seed, has an e-Transfer address, so the list has
+// no "owed with no address" line (#166) but in the case about it.
+const WITH_PLAN = { ...SHARED_PLAN, people: { Mika: { etransfer: "mika@example.test" } }, stops: SHARED_PLAN.stops.map((x) => (["planstop1202", "planstop1204", "planstop1205"].includes(x.id) ? { ...x, fixed: true, tkRef: "MADE-UP-0" } : x)) };
 
 const KEY = "test-key";
 const D12 = "2037-12-12";
@@ -719,6 +721,22 @@ cases.push({
     await atRest(page, "#check", { open: false });
     await atRest(page, "#stop");
     assert.equal(await page.inputValue("#stWhat"), "Dinner");
+  },
+});
+
+// #166: someone owed money with no e-Transfer address is on the owner's list.
+cases.push({
+  name: "#166 the owner owed money with no e-Transfer address: a line on the list; its tap opens You at the address field",
+  async run({ page }) {
+    const seed = { ...WITH_PLAN, people: {} };
+    await owner(page, { seed });
+    await openSheet(page);
+    await until(async () => (await rowIds(page)).includes("etransfer:Mika"), "the line is on the list");
+    const row = '#ckRows .ck-r[data-id="etransfer:Mika"]';
+    assert.match(await text(page, row), /Mika is owed C\$1,343\.08 and has no e-Transfer address/);
+    await page.click(row);
+    await atRest(page, "#you", { message: "You opens" });
+    await until(async () => (await focusId(page)) === "setMail", "the address field has the focus");
   },
 });
 

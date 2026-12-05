@@ -1,8 +1,9 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The settlement slip (旅費精算書): who pays whom right now, the stamp spot on
 // each open transfer, stamped payments (newest first, folded beyond two),
-// show the working, the routing sentence, the e-Transfer address, Remind and
-// the Simplify switch.
+// show the working, the routing sentence, the e-Transfer address, Remind,
+// who can't pay you yet (#166) and the Simplify switch (the owner's alone,
+// one setting for the whole trip, #165; another phone says it in words).
 //
 // mountSlip(el, store) draws into el and redraws on store changes, but only
 // when what it shows has changed, so a stamp's hit is not restarted and a
@@ -12,8 +13,8 @@
 // remindText and sentCents are pure, and nothing here touches the DOM at
 // import time, so tests import this module in Node.
 
-import { owedList, direct, routedVia, balances } from "../money.js";
-import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer } from "../format.js";
+import { owedList, direct, routedVia, balances, tripSimplify } from "../money.js";
+import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName } from "../format.js";
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk, WET_MS } from "../fx.js";
 import { thud } from "../sound.js";
@@ -31,6 +32,8 @@ const MAX_CENTS = 10000000; // $100,000, the backend's limit
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
 const ENTER = "Enter what was sent.";
 const SENDING = "Sending…";
+const CHECKING = "Checking…"; // a stamp waiting on a fresh load (#164)
+const NOT_STAMPED = "That wasn’t stamped. Tap the spot to stamp it again.";
 
 // "250", "250.3", "250.30", "250,30" (a decimal comma, as some keypads type)
 // or ".5" -> cents; anything else, zero or too much -> null. Read on the
@@ -101,6 +104,46 @@ export function payWords(toName, address) {
   const a = address === undefined || address === null ? "" : String(address).trim();
   if (!a) return { none: toName + " hasn’t added an e-Transfer address yet. Ask " + toName + " how to pay." };
   return { address: a, sub: toName + "’s e-Transfer address" };
+}
+
+// The line where the Simplify switch is, on any phone but the owner's (#165):
+// "Simplify is on for everyone (Mika’s setting)", with the owner's name. Pure.
+export function simpLine(on, owner) {
+  return "Simplify is " + (on ? "on" : "off") + " for everyone (" + owner + "’s setting)";
+}
+
+// What the backend lets a payment go over by (Pure.js OVERPAY_SLACK_CENTS_).
+const OVERPAY_SLACK_CENTS = 100;
+// The room a transfer leaves, by the plan the slip draws (Pure.js payRoom):
+// with Simplify on, the smaller of what the payer owes and the receiver is
+// owed overall; with it off, the transfer itself (the direct pair debt).
+// "" when `cents` fits, else the backend's sentence: "That is more than
+// Aron owes now (C$48.20)" ("you owe" for the viewer). v: what read() gives;
+// t: the open transfer. Pure.
+export function overText(v, t, cents) {
+  const bal = v.bal || {};
+  const room = v.simplify ? Math.max(0, Math.min(-(bal[t.from] || 0), bal[t.to] || 0)) : t.cents;
+  if (cents - room <= OVERPAY_SLACK_CENTS) return "";
+  return "That is more than " + (t.from === v.me ? "you owe" : t.from + " owes") + " now (" + dollars(room) + ")";
+}
+
+// Owed money with no e-Transfer address of your own (#166): who can't pay
+// you yet, in the trip's order. "Aron can’t pay you yet: add your e-Transfer
+// address"; "Aron and Tess …"; "Aron, Tess and Jo …". Pure.
+export function cantPayText(names) {
+  const list = (names || []).filter(Boolean);
+  if (!list.length) return "";
+  const who = list.length === 1 ? list[0] : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+  return who + " can’t pay you yet: add your e-Transfer address";
+}
+
+// Who owes the viewer on the slip while the viewer has no e-Transfer address
+// (empty or spaces): their names in the trip's order, or [] (#166). s: what
+// read() gives (me, open, address, people). Pure.
+export function cantPay(v) {
+  if (!v || !v.me || (v.address && v.address[v.me])) return [];
+  const from = new Set(v.open.filter((t) => t.to === v.me && t.from !== v.me).map((t) => t.from));
+  return v.people.map((p) => p.name).filter((n) => from.has(n));
 }
 
 // The line under the form: tells someone with something to pay to send first.
@@ -185,14 +228,14 @@ export function settleState(s) {
   return { ...viewerOwed({ ...s, people: arr(s.people), expenses: arr(s.expenses), payments: arr(s.payments) }), held };
 }
 
-// The viewer's reading of who owes whom, under their own Simplify setting:
+// Who owes whom, under the trip's one Simplify setting, the owner's (#165:
+// every phone draws the same plan; a person's own row is not read):
 // { names, live, simplify, provisional, list, bal }. The one source for both the slip and
 // the sentence at the top of Money (#say), so they cannot disagree.
 export function viewerOwed(s) {
   const names = s.people.map((p) => p.name);
   const live = s.expenses.filter((e) => !e.deleted);
-  const mine = s.people.find((p) => p.name === s.me);
-  const simplify = mine ? mine.simplify !== false : true;
+  const simplify = tripSimplify(s.people);
   const provisional = !!s.settlementProvisional;
   return { names, live, simplify, provisional, list: owedList(names, live, s.payments, simplify), bal: balances(names, live, s.payments) };
 }
@@ -205,16 +248,21 @@ function read(s) {
   const open = list.map((t) => ({ ...t, key: keyOf(t), via: simplify ? routedVia(t, directList, names) : null }));
   const stamps = s.payments.filter((p) => !p.removed).sort(newestFirst);
   const address = Object.fromEntries(s.people.map((p) => [p.name, p.etransfer ? String(p.etransfer).trim() : ""]));
-  return { me: s.me, simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
+  // The Simplify switch is the owner's alone (#165): the first person by order,
+  // on their own link (the backend takes it from no other key; review M5).
+  const owner = s.personal === true && s.people.length && s.me && s.people[0].name === s.me;
+  return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
 }
 
-export function mountSlip(slip, store) {
+// onAddress(): the viewer's own e-Transfer address field, opened (#166).
+export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   // What this phone is doing on the slip; never saved.
   // typed: the amount was changed by hand, so a sync must not overwrite it.
   // cur: what the armed amount is in, "CAD" (always on arming) or "JPY" (#100;
   // amt is then whole yen, digits only). swap: { cur, amt, shown } from the
   // last press of the key, so pressing it back gives the figure that was there.
-  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null };
+  // checking: the transfer whose stamp waits on a fresh load (#164).
+  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null, checking: null };
   let fresh = new Set(); // payment ids to draw with the hit, once
   let armTimer = null;
   const notice = el("p", "slip-provisional", "Provisional. Some changes haven’t synced. Check the amount again before sending money.");
@@ -356,7 +404,7 @@ export function mountSlip(slip, store) {
         left.append(conv);
       }
       const sub = el("div", "s-sub");
-      if (ui.err) sub.append(el("span", "s-err", ENTER));
+      if (ui.err) sub.append(el("span", "s-err", typeof ui.err === "string" ? ui.err : ENTER));
       else sub.textContent = "Did " + (t.to === v.me ? "it land" : t.to + " get it") + "? Tap again to stamp.";
       left.append(sub);
     } else {
@@ -364,6 +412,7 @@ export function mountSlip(slip, store) {
       amt.innerHTML = pt(dollars(t.cents)); // pt() escapes before adding its spans
       amt.setAttribute("aria-expanded", String(ui.work === t.key));
       left.append(amt);
+      if (ui.checking === t.key) left.append(el("div", "s-sub", CHECKING));
     }
     if (t.via) left.append(fillParts(el("p", "s-route"), routeSentence(t, t.via, v.me, v.bal)));
     if (v.me && t.to === v.me && t.from !== v.me) {
@@ -460,6 +509,13 @@ export function mountSlip(slip, store) {
 
   function simpBlock(v) {
     const box = el("div", "simp");
+    // Another person's phone: the setting in words, where the switch is on the owner's (#165).
+    if (!v.owner) {
+      const line = el("p", "s-route", simpLine(v.simplify, v.ownerName));
+      line.id = "simpLine";
+      box.append(line);
+      return box;
+    }
     const sw = button("simp-sw");
     sw.id = "simp";
     sw.setAttribute("role", "switch");
@@ -598,7 +654,7 @@ export function mountSlip(slip, store) {
     }
     if (ui.work && !v.open.some((t) => t.key === ui.work)) ui.work = null;
     if (ui.rm && !v.stamps.some((p) => p.id === ui.rm)) ui.rm = null;
-    if (!v.me) ui.ask = false;
+    if (!v.me || !v.owner) ui.ask = false;
 
     notice.hidden = !v.provisional;
     for (const copyButton of slip.querySelectorAll("#copyTo, .s-pay-c")) {
@@ -608,7 +664,7 @@ export function mountSlip(slip, store) {
     const hits = calm() ? new Set() : fresh;
     const why = whyLines(v.people.map((p) => p.name), v.me, v.bal, v.live, v.payments);
     const sig = JSON.stringify([
-      v.me, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
+      v.me, v.owner, v.ownerName, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
       { ...ui, amt: undefined, swap: undefined },
@@ -639,7 +695,18 @@ export function mountSlip(slip, store) {
     const foot = el("div", "slip-f", footLine(!!v.me && v.open.some((t) => t.from === v.me)));
     const but = el("div", "cf-but");
     but.append(el("b", "", "但"), el("span", "", v.purpose));
-    const body = [cols(), ...rows, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
+    // Owed money with no address to be paid at (#166): a plain line under
+    // the transfers, in the foot line's type, and its button, styled as Remind.
+    const cant = cantPay(v);
+    const noAddr = [];
+    if (cant.length) {
+      const box = el("div", "s-noaddr");
+      const add = button("s-addb", "Add your address");
+      add.id = "addAddr";
+      box.append(el("p", "", cantPayText(cant)), add);
+      noAddr.push(box);
+    }
+    const body = [cols(), ...rows, ...noAddr, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
     if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
     else slip.replaceChildren(head, notice, ...body);
@@ -664,24 +731,44 @@ export function mountSlip(slip, store) {
     const rate = view.rate;
     let cents = inYen > 0 ? yenCents(inYen, rate) : ui.cur === "JPY" ? null : sentCents(ui.amt);
     if (cents !== null && !(cents > 0 && cents <= MAX_CENTS)) cents = null;
-    if (cents === null) {
-      ui.err = true;
+    // More than the trip's plan leaves room for: said here, before any stamp
+    // is drawn, in the backend's own words (review M3).
+    const over = cents === null ? "" : overText(view, t, cents);
+    if (cents === null || over) {
+      ui.err = over || true;
       startTimer();
       draw(true);
       return;
     }
-    // Disarmed before the store draws anything, so a second tap finds no
-    // armed spot: one payment per stamp.
+    // Disarmed before anything is sent, so a second tap finds no armed spot:
+    // one payment per stamp. While the trip is loaded first (#164) the row
+    // says it is checking and its spot takes no tap.
     disarm();
-    store.addPayment(inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 });
-    const lc = store.state.lastChange;
-    if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
+    ui.checking = key;
     draw(true);
-    thud();
-    if (!calm()) setTimeout(shake, 130);
+    const payment = inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 };
+    Promise.resolve()
+      .then(() => store.stampFresh(payment))
+      .catch(() => {
+        // Never dropped without a word (review M2): said, and the row is back to stamp again.
+        store.notify(NOT_STAMPED);
+        return null;
+      })
+      .then((token) => {
+        ui.checking = null;
+        // Stamped on another phone since this one loaded: nothing saved; the
+        // undo bar says who and when, and the slip is drawn as it is now.
+        if (!token) return draw(true);
+        const lc = store.state.lastChange;
+        if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
+        draw(true);
+        thud();
+        if (!calm()) setTimeout(shake, 130);
+      });
   }
 
   function tapSpot(key) {
+    if (ui.checking === key) return; // its stamp is on its way
     if (ui.armed === key) return stamp(key);
     const t = view.open.find((x) => x.key === key);
     if (!t) return;
@@ -744,7 +831,7 @@ export function mountSlip(slip, store) {
   }
 
   function toggleSimp() {
-    if (!view.me) return;
+    if (!view.me || !view.owner) return;
     if (ui.ask) {
       ui.ask = false;
       return draw();
@@ -813,6 +900,7 @@ export function mountSlip(slip, store) {
       ui.older = true;
       return draw();
     }
+    if (t.closest("#addAddr")) return onAddress();
     if (t.closest("#simp")) return toggleSimp();
     if (t.closest("#simpKeep")) {
       ui.ask = false;
@@ -821,7 +909,7 @@ export function mountSlip(slip, store) {
     if (t.closest("#simpOff")) {
       ui.ask = false;
       draw();
-      store.setPerson(view.me, { simplify: false });
+      if (view.owner) store.setPerson(view.me, { simplify: false });
     }
   });
   slip.addEventListener("input", (ev) => {

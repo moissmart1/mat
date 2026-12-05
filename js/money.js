@@ -121,6 +121,15 @@ export function direct(people, expenses, payments) {
   return out;
 }
 
+// The trip's Simplify setting (#165, the owner's call: one switch for the
+// whole trip): the owner's, the first person by order (people as load gives
+// them, each { name, simplify }); every other person's own value is not read.
+// On when there is nobody or the owner's row says nothing.
+export function tripSimplify(people) {
+  const first = Array.isArray(people) ? people[0] : null;
+  return first ? first.simplify !== false : true;
+}
+
 export function owedList(people, expenses, payments, simplify) {
   return simplify ? transfers(balances(people, expenses, payments)) : direct(people, expenses, payments);
 }

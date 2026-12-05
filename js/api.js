@@ -4,7 +4,7 @@
 // person (a line queued earlier is sent as whoever rang it up).
 // Rejects with an Error whose .code is the backend's error code, "network"
 // when the request itself fails, or "server" when the reply is not an
-// envelope. A "network" error also has .notSent when the request provably
+// envelope; a refusal that carries more (#164) has it as .detail. A "network" error also has .notSent when the request provably
 // never left the phone (no address to send to, or the phone says it has no
 // network). The trip key travels only in the request body: never in the URL,
 // an error message or a log line.
@@ -76,7 +76,12 @@ export function createApi({ url, getKey, getActor, fetchImpl, timeoutMs = API_TI
       }
     }
     if (!env || typeof env !== "object" || typeof env.ok !== "boolean") throw fail("server", BAD_REPLY);
-    if (!env.ok) throw fail(typeof env.error === "string" ? env.error : "server", typeof env.message === "string" ? env.message : BAD_REPLY);
+    if (!env.ok) {
+      const err = fail(typeof env.error === "string" ? env.error : "server", typeof env.message === "string" ? env.message : BAD_REPLY);
+      // What a refusal says beyond its sentence (#164: who stamped a payment and when), for the phone to say in its own words.
+      if (env.detail && typeof env.detail === "object" && !Array.isArray(env.detail)) err.detail = env.detail;
+      throw err;
+    }
     return { rev: env.rev, data: env.data };
   };
 }

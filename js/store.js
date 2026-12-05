@@ -43,6 +43,7 @@ import { newId } from "./time.js";
 import { untickOutcome } from "./todos.js";
 import { LOST as TICKET_LOST } from "./tickets.js";
 import { clearTrip } from "./forget.js";
+import { stampedText } from "./format.js";
 
 const BUSY_RETRIES = 3;
 const BUSY_DELAY_MS = 400;
@@ -89,6 +90,9 @@ const QUEUED_API = ["addExpense", "addTicket"];
 // the backend would refuse it as late, and its day has closed.
 const STAMP_DROP_MS = 48 * 3600000;
 const STAMP_DROPPED = "That stamp’s day has closed.";
+// How long the slip's stamp waits for its fresh load (#164) before it is
+// stamped anyway, as with no signal (review M1).
+const STAMP_CHECK_MS = 5000;
 
 // A stop as the backend gives it back, before the fields are filled in.
 const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", nameJp: "", addressJp: "" };
@@ -205,7 +209,7 @@ export function heldNotice(n, who) {
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null, planKeep = null }) {
+export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null, planKeep = null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
@@ -1797,6 +1801,9 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
       wantReload();
       return UNCONFIRMED;
     }
+    // A stamp of a transfer stamped already (#164): said with the time on this phone's clock.
+    const by = codeOf(err) === "overpaid" && err.detail ? err.detail : null;
+    if (by && typeof by.by === "string" && by.by && Number.isFinite(Date.parse(by.at))) return stampedText(by.by, Date.parse(by.at));
     return (err && err.message) || UNCONFIRMED;
   }
 
@@ -1902,6 +1909,44 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     payment.rot = Math.round(payment.rot * 10) / 10;
     if (positive(jpy) && positive(rate)) Object.assign(payment, { jpy, rate });
     return begin(stampOp(payment, { stampedBy: myName }));
+  }
+
+  // The slip's stamp (#164): the trip is loaded first. A payment between the
+  // same two people that this load brings in (stamped on another phone since
+  // this one last loaded) means this one is not saved: it says who stamped it
+  // and when, on this phone's clock, and resolves null. Otherwise it is
+  // stamped as addPayment does, and resolves its token. With no load (no
+  // signal, or no answer within STAMP_CHECK_MS) it is stamped as before;
+  // the backend's own check is the net.
+  async function stampFresh(payment) {
+    const known = new Set(state.payments.map((x) => x.id));
+    // Weak signal (review M1): a load that takes more than STAMP_CHECK_MS, or
+    // fails, is no load: the stamp is made and sent (queued) as before, so a
+    // stamp never waits on a slow check with nothing saved.
+    let timer = null;
+    const slow = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), stampCheckMs);
+      if (timer && typeof timer.unref === "function") timer.unref();
+    });
+    let loaded = false;
+    try {
+      loaded = await Promise.race([refresh(), slow]);
+    } catch {
+      loaded = false;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (loaded) {
+      const since = state.payments
+        .filter((x) => !x.removed && !known.has(x.id) && x.from === payment.from && x.to === payment.to)
+        .sort((a, b) => String(b.stampedAt || "").localeCompare(String(a.stampedAt || "")))[0];
+      if (since) {
+        state.notice = stampedText(since.stampedBy || since.from, Date.parse(since.stampedAt));
+        changed();
+        return null;
+      }
+    }
+    return addPayment(payment);
   }
 
   function stampOp(payment, { stampedBy, stampedAt } = {}) {
@@ -2757,6 +2802,7 @@ export function createStore({ api, storage, durableStorage = true, now = () => D
     deleteExpense: (id) => takeBackLive("expense", id) || change("expense", id, "delete", "deleteExpense", { deleted: true }),
     restoreExpense: (id) => change("expense", id, "restore", "restoreExpense", { deleted: false }),
     addPayment,
+    stampFresh,
     removePayment: (id) => takeBackLive("payment", id) || change("payment", id, "unstamp", "removePayment", { removed: true }),
     restorePayment: (id) => change("payment", id, "restamp", "restorePayment", { removed: false }),
     addStop,

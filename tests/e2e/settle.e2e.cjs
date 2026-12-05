@@ -1,0 +1,146 @@
+// Settling up (Dec 4): no double stamp of one transfer (#164), someone owed
+// money with no e-Transfer address is told (#166), and one Simplify for the
+// whole trip, the owner's (#165).
+
+const assert = require("node:assert/strict");
+const P = require("../../backend/Pure.js");
+const { NOON12, open, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+
+// Aron owes Mika C$100.00.
+const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
+const OWES = { expenses: [line({ id: "owesexp001", title: "Lodge", amount: 200, paidBy: "Mika", split: ["Mika", "Aron"] })], payments: [] };
+// Task 2's chain: Mika owes Aron C$10, Aron owes Tess C$10.
+const CHAIN = { expenses: [
+  line({ id: "chainexp001", title: "Izakaya", amount: 20, paidBy: "Aron", split: ["Mika", "Aron"] }),
+  line({ id: "chainexp002", title: "Karaoke", amount: 20, paidBy: "Tess", split: ["Aron", "Tess"] }),
+], payments: [] };
+
+const openRows = (page) =>
+  page.$$eval("#slip .s-row.is-open", (rows) => rows.map((r) => r.querySelector(".s-who").textContent + " " + r.querySelector(".s-amt").textContent));
+const waitRows = (page, want) =>
+  until(async () => JSON.stringify(await openRows(page)) === JSON.stringify(want), "slip rows " + JSON.stringify(want)).catch(async (e) => {
+    throw new Error(e.message + ", got " + JSON.stringify(await openRows(page)));
+  });
+const spot = (key) => '#slip button.spot[data-key="' + key + '"]';
+const saved = (backend) => backend.fake.primitives.readTable_("Settlements").map(P.paymentFromRow);
+const person = (backend, name) => backend.fake.primitives.readTable_("People").map(P.personFromRow).find((p) => p.name === name);
+const idle = (page) => page.evaluate(() => globalThis.__matTest.store.idle());
+
+async function slipReady(page, opts) {
+  const backend = await open(page, { nowMs: NOON12, ...opts });
+  await until(() => page.evaluate(() => document.querySelectorAll("#slip .s-row").length > 0), "the slip draws");
+  return backend;
+}
+
+async function stampIt(page, key) {
+  await page.click(spot(key));
+  await until(() => page.evaluate((k) => !!document.querySelector('#slip .spot.is-armed[data-key="' + k + '"]'), key), key + " is armed");
+  await page.click(spot(key));
+}
+
+module.exports = [
+  {
+    name: "#164 Mika stamps Aron's transfer; Aron's phone, not loaded since, stamps it too: nothing saved, it says who and when",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      await waitRows(page, ["Aron → you C$100.00"]);
+      await waitRows(other, ["You → Mika C$100.00"]);
+
+      await stampIt(page, "Aron>Mika");
+      await until(() => saved(backend).length === 1, "Mika's stamp is saved");
+      await idle(page);
+      // Aron's phone has not loaded since: it still shows the transfer open.
+      await waitRows(other, ["You → Mika C$100.00"]);
+      const before = backend.fake.tables.Settlements.length;
+      await stampIt(other, "Aron>Mika");
+      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await idle(other);
+      assert.equal(backend.fake.tables.Settlements.length, before, "nothing saved");
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1, "Aron's phone sent no stamp");
+      // Drawn as it is now: the one stamp, nothing left open, the balances as Mika's stamp left them.
+      await waitRows(other, []);
+      assert.equal(await other.locator("#slip .s-row.is-paid").count(), 1);
+      await expectText(other, "#say", "You’re square.");
+    },
+  },
+  {
+    name: "#164 more than is owed, typed into the stamp: said at the spot, nothing stamped or sent; within C$1.00 it stamps",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      await waitRows(page, ["You → Mika C$100.00"]);
+      await page.click(spot("Aron>Mika"));
+      await until(() => page.locator("#stampAmt").count(), "armed");
+      await page.fill("#stampAmt", "102");
+      await page.click(spot("Aron>Mika"));
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-err', "That is more than you owe now (C$100.00)");
+      await idle(page);
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 0, "nothing sent");
+      assert.equal(await page.locator("#slip .s-row.is-paid").count(), 0, "nothing drawn");
+      await page.fill("#stampAmt", "101");
+      await page.click(spot("Aron>Mika"));
+      await until(() => saved(backend).length === 1, "C$101 is stamped");
+    },
+  },
+  {
+    name: "#166 owed money with no e-Transfer address: the slip says who can't pay; its button opens the field; once saved the line goes",
+    async run({ page }) {
+      await slipReady(page, { seed: OWES, own: "Mika" });
+      await expectText(page, "#slip .s-noaddr p", "Aron can’t pay you yet: add your e-Transfer address");
+      assert.equal(await text(page, "#addAddr"), "Add your address");
+      await page.click("#addAddr");
+      await atRest(page, "#you", { message: "You opens" });
+      await until(() => page.evaluate(() => document.activeElement && document.activeElement.id === "setMail"), "the address field has the focus");
+      await page.fill("#setMail", "mika@example.test");
+      await page.click("#setMailSave");
+      await idle(page);
+      await page.click("#youDone");
+      await atRest(page, "#you", { open: false, message: "You closes" });
+      await until(async () => (await page.locator("#slip .s-noaddr").count()) === 0, "the line is gone");
+      assert.equal(await page.locator("#addAddr").count(), 0);
+    },
+  },
+  {
+    name: "#166 the line is not there for the one who owes, nor once the address is there",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, own: "Aron" });
+      await waitRows(page, ["You → Mika C$100.00"]);
+      assert.equal(await page.locator("#slip .s-noaddr").count(), 0, "Aron is owed nothing");
+      backend.fake.tables.People.find((p) => p.name === "Mika").etransfer = "mika@example.test";
+      const other = await newPhone();
+      await slipReady(other, { backend, own: "Mika" });
+      await waitRows(other, ["Aron → you C$100.00"]);
+      assert.equal(await other.locator("#slip .s-noaddr").count(), 0, "Mika has an address");
+    },
+  },
+  {
+    name: "#165 a non-owner sees the setting in words, not the switch; the owner flips it and the other phone follows after a reload",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: CHAIN, own: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, own: "Aron" });
+      // Aron's own row said off before #165: it is not read.
+      backend.fake.tables.People.find((p) => p.name === "Aron").simplify = false;
+      await other.reload();
+      await until(() => other.evaluate(() => document.querySelectorAll("#slip .s-row").length > 0), "the slip draws again");
+
+      await expectText(other, "#simpLine", "Simplify is on for everyone (Mika’s setting)");
+      assert.equal(await other.locator("#simp").count(), 0, "no switch on Aron's phone");
+      assert.equal(await page.locator("#simpLine").count(), 0, "the owner has the switch");
+      await waitRows(other, ["Mika → Tess C$10.00"]);
+
+      await page.click("#simp");
+      await until(() => visible(page, "#simpAsk"), "the question");
+      await page.click("#simpOff");
+      await until(() => person(backend, "Mika").simplify === false, "Mika's setting is saved off");
+      await waitRows(page, ["You → Aron C$10.00", "Aron → Tess C$10.00"]);
+
+      await other.reload();
+      await until(() => other.evaluate(() => document.querySelectorAll("#slip .s-row").length > 0), "the slip draws again");
+      await expectText(other, "#simpLine", "Simplify is off for everyone (Mika’s setting)");
+      await waitRows(other, ["Mika → you C$10.00", "You → Tess C$10.00"]);
+      assert.equal(person(backend, "Aron").simplify, false, "Aron's old value stays in the Sheet");
+    },
+  },
+];

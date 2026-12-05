@@ -1216,6 +1216,95 @@ function shouldFetchRate(todayKeyValue, failAtIso, nowIso) {
 
 // ---- history and undo ----
 
+// ---- never more than is owed (#164) ----
+
+// The money lines the sums can read, as the phones keep them (js/store.js
+// unreadable): live expenses whose names are on the trip, with an amount,
+// and a rate on a yen line; payments not removed, between two people on the
+// trip, above zero. d: { expenses, payments } as load gives them. Pure.
+function moneyLines(d, names) {
+  var isName = function (n) { return typeof n === "string" && names.indexOf(n) !== -1; };
+  var pos = function (n) { return typeof n === "number" && isFinite(n) && n > 0; };
+  var expenses = (d.expenses || []).filter(function (x) {
+    if (x.deleted || !isName(x.paidBy) || !Array.isArray(x.split) || !x.split.length || !x.split.every(isName)) return false;
+    if (!pos(x.amount) || (x.currency !== "JPY" && x.currency !== "CAD")) return false;
+    if (x.currency === "JPY" && !pos(x.rate)) return false;
+    if (x.splitMode === "parts" || x.splitMode === "exact") {
+      if (!Array.isArray(x.splitVals) || x.splitVals.length !== x.split.length || !x.splitVals.every(pos)) return false;
+    }
+    return true;
+  });
+  var payments = (d.payments || []).filter(function (x) {
+    return !x.removed && isName(x.from) && isName(x.to) && x.from !== x.to && pos(x.cad);
+  });
+  return { expenses: expenses, payments: payments };
+}
+
+// What a payment may be, in cents, a C$1.00 slack aside, by the plan every
+// phone draws (the trip's one Simplify setting, #165): with Simplify on, the
+// smaller of what the payer owes overall and the receiver is owed overall
+// (a fewest-payments transfer is never more than either); with it off, what
+// the payer owes the receiver directly (pairCents, as direct() gives it).
+// Judged by the trip's setting, never the larger of the two, so a second
+// stamp of the same transfer finds no room in either plan (review I1).
+// bal: cents each, as balances() gives them. Pure.
+var OVERPAY_SLACK_CENTS_ = 100;
+function payRoom(bal, pairCents, from, to, simplify) {
+  if (simplify === false) return Math.max(0, Number(pairCents) || 0);
+  var owes = Math.max(0, -(Number(bal && bal[from]) || 0));
+  var owed = Math.max(0, Number(bal && bal[to]) || 0);
+  return Math.min(owes, owed);
+}
+
+// Whether a payment of `cad` dollars pays more than `room` cents by more
+// than the slack (a yen payment counts its dollars at the rate it was
+// stamped at, so today's rate and rounding stay within it). Pure.
+function overpays(cad, room) {
+  return Math.round(Number(cad) * 100) - room > OVERPAY_SLACK_CENTS_;
+}
+
+// The newest payment from `from` to `to` stamped in the 24 hours before
+// nowMs (payments: the live ones), or null. Pure.
+var RECENT_STAMP_MS_ = 24 * 3600000;
+function recentStamp(payments, from, to, nowMs) {
+  var best = null;
+  (payments || []).forEach(function (p) {
+    if (!p || p.removed || p.from !== from || p.to !== to) return;
+    var at = Date.parse(p.stampedAt);
+    if (!isFinite(at) || nowMs - at > RECENT_STAMP_MS_ || at - nowMs > RECENT_STAMP_MS_) return;
+    if (!best || at > Date.parse(best.stampedAt)) best = p;
+  });
+  return best;
+}
+
+// "14:30": an instant's hour and minute in Japan (UTC+9, no summer time),
+// for a refusal's sentence; the phone says it on its own clock. Pure.
+function japanClock_(iso) {
+  var ms = Date.parse(iso);
+  if (!isFinite(ms)) return "";
+  var d = new Date(ms + 9 * 3600000);
+  var two = function (n) { return (n < 10 ? "0" : "") + n; };
+  return two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+}
+
+// The refusal of a payment that pays too much (#164): its sentence and
+// what the phone needs to say it on its own clock. recent: a payment
+// between the same two people in the last 24 hours (recentStamp), or null,
+// named only when its amount covers the excess;
+// room: what may be paid, in cents (payRoom). Pure.
+function overpayRefusal(p, recent, room) {
+  // Said only when that stamp explains the excess (review M4): a typed amount
+  // above what is left after a part payment says what is owed now instead.
+  var excess = Math.round(Number(p.cad) * 100) - room;
+  if (recent && excess <= Math.round(Number(recent.cad) * 100) + OVERPAY_SLACK_CENTS_) {
+    return {
+      message: (recent.stampedBy || recent.from) + " already stamped this at " + japanClock_(recent.stampedAt),
+      detail: { by: recent.stampedBy || recent.from, at: recent.stampedAt },
+    };
+  }
+  return { message: "That is more than " + p.from + " owes now (" + money_(room / 100, "CAD") + ")", detail: { who: p.from, owes: room } };
+}
+
 // " (¥24,000 at ¥111.00)" for a payment handed over in yen (#100), else "".
 function paymentYen_(p) {
   if (!(Number(p.jpy) > 0 && Number(p.rate) > 0)) return "";
@@ -2134,5 +2223,5 @@ function ticketSnap_(t, stopTitle) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep };
 }

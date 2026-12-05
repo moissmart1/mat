@@ -365,7 +365,7 @@ test("get_trip gives the trip, names only, the days, and only live stops, stays,
   await app(fake, "deleteStop", { id: "planstop1102" });
   await app(fake, "deleteExpense", { id: "seedexp004" });
   const t = ok(fake, "get_trip", {});
-  assert.deepEqual(Object.keys(t), ["trip", "people", "has_picture", "days", "stops", "stays", "expenses", "payments", "owed", "owed_direct", "todos"]);
+  assert.deepEqual(Object.keys(t), ["trip", "people", "has_picture", "days", "stops", "stays", "expenses", "payments", "owed", "owed_direct", "simplify", "todos"]);
   assert.deepEqual(t.todos, { open: [], done: 0 }, "no pull yet: nothing to do");
   assert.deepEqual(t.people, NAMES);
   assert.equal(t.trip.name, "Japan 2037");
@@ -396,7 +396,7 @@ test("explain_debt: each one's working, both readings, the routing and the lines
   const directList = money.owedList(NAMES, seed.expenses, [], false);
   for (const t of list) {
     const why = ok(fake, "explain_debt", { from: t.from, to: t.to });
-    assert.deepEqual(Object.keys(why), ["from", "to", "simplified", "direct", "routed_via", "shared"]);
+    assert.deepEqual(Object.keys(why), ["from", "to", "simplified", "direct", "routed_via", "simplify", "shared"]);
     for (const side of ["from", "to"]) {
       const w = money.working(why[side].name, seed.expenses, []);
       assert.deepEqual(why[side], { name: t[side], paid: dollars(w.paid), share: dollars(w.share), sent: dollars(w.sent), received: dollars(w.received) });
@@ -886,4 +886,15 @@ test("set_day through the connector on a day with a tz leaves tz and kind alone,
   assert.deepEqual(row(), was);
   const s = ok(fake, "add_stop", { date: "2037-12-08", time: "19:00", title: "Dinner by the station" });
   assert.equal(s.stop.date, "2037-12-08", "a stop may be dated on the eve");
+});
+
+test("#165 get_trip and explain_debt say the trip's one Simplify setting, the owner's; another person's own row is not read", async () => {
+  const fake = createFakeBackend(seed);
+  fake.tables.People.find((p) => p.name === "Aron").simplify = false; // an old value from before #165
+  assert.equal(ok(fake, "get_trip", {}).simplify, true, "Mika, the owner, has it on");
+  assert.equal(ok(fake, "explain_debt", { from: "Aron", to: "Mika" }).simplify, true);
+  const r = await app(fake, "setPerson", { name: "Mika", patch: { simplify: false } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(ok(fake, "get_trip", {}).simplify, false);
+  assert.equal(ok(fake, "explain_debt", { from: "Aron", to: "Mika" }).simplify, false);
 });
