@@ -25,7 +25,7 @@ import { mountUndoBar } from "./views/ubar.js";
 import { mountNet } from "./views/net.js";
 import { mountTodos } from "./views/todos.js";
 import { mountStampBook } from "./views/stampbook.js";
-import { stampReturn } from "./stamppop.js";
+import { stampReturn, popQuiet } from "./stamppop.js";
 import { mountStampPop } from "./views/stamppop.js";
 import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
@@ -48,8 +48,7 @@ import { mountCheck } from "./views/check.js";
 import { mountLinks } from "./views/links.js";
 import { copyText } from "./clip.js";
 import { mountBookingSheet } from "./views/bookingsheet.js";
-import { tripNow, tripOver, zoneOf, daySpan, instantOf, minutesOf, ticketStays, newTripDay } from "./plan.js";
-import { slotModel } from "./nextticket.js";
+import { tripNow, tripOver, zoneOf, daySpan, ticketStays, newTripDay } from "./plan.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
@@ -60,8 +59,6 @@ const CHECK_MS = 20000;
 const TABS = ["days", "money"];
 // A demo left alone longer than this in the background is ended on return.
 const DEMO_AWAY_MS = 10 * 60 * 1000;
-// A next ticket this close (or already begun) is likely about to be shown: the stamp stays down (the owner, 2026-11-29).
-const POP_TICKET_MS = 3 * 60 * 60 * 1000;
 // How often a running demo checks that the real day is still the one it started on.
 const DEMO_GUARD_MS = 30000;
 
@@ -555,19 +552,6 @@ function start() {
   // day's stamp until pressed or dismissed (js/views/stamppop.js). Never over anything else: while a sheet,
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
   // tried again at the next open.
-  const nextTicketSoon = (s) => {
-    try {
-      const m = slotModel(s, Date.now(), { have: (x) => !!keep && keep.have(x) });
-      const stop = m ? (Array.isArray(s.stops) ? s.stops : []).find((x) => x && x.id === m.id) : null;
-      if (!stop) return false;
-      const mins = minutesOf(stop.time);
-      // No time (a day pass): it is the day's, so the stamp stays down all that day, and for a ticket still unused from an earlier day.
-      if (mins === null || mins === undefined) return typeof stop.date === "string" && stop.date <= tripNow(s, Date.now()).date;
-      return instantOf(zoneOf(s.trip, rowOn(stop.date)), stop.date, mins) - Date.now() <= POP_TICKET_MS;
-    } catch {
-      return false;
-    }
-  };
   // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
   const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
@@ -575,8 +559,8 @@ function start() {
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
     const s = store.state;
     if (s.status !== "ready" || !s.me || clock.demoDay()) return true;
-    // Never over the tickets: the Tickets tab (the pass case) is showing, or the person's next ticket is within 3 hours.
-    if (tabs.tab() === "tickets" || nextTicketSoon(s)) return true;
+    // Never over the tickets: the Tickets tab (the pass case) is showing. Never at the door: the quiet below.
+    if (tabs.tab() === "tickets") return true;
     return sheetOpen();
   };
   const pop = mountStampPop(phone, store, {
@@ -584,6 +568,9 @@ function start() {
     where,
     ready: { model: () => ready.model(), subscribe: (fn) => ready.subscribe(fn) },
     isBusy: popBusy,
+    // Never at the door (js/stamppop.js popQuiet, #183): the person's next ticket within 3 hours; for a day
+    // stamp also the hour after one, and arrival night from the trip's first day on.
+    quiet: (due) => popQuiet(store.state, Date.now(), (x) => !!keep && keep.have(x), due.kind),
     owner: () => tripCheck.owner(),
   });
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's

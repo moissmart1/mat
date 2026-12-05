@@ -2294,14 +2294,27 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         }
         if (fateUnknown(err)) wantReload();
         state.notice = fateUnknown(err) ? UNCONFIRMED : refusedWords(err);
+        await afterOverpaid(err);
       }
       changed();
     });
   }
 
   // An undo the backend refused with its own sentence says that sentence
-  // (tickets, fix round 1, minor 12: "A stop can hold at most 8 …").
+  // (tickets, fix round 1, minor 12: "A stop can hold at most 8 …"). A removed
+  // stamp put back that would pay too much (#177) is told as a refused new
+  // stamp is (#164): who stamped it and when on this phone's clock, or what is owed now.
+  // A put-back refused as an overpayment (#177) was refused because of a
+  // payment this phone may not have yet (another phone's stamp): the plan is
+  // fetched once, so the slip shows it at once (fix round 1).
+  async function afterOverpaid(err) {
+    if (codeOf(err) !== "overpaid") return;
+    changed();
+    await refresh();
+  }
+
   function refusedWords(err) {
+    if (codeOf(err) === "overpaid") return failNotice(err);
     return err && err.code === "bad_input" && typeof err.message === "string" && err.message ? err.message : UNDO_FAILED;
   }
 
@@ -2353,7 +2366,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         return;
       }
       if (fateUnknown(err)) wantReload();
-      failed();
+      failed(codeOf(err) === "overpaid" ? refusedWords(err) : UNDO_FAILED);
+      await afterOverpaid(err);
       return;
     }
     confirm(op.kind, r.data[op.kind]);
@@ -2366,9 +2380,9 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       state.lastChange = { token: newId(), action: "undo", kind: op.kind, item: copy(shown), canUndo: false };
       changed();
     }
-    function failed() {
+    function failed(words = UNDO_FAILED) {
       op.undone = false;
-      state.notice = UNDO_FAILED;
+      state.notice = words;
       changed();
     }
   }
@@ -2694,6 +2708,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         // No reply: it may have been undone; the next contact shows which.
         state.notice = noReply(err) ? failNotice(err) : refusedWords(err);
         changed();
+        await afterOverpaid(err);
         return false;
       }
       // The kind the reply names: an expense, a payment, a stop, a stay or a

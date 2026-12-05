@@ -4,7 +4,7 @@
 // and on the trip, each day's stamp the same way. Which one is due is
 // js/stamppop.js (dueStamp); this draws it and presses it.
 //
-// mountStampPop(phone, store, { now, where, ready, isBusy, owner, storage })
+// mountStampPop(phone, store, { now, where, ready, isBusy, quiet, owner, storage })
 //   -> { tryOpen(), close(restoreFocus), isOpen(), isPressed(), update() }
 // - now(): the real time (the phone's clock). where: the phone's position, for
 //   the 現地 chop. ready: { model(), subscribe(fn) }, this phone's line about no
@@ -12,7 +12,8 @@
 //   up (a sheet, the register, the stamp book, the demo, the first-open screens):
 //   nothing comes up then, and it is tried again at the next open, not later in
 //   this one. owner(): this is the owner's own link (he calls the roll; he is not asked
-//   for stamp zero).
+//   for stamp zero). quiet(due): true when the stamp that is due must stay down
+//   at this open (js/stamppop.js popQuiet: at the door, #183); tried again at the next open.
 // - tryOpen() is called by js/app.js at an open: the page's start, or a return
 //   to the app after 30 minutes or more away. Never a tab change.
 // - Not now (also the scrim and Escape) leaves a day stamp in its row for today.
@@ -57,7 +58,7 @@ function el(tag, cls, text) {
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
-export function mountStampPop(phone, store, { now = () => Date.now(), where = null, ready = null, isBusy = () => false, owner = () => false, storage = null } = {}) {
+export function mountStampPop(phone, store, { now = () => Date.now(), where = null, ready = null, isBusy = () => false, quiet = () => false, owner = () => false, storage = null } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "spopScrim";
   scrim.hidden = true;
@@ -282,7 +283,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     const s = store.state;
     if (s.status !== "ready" || isBusy()) return false;
     const due = dueStamp(s, now(), { owner: !!owner(), dismissedDay: dismissedDay() });
-    if (!due) return false;
+    if (!due || quiet(due)) return false;
     cur = due;
     opener = document.activeElement;
     draw();

@@ -1277,6 +1277,40 @@ function recentStamp(payments, from, to, nowMs) {
   return best;
 }
 
+// Whether `from` has a live payment, other than `exceptId` itself, that was
+// not live when `exceptId` was removed: one stamped since, or one put back
+// since (it keeps its old stamped_at; fix round 2) (#177).
+// A removed stamp is put back unchecked when its payer has no such payment:
+// that only reverses the removal, and a live stamp is never judged again when
+// the sums move. Once there is one, the put-back may pay twice, so it is judged
+// as a new stamp. payments: as paymentFromRow gives them. log: the Log's
+// payment rows as parseLogRow gives them ({ id, kind, ref, after }); each
+// row's after is the payment as that change left it, and ids run in order.
+// The removal is the newest Log row that left `exceptId` removed; a payment is
+// "since" when its newest row before that one left it removed, or it has
+// none before it. With no Log row for the removal, or none for a payment (a
+// row typed in the Sheet), its stamped_at against `removedAt` (an ISO
+// instant) decides; an unknown removal time counts as yes (judged). Pure.
+function paidSince(payments, from, removedAt, exceptId, log) {
+  var rows = (log || []).filter(function (e) { return e && e.kind === "payment" && isFinite(Number(e.id)); });
+  rows.sort(function (a, b) { return Number(a.id) - Number(b.id); });
+  var liveAfter = function (e) { return !!(e.after && typeof e.after === "object" && e.after.removed !== true); };
+  var cut = null;
+  rows.forEach(function (e) { if (String(e.ref) === exceptId && !liveAfter(e)) cut = Number(e.id); });
+  var since = Date.parse(removedAt);
+  return (payments || []).some(function (p) {
+    if (!p || p.removed || p.id === exceptId || p.from !== from) return false;
+    var mine = rows.filter(function (e) { return String(e.ref) === p.id; });
+    if (cut !== null && mine.length) {
+      var before = mine.filter(function (e) { return Number(e.id) < cut; });
+      return !before.length || !liveAfter(before[before.length - 1]);
+    }
+    if (!isFinite(since)) return true;
+    var at = Date.parse(p.stampedAt);
+    return isFinite(at) && at >= since;
+  });
+}
+
 // "14:30": an instant's hour and minute in Japan (UTC+9, no summer time),
 // for a refusal's sentence; the phone says it on its own clock. Pure.
 function japanClock_(iso) {
@@ -2223,5 +2257,5 @@ function ticketSnap_(t, stopTitle) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep };
 }
