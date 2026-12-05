@@ -186,7 +186,7 @@ module.exports = [
       await until(() => page.evaluate((s) => !document.querySelector(s).classList.contains("is-open"), row), "the stop closes");
       assert.equal(await page.locator("#rail .r-lost").count(), 1, "one line on the whole rail");
       assert.equal(await text(page, row + " .r-lost"), "集合Lost? Send the meeting spot");
-      assert.equal(await page.getAttribute(row + " .r-lost", "aria-label"), "Lost? Copy the meeting spot for the chat");
+      assert.equal(await page.getAttribute(row + " .r-lost", "aria-label"), "Lost? Send the meeting spot. Copies it for the chat", "holds the visible words (voice control)");
       const look = await page.evaluate((s) => {
         const r = document.querySelector(s);
         const l = r.querySelector(".r-lost");

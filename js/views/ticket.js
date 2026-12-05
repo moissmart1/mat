@@ -442,7 +442,7 @@ function row(stop, model) {
   if (model.out && model.out === stop.id) {
     const lost = el("button", "r-lost");
     lost.type = "button";
-    lost.setAttribute("aria-label", "Lost? Copy the meeting spot for the chat");
+    lost.setAttribute("aria-label", "Lost? Send the meeting spot. Copies it for the chat");
     const lj = el("b", "", "集合");
     lj.setAttribute("aria-hidden", "true");
     lost.append(lj, el("u", "", "Lost? Send the meeting spot"));
