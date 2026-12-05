@@ -696,9 +696,11 @@ export const isFetching = (store) => running.has(store);
 // The same picture added twice (#150): two live rows on the same stop, stay
 // or paper, for the same person (or both for everyone), with the same page,
 // role, type, width, height and size (a size above 0: a row with none is never
-// called the same). Shown once: the one added last (by at, then the highest
-// id); the others are left out of what is shown, never out of the Sheet or
-// History. A removed row never wins. Keeps the list's order.
+// called the same). Shown once: one this phone has the bytes of (have(id),
+// when given: with no signal the one kept here is the one that opens), then
+// the one added last (by at, then the highest id); the others are left out
+// of what is shown, never out of the Sheet or History. A removed row never
+// wins. Keeps the list's order.
 const sameKey = (t) => {
   const size = Number(t.size);
   if (!(size > 0)) return null;
@@ -708,14 +710,15 @@ const addedLater = (a, b) => {
   const at = (t) => (typeof t.at === "string" ? t.at : "");
   return at(a) !== at(b) ? at(a) > at(b) : String(a.id) > String(b.id);
 };
-export function distinctPictures(list) {
+export function distinctPictures(list, have = null) {
   const rows = (Array.isArray(list) ? list : []).filter(live);
+  const here = (t) => (typeof have === "function" && have(t.id) ? 1 : 0);
   const best = new Map();
   for (const t of rows) {
     const k = sameKey(t);
     if (k === null) continue;
     const had = best.get(k);
-    if (!had || addedLater(t, had)) best.set(k, t);
+    if (!had || here(t) > here(had) || (here(t) === here(had) && addedLater(t, had))) best.set(k, t);
   }
   return rows.filter((t) => {
     const k = sameKey(t);
@@ -729,8 +732,9 @@ export function distinctPictures(list) {
 export const isBooking = (t) => !!t && t.role === "booking" && !t.stay && !t.paper;
 
 // The stop's tickets (its live pictures that are not booking pages).
-export function ticketKinds(list) {
-  const mine = distinctPictures(list).filter((t) => !isBooking(t));
+// have (optional): which twin of a picture added twice is shown (distinctPictures).
+export function ticketKinds(list, have = null) {
+  const mine = distinctPictures(list, have).filter((t) => !isBooking(t));
   if (!mine.length) return { kind: null, list: mine };
   const people = new Set(mine.filter((t) => t.who).map((t) => t.who));
   if (people.size) return { kind: "pp", label: people.size === 1 ? "1 code" : people.size + " codes", list: mine };
@@ -821,7 +825,7 @@ export function whoseOf(stop, pics, me, people = []) {
 // (never a booking page, never a removed one), and never by upload order.
 // The stub's first page and the pass case's picture both come from here,
 // so what whoseOf says (mine, else all) is what opens.
-export function openOrder(list, me, people = []) {
+export function openOrder(list, me, people = [], have = null) {
   const names = Array.isArray(people) ? people : [];
   const rank = (who) => {
     if (sameName(who, me)) return 0;
@@ -830,7 +834,7 @@ export function openOrder(list, me, people = []) {
     return i === -1 ? 1e6 : 2 + i;
   };
   const page = (t) => Number(t.page) || 0;
-  return ticketKinds(list).list.slice().sort((a, b) =>
+  return ticketKinds(list, have).list.slice().sort((a, b) =>
     rank(a.who) - rank(b.who) || nameKey(a.who).localeCompare(nameKey(b.who)) || page(a) - page(b) || String(a.id).localeCompare(String(b.id)));
 }
 
@@ -842,7 +846,7 @@ export function openOrder(list, me, people = []) {
 // on the stub already.
 export function bookingOf(stop, tickets, have) {
   if (!stop) return null;
-  const pics = distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.stop === stop.id));
+  const pics = distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.stop === stop.id), have);
   const pages = pics.filter(isBooking);
   if (!pages.length && (pics.some((t) => !isBooking(t)) || !hasFacts(stop))) return null;
   const s = (v) => (typeof v === "string" ? v.trim() : "");
@@ -882,7 +886,7 @@ const laterOf = (stop) => (stop && LATER.includes(stop.tkLater) ? stop.tkLater :
 export function ticketMark(stop, tickets, have) {
   if (!stop) return null;
   const pics = (Array.isArray(tickets) ? tickets : []).filter((t) => t && t.stop === stop.id);
-  const k = ticketKinds(pics);
+  const k = ticketKinds(pics, have);
   const bk = bookingOf(stop, pics, have);
   if (k.kind) return { kind: k.kind, label: k.label, saved: k.list.every((t) => have(t.id)), bk, later: "" };
   const later = laterOf(stop);
@@ -896,9 +900,9 @@ export const STAY_FACTS = ["tkRef", "tkName", "tkPeople", "tkRoom"];
 export const hasStayFacts = (stay) => !!stay && STAY_FACTS.some((k) => typeof stay[k] === "string" && stay[k].trim() !== "");
 
 // A stay's live pictures, in order of person then page.
-export function stayPictures(stay, tickets) {
+export function stayPictures(stay, tickets, have = null) {
   if (!stay) return [];
-  return distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.stay === stay.id))
+  return distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.stay === stay.id), have)
     .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || (Number(a.page) || 0) - (Number(b.page) || 0));
 }
 
@@ -907,7 +911,7 @@ export function stayPictures(stay, tickets) {
 // phone) or "ref" (the facts alone).
 export function stayMark(stay, tickets, have) {
   if (!stay) return null;
-  const pics = stayPictures(stay, tickets);
+  const pics = stayPictures(stay, tickets, have);
   if (!pics.length) return hasStayFacts(stay) ? { kind: "ref", label: "Reference", saved: true } : null;
   return { kind: "pics", label: pics.length === 1 ? "1 page" : pics.length + " pages", saved: pics.every((t) => have(t.id)) };
 }
@@ -915,9 +919,9 @@ export function stayMark(stay, tickets, have) {
 // ---------- a paper for the whole trip (issue #94) ----------
 
 // A paper's live pictures, in order of person then page.
-export function paperPictures(paper, tickets) {
+export function paperPictures(paper, tickets, have = null) {
   if (!paper) return [];
-  return distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.paper === paper.id))
+  return distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.paper === paper.id), have)
     .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || (Number(a.page) || 0) - (Number(b.page) || 0));
 }
 
@@ -925,8 +929,8 @@ export function paperPictures(paper, tickets) {
 // stop's ticket says it ("1 code", "3 codes", "2 pages"); saved when every
 // picture is on this phone.
 export function paperMark(paper, tickets, have) {
-  const pics = paperPictures(paper, tickets);
-  const k = ticketKinds(pics);
+  const pics = paperPictures(paper, tickets, have);
+  const k = ticketKinds(pics, have);
   if (!k.kind) return null;
   return { label: k.label, saved: pics.every((t) => have(t.id)) };
 }

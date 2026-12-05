@@ -88,7 +88,7 @@ function statusOf(mark) {
 // The first picture: the one the stub opens on (js/tickets.js openOrder:
 // this phone's person's own, else the one for everyone, issue #127).
 function firstPicture(pics, me, people, have) {
-  const first = openOrder(pics, me, people)[0];
+  const first = openOrder(pics, me, people, have)[0];
   return first && have(first.id) ? first.id : null;
 }
 
@@ -140,7 +140,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
       title: str(p.title),
       note: str(p.note),
       status: mark ? statusOf(mark) : null,
-      first: mark ? firstPicture(paperPictures(p, tickets), me, people, have) : null,
+      first: mark ? firstPicture(paperPictures(p, tickets, have), me, people, have) : null,
       whose: paperWhose(p, tickets, me, people),
     };
   });

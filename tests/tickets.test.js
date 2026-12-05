@@ -1432,3 +1432,18 @@ test("(#150) a stay's and a paper's pictures, and a stop's booking pages, show a
   const bk = (id) => twin(id, { role: "booking" });
   assert.equal(bookingOf({ id: "s1" }, [bk("tk0001"), bk("tk0002")], () => true).n, 1);
 });
+
+test("(#150, fix round 1 I1) among twins the one this phone has wins, then the newest", () => {
+  const old = twin("tk0001");
+  const fresh = twin("tk0002", { at: "2037-12-02T10:00:00.000Z" });
+  const onlyOld = (id) => id === "tk0001";
+  assert.deepEqual(distinctPictures([old, fresh], onlyOld).map((t) => t.id), ["tk0001"], "with no signal the copy kept here opens");
+  assert.deepEqual(distinctPictures([old, fresh], () => true).map((t) => t.id), ["tk0002"], "both here: the newest");
+  assert.deepEqual(distinctPictures([old, fresh], () => false).map((t) => t.id), ["tk0002"], "neither: the newest");
+  assert.deepEqual(distinctPictures([old, fresh]).map((t) => t.id), ["tk0002"], "no have given: the newest");
+  assert.equal(ticketMark({ id: "s1" }, [old, fresh], onlyOld).saved, true, "the 券 mark says it is on this phone");
+  assert.deepEqual(openOrder([old, fresh], "", [], onlyOld).map((t) => t.id), ["tk0001"]);
+  const st1 = (id, at) => twin(id, { stop: "", stay: "y1", at });
+  assert.deepEqual(stayPictures({ id: "y1" }, [st1("tk0003", "2037-12-01"), st1("tk0004", "2037-12-02")], (id) => id === "tk0003").map((t) => t.id), ["tk0003"]);
+  assert.equal(paperMark({ id: "p1" }, [twin("tk0005", { stop: "", paper: "p1" }), twin("tk0006", { stop: "", paper: "p1", at: "2037-12-09" })], (id) => id === "tk0005").saved, true);
+});

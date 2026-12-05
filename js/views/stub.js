@@ -208,7 +208,8 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   const stayOf = () => (store.state.stays || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   // A stop's ticket pictures (never its booking pages); a stay's booking.
   const paperOf = () => (store.state.papers || []).find((p) => p && p.id === stopId && !p.deleted) || null;
-  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets) : mode === "paper" ? paperPictures(paperOf(), store.state.tickets) : distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t))));
+  // A picture added twice shows once: the copy this phone has, if it has one (#150).
+  const picsOf = () => (mode === "stay" ? stayPictures(stayOf(), store.state.tickets, keep.have) : mode === "paper" ? paperPictures(paperOf(), store.state.tickets, keep.have) : distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && !isBooking(t)), keep.have));
   const nowHere = () => {
     const c = clock ? clock() : null;
     return c && typeof c.date === "string" ? c : { date: "", minutes: 0 };
@@ -340,7 +341,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       // Pages in the order they open (openOrder, issue #127): mine, then the
       // code for everyone, then the others'; never by upload order.
       const groups = new Map();
-      for (const t of openOrder(k.list, me, people)) {
+      for (const t of openOrder(k.list, me, people, keep.have)) {
         const g = t.who || "";
         if (!groups.has(g)) groups.set(g, []);
         groups.get(g).push(t);
@@ -752,7 +753,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     forget();
     const s = store.state;
     const people = (s.people || []).map((p) => p.name);
-    const k = ticketKinds(pics);
+    const k = ticketKinds(pics, keep.have);
     const kind = PAPER_KIND[paper.kind] || PAPER_KIND.other;
     const ov = el("div", "ov oa");
     ov.setAttribute("role", "dialog");
@@ -825,7 +826,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     sig = signature();
     forget();
     const people = (s.people || []).map((p) => p.name);
-    const k = ticketKinds(pics);
+    const k = ticketKinds(pics, keep.have);
 
     const ov = el("div", "ov oa");
     ov.setAttribute("role", "dialog");

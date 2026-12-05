@@ -68,7 +68,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
 
   const online = () => store.state.online !== false;
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
-  const pagesOf = () => distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t))).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
+  const pagesOf = () => distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t)), keep.have).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
   const forget = () => {
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
