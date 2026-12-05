@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { localDay } from "../js/format.js";
-import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE, staleWords, arrivalDays } from "../js/check.js";
+import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE, staleWords, arrivalDays, checkinCloses, clockMinutes, arrivalAt } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
@@ -518,4 +518,68 @@ test("(#178) no line when ticked, too far off, already past, or removed", () => 
 test("(#178) the line sits with its day's stay lines, after entry and booking", () => {
   const lines = missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { note: "door code", tkRef: "" })], stops: [stop("x1", { date: "2037-12-15", time: "09:00", fixed: true, place: "" })] }), AT("2037-12-14")).filter((l) => l.date === "2037-12-15");
   assert.deepEqual(lines.map((l) => l.kind), ["stay-booking", "selfcheck", "ticket", "place"]);
+});
+
+// ---- #159: arriving after check-in closes ----
+
+test("(#159) when check-in closes, by the note", () => {
+  assert.equal(checkinCloses("Check-in closes 18:00. No front desk after."), 18 * 60);
+  assert.equal(checkinCloses("check in closes at 18.00"), 18 * 60);
+  assert.equal(checkinCloses("Check-in 15:00-18:00"), 18 * 60, "a range: the second time");
+  assert.equal(checkinCloses("Check-in: 3pm to 6pm"), 18 * 60);
+  assert.equal(checkinCloses("Check-in 15:00 – 18:30"), 18 * 60 + 30);
+  assert.equal(checkinCloses("Check-in until 6pm"), 18 * 60);
+  assert.equal(checkinCloses("Check-in by 6 pm please"), 18 * 60);
+  assert.equal(checkinCloses("Check-in no later than 6:30pm"), 18 * 60 + 30);
+  assert.equal(checkinCloses("Check-in from 15:00, latest 21:00"), 21 * 60);
+  assert.equal(checkinCloses("Check-in from 15:00 until 18:00"), 18 * 60);
+  assert.equal(checkinCloses("Check-in 15:00 ~ 18:00, closes 20:00"), 18 * 60, "the first match counts");
+  assert.equal(checkinCloses("Check-in 15:00. Check-out by 10:00"), null, "a check-out time is never the close");
+  assert.equal(checkinCloses("Quiet street, breakfast until 10:00"), null, "no check-in words");
+  assert.equal(checkinCloses("Check-in from 15:00"), null, "an opening time alone");
+  assert.equal(checkinCloses(""), null);
+  assert.equal(checkinCloses(undefined), null);
+  assert.equal(clockMinutes("12am"), 0);
+  assert.equal(clockMinutes("12 pm"), 12 * 60);
+  assert.equal(clockMinutes("25:00"), null);
+});
+
+const LODGE = { lat: 42.8, lng: 140.7 };
+const lateStay = (more = {}) => full("sB", "2037-12-15", "2037-12-19", { name: "Pine Lodge", note: "No front desk. Check-in closes 18:00.", ...LODGE, ...more });
+const lateIds = (stops, more, now = AT("2037-12-13")) => missing(st({ stays: [COVER[0], lateStay(more)], stops }), now).filter((l) => l.kind === "late");
+const bus = (time, more = {}) => stop("b1", { date: "2037-12-15", time, title: "Airport bus to Pine Lodge", travelMin: 150, ...more });
+
+test("(#159) an arrival after check-in closes: the line, opening the hotel card", () => {
+  const lines = lateIds([bus("16:00")]);
+  assert.deepEqual(lines, [{ id: "late:sB", kind: "late", date: "2037-12-15", time: "", label: "宿泊 Stay", title: "Pine Lodge, 5 nights", why: "Arrival 18:30 is after check-in closes at 18:00: contact the property.", open: { type: "stay", id: "sB" } }]);
+  assert.equal(lateIds([bus("15:00")]).length, 0, "arriving 17:30: in time");
+  assert.equal(lateIds([bus("15:30")]).length, 0, "arriving 18:00 exactly: in time");
+});
+
+test("(#159) the range, 6pm, no close words, no arrival stop", () => {
+  const checkIn = (time) => stop("c1", { date: "2037-12-15", time, title: "Check in" });
+  assert.equal(lateIds([checkIn("18:30")], { note: "Check-in 15:00-18:00" }).length, 1);
+  assert.equal(lateIds([checkIn("18:30")], { note: "Self check-in until 6pm" }).length, 1);
+  assert.equal(lateIds([checkIn("17:30")], { note: "Self check-in until 6pm" }).length, 0);
+  assert.equal(lateIds([checkIn("23:00")], { note: "Keypad entry, any time" }).length, 0, "no close words: no line");
+  assert.equal(lateIds([stop("x1", { date: "2037-12-15", time: "20:00", title: "Museum", lat: 35.0, lng: 135.7 })]).length, 0, "no arrival stop found: no line");
+  assert.equal(lateIds([]).length, 0);
+});
+
+test("(#159) a dinner at 19:00 elsewhere is not the arrival; the stop by the stay's pin is", () => {
+  const dinner = stop("d1", { date: "2037-12-15", time: "19:00", title: "Dinner at the market", lat: 42.83, lng: 140.75 });
+  assert.equal(lateIds([dinner]).length, 0, "the dinner is 5 km off and does not name the stay");
+  const near = stop("n1", { date: "2037-12-15", time: "18:40", title: "Drop the bags", lat: 42.8005, lng: 140.7005 });
+  assert.equal(lateIds([dinner, near]).length, 1, "within 1 km of the pin");
+  const s = st({ stays: [COVER[0], lateStay()], stops: [stop("a1", { date: "2037-12-15", time: "09:00", title: "Arrive at the airport" }), bus("16:00")] });
+  assert.equal(arrivalAt(s, lateStay()), 18 * 60 + 30, "the stop naming the stay beats an earlier 'arrive' elsewhere");
+  assert.equal(arrivalAt(st({ stops: [stop("c1", { date: "2037-12-15", time: "17:00", title: "Pinery tour" })] }), lateStay({ lat: "", lng: "" })), null, "a name inside another word is not the stay's");
+});
+
+test("(#159) only from 4 days before the first night, and while the night is ahead", () => {
+  assert.equal(lateIds([bus("16:00")], {}, AT("2037-12-10")).length, 0, "5 days before");
+  assert.equal(lateIds([bus("16:00")], {}, AT("2037-12-11")).length, 1, "4 days before");
+  assert.equal(lateIds([bus("16:00")], {}, AT("2037-12-15")).length, 1, "the day itself");
+  assert.equal(lateIds([bus("16:00")], {}, AT("2037-12-16")).length, 0, "past");
+  assert.equal(lateIds([bus("16:00", { travelMin: 0 })]).length, 0, "a leg with no minutes arrives at its time");
 });
