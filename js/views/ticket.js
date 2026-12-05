@@ -614,7 +614,14 @@ export function ticketEl(model) {
   const kind = el("div", "tk-kind");
   const k = el("span", "", "一日乗車券");
   k.append(el("i", "", "1-Day Ticket"));
-  kind.append(k, el("span", "fare", total > 0 ? yen(total) : ""));
+  const fare = el("span", "fare", total > 0 ? yen(total) : "");
+  // The day's spending says what it is (#174 A).
+  if (total > 0) {
+    const w = el("small", "", "支出");
+    w.append(el("i", "", "Spent"));
+    fare.prepend(w);
+  }
+  kind.append(k, fare);
   head.append(kind, route(h, tripName));
   if (h.title) head.append(el("div", "tk-title", h.title));
   const dh = dayHead(date);

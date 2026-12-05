@@ -46,7 +46,7 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .num{display:flex;align-items:baseline;gap:3px;margin-left:auto;background:#fff;color:#15120F;border-radius:4px;padding:1px 7px 2px;font-size:15px;font-weight:900;white-space:nowrap}
 .num small{font-size:10.5px}
 .tk-head{position:relative;padding:11px 14px 13px}
-.tk-kind{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px}
+.tk-kind{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:12.5px}
 .tk-kind i{font-weight:500;margin-left:4px}
 .fare{font-size:17px;font-weight:900}
 .tk-route{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:12px}
@@ -420,3 +420,7 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
   /* On a computer it stands in the Days pane, as the hotel card does. */
   #driver{left:0;right:calc(50% + var(--rail) / 2)}
 }
+
+/* The day's spending, labelled (#174 A) */
+.fare small{font-size:12.5px;font-weight:700;margin-right:7px}
+.fare small i{font-weight:500;margin-left:4px}
