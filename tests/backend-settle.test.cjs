@@ -180,6 +180,96 @@ test("#164 backend, Simplify on: the chain's direct payment is not the plan, so 
   assert.deepEqual([r.ok, r.error, r.message], [false, "overpaid", "That is more than Mika owes now (C$0.00)"]);
 });
 
+// ---- #177: a removed stamp put back gets the same check ----
+
+// A stamp, removed: { call, logId } with the removal's Log row id.
+async function removed(call, pay = stampOf()) {
+  assert.equal((await call("addPayment", { payment: pay })).ok, true);
+  const r = await call("removePayment", { id: pay.id });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  return r.data.logId;
+}
+const isRemoved = (call, id) => P.paymentFromRow(call.fake.tables.Settlements.find((x) => x.id === id)).removed;
+
+test("#177 backend: the undo of a removal, over the limit (the debt paid another way meanwhile), is refused with the new stamp's words; the stamp stays removed", async () => {
+  const call = client(OWES);
+  const logId = await removed(call);
+  call.at("2037-12-12T05:40:00.000Z");
+  assert.equal((await call("addPayment", { payment: stampOf({ id: "pay0000002" }) }, { actor: "Aron" })).ok, true, "paid another way");
+  const log = call.fake.tables.Log.length;
+  const rev = (await call("rev")).rev;
+  const r = await call("undo", { logId });
+  assert.deepEqual([r.ok, r.error, r.message], [false, "overpaid", "Aron already stamped this at 14:40"]);
+  assert.deepEqual(r.detail, { by: "Aron", at: "2037-12-12T05:40:00.000Z" });
+  assert.equal(r.rev, rev, "rev does not move");
+  assert.equal(isRemoved(call, "pay0000001"), true, "the stamp stays removed");
+  assert.equal(call.fake.tables.Log.length, log, "nothing logged");
+  // A day later the other stamp no longer explains it: what is owed now.
+  call.at("2037-12-13T06:00:00.000Z");
+  const later = await call("undo", { logId });
+  assert.deepEqual([later.ok, later.error, later.message], [false, "overpaid", "That is more than Aron owes now (C$0.00)"]);
+  assert.equal(isRemoved(call, "pay0000001"), true);
+});
+
+test("#177 backend: restorePayment over the limit is refused the same way; nothing written", async () => {
+  const call = client(OWES);
+  await removed(call);
+  assert.equal((await call("addPayment", { payment: stampOf({ id: "pay0000002", cad: 60 }) })).ok, true, "C$60 of it paid another way");
+  const r = await call("restorePayment", { id: "pay0000001" });
+  assert.deepEqual([r.ok, r.error, r.message], [false, "overpaid", "Mika already stamped this at 14:30"], "that stamp explains the excess (C$60)");
+  assert.equal(isRemoved(call, "pay0000001"), true);
+  call.at("2037-12-13T06:00:00.000Z");
+  const later = await call("restorePayment", { id: "pay0000001" });
+  assert.deepEqual([later.ok, later.error, later.message], [false, "overpaid", "That is more than Aron owes now (C$40.00)"]);
+  assert.equal(isRemoved(call, "pay0000001"), true);
+});
+
+test("#177 backend: a put-back within the limit works as before (nothing else paid; or within C$1.00 of what is owed)", async () => {
+  const call = client(OWES);
+  const logId = await removed(call);
+  const r = await call("undo", { logId });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.data.payment.removed, false);
+  assert.equal(isRemoved(call, "pay0000001"), false);
+  // Removed again; C$0.50 paid another way leaves C$99.50, and C$100.00 back is within C$1.00 of it.
+  const again = await call("removePayment", { id: "pay0000001" });
+  assert.equal(again.ok, true);
+  assert.equal((await call("addPayment", { payment: stampOf({ id: "pay0000002", cad: 0.5 }) })).ok, true);
+  assert.equal((await call("restorePayment", { id: "pay0000001" })).ok, true);
+  assert.equal(isRemoved(call, "pay0000001"), false);
+});
+
+test("#177 backend: the undo of the undo of a stamp puts it back, and is checked the same way", async () => {
+  const call = client(OWES);
+  const first = await call("addPayment", { payment: stampOf() });
+  const undone = await call("undo", { logId: first.data.logId });
+  assert.equal(undone.ok, true);
+  assert.equal(isRemoved(call, "pay0000001"), true);
+  assert.equal((await call("addPayment", { payment: stampOf({ id: "pay0000002" }) })).ok, true, "paid another way");
+  const back = await call("undo", { logId: undone.data.logId });
+  assert.deepEqual([back.ok, back.error], [false, "overpaid"]);
+  assert.equal(isRemoved(call, "pay0000001"), true);
+});
+
+test("#177 backend: a put-back is judged by the trip's Simplify setting, on and off", async () => {
+  // Simplify off: Mika → Aron C$10 directly is the plan; removed and put back, it is taken.
+  const call = client({ expenses: CHAIN, people: { Mika: { simplify: false } } });
+  const pay = stampOf({ from: "Mika", to: "Aron", cad: 10 });
+  const logId = await removed(call, pay);
+  assert.equal((await call("undo", { logId })).ok, true, "Simplify off: taken");
+  // Removed again, and the owner turns Simplify on: Mika owes nothing in that plan, so it is refused.
+  assert.equal((await call("removePayment", { id: pay.id })).ok, true);
+  const on = await call.fake({ key: call.fake.personKey("Mika"), action: "setPerson", args: { name: "Mika", patch: { simplify: true } } });
+  assert.equal(on.ok, true, JSON.stringify(on));
+  const r = await call("restorePayment", { id: pay.id });
+  assert.deepEqual([r.ok, r.error, r.message], [false, "overpaid", "That is more than Mika owes now (C$0.00)"]);
+  assert.equal(isRemoved(call, pay.id), true);
+  // Simplify on, the plan's own transfer: Aron owes Mika C$100 put back, taken.
+  const call2 = client(OWES);
+  const id2 = await removed(call2);
+  assert.equal((await call2("undo", { logId: id2 })).ok, true, "Simplify on: taken");
+});
+
 // ---- #165: one Simplify for the whole trip, the owner's ----
 
 test("#165 backend: a Simplify patch from anyone but the owner is refused; nothing written, rev unmoved", async () => {

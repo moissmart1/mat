@@ -5,7 +5,7 @@
 
 const assert = require("node:assert/strict");
 const P = require("../../backend/Pure.js");
-const { SEED, NOON12, open, advance, until, text, expectText, visible } = require("./helpers.cjs");
+const { SEED, NOON12, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 
 // ---- small tools for this file ----
 
@@ -289,6 +289,37 @@ module.exports = [
       assert.equal(back.seed, 777);
       assert.equal(await page.evaluate(() => document.querySelector("#slip .stamp").innerHTML), await asDrawn(page, 777));
       assert.equal(await page.evaluate(() => document.querySelector("#slip .stamp").style.getPropertyValue("--rot")), "4deg");
+    },
+  },
+  {
+    name: "#177 a removed stamp put back from History after the debt was paid another way: refused in the new stamp's words, and it stays removed",
+    async run({ page }) {
+      const seed = { ...SEED, payments: [pay({ n: 1, cad: 221.73, seed: 777, rot: 4 })] };
+      const backend = await ready(page, { seed });
+      await until(async () => (await paidRows(page)).length === 1, "the seeded stamp");
+      const pid = (await paidRows(page))[0].id;
+      const row = '#slip .s-row.is-paid[data-pid="' + pid + '"]';
+      await page.click(row);
+      await page.click(row + " [data-rm]");
+      await until(async () => (await paidRows(page)).length === 0, "the stamp is removed");
+      await idle(page);
+      assert.equal(saved(backend).find((p) => p.id === pid).removed, true);
+      // Paid another way: Aron stamps the whole C$221.73 on his own phone.
+      const other = await otherPhone(backend, "Aron", "addPayment", { payment: { id: "otherpay0001", from: "Aron", to: "Mika", cad: 221.73, seed: 5, rot: 1 } });
+      assert.equal(other.ok, true, JSON.stringify(other));
+      const at = saved(backend).find((p) => p.id === "otherpay0001").stampedAt;
+      const hhmm = new Date(at).toLocaleTimeString("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      await page.click("#histBtn");
+      await atRest(page, "#hist", { message: "the history sheet opens" });
+      const undo = await until(() => page.evaluate(() => {
+        const r = [...document.querySelectorAll("#tape .tp-row")].find((x) => /removed the stamp/.test(x.querySelector(".tp-s").textContent) && x.querySelector("button.tp-undo"));
+        return r ? r.dataset.id : null;
+      }), "the removal is on the tape with its Undo");
+      await page.click('#tape .tp-row[data-id="' + undo + '"] button.tp-undo');
+      await expectText(page, "#ubarT", "Aron already stamped this at " + hhmm);
+      await idle(page);
+      assert.equal(saved(backend).find((p) => p.id === pid).removed, true, "it stays removed");
+      assert.equal(backend.requests.filter((r) => r.action === "undo").length, 1);
     },
   },
   {

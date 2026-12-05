@@ -1004,6 +1004,11 @@ function setPaymentRemoved_(args, ctx, removed) {
   if (!row) return err_("not_found", MSG_.noPayment);
   var cur = paymentFromRow(row);
   if (cur.removed === removed) return ok_({ payment: cur, logId: null }, rev_());
+  // A removed stamp put back is a payment again: never more than is owed now (#177), as a new stamp (#164).
+  if (!removed) {
+    var refused = overpaid_(cur, ctx.names);
+    if (refused) return refused;
+  }
   var saved = paymentFromRow(updateById_("Settlements", id, { removed_at: removed ? nowIso_() : "" }));
   var action = removed ? "unstamp" : "restamp";
   var log = appendLog_(ctx, action, "payment", id, summarize(action, "payment", cur, saved), cur, saved);
@@ -3152,6 +3157,12 @@ function undo_(args, ctx) {
     saved = expenseFromRow(updateById_(tab, entry.ref, patch));
   } else {
     cur = paymentFromRow(curRow);
+    // An undo that puts a removed stamp back (the undo of a removal, or of the undo of a stamp)
+    // is a payment again: never more than is owed now (#177), as a new stamp (#164).
+    if (cur.removed && !target.removed) {
+      var over = overpaid_(paymentEditableOf_(target), ctx.names);
+      if (over) return over;
+    }
     patch = paymentToRow(paymentEditableOf_(target));
     patch.removed_at = target.removed ? (cur.removed ? undefined : nowIso_()) : "";
     saved = paymentFromRow(updateById_(tab, entry.ref, patch));
