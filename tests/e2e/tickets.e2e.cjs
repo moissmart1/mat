@@ -120,6 +120,23 @@ const noSideways = async (page) => {
   }));
   assert.deepEqual(w, { doc: true, ov: true, stub: true });
 };
+// An enlarged page fits the screen's width (#167): the whole code in view, nothing sideways; it can still be pinched.
+const zoomFits = async (page) => {
+  await until(() => page.evaluate(() => { const i = document.querySelector("#tix .zoom img"); return !!i && i.complete && i.naturalWidth > 0; }), "the enlarged page has drawn");
+  const f = await page.evaluate(() => {
+    const z = document.querySelector("#tix .zoom");
+    const zr = z.getBoundingClientRect();
+    const r = z.querySelector("img").getBoundingClientRect();
+    return {
+      inside: r.left >= zr.left - 0.5 && r.right <= zr.right + 0.5 && r.right <= innerWidth + 0.5,
+      full: Math.abs(r.width - z.clientWidth) <= 1,
+      sideways: z.scrollWidth > z.clientWidth,
+      // pan-x pan-y pinch-zoom is read back as "manipulation".
+      pinch: /pinch-zoom|manipulation|^auto$/.test(getComputedStyle(z).touchAction),
+    };
+  });
+  assert.deepEqual(f, { inside: true, full: true, sideways: false, pinch: true });
+};
 const closeStub = async (page) => {
   await page.click("#tix [data-close]");
   await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the stub goes");
@@ -205,6 +222,7 @@ for (const size of SIZES) {
       await shot(page, "stub-1code-" + size.tag);
       await page.click("#tix .stub-code.can-zoom");
       await until(() => page.evaluate(() => !!document.querySelector("#tix .zoom img")), "it is enlarged");
+      await zoomFits(page);
       await shot(page, "stub-1code-zoom-" + size.tag);
       await page.keyboard.press("Escape");
       await until(() => page.evaluate(() => !document.querySelector("#tix .zoom") && !document.getElementById("tix").hidden), "Escape takes the enlarged picture away first");
@@ -233,6 +251,7 @@ for (const size of SIZES) {
       await shot(page, "stub-pdf-" + size.tag);
       await page.locator("#tix .stub-code.is-page").nth(1).click();
       await until(() => page.evaluate(() => !!document.querySelector("#tix .zoom img")), "the page is enlarged");
+      await zoomFits(page);
       await shot(page, "stub-pdf-zoom-" + size.tag);
       await page.click("#tix .zoom-x");
       await until(() => page.evaluate(() => !document.querySelector("#tix .zoom")), "Back");

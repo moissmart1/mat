@@ -222,6 +222,12 @@ cases.push({
     await until(() => page.evaluate(() => { const z = document.querySelector("#tix .zoom img"); return !!z && z.naturalWidth > 0 && !document.getElementById("tix").hidden; }), "the page is enlarged");
     assert.equal(await page.evaluate(() => document.querySelector("#tix .zoom img").alt), "Page 2");
     assert.equal(await page.evaluate(() => !!document.querySelector("#tix .tstub")), false, "no stub: the page alone");
+    // Fitted to the screen's width (#167): never wider, nothing sideways.
+    assert.deepEqual(await page.evaluate(() => {
+      const z = document.querySelector("#tix .zoom");
+      const r = z.querySelector("img").getBoundingClientRect();
+      return { fits: r.right <= innerWidth + 0.5 && Math.abs(r.width - z.clientWidth) <= 1, sideways: z.scrollWidth > z.clientWidth };
+    }), { fits: true, sideways: false });
     await shot(page, "1A-page-zoom-393");
     // Escape puts the page back and leaves the sheet up; focus on the page.
     await page.keyboard.press("Escape");
