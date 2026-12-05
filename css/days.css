@@ -217,6 +217,9 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .sy .r-btns{margin-top:6px}
 .sy .r-map{font-size:15px;padding:11px 16px}
 .sy .r-map.alt{padding:9.5px 16px}
+/* The number Call dials, inside the key (#179 A). */
+.sy .r-map.sy-tel .sy-telno{font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.02em;margin-left:7px;padding-left:9px;border-left:1.5px solid currentColor;white-space:nowrap}
+@media (max-width:349px){.sy .r-map.sy-tel .sy-telno{white-space:normal}}
 
 /* The all-days list (#allDays): one stub per day, torn from its ticket, its
    line's colour down the left edge (the key colour where there is none). */

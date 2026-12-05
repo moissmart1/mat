@@ -113,9 +113,11 @@ module.exports = [
       // The phone can be called from the card (#171): a key beside Map, digits only in its link.
       const call = await page.evaluate(() => {
         const a = document.querySelector("#stay .r-btns a.sy-tel");
-        return a && { text: a.textContent, href: a.getAttribute("href"), target: a.target, cls: a.className, inRow: a.parentElement === document.querySelector("#stay .sy-map").parentElement };
+        const no = a && a.querySelector("b.sy-telno");
+        return a && { text: a.textContent, number: no && no.textContent, href: a.getAttribute("href"), target: a.target, cls: a.className, inRow: a.parentElement === document.querySelector("#stay .sy-map").parentElement };
       });
-      assert.deepEqual(call, { text: "電話 Call", href: "tel:0355500000", target: "", cls: "r-map alt sy-tel", inRow: true });
+      // The number it dials is printed in the key, as typed (#179 A).
+      assert.deepEqual(call, { text: "電話 Call" + PHONE, number: PHONE, href: "tel:0355500000", target: "", cls: "r-map alt sy-tel", inRow: true });
       await page.click("#stayDone");
       await atRest(page, "#stay", { open: false, message: "the card closes" });
       await page.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-13"]').scrollIntoView());
@@ -137,6 +139,7 @@ module.exports = [
         return { href: document.querySelector("#stay a.sy-tel").getAttribute("href"), whole: r.left >= 0 && r.right <= innerWidth + 0.5 && r.height >= 40, sideways: sheet.scrollWidth > sheet.clientWidth };
       });
       assert.deepEqual(fit, { href: "tel:+81355500000", whole: true, sideways: false });
+      assert.equal(await page.evaluate(() => document.querySelector("#stay a.sy-tel .sy-telno").textContent), "+81 3-5550-0000", "#179 A: the number in the key, as typed");
       await shot(page, "171-call-320");
     },
   },

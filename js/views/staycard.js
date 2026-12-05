@@ -206,6 +206,8 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
   const tel = telHref(stay.phone);
   if (tel) {
     const call = el("a", "r-map alt sy-tel", "電話 Call");
+    // The number it dials, as typed (#179 A): the same text as For forms.
+    call.append(el("b", "sy-telno", str(stay.phone).trim()));
     call.href = tel;
     call.setAttribute("aria-label", "Call " + (str(stay.name) || str(stay.nameJp) || "the stay") + ", " + str(stay.phone));
     btns.append(call);
