@@ -75,4 +75,15 @@ function describe(log, now = Date.now()) {
 // 30 s, so it only names the step of a real stall, which the case would time out on anyway.
 const STEP_MS = 28000;
 
-module.exports = { begin, attach, logOf, step, describe, STEP_MS };
+// The limit for the three steps that open a case's phone in run.cjs (a context, its routes, a
+// page). The first phone is opened before the case's own 30 s start. Measured 2026-12-05
+// (wave 1205 fix round 2, R2): a fresh page takes 0.2 to 0.5 s on a quiet machine, but while a
+// unit-test run (npm test) shares the machine it took up to 24 s, and with two, 59 and 63 s. Both
+// browsers of a run stall in the same second, as in the failure log, and the page does open:
+// it is slow, not hung. CPU-only, memory-only and process-start load alone did not do it. A 28 s
+// limit failed such a case before it began (stampplace, 1440-wide, "newPage did not finish
+// within 28 s", 60 such first failures since 2026-12-04). A real hang still fails here, by name.
+// A later phone (newPhone) is opened inside the case, so the case's 30 s still bound it.
+const OPEN_MS = 90000;
+
+module.exports = { begin, attach, logOf, step, describe, STEP_MS, OPEN_MS };

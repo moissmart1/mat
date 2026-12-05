@@ -132,10 +132,10 @@ async function runCase(browser, fileBase, c) {
       ...(c.screen ? { screen: c.screen } : {}),
       timezoneId: c.timezoneId || CONTEXT.timezoneId,
       serviceWorkers: c.serviceWorkers || CONTEXT.serviceWorkers,
-    }), steps.STEP_MS);
+    }), steps.OPEN_MS);
     contexts.push(context);
-    await steps.step(log, "routes", () => hermetic(context, log), steps.STEP_MS);
-    const page = await steps.step(log, "newPage", () => context.newPage(), steps.STEP_MS);
+    await steps.step(log, "routes", () => hermetic(context, log), steps.OPEN_MS);
+    const page = await steps.step(log, "newPage", () => context.newPage(), steps.OPEN_MS);
     steps.attach(page, log);
     phones.push(page);
     // MAT_E2E_STEPS: keep the page's own performance timeline before the test clock replaces it.
