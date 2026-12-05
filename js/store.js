@@ -286,7 +286,11 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     roll: null,
     // links: the owner's phone may change the friends' links (issue 92): the load said exactly true.
     links: false,
-    loadedAt: null, seenAt: null, lastChange: null, notice: null, setAside: [], noRate: [], keyRefused: false,
+    // checkedAt (#146): when this phone last knew it had the trip's latest:
+    // a load, a rev check that found nothing new, or our own write moving rev
+    // on by exactly one. What "Up to date HH:MM" says. loadedAt stays the last
+    // full load (the rate's day and ready for no signal read it).
+    loadedAt: null, checkedAt: null, seenAt: null, lastChange: null, notice: null, setAside: [], noRate: [], keyRefused: false,
     // linkKept: a key is stored but no trip has loaded in this storage yet, and
     // the load got no answer (a link pasted with no signal, or a relaunch still
     // without it): status is "nokey" until a load lands, the no-key screen says
@@ -584,7 +588,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       return;
     }
     const seq = ++saveSeq;
-    const text = JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt });
+    const text = JSON.stringify({ data: base, rev: state.rev, loadedAt: state.loadedAt, checkedAt: state.checkedAt });
     const saved = setItem("mat.cache", text);
     if (wiped) return;
     if (!saved) {
@@ -1041,7 +1045,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       eves: [],
       rev: null, me: null, personal: false, sheetUrl: "", plannerLinked: false, todosPulledAt: "", paymentsPulledAt: "", roll: null, links: false,
       paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 },
-      loadedAt: null, lastChange: null, notice: null, setAside: [], noRate: [],
+      loadedAt: null, checkedAt: null, lastChange: null, notice: null, setAside: [], noRate: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
       cleared: had ? (pictures ? { kept: mine.length, pictures } : { kept: mine.length }) : null,
       held: null,
@@ -1069,8 +1073,12 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
 
   // Our own write moved the backend on by exactly one: keep rev in step so
   // checkRev does not reload for it. Anything else leaves rev for checkRev.
+  // That is also a check: nobody else wrote in between (#146).
   function stepRev(rev) {
-    if (typeof rev === "number" && typeof state.rev === "number" && rev === state.rev + 1) state.rev = rev;
+    if (typeof rev === "number" && typeof state.rev === "number" && rev === state.rev + 1) {
+      state.rev = rev;
+      state.checkedAt = now();
+    }
   }
 
   // Runs fn after everything already queued for this item; at once (in the
@@ -1234,6 +1242,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     settled = settled.filter((s) => s.seq > startSeq);
     state.rev = r.rev;
     state.loadedAt = now();
+    state.checkedAt = state.loadedAt;
     state.status = "ready";
     state.linkKept = false;
     state.linkFault = null;
@@ -1293,6 +1302,9 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       await refresh();
       return;
     }
+    // Nothing new: the trip here is the latest, as of now (#146). Not saved
+    // with the trip on every check: a cold start shows the last saved time.
+    state.checkedAt = now();
     changed();
     afterContact();
   }
@@ -1512,6 +1524,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       takeIdentity(base);
       state.rev = r.rev;
       state.loadedAt = now();
+      state.checkedAt = state.loadedAt;
       state.status = "ready";
       state.linkChecking = false;
       saveCache();
@@ -1578,6 +1591,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       base = cache.data;
       state.rev = typeof cache.rev === "number" ? cache.rev : null;
       state.loadedAt = typeof cache.loadedAt === "number" ? cache.loadedAt : null;
+      // A copy saved before #146 has no checkedAt: the load's own time.
+      state.checkedAt = typeof cache.checkedAt === "number" && state.loadedAt !== null && cache.checkedAt >= state.loadedAt ? cache.checkedAt : state.loadedAt;
       state.status = "ready";
       // A newer plan failed to save before this phone was closed (review I1):
       // the copy it opens with is older, and says so, with no signal too.

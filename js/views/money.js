@@ -265,8 +265,10 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   const head = parts.head;
   head.replaceChildren(el("b", "", issuer(s.people)), document.createTextNode([s.trip.name, tripSpan(s.trip)].filter(Boolean).join(", ")));
   head.append(el("div", "rc-no", "レシート No." + String(all.length).padStart(4, "0")));
-  if (s.loadedAt !== null) {
-    const fresh = el("button", "rc-fresh", freshText(s.loadedAt));
+  // Up to date as of the last check that found nothing new, or the last load (#146).
+  const checked = Number.isFinite(s.checkedAt) ? s.checkedAt : s.loadedAt;
+  if (checked !== null && checked !== undefined) {
+    const fresh = el("button", "rc-fresh", freshText(checked));
     fresh.type = "button";
     fresh.id = "fresh";
     head.append(fresh);

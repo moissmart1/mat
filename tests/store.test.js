@@ -6592,3 +6592,91 @@ test("#164 stampFresh on weak signal: a load slower than the check's limit does 
   await p.store.idle();
   assert.equal(p.fake.tables.Settlements.length, 1);
 });
+
+// ---------- #146: Up to date means last checked ----------
+
+test("(#146) a load sets checkedAt with loadedAt, and saves it with the trip", async () => {
+  let t = NOW;
+  const p = phone({ clock: () => t });
+  await p.store.boot();
+  assert.equal(p.store.state.loadedAt, NOW);
+  assert.equal(p.store.state.checkedAt, NOW);
+  assert.equal(JSON.parse(p.storage.getItem("mat.cache")).checkedAt, NOW);
+});
+
+test("(#146) a rev check that finds nothing new moves checkedAt, not loadedAt", async () => {
+  let t = NOW;
+  const p = phone({ clock: () => t });
+  await p.store.boot();
+  t = NOW + 5 * 60000;
+  const loads = sent(p.fake, "load");
+  await p.store.checkRev();
+  assert.equal(sent(p.fake, "load"), loads, "nothing reloaded");
+  assert.equal(p.store.state.loadedAt, NOW);
+  assert.equal(p.store.state.checkedAt, NOW + 5 * 60000);
+});
+
+test("(#146) a rev check that finds a newer rev reloads: both move", async () => {
+  let t = NOW;
+  const p = phone({ clock: () => t });
+  await p.store.boot();
+  const other = phone({ fake: p.fake, me: "Aron" });
+  await other.store.boot();
+  other.store.addExpense(draft({ paidBy: "Aron" }));
+  await other.store.idle();
+  t = NOW + 7 * 60000;
+  await p.store.checkRev();
+  assert.equal(p.store.state.loadedAt, NOW + 7 * 60000);
+  assert.equal(p.store.state.checkedAt, NOW + 7 * 60000);
+});
+
+test("(#146) our own write moving rev on by one moves checkedAt; by two (someone else wrote between) it does not", async () => {
+  let t = NOW;
+  const p = phone({ clock: () => t });
+  await p.store.boot();
+  t = NOW + 60000;
+  p.store.addExpense(draft());
+  await p.store.idle();
+  assert.equal(p.store.state.checkedAt, NOW + 60000, "by one");
+  assert.equal(p.store.state.loadedAt, NOW);
+
+  const other = phone({ fake: p.fake, me: "Aron" });
+  await other.store.boot();
+  other.store.addExpense(draft({ paidBy: "Aron" }));
+  await other.store.idle();
+  t = NOW + 120000;
+  p.store.addExpense(draft({ title: "Lunch" }));
+  await p.store.idle();
+  assert.equal(p.store.state.checkedAt, NOW + 60000, "by two: not moved");
+});
+
+test("(#146) a failed check never moves checkedAt", async () => {
+  let t = NOW;
+  const p = phone({ clock: () => t, isHidden: () => false });
+  await p.store.boot();
+  t = NOW + 60000;
+  p.net.failing.add("rev");
+  await p.store.checkRev();
+  assert.equal(p.store.state.online, false);
+  assert.equal(p.store.state.checkedAt, NOW);
+  p.net.offline = true;
+  await p.store.checkRev();
+  assert.equal(p.store.state.checkedAt, NOW);
+});
+
+test("(#146) a saved trip with no checkedAt opens with the load's time; with one, with that", async () => {
+  const first = phone();
+  await first.store.boot();
+  const kept = JSON.parse(first.storage.getItem("mat.cache"));
+  const open = async (cache) => {
+    const p = phone({ fake: first.fake, storage: first.storage });
+    p.storage.setItem("mat.cache", JSON.stringify(cache));
+    p.net.offline = true;
+    await p.store.boot();
+    return [p.store.state.loadedAt, p.store.state.checkedAt];
+  };
+  const { checkedAt, ...old } = kept;
+  assert.deepEqual(await open({ ...old, loadedAt: 1000 }), [1000, 1000]);
+  assert.deepEqual(await open({ ...kept, loadedAt: 1000, checkedAt: 5000 }), [1000, 5000]);
+  assert.deepEqual(await open({ ...kept, loadedAt: 1000, checkedAt: "x" }), [1000, 1000]);
+});

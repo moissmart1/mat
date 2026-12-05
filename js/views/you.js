@@ -391,7 +391,8 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     if (more) plannerP.append(el("div", "set-pp-more", "and " + more + " more"));
   }
 
-  const freshWord = (s) => (s.loadedAt === null ? NOT_YET : freshText(s.loadedAt));
+  // The last check that found nothing new, else the last load (#146).
+  const freshWord = (s) => (Number.isFinite(s.checkedAt) ? freshText(s.checkedAt) : s.loadedAt === null ? NOT_YET : freshText(s.loadedAt));
 
   function render(s) {
     hearChanges(s);
