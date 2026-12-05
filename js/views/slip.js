@@ -685,14 +685,11 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     // Owed money with no address to be paid at (#166): a plain line in the
     // foot line's type, and its button, styled as Remind. Each payer's line
     // goes directly under the row where that payer pays this phone's person
-    // (#182); a name with no such row keeps the old place, under the transfers.
-    const cant = cantPay(v);
+    // (#182). cantPay names only payers of such a row, so every line has one.
     const under = new Map();
-    const rest = [];
-    for (const name of cant) {
+    for (const name of cantPay(v)) {
       const t = v.open.find((x) => x.from === name && x.to === v.me);
       if (t && !under.has(t.key)) under.set(t.key, name);
-      else rest.push(name);
     }
     let addId = "addAddr"; // the first button keeps the id the tests and focus know
     const addBox = (names) => {
@@ -716,8 +713,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const foot = el("div", "slip-f", footLine(!!v.me && v.open.some((t) => t.from === v.me)));
     const but = el("div", "cf-but");
     but.append(el("b", "", "但"), el("span", "", v.purpose));
-    const noAddr = rest.length ? [addBox(rest)] : [];
-    const body = [cols(), ...rows, ...noAddr, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
+    const body = [cols(), ...rows, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
     if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
     else slip.replaceChildren(head, notice, ...body);
