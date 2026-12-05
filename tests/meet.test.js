@@ -50,7 +50,7 @@ test("nothing private is in the text", () => {
 test("it reads only the allowed fields", () => {
   const src = readFileSync(new URL("../js/meet.js", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
   const fields = new Set([...src.matchAll(/\bs\.(\w+)/g)].map((m) => m[1]));
-  assert.deepEqual([...fields].sort(), ["date", "place", "signJp", "time", "title"]);
+  assert.deepEqual([...fields].sort(), ["date", "gettingThere", "place", "signJp", "time", "title"]);
 });
 test("markup in a title stays text", () => {
   assert.equal(meetText({ ...sky, title: "<b>Hi</b>" }, day, trip).split("\n")[0], "<b>Hi</b>");
@@ -64,4 +64,27 @@ test("U+2028 and U+2029 are line breaks", () => {
   assert.equal(meetText({ ...sky, place: "Lobby\u2028Conf 99887766" }, day, trip).split("\n")[2], "Meet: Lobby");
   assert.equal(meetText({ ...sky, title: "Sky\u2029REF1" }, day, trip).split("\n")[0], "Sky");
   assert.equal(meetText({ ...sky, place: "Lobby\rRoom 5" }, day, trip).split("\n")[2], "Meet: Lobby");
+});
+test("be there N minutes early adds the meet-by time (#176); the words themselves are never copied", () => {
+  const bus = { ...sky, title: "Airport bus", time: "07:10", place: "Hotel front door", gettingThere: "From the lobby, 2 min. Be there 20 minutes early. Ref ZX-1188" };
+  assert.equal(meetText(bus, day, trip), "Airport bus\nSat Dec 12, 07:10\nMeet by 06:50\nMeet: Hotel front door");
+  const t = meetText(bus, day, trip);
+  for (const bad of ["lobby", "ZX-1188", "Be there", "early"]) assert.equal(t.includes(bad), false, bad);
+  assert.equal(meetText({ ...bus, gettingThere: "be there 5 mins early" }, day, trip).split("\n")[2], "Meet by 07:05");
+  assert.equal(meetText({ ...bus, time: "9:00", gettingThere: "Be there 45 min early" }, day, trip).split("\n")[2], "Meet by 08:15");
+});
+test("be there by HH:MM is the meet-by time only when it is at or before the stop's own time", () => {
+  assert.equal(meetText({ ...sky, gettingThere: "Lobby: be there by 13:45." }, day, trip).split("\n")[2], "Meet by 13:45");
+  assert.equal(meetText({ ...sky, gettingThere: "be there by 14:00" }, day, trip).split("\n")[2], "Meet by 14:00");
+  // Fix round 1, C1: an 11:10 bus whose words say the airport by 12:00: no meet-by line.
+  const bus = meetText({ ...sky, title: "Airport bus", time: "11:10", place: "Station south exit", gettingThere: "From the south exit, about 25 min. Small airport: be there by 12:00." }, day, trip);
+  assert.equal(bus, "Airport bus\nSat Dec 12, 11:10\nMeet: Station south exit");
+  assert.equal(meetText({ ...sky, time: "", gettingThere: "be there by 12:00" }, day, trip).includes("Meet by"), false);
+});
+test("no meet-by line without a time, with nothing said, or when it would fall on the day before", () => {
+  assert.equal(meetText({ ...sky, time: "", gettingThere: "Be there 20 minutes early." }, day, trip).includes("Meet by"), false);
+  assert.equal(meetText({ ...sky, gettingThere: "Walk 5 minutes from the station." }, day, trip).includes("Meet by"), false);
+  assert.equal(meetText({ ...sky, time: "00:10", gettingThere: "Be there 20 minutes early." }, day, trip).includes("Meet by"), false);
+  assert.equal(meetText({ ...sky, gettingThere: "Be there 0 minutes early." }, day, trip).includes("Meet by"), false);
+  assert.equal(meetText({ ...sky, gettingThere: 42 }, day, trip).includes("Meet by"), false);
 });

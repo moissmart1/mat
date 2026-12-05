@@ -120,6 +120,24 @@ const noSideways = async (page) => {
   }));
   assert.deepEqual(w, { doc: true, ov: true, stub: true });
 };
+// An enlarged page fits the screen's width (#167): the whole code in view, nothing sideways; it can still be pinched.
+const zoomFits = async (page) => {
+  await until(() => page.evaluate(() => { const i = document.querySelector("#tix .zoom img"); return !!i && i.complete && i.naturalWidth > 0; }), "the enlarged page has drawn");
+  const f = await page.evaluate(() => {
+    const z = document.querySelector("#tix .zoom");
+    const zr = z.getBoundingClientRect();
+    const r = z.querySelector("img").getBoundingClientRect();
+    return {
+      // Inside the layer both ways (sideways, by its height: fix round 1, M3); object-fit draws the page within this box.
+      inside: r.left >= zr.left - 0.5 && r.right <= zr.right + 0.5 && r.right <= innerWidth + 0.5 && r.bottom <= Math.min(zr.bottom, innerHeight) + 0.5 && getComputedStyle(z.querySelector("img")).objectFit === "contain",
+      full: Math.abs(r.width - z.clientWidth) <= 1,
+      sideways: z.scrollWidth > z.clientWidth,
+      // pan-x pan-y pinch-zoom is read back as "manipulation".
+      pinch: /pinch-zoom|manipulation|^auto$/.test(getComputedStyle(z).touchAction),
+    };
+  });
+  assert.deepEqual(f, { inside: true, full: true, sideways: false, pinch: true });
+};
 const closeStub = async (page) => {
   await page.click("#tix [data-close]");
   await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the stub goes");
@@ -205,6 +223,7 @@ for (const size of SIZES) {
       await shot(page, "stub-1code-" + size.tag);
       await page.click("#tix .stub-code.can-zoom");
       await until(() => page.evaluate(() => !!document.querySelector("#tix .zoom img")), "it is enlarged");
+      await zoomFits(page);
       await shot(page, "stub-1code-zoom-" + size.tag);
       await page.keyboard.press("Escape");
       await until(() => page.evaluate(() => !document.querySelector("#tix .zoom") && !document.getElementById("tix").hidden), "Escape takes the enlarged picture away first");
@@ -233,6 +252,7 @@ for (const size of SIZES) {
       await shot(page, "stub-pdf-" + size.tag);
       await page.locator("#tix .stub-code.is-page").nth(1).click();
       await until(() => page.evaluate(() => !!document.querySelector("#tix .zoom img")), "the page is enlarged");
+      await zoomFits(page);
       await shot(page, "stub-pdf-zoom-" + size.tag);
       await page.click("#tix .zoom-x");
       await until(() => page.evaluate(() => !document.querySelector("#tix .zoom")), "Back");
@@ -450,6 +470,66 @@ cases.push({
     await until(() => page.evaluate(() => { const g = document.getElementById("gate"); return !!g && !g.hidden; }), "the no-key screen shows");
     await until(async () => (await keptIds(page)) === 0, "no picture is left on the phone");
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mat.")).length), 0);
+  },
+});
+
+// Issue #170: the booking line's seat is the person's the booking is under (Mika's here, and this
+// phone is his): never on Aron's code; each page's own seat stands in its head; an e-ticket's seat is at the top.
+cases.push({
+  name: "#170: the organiser's seat from the booking line is only on his own page; the seat sits at the top of an e-ticket",
+  viewport: { width: 393, height: 852 },
+  async run({ page }) {
+    const backend = makeBackend(WITH_PLAN, { now: NOON12 });
+    const add = async (stop, who, seat, pg) => {
+      const r = await as(backend, "addTicket", { ticket: { id: tid(), stop, who, seat, page: pg, mime: "image/png", w: 300, h: 300, data: png(300, 300, 40 + pg + who.length) } });
+      assert.equal(r.ok, true, r.message);
+    };
+    await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "MIKA", tkSeat: "Car 7 · 10A" } });
+    await add(SKY, "Mika", "", 1);
+    await add(SKY, "Aron", "", 1);
+    await add(SKY, "Tess", "Car 7 · 10C", 1);
+    await as(backend, "updateStop", { id: LUNCH, patch: { tkRef: "TEST-1230", tkSeat: "Car 3 · 5D" } });
+    await add(LUNCH, "", "", 1);
+    await add(LUNCH, "", "", 2);
+    await ready(page, { backend });
+    await showTicket(page, SKY);
+    const pages = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#tix .pp-pg")].map((p) => [p.dataset.who, p.querySelector(".stub-who > span:last-child").textContent])));
+    assert.deepEqual(await pages(), { Aron: "", Mika: "Car 7 · 10A", Tess: "Car 7 · 10C" }, "each page's head has its own seat only");
+    // This phone is Mika's: the booking is under his name, so its seat is his, in the facts too.
+    await expectText(page, "#tix .facts", /座席SeatCar 7 · 10A/);
+    await page.click("#tix .who3 button:nth-child(2)");
+    await until(async () => !/座席/.test(await text(page, "#tix .facts")), "Aron's page: no seat that is not his");
+    await page.click("#tix .who3 button:nth-child(3)");
+    await until(async () => /座席SeatCar 7 · 10C/.test(await text(page, "#tix .facts")), "Tess's own seat in the facts");
+    await closeStub(page);
+    await showTicket(page, LUNCH);
+    await expectText(page, "#tix .stub-who", "E-TICKETCar 3 · 5D");
+    await expectText(page, "#tix .facts", /座席SeatCar 3 · 5D/);
+    await noSideways(page);
+  },
+});
+
+// Fix round 1 (I1): a booking line that names none of us is the group's: on every person's page,
+// head and facts, said to be all of ours; never anyone's own seat, never lost.
+cases.push({
+  name: "#170 fix round 1: a seat line naming nobody stands on every person's page as the group's seats",
+  viewport: { width: 393, height: 852 },
+  async run({ page }) {
+    const backend = makeBackend(WITH_PLAN, { now: NOON12 });
+    for (const who of ["Mika", "Aron", "Tess"]) {
+      const r = await as(backend, "addTicket", { ticket: { id: tid(), stop: SKY, who, seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 60 + who.length) } });
+      assert.equal(r.ok, true, r.message);
+    }
+    await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "", tkSeat: "Car 6, 15-A/B/C" } });
+    await ready(page, { backend });
+    await showTicket(page, SKY);
+    const heads = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#tix .pp-pg")].map((p) => [p.dataset.who, p.querySelector(".stub-who > span:last-child").textContent])));
+    const all = "Car 6, 15-A/B/C, all of us";
+    assert.deepEqual(heads, { Mika: all, Aron: all, Tess: all });
+    await expectText(page, "#tix .facts", /座席SeatCar 6, 15-A\/B\/C, all of us/);
+    await page.click("#tix .who3 button:nth-child(2)");
+    await until(async () => (await text(page, "#tix .facts")).includes("座席SeatCar 6, 15-A/B/C, all of us"), "the facts keep the group's seats on Aron's page");
+    await noSideways(page);
   },
 });
 

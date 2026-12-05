@@ -67,7 +67,7 @@
 //   are never in the window, a pocket or a count.
 
 import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN, tidyLine } from "./plan.js";
-import { ticketMark, stayMark, whoseOf, openOrder, sameName, paperPictures, paperMark, paperWhose } from "./tickets.js";
+import { ticketMark, stayMark, whoseOf, openOrder, sameName, lineSeatFor, paperPictures, paperMark, paperWhose } from "./tickets.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -99,7 +99,9 @@ function firstPicture(pics, me, people, have) {
 function laterWhose(stop, me, people) {
   const first = str(stop.tkName).split(/\s+/)[0];
   const other = first && !sameName(first, me) && people.some((n) => sameName(n, first));
-  return { kind: other ? "all" : "mine", seat: str(stop.tkSeat), holders: [], count: 0 };
+  // The booking line's seat by the one rule (lineSeatFor, #170): the holder's on theirs only;
+  // a line naming none of us is the group's, said so; never one person's seat as another's.
+  return { kind: other ? "all" : "mine", seat: lineSeatFor(stop, me, people), holders: [], count: 0 };
 }
 
 // A paper's kind in the case's kanji (issue #94).

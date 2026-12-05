@@ -168,6 +168,54 @@ module.exports = [
     },
   },
   {
+    name: "#172: Money entered from another tab opens at its top; within one visit, a sheet up and down over it, it keeps its place",
+    async run({ page }) {
+      await open(page, { seed: WITH_PLAN, tab: "money" });
+      await showing(page, "#vMoney");
+      const top = () => page.evaluate(() => document.getElementById("vMoney").scrollTop);
+      const scrollDown = async () => {
+        await page.evaluate(() => (document.getElementById("vMoney").scrollTop = 300));
+        const at = await top();
+        assert.ok(at > 0, "Money scrolled down");
+        return at;
+      };
+      let at = await scrollDown();
+      // A sheet up and down over it (a click from script: a real one would scroll the button into view).
+      await page.evaluate(() => document.getElementById("histBtn").click());
+      await atRest(page, "#hist", { message: "the history sheet opens" });
+      await page.click("#histDone");
+      await atRest(page, "#hist", { open: false, message: "the history sheet closes" });
+      await showing(page, "#vMoney");
+      assert.equal(await top(), at, "the same place after the sheet");
+      await page.click('[data-tab="days"]');
+      await showing(page, "#vDays");
+      await page.click('[data-tab="money"]');
+      await showing(page, "#vMoney");
+      assert.equal(await top(), 0, "back from Days: the top");
+      at = await scrollDown();
+      await page.click('[data-tab="money"]');
+      assert.equal(await top(), at, "a tap on Money while it shows leaves it as it is");
+    },
+  },
+  {
+    name: "#172 fix round 1: after the trip, a new open (31 minutes away) shows Money at its top though Money was the screen left scrolled",
+    async run({ page }) {
+      const backend = await open(page, { seed: WITH_PLAN, nowMs: DEC21, tab: null });
+      await showing(page, "#vMoney");
+      await page.evaluate(() => (document.getElementById("vMoney").scrollTop = 300));
+      assert.ok((await page.evaluate(() => document.getElementById("vMoney").scrollTop)) > 0, "Money scrolled down");
+      const setHidden = (h) => page.evaluate((hide) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hide ? "hidden" : "visible") });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, h);
+      await setHidden(true);
+      await advance(page, backend, 31 * 60 * 1000);
+      await setHidden(false);
+      await showing(page, "#vMoney");
+      await until(() => page.evaluate(() => document.getElementById("vMoney").scrollTop === 0), "Money back at its top");
+    },
+  },
+  {
     name: "the bar fits",
     run: ({ page }) => fits(page),
   },

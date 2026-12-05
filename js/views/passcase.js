@@ -51,7 +51,7 @@
 // Every title, detail, seat and reference goes in with textContent.
 
 import { passCase, emptyWindowWords } from "../passcase.js";
-import { span, tripOver } from "../plan.js";
+import { span, tripOver, dayBefore } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
 import { dayHead } from "../format.js";
@@ -209,20 +209,26 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
   }
 
   // A ticket still to come, for a label: "Boarding pass, not in MAT: Flight ZZ 204 to Sapporo, 08:10. It is in the airline’s app. Booking ref Q7RM2K".
-  const laterAria = (t) => {
+  const laterAria = (t, day = "") => {
     const w = laterWords(t.later);
-    return w.aria + ": " + (t.title || "Ticket") + (t.time ? ", " + t.time : "") + ". " + w.where + "." + (t.ref ? " Booking ref " + t.ref : "");
+    const when = [day, t.time].filter(Boolean).join(" ");
+    return w.aria + ": " + (t.title || "Ticket") + (when ? ", " + when : "") + ". " + w.where + "." + (t.ref ? " Booking ref " + t.ref : "");
   };
 
-  function windowTicket(t) {
+  function windowTicket(t, today) {
     const b = button("pc-tk" + (t.later ? " is-later" : ""));
+    // A later day's ticket says its day beside its time, as a later slot does: "Fri 18 · 08:10" (#168);
+    // the next day is Tomorrow, the app's word for it (fix round 1, M5).
+    const [wd, , dn] = dayHead(t.date, []).en.split(" ");
+    const day = t.date === today ? "" : dayBefore(t.date) === today ? "Tomorrow" : wd + " " + dn;
+    const when = [day, t.time].filter(Boolean).join(" · ");
     b.dataset.id = t.id;
     b.dataset.act = "win";
     if (t.colour) {
       b.style.setProperty("--line", t.colour);
       if (t.ink) b.style.setProperty("--line-ink", t.ink); // the same ink the Days ticket and the stub use for this colour
     }
-    b.setAttribute("aria-label", t.later ? laterAria(t) : "Show ticket: " + (t.title || "the next ticket") + (t.time ? ", " + t.time : "") + ", " + statusWords(t.status) + whoseWords(t));
+    b.setAttribute("aria-label", t.later ? laterAria(t, day) : "Show ticket: " + (t.title || "the next ticket") + (when ? ", " + when : "") + ", " + statusWords(t.status) + whoseWords(t));
     const band = el("span", "pc-band");
     const name = el("span", "pc-bn");
     if (t.line && (t.line.jp || t.line.en)) {
@@ -238,7 +244,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const kk = el("span");
     if (t.later) kk.append(deco("span", "", laterWords(t.later).jp), el("i", "", laterWords(t.later).en));
     else kk.append(deco("span", "", t.status.kind === "ref" ? "予約" : "切符"), el("i", "", t.status.kind === "ref" ? "Reservation" : "Ticket"));
-    kind.append(kk, el("b", "", t.time));
+    kind.append(kk, el("b", "", when));
     main.append(kind, el("span", "pc-title", t.title || "Ticket"));
     if (t.detail) main.append(el("span", "pc-detail", t.detail));
     if (t.lead) {
@@ -270,8 +276,9 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     } else if (t.first) {
       const side = el("span", "pc-side");
       side.append(thumb(t.first));
-      // Your own code: your seat under it (else the stop's).
-      const seat = t.whose && t.whose.kind === "mine" ? t.whose.seat : t.seat;
+      // Whose seat it is (whoseOf): yours under your code, the stop's under the code for all of us,
+      // none under someone else's (#170: never the booking holder's seat on everyone's).
+      const seat = t.whose ? (t.whose.kind === "none" ? "" : t.whose.seat) : t.seat;
       if (seat) side.append(seatEl(seat));
       body.append(side);
     }
@@ -469,16 +476,17 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const box = el("div", "pc-case");
     if (c.hook) box.append(stayEl(c.hook));
     const top = foil("次", "Next", "");
-    top.lastChild.append(deco("span", "", "本日 "), !c.tickets ? "Today" : "Today · " + c.todayLeft + " left");
+    // With nothing left today, never "Today · 0 left" over a later day's ticket (#168).
+    top.lastChild.append(deco("span", "", "本日 "), !c.tickets ? "Today" : c.todayLeft ? "Today · " + c.todayLeft + " left" : "Nothing left today");
     box.append(top);
     const win = el("div", "pc-win");
     win.id = "pcWin";
     if (c.next && c.next.later) {
-      win.append(windowTicket(c.next));
+      win.append(windowTicket(c.next, c.date));
       box.append(win);
       box.append(...laterKeys(c.next));
     } else if (c.next) {
-      win.append(windowTicket(c.next));
+      win.append(windowTicket(c.next, c.date));
       box.append(win);
       const show = button("pc-show");
       show.id = "pcShow";

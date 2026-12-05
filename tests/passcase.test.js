@@ -159,9 +159,13 @@ test("every ticket says whose it is (window, today, later, used): mine with my s
   assert.deepEqual(zed.next.whose, { kind: "none", seat: "", holders: ["Mika", "Aron", "Tess"], count: 3 });
   // Nobody chosen: nobody's.
   assert.equal(passCase({ ...base, me: null }, NOON, { have }).next.whose.kind, "none");
-  // My code with no seat on it: the stop's.
+  // My code with no seat on it: the booking line's by lineSeatFor (#170): the group's line when it names none of us.
   const noSeat = passCase({ ...base, tickets: full().tickets }, NOON, { have });
-  assert.equal(noSeat.next.whose.seat, "Car 3 · 7A");
+  assert.equal(noSeat.next.whose.seat, "Car 3 · 7A, all of us");
+  const underMe = { ...base, tickets: full().tickets, stops: base.stops.map((x) => (x.id === "c" ? { ...x, tkName: "MIKA" } : x)) };
+  assert.equal(passCase(underMe, NOON, { have }).next.whose.seat, "Car 3 · 7A");
+  const underAron = { ...underMe, stops: base.stops.map((x) => (x.id === "c" ? { ...x, tkName: "ARON" } : x)) };
+  assert.equal(passCase(underAron, NOON, { have }).next.whose.seat, "", "the organiser's seat is not mine");
 });
 
 test("the window's lead line comes from the existing leave-by: travel minutes, or where you are; none for a later day", () => {
@@ -414,6 +418,12 @@ test("#125: a stop whose boarding pass is in the airline's app is the next ticke
 test("#125: each kind, and whose: under another of us it is for all of us; no name is yours", () => {
   for (const k of ["boarding", "pickup", "later"]) assert.equal(passCase(flightMorning({ tkLater: k }), FLY, { have: () => true }).next.later, k);
   assert.equal(passCase(flightMorning({ tkName: "MIKA K" }), FLY, { have: () => true }).next.whose.kind, "all");
+  // The booking line's seat by the one rule (#170): under another of us, not printed for Aron;
+  // under his name, his; under no name, the group's line, never his own seat (fix round 1, I2).
+  assert.equal(passCase(flightMorning({ tkName: "MIKA K", tkSeat: "14C" }), FLY, { have: () => true }).next.whose.seat, "");
+  assert.equal(passCase(flightMorning({ tkSeat: "14C" }), FLY, { have: () => true }).next.whose.seat, "14C");
+  const noName = passCase(flightMorning({ tkName: "", tkSeat: "Mika 50K" }), FLY, { have: () => true }).next.whose;
+  assert.deepEqual([noName.kind, noName.seat], ["mine", "Mika 50K, all of us"]);
   assert.equal(passCase(flightMorning({ tkName: "" }), FLY, { have: () => true }).next.whose.kind, "mine");
   // An odd value is not one to come: the stop is a booking alone again.
   assert.equal(passCase(flightMorning({ tkLater: "soon" }), FLY, { have: () => true }).next, null);

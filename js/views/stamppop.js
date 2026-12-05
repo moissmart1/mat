@@ -30,7 +30,7 @@
 
 import { dueStamp, countWord } from "../stamppop.js";
 import { chop, pressDef, RULE, stampSVG, whoNodes } from "./stampbook.js";
-import { countText, dayNumber, groupDay, japanClock, monthDay, tiltOf, weekdayOf } from "../stampbook.js";
+import { countText, dayNumber, departureDay, japanClock, monthDay, tiltOf, weekdayOf } from "../stampbook.js";
 import { shortDay } from "../check.js";
 import { ownerName } from "../format.js";
 import { tripNow } from "../plan.js";
@@ -203,7 +203,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
       return [first, (stamp.here === true ? "Pressed in " + (d.place || "the place") + ". " : "") + countText(mine, total) + " in your book."];
     }
     const days = cur.defs.filter((x) => x.date).length;
-    const stamped = shortDay(groupDay(s, stamp.at));
+    const stamped = shortDay(departureDay(stamp.at));
     return ["Stamped" + (stamped ? " " + stamped : ""), "The first stamp in your book." + (days ? " " + countWord(days) + " more wait in Japan." : "")];
   }
 

@@ -43,6 +43,9 @@
 //   ("pics" or "ref"; a picture on a stay has `stay` instead of `stop`).
 // - whoseOf(stop, pics, me, people): whose the stop's ticket is ("mine",
 //   "all", "none", "ref"), the seat to print and who holds a code of their own.
+// - lineSeatFor(stop, who, people): the booking line's seat on one person's
+//   own code (#170): the holder's on the holder's code only; a line naming none
+//   of us on every code, said to be all of ours.
 
 // A cycle: plan.js imports ticketMark from here. Use tripNow (and anything
 // else from plan.js) only inside functions, never at this module's top level,
@@ -713,8 +716,10 @@ export const hasFacts = (stop) => !!stop && ["tkRef", "tkName", "tkPeople", "tkS
 //   per-person stop's picture for everyone when none is mine), "none" (per-
 //   person codes, none mine, none for everyone). Ticket pictures only: a stop
 //   with none (a booking, or the facts alone) is null.
-// - seat: mine, my first picture's seat by page, else the stop's; all, the
-//   stop's; none, "".
+// - seat: mine, my first picture's seat by page, else the booking line's by
+//   lineSeatFor (#170: mine when it is under my name, the group's when it
+//   names none of us, else ""); all, the
+//   stop's (the code is everyone's, so is its booking's seat); none, "".
 // - holders: the names that have their own code, in trip order (people, the
 //   state's names in order; a name not among them after, by name); count:
 //   how many. me "" (nobody chosen) is nobody's. Names match as the backend
@@ -724,6 +729,35 @@ export const hasFacts = (stop) => !!stop && ["tkRef", "tkName", "tkPeople", "tkS
 // case (as the backend matches a name: Pure.js, Mcp.js).
 const nameKey = (n) => (typeof n === "string" ? n.trim().toLowerCase() : "");
 export const sameName = (a, b) => nameKey(a) !== "" && nameKey(a) === nameKey(b);
+
+// Whose a stop's booking is (#170): the one of us its name is (tkName), by any
+// of its words split at spaces, slashes and commas ("MIKA K", "K/MIKA"), each
+// matched as sameName matches a name; "" when it names none of us, or nobody.
+export function bookingHolder(stop, people = []) {
+  const words = (stop && typeof stop.tkName === "string" ? stop.tkName : "").split(/[\s/,]+/).filter(Boolean);
+  for (const w of words) {
+    const n = (Array.isArray(people) ? people : []).find((p) => sameName(p, w));
+    if (n) return n;
+  }
+  return "";
+}
+
+// The words after the booking line's seat when it is the group's, not one person's.
+export const GROUP_SEAT = ", all of us";
+
+// The booking line's seat (tkSeat) on one person's own code (#170, fix round 1):
+// - the booking is under one of us: it is that person's seat, printed on their
+//   code only ("" on anyone else's);
+// - it names none of us (or nobody): it is the group's line, printed on every
+//   code and said to be all of ours ("Car 6, 15-A/B/C, all of us"), never as
+//   one person's own seat.
+export function lineSeatFor(stop, who, people = []) {
+  const seat = stop && typeof stop.tkSeat === "string" ? stop.tkSeat.trim() : "";
+  if (!seat) return "";
+  const holder = bookingHolder(stop, people);
+  if (holder) return sameName(holder, who) ? seat : "";
+  return seat + GROUP_SEAT;
+}
 
 export function whoseOf(stop, pics, me, people = []) {
   if (!stop) return null;
@@ -744,7 +778,7 @@ export function whoseOf(stop, pics, me, people = []) {
   const mine = k.list.filter((t) => sameName(t.who, me)).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
   if (mine.length) {
     const own = typeof mine[0].seat === "string" ? mine[0].seat.trim() : "";
-    return out("mine", own || tkSeat);
+    return out("mine", own || lineSeatFor(stop, me, names));
   }
   if (k.list.some((t) => !t.who)) return out("all", tkSeat);
   return out("none", "");

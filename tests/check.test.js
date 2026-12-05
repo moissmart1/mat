@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localDay } from "../js/format.js";
 import { missing, ownerOf, rollRow, rollStamps, shortDay, stampDay, ROLL_NOTE, staleWords, arrivalDays } from "../js/check.js";
 
 // Made-up trip: Thu Dec 10 to Sun Dec 20, in Japan; the eve is Wed Dec 9.
@@ -245,17 +246,16 @@ test("rollStamps: who has pressed the book's first stamp, and the day it was pre
   ] };
   const got = rollStamps(s);
   assert.deepEqual([...got.keys()], ["Aron", "Tess"], "a day stamp and a lifted one are not stamp zero");
-  // Jan 2 10:00 in Toronto: the trip has not begun, so Toronto's day. Jan 5 00:00 in Japan: it has, so Japan's day.
-  assert.equal(got.get("Aron").day, "2030-01-02");
-  assert.equal(got.get("Tess").day, "2030-01-05");
+  // The day by the phone's own date (#175), as the person's own book draws it.
+  assert.equal(got.get("Aron").day, localDay(Date.parse("2030-01-02T15:00:00.000Z")));
+  assert.equal(got.get("Tess").day, localDay(Date.parse("2030-01-04T15:00:00.000Z")));
   assert.equal(got.get("Aron").seed, 5);
   assert.equal(rollStamps({ ...s, stampDefs: [D1] }).size, 0, "no issue row: nobody");
   assert.equal(rollStamps({ stamps: s.stamps }).size, 0);
   assert.equal(rollStamps(null).size, 0);
-  // The day either side of the trip's first day, in Toronto's evening before it.
+  // Never Japan's day when the phone's own day is still the one before.
   const t = (at) => rollStamps({ ...s, stamps: [press("Aron", "iss", at)] }).get("Aron").day;
-  assert.equal(t("2030-01-04T14:59:00.000Z"), "2030-01-04", "Jan 4 23:59 in Japan: Toronto's Jan 4");
-  assert.equal(t("2030-01-04T15:00:00.000Z"), "2030-01-05", "Jan 5 00:00 in Japan: Japan's Jan 5");
+  assert.equal(t("2030-01-04T15:00:00.000Z"), localDay(Date.parse("2030-01-04T15:00:00.000Z")));
 });
 
 test("the roll call's note", () => {

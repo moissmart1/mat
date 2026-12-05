@@ -205,6 +205,9 @@ function mountTabs(store, storage) {
     }
     for (const [name, view] of Object.entries(views)) {
       const on = shows(name, t);
+      // Money entered from another tab opens at its top, where the person's own figure is
+      // (#172); within one visit (a sheet up and down over it) it keeps its place.
+      if (name === "money" && on && !view.classList.contains("is-active")) view.scrollTop = 0;
       view.classList.toggle("is-active", on);
       // Under the Before sheet the Tickets tab is put away until it closes.
       view.inert = !on || (sheet && name === "tickets");
@@ -686,6 +689,8 @@ function start() {
   // kept tab): Days, or Money after the trip while something is left to settle (#99).
   const openFresh = () => {
     borrowed = false;
+    // A new open starts Money at its top too, even when it was the screen left showing (#172, fix round 1).
+    document.getElementById("vMoney").scrollTop = 0;
     tabs.showTab(tripOver(store.state, Date.now()) && unsettled(store.state) ? "money" : "days", false);
   };
   document.addEventListener("visibilitychange", () => {

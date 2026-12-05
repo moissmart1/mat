@@ -65,7 +65,7 @@
 import { header, nightOf, staySpan } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime } from "../tickets.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, ticketMark, isFlightStub, flightTime } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -346,6 +346,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
         groups.get(g).push(t);
       }
       const order = [...groups.keys()];
+      const seatOf = (who, pics) => str(pics[0].seat) || (who ? lineSeatFor(stop, who, people) : str(stop.tkSeat));
       const pp = el("div", "pp");
       pp.dataset.pp = "";
       order.forEach((who) => {
@@ -353,7 +354,10 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
         const pg = el("div", "pp-pg");
         pg.dataset.who = who;
         const head = el("div", "stub-who");
-        const seat = el("span", "", str(pics[0].seat) || (who ? "" : str(stop.tkSeat)));
+        // The page's own seat near the top (#170): the person's picture's, else the booking
+        // line's by lineSeatFor (the holder's on theirs only; a line naming none of us, the
+        // group's, said so); the code for everyone, the stop's.
+        const seat = el("span", "", seatOf(who, pics));
         if (who) {
           // Whose code this is: the seal, the name, and yours or not yours.
           head.classList.add("is-whose");
@@ -375,7 +379,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
         pp.append(pg);
       });
       p.append(pp);
-      let seats = order.map((who) => str(groups.get(who)[0].seat) || str(stop.tkSeat));
+      let seats = order.map((who) => seatOf(who, groups.get(who)));
       if (order.length > 1) {
         const w3 = el("div", "who3");
         order.forEach((who, i) => {
@@ -403,7 +407,8 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       return { node: p, seat: str(stop.tkSeat) };
     }
     const head = el("div", "stub-who");
-    head.append(el("b", "", "E-TICKET"), el("span", "", "Tap to enlarge"));
+    // The seat near the top, as the one-code stub has it (#170); with none, how to enlarge.
+    head.append(el("b", "", "E-TICKET"), el("span", "", str(stop.tkSeat) || "Tap to enlarge"));
     p.append(head, ...k.list.slice().sort(byPage).map((t) => slot(t, { zoom: true, page: true })));
     return { node: p, seat: str(stop.tkSeat) };
   }
