@@ -300,7 +300,25 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   // "Your share came to" (working). Nobody chosen on this phone: no line.
   const mine = ctx.names.includes(ctx.me);
   const each = el("div", "rc-sub");
-  if (mine) each.append(el("span", "", "あなたの分 your share"), fig("b", "", dollars(working(ctx.me, live, []).share)));
+  if (mine) {
+    const share = dollars(working(ctx.me, live, []).share);
+    const words = el("span");
+    // Held yen is not in it (fix round 1, M1): the receipt's own 保留 mark, and its words for the ear.
+    if (held.length) {
+      const mark = el("i", "rc-hold", "保留");
+      mark.lang = "ja";
+      mark.setAttribute("aria-hidden", "true");
+      words.append(mark);
+    }
+    words.append("あなたの分 your share");
+    each.append(words, fig("b", "", share));
+    if (held.length) {
+      each.setAttribute("role", "group");
+      each.setAttribute("aria-label", "Your share " + share + ", " + heldWords(held.length));
+    }
+    // Provisional: pointed at Money's own note, as the slip points its figures at its own.
+    if (ctx.provisional) each.setAttribute("aria-describedby", "moneyProvisional");
+  }
   const foot = el("div", "rc-f");
   foot.append(el("i", "", "毎度ありがとうございます"), document.createTextNode("Thank you, come again."), el("div", "bars"));
 
@@ -532,7 +550,7 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
     asideNote.hidden = !aside;
     if (asideNote.textContent !== aside) asideNote.textContent = aside;
 
-    const ctx = { me: s.me, online: s.online, seenAt: s.seenAt, people: s.people, names, days: s.days, nowMs: now(), held: new Set(held) };
+    const ctx = { me: s.me, online: s.online, seenAt: s.seenAt, people: s.people, names, days: s.days, nowMs: now(), held: new Set(held), provisional };
     // The one count of what is new: lines and stamps by someone else since you looked.
     const fresh = live.concat(held).filter((e) => isNewLine(e, s.me, s.seenAt)).length + s.payments.filter((p) => isNewStamp(p, s.me, s.seenAt)).length;
     histN.textContent = String(fresh);

@@ -3,7 +3,7 @@
 // meetText(stop, day, trip) -> string. Pure: no DOM, nothing fetched.
 // It reads only the stop's title, time, date, place, detail and signJp, and the
 // day's zone; from the getting-there words, only a meet-by time (#176): "Be
-// there 20 minutes early" or "be there by 12:00" gives "Meet by 13:40" (the
+// there 20 minutes early" or "be there by 13:40" gives "Meet by 13:40" (the
 // number or the time alone is read; none of the words is copied). A link, a
 // ticket or booking field, the notes, the rest of the getting-there words, the
 // person's own link and any position never come into it.
@@ -26,18 +26,25 @@ const EARLY = /\bbe there (\d{1,3}) ?(?:minutes?|mins?) early\b/i;
 const BY = /\bbe there by (\d{1,2}):(\d{2})\b/i;
 
 // The meet-by time (#176): the stop's time less "Be there N minutes early", or
-// "be there by HH:MM" as it is; "" when neither is said, or it would fall on
-// the day before.
+// "be there by HH:MM" when that is at or before the stop's own time (a later
+// one is about somewhere further on, an airport after the bus, never the
+// meeting: fix round 1, C1); "" when neither is said, with no stop time, or
+// when it would fall on the day before.
 function meetBy(said, time) {
   const g = typeof said === "string" ? said : "";
-  const early = EARLY.exec(g);
   const t = /^(\d{1,2}):(\d{2})$/.exec(time);
-  if (early && t) {
-    const at = Number(t[1]) * 60 + Number(t[2]) - Number(early[1]);
-    if (Number(early[1]) > 0 && at >= 0 && at < 1440) return hhmm(at);
+  if (!t) return "";
+  const at = Number(t[1]) * 60 + Number(t[2]);
+  const early = EARLY.exec(g);
+  if (early) {
+    const by = at - Number(early[1]);
+    if (Number(early[1]) > 0 && by >= 0 && by < 1440) return hhmm(by);
   }
   const by = BY.exec(g);
-  if (by && Number(by[1]) < 24 && Number(by[2]) < 60) return hhmm(Number(by[1]) * 60 + Number(by[2]));
+  if (by && Number(by[1]) < 24 && Number(by[2]) < 60) {
+    const m = Number(by[1]) * 60 + Number(by[2]);
+    if (m <= at) return hhmm(m);
+  }
   return "";
 }
 

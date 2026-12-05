@@ -307,8 +307,9 @@ for (const viewport of [null, { width: 320, height: 568 }]) {
       await goTickets(page);
       await expectText(page, ".pc-case > .pc-foil", "次 Next本日 Nothing left today");
       await expectText(page, "#pcWin .pc-title", "Limited express to Nara");
-      await expectText(page, "#pcWin .pc-kind", "切符TicketSun 13 · 10:08");
-      assert.match(await page.getAttribute("#pcWin .pc-tk", "aria-label"), /^Show ticket: Limited express to Nara, Sun 13 · 10:08, /);
+      // The next day is Tomorrow (fix round 1, M5).
+      await expectText(page, "#pcWin .pc-kind", "切符TicketTomorrow · 10:08");
+      assert.match(await page.getAttribute("#pcWin .pc-tk", "aria-label"), /^Show ticket: Limited express to Nara, Tomorrow · 10:08, /);
       assert.deepEqual(await noSideways(page), { doc: true, view: true, over: [] });
       await shot(page, "next-later-day" + (viewport ? "-320" : "") + ".png");
     },

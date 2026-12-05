@@ -76,7 +76,8 @@ module.exports = [
         totHeldBeforeEach: true,
         // Mika's own share (#173): a third of each counted line he is in (the cent left over by a
         // three-way split falls to the first name, him), never Aron and Tess's taxi, never the held yen.
-        each: "あなたの分 your shareC$1,305.57",
+        // Held yen is not in it: the receipt's 保留 mark says so (fix round 1, M1).
+        each: "保留あなたの分 your shareC$1,305.57",
         say: "The trip so far is C$3,949.01, about ¥438,340, across 8 receipts. 1 more in yen is not counted yet.",
         aside: true,
       });
@@ -108,8 +109,18 @@ module.exports = [
       await waitRows(page, 9);
       const f = await figures(page);
       // A third of each three-way line (Aron gets the second cent of a remainder of two) and half the taxi, first named.
-      assert.equal(f.each, "あなたの分 your shareC$1,321.73");
+      assert.equal(f.each, "保留あなたの分 your shareC$1,321.73");
+      assert.equal(await page.getAttribute("#rc .rc-tot ~ .rc-held + .rc-sub", "aria-label"), "Your share C$1,321.73, 1 line in yen not counted yet");
       assert.equal(f.inDollars, "in dollarsC$3,949.01", "the trip's dollars are unchanged");
+    },
+  },
+  {
+    name: "#173: with nothing held, the same share and no 保留 mark",
+    async run({ page }) {
+      await open(page, { seed: SEED, nowMs: NOON12, me: "Aron" });
+      await waitRows(page, 8);
+      assert.equal((await figures(page)).each, "あなたの分 your shareC$1,321.73");
+      assert.equal(await page.evaluate(() => document.querySelector("#rc .rc-tot ~ .rc-sub ~ .rc-sub").hasAttribute("aria-label")), false);
     },
   },
   {

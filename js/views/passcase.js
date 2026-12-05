@@ -51,7 +51,7 @@
 // Every title, detail, seat and reference goes in with textContent.
 
 import { passCase, emptyWindowWords } from "../passcase.js";
-import { span, tripOver } from "../plan.js";
+import { span, tripOver, dayBefore } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
 import { dayHead } from "../format.js";
@@ -217,9 +217,10 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
 
   function windowTicket(t, today) {
     const b = button("pc-tk" + (t.later ? " is-later" : ""));
-    // A later day's ticket says its day beside its time, as a later slot does: "Fri 18 · 08:10" (#168).
+    // A later day's ticket says its day beside its time, as a later slot does: "Fri 18 · 08:10" (#168);
+    // the next day is Tomorrow, the app's word for it (fix round 1, M5).
     const [wd, , dn] = dayHead(t.date, []).en.split(" ");
-    const day = t.date !== today ? wd + " " + dn : "";
+    const day = t.date === today ? "" : dayBefore(t.date) === today ? "Tomorrow" : wd + " " + dn;
     const when = [day, t.time].filter(Boolean).join(" · ");
     b.dataset.id = t.id;
     b.dataset.act = "win";

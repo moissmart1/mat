@@ -346,7 +346,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
         groups.get(g).push(t);
       }
       const order = [...groups.keys()];
-      const seatOf = (who, pics) => str(pics[0].seat) || (who ? lineSeatFor(stop, who) : str(stop.tkSeat));
+      const seatOf = (who, pics) => str(pics[0].seat) || (who ? lineSeatFor(stop, who, people) : str(stop.tkSeat));
       const pp = el("div", "pp");
       pp.dataset.pp = "";
       order.forEach((who) => {
@@ -355,7 +355,8 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
         pg.dataset.who = who;
         const head = el("div", "stub-who");
         // The page's own seat near the top (#170): the person's picture's, else the booking
-        // line's only when the booking is under their name; the code for everyone, the stop's.
+        // line's by lineSeatFor (the holder's on theirs only; a line naming none of us, the
+        // group's, said so); the code for everyone, the stop's.
         const seat = el("span", "", seatOf(who, pics));
         if (who) {
           // Whose code this is: the seal, the name, and yours or not yours.

@@ -226,7 +226,7 @@ cases.push({
     assert.deepEqual(await page.evaluate(() => {
       const z = document.querySelector("#tix .zoom");
       const r = z.querySelector("img").getBoundingClientRect();
-      return { fits: r.right <= innerWidth + 0.5 && Math.abs(r.width - z.clientWidth) <= 1, sideways: z.scrollWidth > z.clientWidth };
+      return { fits: r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && Math.abs(r.width - z.clientWidth) <= 1, sideways: z.scrollWidth > z.clientWidth };
     }), { fits: true, sideways: false });
     await shot(page, "1A-page-zoom-393");
     // Escape puts the page back and leaves the sheet up; focus on the page.

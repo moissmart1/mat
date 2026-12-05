@@ -259,9 +259,11 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
 }
 
 // A phone number as a tel: link (#171): its digits, with a + only when the
-// number starts with one; "" when fewer than 6 digits are there to dial.
+// number starts with one; an extension ("ext. 2", "extension 2", "x2") and
+// anything after it left off, and a "(0)" after a country code dropped (fix
+// round 1, M4); "" when fewer than 6 or more than 20 digits are there to dial.
 export function telHref(phone) {
-  const v = str(phone);
+  const v = str(phone).split(/\bext(?:ension)?\b\.?|\bx\s*\d/i)[0].replace(/^(\+\d{1,3})[\s-]*\(0\)/, "$1").trim();
   const digits = v.replace(/\D/g, "");
   if (digits.length < 6 || digits.length > 20) return "";
   return "tel:" + (v.startsWith("+") ? "+" : "") + digits;

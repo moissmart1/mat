@@ -128,7 +128,8 @@ const zoomFits = async (page) => {
     const zr = z.getBoundingClientRect();
     const r = z.querySelector("img").getBoundingClientRect();
     return {
-      inside: r.left >= zr.left - 0.5 && r.right <= zr.right + 0.5 && r.right <= innerWidth + 0.5,
+      // Inside the layer both ways (sideways, by its height: fix round 1, M3); object-fit draws the page within this box.
+      inside: r.left >= zr.left - 0.5 && r.right <= zr.right + 0.5 && r.right <= innerWidth + 0.5 && r.bottom <= Math.min(zr.bottom, innerHeight) + 0.5 && getComputedStyle(z.querySelector("img")).objectFit === "contain",
       full: Math.abs(r.width - z.clientWidth) <= 1,
       sideways: z.scrollWidth > z.clientWidth,
       // pan-x pan-y pinch-zoom is read back as "manipulation".
@@ -504,6 +505,30 @@ cases.push({
     await showTicket(page, LUNCH);
     await expectText(page, "#tix .stub-who", "E-TICKETCar 3 · 5D");
     await expectText(page, "#tix .facts", /座席SeatCar 3 · 5D/);
+    await noSideways(page);
+  },
+});
+
+// Fix round 1 (I1): a booking line that names none of us is the group's: on every person's page,
+// head and facts, said to be all of ours; never anyone's own seat, never lost.
+cases.push({
+  name: "#170 fix round 1: a seat line naming nobody stands on every person's page as the group's seats",
+  viewport: { width: 393, height: 852 },
+  async run({ page }) {
+    const backend = makeBackend(WITH_PLAN, { now: NOON12 });
+    for (const who of ["Mika", "Aron", "Tess"]) {
+      const r = await as(backend, "addTicket", { ticket: { id: tid(), stop: SKY, who, seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 60 + who.length) } });
+      assert.equal(r.ok, true, r.message);
+    }
+    await as(backend, "updateStop", { id: SKY, patch: { tkRef: "TEST-3001", tkName: "", tkSeat: "Car 6, 15-A/B/C" } });
+    await ready(page, { backend });
+    await showTicket(page, SKY);
+    const heads = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#tix .pp-pg")].map((p) => [p.dataset.who, p.querySelector(".stub-who > span:last-child").textContent])));
+    const all = "Car 6, 15-A/B/C, all of us";
+    assert.deepEqual(heads, { Mika: all, Aron: all, Tess: all });
+    await expectText(page, "#tix .facts", /座席SeatCar 6, 15-A\/B\/C, all of us/);
+    await page.click("#tix .who3 button:nth-child(2)");
+    await until(async () => (await text(page, "#tix .facts")).includes("座席SeatCar 6, 15-A/B/C, all of us"), "the facts keep the group's seats on Aron's page");
     await noSideways(page);
   },
 });

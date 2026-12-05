@@ -198,6 +198,24 @@ module.exports = [
     },
   },
   {
+    name: "#172 fix round 1: after the trip, a new open (31 minutes away) shows Money at its top though Money was the screen left scrolled",
+    async run({ page }) {
+      const backend = await open(page, { seed: WITH_PLAN, nowMs: DEC21, tab: null });
+      await showing(page, "#vMoney");
+      await page.evaluate(() => (document.getElementById("vMoney").scrollTop = 300));
+      assert.ok((await page.evaluate(() => document.getElementById("vMoney").scrollTop)) > 0, "Money scrolled down");
+      const setHidden = (h) => page.evaluate((hide) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hide ? "hidden" : "visible") });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, h);
+      await setHidden(true);
+      await advance(page, backend, 31 * 60 * 1000);
+      await setHidden(false);
+      await showing(page, "#vMoney");
+      await until(() => page.evaluate(() => document.getElementById("vMoney").scrollTop === 0), "Money back at its top");
+    },
+  },
+  {
     name: "the bar fits",
     run: ({ page }) => fits(page),
   },

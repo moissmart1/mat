@@ -73,8 +73,13 @@ test("be there N minutes early adds the meet-by time (#176); the words themselve
   assert.equal(meetText({ ...bus, gettingThere: "be there 5 mins early" }, day, trip).split("\n")[2], "Meet by 07:05");
   assert.equal(meetText({ ...bus, time: "9:00", gettingThere: "Be there 45 min early" }, day, trip).split("\n")[2], "Meet by 08:15");
 });
-test("be there by HH:MM is the meet-by time as it is", () => {
-  assert.equal(meetText({ ...sky, gettingThere: "Small airport: be there by 12:00." }, day, trip).split("\n")[2], "Meet by 12:00");
+test("be there by HH:MM is the meet-by time only when it is at or before the stop's own time", () => {
+  assert.equal(meetText({ ...sky, gettingThere: "Lobby: be there by 13:45." }, day, trip).split("\n")[2], "Meet by 13:45");
+  assert.equal(meetText({ ...sky, gettingThere: "be there by 14:00" }, day, trip).split("\n")[2], "Meet by 14:00");
+  // Fix round 1, C1: an 11:10 bus whose words say the airport by 12:00: no meet-by line.
+  const bus = meetText({ ...sky, title: "Airport bus", time: "11:10", place: "Station south exit", gettingThere: "From the south exit, about 25 min. Small airport: be there by 12:00." }, day, trip);
+  assert.equal(bus, "Airport bus\nSat Dec 12, 11:10\nMeet: Station south exit");
+  assert.equal(meetText({ ...sky, time: "", gettingThere: "be there by 12:00" }, day, trip).includes("Meet by"), false);
 });
 test("no meet-by line without a time, with nothing said, or when it would fall on the day before", () => {
   assert.equal(meetText({ ...sky, time: "", gettingThere: "Be there 20 minutes early." }, day, trip).includes("Meet by"), false);

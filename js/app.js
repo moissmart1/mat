@@ -689,6 +689,8 @@ function start() {
   // kept tab): Days, or Money after the trip while something is left to settle (#99).
   const openFresh = () => {
     borrowed = false;
+    // A new open starts Money at its top too, even when it was the screen left showing (#172, fix round 1).
+    document.getElementById("vMoney").scrollTop = 0;
     tabs.showTab(tripOver(store.state, Date.now()) && unsettled(store.state) ? "money" : "days", false);
   };
   document.addEventListener("visibilitychange", () => {

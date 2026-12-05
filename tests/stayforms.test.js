@@ -26,7 +26,12 @@ test("no address: nothing; no name: the address alone", () => {
 test("telHref: a stay's phone as a tel: link, digits and a leading + only (#171)", () => {
   assert.equal(telHref("+81 3-0000-1234"), "tel:+81300001234");
   assert.equal(telHref(" 03 (0000) 1234 "), "tel:0300001234");
-  assert.equal(telHref("Front desk: 075-000-1111 ext. 2"), "tel:07500011112");
+  // An extension and anything after it are left off (fix round 1, M4); a "(0)" after the country code goes.
+  assert.equal(telHref("Front desk: 075-000-1111 ext. 2"), "tel:0750001111");
+  assert.equal(telHref("075-000-1111 Ext 2, ask for the night desk"), "tel:0750001111");
+  assert.equal(telHref("075-000-1111 extension 12"), "tel:0750001111");
+  assert.equal(telHref("075-000-1111 x2"), "tel:0750001111");
+  assert.equal(telHref("+81 (0)3-0000-1234"), "tel:+81300001234");
   assert.equal(telHref("1-800-555-0100"), "tel:18005550100");
   assert.equal(telHref("javascript:alert(1)"), "");
   assert.equal(telHref("12345"), "");
