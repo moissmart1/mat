@@ -266,6 +266,25 @@ module.exports = [
     },
   },
   {
+    name: "a phone at home on Toronto time presses the departure stamp the afternoon before: dated by the phone's own day, not Japan's next one (#175)",
+    timezoneId: "America/Toronto",
+    async run({ page }) {
+      // Dec 9 15:00 in Toronto is Dec 10 05:00 in Japan, the trip's first day there.
+      const AT_HOME = Date.parse("2037-12-09T15:00:00-05:00");
+      const be = backendWith({ nowMs: AT_HOME });
+      await phone(page, be, { nowMs: AT_HOME });
+      await up(page);
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Roll call");
+      await page.click("#spopPress");
+      await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
+      await idle(page);
+      assert.match(await page.evaluate(() => document.querySelector("#spopWell svg").textContent), /ARON ・ 12\.09 ・/);
+      assert.equal(await text(page, "#spopCap"), "Stamped Dec 9The first stamp in your book. Eleven more wait in Japan.");
+      await page.click(".rcc-done");
+      await shut(page);
+    },
+  },
+  {
     name: "Aron on Dec 12, neither pressed: stamp zero only; after pressing it and Done nothing follows; 31 minutes away brings today's stamp, with Mika's time in the Today row",
     async run({ page }) {
       const be = backendWith({ nowMs: DEC12 });

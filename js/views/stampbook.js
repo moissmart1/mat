@@ -26,7 +26,7 @@
 //   state or stamp did, so a press landing keeps its landing and a person
 //   holding a stamp up is left alone.
 
-import { bookStampSVG, countText, dayNumber, groupDay, japanClock, japanDay, lockedLine, monthDay, spanText, stateOf, tiltOf, usableDefs, weekdayOf } from "../stampbook.js";
+import { bookStampSVG, countText, dayNumber, departureDay, japanClock, japanDay, lockedLine, monthDay, spanText, stateOf, tiltOf, usableDefs, weekdayOf } from "../stampbook.js";
 import { calm, wetInk } from "../fx.js";
 import { thud, primeSound } from "../sound.js";
 import { fillSeal } from "../picture.js";
@@ -93,7 +93,7 @@ export function whoNodes(s, d) {
 // The drawing of a person's stamp: the issue stamp is the departure stamp with their
 // name and the day they pressed it (js/stampbook.js bookStampSVG).
 export function stampSVG(s, d, defs, stamp) {
-  const by = d && !d.date && stamp ? { name: stamp.who, day: groupDay(s, stamp.at) } : undefined;
+  const by = d && !d.date && stamp ? { name: stamp.who, day: departureDay(stamp.at) } : undefined;
   return bookStampSVG(stamp.seed, d, defs, by);
 }
 

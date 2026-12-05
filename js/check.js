@@ -53,7 +53,7 @@
 import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.js";
 import { ticketKinds, ticketMark, whoseOf, stayPictures, paperPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
-import { groupDay, usableDefs } from "./stampbook.js";
+import { departureDay, groupDay, usableDefs } from "./stampbook.js";
 import { owedList, tripSimplify } from "./money.js";
 import { dollars } from "./format.js";
 
@@ -339,15 +339,15 @@ export { groupDay };
 
 // Who has pressed the book's issue stamp (stamp zero): the issue definition is the
 // one with no date; a stamp lifted from History (gone) does not count. Empty with
-// no issue row in the book. Each stamp carries the day it was pressed, as the
-// group dates it.
+// no issue row in the book. Each stamp carries the day it was pressed, by the
+// phone's own date (departureDay, #175), as the person's own book draws it.
 export function rollStamps(s) {
   const out = new Map();
   const issue = usableDefs(s && s.stampDefs).find((d) => !d.date);
   if (!issue) return out;
   for (const x of list(s && s.stamps)) {
     if (!x || x.def !== issue.id || x.gone || typeof x.who !== "string" || !x.who || out.has(x.who)) continue;
-    out.set(x.who, { who: x.who, seed: x.seed, at: x.at, day: groupDay(s, x.at) });
+    out.set(x.who, { who: x.who, seed: x.seed, at: x.at, day: departureDay(x.at) });
   }
   return out;
 }

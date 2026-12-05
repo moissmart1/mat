@@ -18,6 +18,7 @@
 
 import { rng, wear } from "./stamp.js";
 import { dateIn } from "./time.js";
+import { localDay } from "./format.js";
 
 export const INKS = { shu: "#D63C1E", matsu: "#2B6A4C", ai: "#28408F" };
 
@@ -192,6 +193,13 @@ export function groupDay(s, at) {
     there = "";
   }
   return typeof trip.start === "string" && DAY_RE.test(trip.start) && DAY_RE.test(there) && there >= trip.start ? there : home;
+}
+
+// The departure stamp's day (#175): the phone's own date at the moment it was
+// pressed, whatever day it already was in Japan. Day stamps keep groupDay.
+// "" when `at` is neither epoch ms nor an ISO time.
+export function departureDay(at) {
+  return localDay(typeof at === "number" ? at : Date.parse(at));
 }
 
 // ---- drawing a stamp ----

@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dueStamp, countWord, stampReturn } from "../js/stamppop.js";
-import { bookStampSVG, groupDay } from "../js/stampbook.js";
+import { bookStampSVG, groupDay, departureDay } from "../js/stampbook.js";
 
 const day = (n, extra = {}) => ({ id: "d" + n, date: "2030-01-" + String(n).padStart(2, "0"), name_ja: "日" + n, name_en: "Day " + n, place: "Place " + n, motif: "lantern", ink: "ai", shape: "round", ...extra });
 const ISS = { id: "iss", date: "", name_ja: "発行", name_en: "Issued", place: "", motif: "crest", ink: "shu", shape: "round" };
@@ -150,4 +150,20 @@ test("the departure stamp: the issue stamp of a person who pressed it carries th
   assert.match(bare, /JAPAN ★ MAT/);
   assert.match(bare, /ALL ABOARD/);
   assert.doesNotMatch(bare, /→/);
+});
+
+test("departureDay: the phone's own date at the press (#175), never Japan's day ahead", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "America/Toronto";
+  try {
+    // Jan 4 15:00 in Toronto is Jan 5 05:00 in Japan: the phone says Jan 4.
+    assert.equal(departureDay(Date.parse("2030-01-04T15:00:00-05:00")), "2030-01-04");
+    assert.equal(departureDay("2030-01-04T20:00:00.000Z"), "2030-01-04");
+    assert.equal(departureDay("2030-01-05T05:00:00.000Z"), "2030-01-05");
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+  assert.equal(departureDay("not a time"), "");
+  assert.equal(departureDay(undefined), "");
 });
