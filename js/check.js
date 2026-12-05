@@ -5,7 +5,7 @@
 // missing(state, nowMs) -> lines, each
 //   { id, kind, date, time, label, title, why, open }
 // Only what is still ahead counts (nothing dated before today, the trip's
-// own zone, as js/ready.js reckons it). Ten kinds:
+// own zone, as js/ready.js reckons it). Eleven kinds:
 //   night         a night with no stay (a run of them is one line); not a
 //                 night on a long-haul flight (the next day's zone is 3 hours
 //                 or more away from this day's, by UTC offset)
@@ -14,6 +14,11 @@
 //   stay-booking  a stay with no booking number and no picture
 //   ticket        a fixed-time stop with no picture and no facts; not when
 //                 its cost line says free (the word, or an amount of 0)
+//   flightmark    (#180 C) a stop from today on with ticket pictures that looks like a flight (its title or detail
+//                 says flight, air, a plane sign or a flight number as typed, or it is the last timed stop of a
+//                 day with a long-haul night) and is not marked Boarding pass; why "Looks like a flight, not
+//                 marked Boarding pass"; a tap opens the stop at its Ticket part, where the mark is set. A guess
+//                 is fine: it only asks the owner
 //   codes         a stop with per-person codes, some people holding none
 //   place         a fixed-time stop with no place and no position
 //   note          (#137) a stop today or tomorrow whose note or detail still
@@ -50,7 +55,7 @@
 // day dated where the group is (groupDay, the backend's seenDay rule).
 // shortDay(date): "Nov 25"; stampDay(date): "11.25" (the date string alone).
 
-import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf } from "./plan.js";
+import { tripNow, stayFor, nightOf, minutesOf, zoneOf, instantOf, looksLikeFlight, stopsFor } from "./plan.js";
 import { ticketKinds, ticketMark, whoseOf, stayPictures, paperPictures, sameName } from "./tickets.js";
 import { point } from "./geo.js";
 import { departureDay, groupDay, usableDefs } from "./stampbook.js";
@@ -95,6 +100,7 @@ const isFree = (detail) => {
 
 const STAY_LABEL = "宿泊 Stay";
 const TICKET_LABEL = "券 Ticket";
+const FLIGHT_LABEL = "航空券 Flight";
 const PLACE_LABEL = "行先 Place";
 const NOTE_LABEL = "備考 Note";
 const PAPERS_LABEL = "書類 Papers";
@@ -151,6 +157,12 @@ const PAPERS_AHEAD = 3;
 // "A", "A and B", "A, B and C".
 const nameList = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
 const nameOf = (stay) => (stay ? str(stay.name) || str(stay.nameJp) : "");
+
+// The last timed stop of its day (a long-haul flight leaves at the end of it).
+const lastTimed = (s, stop) => {
+  const day = stopsFor(list(s.stops).filter((x) => x && typeof x.id === "string"), stop.date).filter((x) => minutesOf(x.time) !== null);
+  return day.length > 0 && day[day.length - 1].id === stop.id;
+};
 
 export function missing(s, nowMs) {
   if (!s || typeof s !== "object") return [];
@@ -224,6 +236,10 @@ export function missing(s, nowMs) {
       out.push({ ...base, id: "ticket:" + stop.id, kind: "ticket", label: TICKET_LABEL, why: "Fixed time, no ticket or reference" });
     }
     const k = ticketKinds(mine);
+    // Ticket pictures that look like a flight's, with the stop not marked Boarding pass (#180 C).
+    if (k.kind && stop.tkLater !== "boarding" && (looksLikeFlight(stop) || (flightNight(s, stop.date) && lastTimed(s, stop)))) {
+      out.push({ ...base, id: "flightmark:" + stop.id, kind: "flightmark", label: FLIGHT_LABEL, why: "Looks like a flight, not marked Boarding pass", open: { type: "stop", id: stop.id, at: "ticket" } });
+    }
     if (k.kind === "pp" && !k.list.some((t) => !str(t.who))) {
       const holders = whoseOf(stop, tickets, "", people).holders;
       const others = people.filter((n) => !holders.some((h) => sameName(h, n)));

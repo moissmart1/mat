@@ -394,3 +394,10 @@
 #tix .tstub.ot-a .stub-band>span:first-child{font-size:25px;line-height:1.05;letter-spacing:.02em}
 #tix .ot-not{flex:none;text-align:right;font-size:13.5px;font-weight:900;line-height:1.2}
 #tix .ot-not i{display:block;margin:0;font-size:12px;font-weight:700}
+
+/* Online check-in is open (#180 C): a row under the flight stub's band, in the day's line colour. */
+#tix .fl-ci{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:0 13px 9px;background:var(--line);color:var(--line-ink);font-size:14.5px;font-weight:900;line-height:1.25}
+#tix .fl-ci b{display:inline-block;border:1.5px solid currentColor;border-radius:2px;padding:0 4px 1px;margin-right:7px;font-size:12px}
+#tix .fl-ci small{display:block;margin-top:3px;font-size:12.5px;font-weight:700}
+#tix .fl-ci button{min-height:44px;padding:0 11px;border:1.5px solid currentColor;border-radius:3px;background:none;color:inherit;font:inherit;font-size:13.5px;font-weight:900;white-space:nowrap}
+#tix .fl-ci button i{font-style:normal;font-family:var(--seal);font-weight:400;margin-right:5px}

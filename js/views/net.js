@@ -26,13 +26,22 @@
 //   sheet, its key beside it (nokeep has none). On every screen, Days too:
 //   Days has no line of its own (version 50, 2A), so this follows the
 //   model's strip alone.
+// - signal or none, and nothing of its own to say (no message, no amber line), while a flight of this person's
+//   has online check-in open (js/checkin.js, #180 C): the same amber line, "搭乗手続 Check-in is open · Kumo Air
+//   204 · airline app", no key; a tap opens that flight's stub. Any no-signal, saving or storage line takes the
+//   strip first; this comes back when it clears.
 // The unsent count and the queue warning are added as before.
+
+import { stripWords, WORDS } from "../checkin.js";
+
+const CHECKIN_OPEN = WORDS.strip;
+const AIRLINE_APP = WORDS.app;
 
 const SHOWING_LAST = "No signal. Showing what this phone last saw.";
 const NOTHING_YET = "No signal.";
 export const KEEP_OPEN = "Couldn’t save unsent changes on this device. Keep the app open to avoid losing them.";
 
-export function mountNet(root, store, { ready = null, hideSaving = () => false } = {}) {
+export function mountNet(root, store, { ready = null, hideSaving = () => false, flights = null, onFlight = () => {}, clock = null } = {}) {
   const strip = document.createElement("div");
   strip.className = "net";
   strip.id = "net";
@@ -62,10 +71,12 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false }
   key.append(keyJp, keyT);
   strip.append(words, go, count, key);
   root.prepend(strip);
-  if (ready) {
-    go.addEventListener("click", () => ready.onOpen(go));
-    key.addEventListener("click", () => ready.onFetch());
-  }
+  let flightId = null; // the flight the line is saying (check-in open), else null
+  go.addEventListener("click", () => {
+    if (flightId) onFlight(flightId, go);
+    else if (ready) ready.onOpen(go);
+  });
+  if (ready) key.addEventListener("click", () => ready.onFetch());
 
   // How far the screens move down: the strip's height while it shows.
   function place() {
@@ -96,6 +107,7 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false }
     const sig = jp + "|" + text;
     if (goT.dataset.sig === sig) return;
     goT.dataset.sig = sig;
+    goT.className = "";
     if (!jp) {
       goT.textContent = text;
       return;
@@ -104,6 +116,31 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false }
     i.textContent = jp;
     i.setAttribute("aria-hidden", "true");
     goT.replaceChildren(i, document.createTextNode(text));
+  }
+
+  // The check-in line (#180 C): one line; the flight's title is cut short with an ellipsis, "Check-in is open" and "airline app" stay whole.
+  function setFlight(w) {
+    const sig = "flight|" + w.text;
+    if (goT.dataset.sig === sig) return;
+    goT.dataset.sig = sig;
+    const i = document.createElement("i");
+    i.textContent = w.jp;
+    i.setAttribute("aria-hidden", "true");
+    const w1 = document.createElement("span");
+    w1.className = "net-fl-w";
+    w1.textContent = CHECKIN_OPEN + (w.title ? " · " : " · " + AIRLINE_APP);
+    const parts = [i, w1];
+    if (w.title) {
+      const t = document.createElement("span");
+      t.className = "net-fl-t";
+      t.textContent = w.title;
+      const w2 = document.createElement("span");
+      w2.className = "net-fl-w";
+      w2.textContent = " · " + AIRLINE_APP;
+      parts.push(t, w2);
+    }
+    goT.className = "net-fl";
+    goT.replaceChildren(...parts);
   }
 
   function render(s) {
@@ -137,10 +174,14 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false }
       message = NOTHING_YET + " " + m.l1 + ".";
     }
     if (s.queueStorageFailed) message = s.online ? KEEP_OPEN : (look === "green" ? message : NOTHING_YET) + " " + KEEP_OPEN;
+    // Check-in open for a flight of this person's: the amber line, when nothing else has the strip.
+    const flight = !message && look === "" && flights ? flights()[0] || null : null;
+    flightId = flight ? flight.id : null;
     const amber = look === "amber";
+    const led = amber || !!flight;
     // The amber line's words are its button; the plain words then say only the queue's warning, if any.
-    setWords(amber ? (s.queueStorageFailed ? KEEP_OPEN : "") : message, amber ? "" : jp);
-    go.hidden = !amber;
+    setWords(led ? (s.queueStorageFailed ? KEEP_OPEN : "") : message, led ? "" : jp);
+    go.hidden = !led;
     key.hidden = !amber || !m.strip.key;
     // Its mark only while it shows, so the strip's words are only what it says.
     put(keyJp, key.hidden ? "" : "取込");
@@ -149,16 +190,21 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false }
       go.setAttribute("aria-label", m.aria);
       put(keyT, m.strip.key);
       if (m.strip.key) key.setAttribute("aria-label", m.keyAria);
+    } else if (flight) {
+      const w = stripWords(flight);
+      setFlight(w);
+      go.setAttribute("aria-label", "Online check-in is open for " + (w.title || "your flight") + ". Do it in the airline app. Show the ticket");
+      put(keyT, "");
     } else {
       // Gone: its words go with it, so the strip's text is only what it says now.
       setGo("", "");
       put(keyT, "");
     }
-    strip.classList.toggle("is-led", look !== "");
-    strip.classList.toggle("is-amber", amber);
+    strip.classList.toggle("is-led", look !== "" || led);
+    strip.classList.toggle("is-amber", led);
     strip.classList.toggle("is-fetching", amber && m.kind === "fetching");
-    const show = !!message || waiting > 0 || amber;
-    count.textContent = unsent > 0 ? (message || amber ? " " : "") + unsent + " to send." : "";
+    const show = !!message || waiting > 0 || led;
+    count.textContent = unsent > 0 ? (message || led ? " " : "") + unsent + " to send." : "";
     if (strip.hidden === show) {
       strip.hidden = !show;
       root.classList.toggle("net-on", show);
@@ -169,5 +215,12 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false }
   render(store.state);
   store.subscribe(render);
   if (ready) ready.subscribe(() => render(store.state));
+  // The check-in window opens and closes with the clock: looked at again every 30 s while the app is on screen.
+  if (flights) {
+    if (clock && clock.subscribe) clock.subscribe(() => render(store.state));
+    setInterval(() => {
+      if (document.visibilityState !== "hidden") render(store.state);
+    }, 30000);
+  }
   return { update: () => render(store.state) };
 }

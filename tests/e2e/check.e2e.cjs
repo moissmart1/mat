@@ -740,4 +740,30 @@ cases.push({
   },
 });
 
+// #180 C: a stop with ticket pictures that looks like a flight but is not marked Boarding pass.
+cases.push({
+  name: "#180 C a flight not marked Boarding pass: a line on the owner's list, its words exact; its tap opens the stop at its Ticket part; marked, the line goes",
+  async run({ page }) {
+    const backend = await everyoneOpened();
+    const up = await backend.fake({ key: KEY, actor: "Mika", action: "updateStop", args: { id: SKY, patch: { title: "Kumo Air 204 to Sapporo", fixed: true } } });
+    assert.equal(up.ok, true, up.message);
+    await addPic(backend, { stop: SKY });
+    await owner(page, { backend });
+    await openSheet(page);
+    const id = "flightmark:" + SKY;
+    await until(async () => (await rowIds(page)).includes(id), "the line is on the list");
+    const row = '#ckRows .ck-r[data-id="' + id + '"] .ck-b';
+    assert.equal(await text(page, row), "航空券 FlightKumo Air 204 to Sapporo, 14:00Looks like a flight, not marked Boarding pass");
+    await page.click('#ckRows .ck-r[data-id="' + id + '"]');
+    await atRest(page, "#check", { open: false });
+    await atRest(page, "#stop");
+    assert.equal(await page.inputValue("#stWhat"), "Kumo Air 204 to Sapporo");
+    await page.click("#stTix [data-later='boarding']");
+    await page.dispatchEvent("#stSave", "click");
+    await atRest(page, "#stop", { open: false, timeout: 15000 });
+    await openSheet(page);
+    await until(async () => !(await rowIds(page)).includes(id), "marked: the line goes");
+  },
+});
+
 module.exports = cases;

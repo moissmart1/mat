@@ -484,3 +484,24 @@ test("(#136) the entry line sits with its day's stay lines, after the booking li
   const lines = missing(st({ stays: [COVER[0], flat], stops: [stop("x1", { date: "2037-12-15", fixed: true, place: "" })] }), AT("2037-12-14")).filter((l) => l.date === "2037-12-15");
   assert.deepEqual(lines.map((l) => l.kind), ["stay-booking", "entry", "ticket", "place"]);
 });
+
+// #180 C: a flight not marked Boarding pass.
+test("flightmark: ticket pictures on a stop that looks like a flight and is not marked Boarding pass", () => {
+  const pic = [T("p1", { stop: "f1" })];
+  const mk = (more = {}, tickets = pic) => st({ stops: [stop("f1", { title: "Kumo Air 204 to Sapporo", fixed: true, ...more })], tickets });
+  const l = missing(mk(), NOW).filter((x) => x.kind === "flightmark");
+  assert.deepEqual(l.map((x) => [x.id, x.label, x.title, x.why, x.open]), [["flightmark:f1", "航空券 Flight", "Kumo Air 204 to Sapporo, 10:00", "Looks like a flight, not marked Boarding pass", { type: "stop", id: "f1", at: "ticket" }]]);
+  const kinds = (s) => missing(s, NOW).map((x) => x.kind);
+  assert.equal(kinds(mk({ tkLater: "boarding" })).includes("flightmark"), false, "marked");
+  assert.equal(kinds(mk({}, [])).includes("flightmark"), false, "no ticket picture");
+  assert.equal(kinds(mk({ title: "Dinner in Shibuya" })).includes("flightmark"), false, "not a flight");
+  assert.equal(kinds(mk({ title: "Leave", detail: "KA 204 departs", date: "2037-12-04" })).includes("flightmark"), false, "before today");
+  assert.equal(kinds(mk({ title: "Fly out", detail: "KA204" })).includes("flightmark"), true, "a flight number in the detail");
+  // The last timed stop of a long-haul night's day (Toronto, then Tokyo the next day).
+  const night = st({
+    days: DAYS.map((d) => (d.date === "2037-12-10" ? { ...d, tz: "America/Toronto" } : d)),
+    stops: [stop("g1", { date: "2037-12-10", time: "09:00", title: "Lunch" }), stop("g2", { date: "2037-12-10", time: "14:00", title: "Leave for the airport" })],
+    tickets: [T("q1", { stop: "g2" }), T("q2", { stop: "g1" })],
+  });
+  assert.deepEqual(missing(night, NOW).filter((x) => x.kind === "flightmark").map((x) => x.id), ["flightmark:g2"]);
+});
