@@ -4,8 +4,10 @@
 //
 // dueStamp(state, nowMs, { owner, dismissedDay }) -> null | { kind, def, defs, no }
 //   kind "zero": the book's issue stamp (the roll call): open, not held by this
-//     person, and this person is not the owner (who calls the roll). From now
-//     until the book closes, trip days included.
+//     person, and this person is not the owner (who calls the roll). Only
+//     before the trip (#183): once the Days clock is on or after the first trip
+//     day (trip.start) it no longer comes up; it waits in the book, where it
+//     can still be pressed.
 //   kind "day": the stamp dated today (the Days clock's day, as the Days
 //     summary reckons it): open, not held or dismissed. Everyone, the owner too.
 // Zero wins; only one comes up at an open. null when the trip is not loaded,
@@ -17,7 +19,9 @@
 // among the day stamps, from 1.
 
 import { stateOf, usableDefs } from "./stampbook.js";
-import { tripNow } from "./plan.js";
+import { tripNow, minutesOf, instantOf, zoneOf, stayFor, dayBefore } from "./plan.js";
+import { slotModel } from "./nextticket.js";
+import { passCase } from "./passcase.js";
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
@@ -26,13 +30,86 @@ export function dueStamp(state, nowMs, { owner = false, dismissedDay = "" } = {}
   const defs = usableDefs(state.stampDefs);
   const mine = new Set();
   for (const x of list(state.stamps)) if (x && x.who === state.me && !x.gone) mine.add(x.def);
-  const issue = defs.find((d) => !d.date);
-  if (issue && !owner && stateOf(issue, defs, mine, nowMs) === "open") return { kind: "zero", def: issue, defs, no: 0 };
   const today = tripNow(state, nowMs).date;
+  const start = state.trip && typeof state.trip.start === "string" ? state.trip.start : "";
+  const begun = !!start && today >= start;
+  const issue = defs.find((d) => !d.date);
+  if (issue && !owner && !begun && stateOf(issue, defs, mine, nowMs) === "open") return { kind: "zero", def: issue, defs, no: 0 };
   const days = defs.filter((d) => d.date);
   const day = days.find((d) => d.date === today);
   if (day && today !== dismissedDay && stateOf(day, defs, mine, nowMs) === "open") return { kind: "day", def: day, defs, no: days.indexOf(day) + 1 };
   return null;
+}
+
+// ---- when nothing pops up (#183: nothing pops up at the door) ----
+//
+// popQuiet(state, nowMs, have) -> true while the stamp must stay down, whatever
+// stamp is due; it waits in the book and is tried again at the next open.
+// - Before a ticket: the person's next ticket (js/nextticket.js slotModel) is
+//   within POP_BEFORE_MS, or has begun and is still the next one (the owner,
+//   2026-11-29). One with no time keeps it down all its day, and for a ticket
+//   still unused from an earlier day.
+// - After a ticket: within POP_AFTER_MS after the time of one of the person's
+//   tickets: the same notion as slotModel (one with a picture, not one still
+//   to come; one where only others have codes is not theirs).
+// - Arrival night: a trip day (an eve or a day on the plan) whose night's stay
+//   differs from the night before's (a first stay, or a hotel change), from
+//   ARRIVE_FROM_MIN local that day to ARRIVE_UNTIL_MIN the next morning. Two
+//   rows with the same name are one stay (a second booking at the same hotel).
+// Local is the Days clock (plan.js tripNow). Pure: callers pass the instant;
+// have(pictureId) says whether a picture is on this phone (passCase's own).
+
+export const POP_BEFORE_MS = 3 * 60 * 60 * 1000;
+export const POP_AFTER_MS = 60 * 60 * 1000;
+export const ARRIVE_FROM_MIN = 12 * 60;
+export const ARRIVE_UNTIL_MIN = 5 * 60;
+
+const rowOn = (s, date) => list(s.eves).concat(list(s.days)).find((d) => d && d.date === date) || null;
+const timeOf = (s, date, time) => {
+  const mins = minutesOf(time);
+  return mins === null ? null : instantOf(zoneOf(s.trip, rowOn(s, date)), date, mins);
+};
+const stayName = (x) => (x && typeof x.name === "string" ? x.name.trim().toLowerCase() : "");
+
+function ticketBefore(s, nowMs, have) {
+  const m = slotModel(s, nowMs, { have });
+  const stop = m ? list(s.stops).find((x) => x && x.id === m.id) : null;
+  if (!stop) return false;
+  const at = timeOf(s, stop.date, stop.time);
+  if (at === null) return typeof stop.date === "string" && stop.date <= tripNow(s, nowMs).date;
+  return at - nowMs <= POP_BEFORE_MS;
+}
+
+function ticketAfter(s, nowMs, have) {
+  const c = passCase(s, nowMs, { have });
+  return [c.next, ...c.today, ...c.earlier].some((t) => {
+    if (!t || t.later || (t.whose && t.whose.kind === "none")) return false;
+    const at = timeOf(s, t.date, t.time);
+    return at !== null && nowMs >= at && nowMs - at < POP_AFTER_MS;
+  });
+}
+
+export function arrivalNight(s, nowMs) {
+  const now = tripNow(s, nowMs);
+  const date = now.minutes >= ARRIVE_FROM_MIN ? now.date : now.minutes < ARRIVE_UNTIL_MIN ? dayBefore(now.date) : "";
+  if (!date || !rowOn(s, date)) return false;
+  const stays = list(s.stays).filter(Boolean);
+  const tonight = stayFor(stays, date);
+  if (!tonight) return false;
+  const last = stayFor(stays, dayBefore(date));
+  return !last || (last !== tonight && (!stayName(last) || stayName(last) !== stayName(tonight)));
+}
+
+export function popQuiet(state, nowMs, have = () => false) {
+  if (!state || state.status !== "ready") return false;
+  const quietly = (f) => {
+    try {
+      return f() === true;
+    } catch {
+      return false;
+    }
+  };
+  return quietly(() => ticketBefore(state, nowMs, have)) || quietly(() => ticketAfter(state, nowMs, have)) || quietly(() => arrivalNight(state, nowMs));
 }
 
 // A short return leaves the card alone. A new open puts a finished card away.

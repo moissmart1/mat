@@ -4,7 +4,7 @@
 // definition, name and date here is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dueStamp, countWord, stampReturn } from "../js/stamppop.js";
+import { dueStamp, countWord, stampReturn, popQuiet, arrivalNight } from "../js/stamppop.js";
 import { bookStampSVG, groupDay, departureDay } from "../js/stampbook.js";
 
 const day = (n, extra = {}) => ({ id: "d" + n, date: "2030-01-" + String(n).padStart(2, "0"), name_ja: "日" + n, name_en: "Day " + n, place: "Place " + n, motif: "lantern", ink: "ai", shape: "round", ...extra });
@@ -31,9 +31,9 @@ test("the owner is never asked for stamp zero", () => {
   assert.equal(dueStamp(S({ me: "Mika" }), BEFORE, { owner: true }), null);
 });
 
-test("a trip day: stamp zero still first for a friend, the day's stamp for the owner", () => {
+test("a trip day: stamp zero no longer comes up (#183); the day's stamp does, for a friend and the owner", () => {
   const t = at(6, 9);
-  assert.equal(id(dueStamp(S(), t)), "zero:iss");
+  assert.equal(id(dueStamp(S(), t)), "day:d6");
   assert.equal(id(dueStamp(S({ me: "Mika" }), t, { owner: true })), "day:d6");
   assert.equal(dueStamp(S({ me: "Mika" }), t, { owner: true }).no, 2);
 });
@@ -49,7 +49,7 @@ test("Not now skips just that trip day and leaves the roll call due", () => {
   const held = S({ stamps: [press("Aron", "iss")] });
   assert.equal(dueStamp(held, at(6, 20), options), null);
   assert.equal(id(dueStamp(held, at(7, 9), options)), "day:d7");
-  assert.equal(id(dueStamp(S(), at(6, 20), options)), "zero:iss");
+  assert.equal(id(dueStamp(S(), at(4, 20), { dismissedDay: "2030-01-04" })), "zero:iss", "before the trip Not now never holds stamp zero back");
 });
 
 test("a pressed card returns to Days at 30 minutes away", () => {
@@ -59,10 +59,10 @@ test("a pressed card returns to Days at 30 minutes away", () => {
   assert.equal(stampReturn(halfHour + 1, false), "check");
 });
 
-test("a day with no definition brings nothing up (stamp zero still does, if due)", () => {
+test("a day with no definition brings nothing up (on the trip, not stamp zero either)", () => {
   const defs = [day(5), day(7), ISS];
   assert.equal(dueStamp(S({ stampDefs: defs, stamps: [press("Aron", "iss")] }), at(6, 9)), null);
-  assert.equal(id(dueStamp(S({ stampDefs: defs }), at(6, 9))), "zero:iss");
+  assert.equal(dueStamp(S({ stampDefs: defs }), at(6, 9)), null);
 });
 
 test("no issue row: the day only; no definitions: nothing", () => {
@@ -105,7 +105,7 @@ test("the day follows tripNow: a day with its own zone", () => {
 });
 
 test("no: the number on the page head, from 1 among the day stamps", () => {
-  assert.equal(dueStamp(S(), at(5, 9), {}).no, 0);
+  assert.equal(dueStamp(S(), BEFORE, {}).no, 0);
   assert.equal(dueStamp(S({ stamps: [press("Aron", "iss")] }), at(5, 9)).no, 1);
   assert.equal(dueStamp(S({ stamps: [press("Aron", "iss")] }), at(7, 9)).no, 3);
 });
@@ -166,4 +166,75 @@ test("departureDay: the phone's own date at the press (#175), never Japan's day 
   }
   assert.equal(departureDay("not a time"), "");
   assert.equal(departureDay(undefined), "");
+});
+
+// ---- #183: nothing pops up at the door (popQuiet) ----
+// Jan 5 to 7: a first stay on Jan 5 (Inn One), a hotel change on Jan 6 (Lodge
+// Two, two nights), the same stay on Jan 7. A ticket for all of us at 10:00 on Jan 7.
+const STAYS = [
+  { id: "st1", name: "Inn One", firstNight: "2030-01-05", lastNight: "2030-01-05" },
+  { id: "st2", name: "Lodge Two", firstNight: "2030-01-06", lastNight: "2030-01-07" },
+];
+const DAYROWS = [{ date: "2030-01-05" }, { date: "2030-01-06" }, { date: "2030-01-07" }];
+const tStop = (o = {}) => ({ id: "tk", date: "2030-01-07", time: "10:00", title: "Tower view", detail: "", place: "", travelMin: 0, deleted: false, tkRef: "", tkName: "", tkPeople: "", tkSeat: "", ...o });
+const tPic = (o = {}) => ({ id: "p1", stop: "tk", who: "", seat: "", page: 1, mime: "image/png", ...o });
+const Q = (extra = {}) => S({ days: DAYROWS, stays: STAYS, stamps: [press("Aron", "iss")], tickets: [], ticketsReady: true, ...extra });
+const withTk = (pic = tPic(), stop = tStop()) => Q({ stops: [stop], tickets: [pic] });
+const have = () => true;
+
+test("#183 before the trip: stamp zero comes up and nothing is quiet", () => {
+  assert.equal(id(dueStamp(S(), BEFORE)), "zero:iss");
+  assert.equal(id(dueStamp(S(), at(4, 23, 59))), "zero:iss", "the last minute before the first day");
+  assert.equal(popQuiet(Q(), BEFORE, have), false);
+});
+
+test("#183 trip day 1: stamp zero waits in the book, the day's comes up; the first stay makes it arrival night from noon", () => {
+  assert.equal(id(dueStamp(S(), at(5, 0))), "day:d5", "from the first minute of the first day");
+  assert.equal(id(dueStamp(S(), at(5, 9))), "day:d5");
+  assert.equal(popQuiet(Q(), at(5, 9), have), false);
+  assert.equal(popQuiet(Q(), at(5, 20), have), true, "a first stay is an arrival");
+});
+
+test("#183 the hour after a ticket: 59 minutes quiet, 61 not", () => {
+  const s = withTk();
+  assert.equal(popQuiet(s, at(7, 10, 59), have), true);
+  assert.equal(popQuiet(s, at(7, 11, 1), have), false);
+  assert.equal(popQuiet(s, at(7, 9, 59), have), true, "the hour before is the 3-hour rule's, unchanged");
+  assert.equal(popQuiet(s, at(7, 6, 59), have), false, "more than 3 hours before");
+});
+
+test("#183 the hour after: only the person's own ticket, as slotModel reckons it", () => {
+  assert.equal(popQuiet(withTk(tPic({ who: "Aron" })), at(7, 10, 59), have), true, "mine");
+  assert.equal(popQuiet(withTk(tPic({ who: "Tess" })), at(7, 10, 59), have), false, "only Tess has a code there");
+  assert.equal(popQuiet(Q({ stops: [tStop({ tkLater: true })], tickets: [] }), at(7, 10, 59), have), false, "a ticket still to come, with no picture");
+  assert.equal(popQuiet(withTk(tPic(), tStop({ deleted: true })), at(7, 10, 59), have), false, "a deleted stop");
+});
+
+test("#183 a hotel-change day: quiet from 12:00 to 05:00 the next morning", () => {
+  const s = Q();
+  assert.equal(arrivalNight(s, at(6, 11, 59)), false);
+  assert.equal(popQuiet(s, at(6, 11, 59), have), false);
+  assert.equal(popQuiet(s, at(6, 12, 0), have), true);
+  assert.equal(popQuiet(s, at(6, 23, 0), have), true);
+  assert.equal(popQuiet(s, at(7, 4, 59), have), true);
+  assert.equal(popQuiet(s, at(7, 5, 0), have), false);
+});
+
+test("#183 a day with the same stay as the night before: not arrival night", () => {
+  const s = Q();
+  assert.equal(popQuiet(s, at(7, 12, 0), have), false);
+  assert.equal(popQuiet(s, at(7, 20, 0), have), false);
+  assert.equal(popQuiet(s, at(8, 2, 0), have), false);
+  // A second booking at the same hotel (its own row, the same name) is no hotel change.
+  const split = Q({ stays: [STAYS[0], { ...STAYS[1], lastNight: "2030-01-06" }, { id: "st3", name: " lodge two ", firstNight: "2030-01-07", lastNight: "2030-01-07" }] });
+  assert.equal(popQuiet(split, at(7, 20, 0), have), false);
+  // A night with no stay (a flight) is no arrival, and nor is a date off the plan.
+  assert.equal(popQuiet(Q({ stays: [STAYS[1]] }), at(5, 20, 0), have), false);
+  assert.equal(popQuiet(Q({ days: [{ date: "2030-01-05" }, { date: "2030-01-07" }] }), at(6, 20, 0), have), false);
+});
+
+test("#183 popQuiet: not loaded, never quiet; a broken plan never throws", () => {
+  assert.equal(popQuiet(null, at(6, 20), have), false);
+  assert.equal(popQuiet(Q({ status: "loading" }), at(6, 20), have), false);
+  assert.equal(popQuiet(Q({ stays: "nope", stops: null, days: null }), at(6, 20), have), false);
 });
