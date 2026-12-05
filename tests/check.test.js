@@ -484,3 +484,38 @@ test("(#136) the entry line sits with its day's stay lines, after the booking li
   const lines = missing(st({ stays: [COVER[0], flat], stops: [stop("x1", { date: "2037-12-15", fixed: true, place: "" })] }), AT("2037-12-14")).filter((l) => l.date === "2037-12-15");
   assert.deepEqual(lines.map((l) => l.kind), ["stay-booking", "entry", "ticket", "place"]);
 });
+
+// ---- #178: a stay that reads like self check-in but is not ticked ----
+
+test("(#178) the words that read like self check-in, in the note or the name, any case", () => {
+  const at = AT("2037-12-13");
+  const has = (more) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", more)] }), at).some((l) => l.kind === "selfcheck");
+  for (const note of ["No front desk after 20:00", "no reception on site", "Self check-in only", "self-check-in", "Self checkin", "Keypad at the side door", "Key box by the gate", "keybox", "Lockbox code by mail", "lock box", "Door code sent the day before", "Entry code by mail", "PIN code at the gate", "Unstaffed building"]) {
+    assert.equal(has({ note }), true, note);
+  }
+  assert.equal(has({ name: "Hill Keybox House" }), true, "the name too");
+  assert.equal(has({ note: "Front desk open 24 hours" }), false);
+  assert.equal(has({ note: "" }), false);
+});
+
+test("(#178) the line: Entry label, the stay's title, opening Edit stay at Getting in", () => {
+  const lines = missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { note: "No front desk. Keypad." })] }), AT("2037-12-11"));
+  const l = lines.find((x) => x.kind === "selfcheck");
+  assert.deepEqual(l, { id: "selfcheck:sB", kind: "selfcheck", date: "2037-12-15", time: "", label: "入室 Entry", title: "Stay sB, 5 nights", why: "Looks like self check-in: tick it so the entry code has a place.", open: { type: "stay-edit", id: "sB", to: "entry" } });
+});
+
+test("(#178) no line when ticked, too far off, already past, or removed", () => {
+  const has = (more, now) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { note: "Keypad entry", ...more })] }), now).some((l) => l.kind === "selfcheck");
+  assert.equal(has({ selfCheckin: true, entry: "1234" }, AT("2037-12-13")), false, "ticked");
+  assert.equal(has({ selfCheckin: true }, AT("2037-12-13")), false, "ticked: the entry line says the rest");
+  assert.equal(has({}, AT("2037-12-10")), false, "5 days before: too far off");
+  assert.equal(has({}, AT("2037-12-11")), true, "4 days before");
+  assert.equal(has({}, AT("2037-12-15")), true, "the first night itself");
+  assert.equal(has({}, AT("2037-12-16")), false, "already past its first night");
+  assert.equal(has({ deleted: true }, AT("2037-12-13")), false);
+});
+
+test("(#178) the line sits with its day's stay lines, after entry and booking", () => {
+  const lines = missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { note: "door code", tkRef: "" })], stops: [stop("x1", { date: "2037-12-15", time: "09:00", fixed: true, place: "" })] }), AT("2037-12-14")).filter((l) => l.date === "2037-12-15");
+  assert.deepEqual(lines.map((l) => l.kind), ["stay-booking", "selfcheck", "ticket", "place"]);
+});

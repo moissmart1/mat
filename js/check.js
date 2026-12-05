@@ -5,7 +5,7 @@
 // missing(state, nowMs) -> lines, each
 //   { id, kind, date, time, label, title, why, open }
 // Only what is still ahead counts (nothing dated before today, the trip's
-// own zone, as js/ready.js reckons it). Ten kinds:
+// own zone, as js/ready.js reckons it). The kinds:
 //   night         a night with no stay (a run of them is one line); not a
 //                 night on a long-haul flight (the next day's zone is 3 hours
 //                 or more away from this day's, by UTC offset)
@@ -38,6 +38,10 @@
 //   entry         (#136) a self check-in stay whose first night is today or
 //                 in the next 2 days, with nothing typed in how to get in;
 //                 a tap opens Edit stay at Getting in
+//   selfcheck     (#178) a stay not marked self check-in whose note or name
+//                 reads like one ("no front desk", "keypad", "door code"...),
+//                 first night today or in the next 4 days; a tap opens Edit
+//                 stay at Getting in
 // open says what a tap opens: { type: "day", date } | { type: "stay", id } |
 // { type: "stay-edit", id, to? } | { type: "stop", id } | { type: "papers" } |
 // { type: "money" } | { type: "you-mail" }.
@@ -104,6 +108,9 @@ const PAY_LABEL = "振込先 e-Transfer";
 const RANK = { papers: 0, night: 1, "stay-jp": 2, "stay-booking": 3, entry: 4, ticket: 5, codes: 6, place: 7, note: 8, etransfer: 9 };
 // How far ahead a self check-in stay with no entry is listed (#136): its first night today or in the next 2 days.
 const ENTRY_AHEAD = 2;
+// The stay kinds added in simfix 3 (#178, #159, #160, #179): after entry.
+const SIMFIX3_RANK = { selfcheck: 4.1, late: 4.2, pin: 4.3, phone: 4.4 };
+Object.assign(RANK, SIMFIX3_RANK);
 
 // A note that may have gone stale (#137): whole words, any case, any spacing.
 const STALE_RE = /(?<![\p{L}\p{N}])(?:not\s+confirmed|unconfirmed|not\s+picked|not\s+booked|to\s+confirm|tbc)(?![\p{L}\p{N}])/iu;
@@ -211,6 +218,10 @@ export function missing(s, nowMs) {
     if (stay.selfCheckin === true && !str(stay.entry) && first >= today && first <= dayPlus(today, ENTRY_AHEAD)) {
       out.push({ id: "entry:" + stay.id, kind: "entry", date: first, time: "", label: ENTRY_LABEL, title, why: "No entry code in MAT yet", open: { type: "stay-edit", id: stay.id, to: "entry" } });
     }
+    // Reads like self check-in but not marked so (#178), from 4 days before the first night.
+    if (stay.selfCheckin !== true && first >= today && first <= dayPlus(today, STAY_AHEAD) && readsSelfCheckin(stay)) {
+      out.push({ id: "selfcheck:" + stay.id, kind: "selfcheck", date: first, time: "", label: ENTRY_LABEL, title, why: "Looks like self check-in: tick it so the entry code has a place.", open: { type: "stay-edit", id: stay.id, to: "entry" } });
+    }
   }
 
   // 4 to 6. Stops still ahead.
@@ -295,7 +306,7 @@ export function missing(s, nowMs) {
   }
 
   // By date; a date's papers and stays first, then its stops by time (untimed last).
-  const stayKind = (l) => l.kind === "papers" || l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking" || l.kind === "entry";
+  const stayKind = (l) => l.kind === "papers" || l.kind === "night" || l.kind === "stay-jp" || l.kind === "stay-booking" || l.kind === "entry" || l.kind in SIMFIX3_RANK;
   const mins = (l) => {
     const m = minutesOf(l.time);
     return m === null || m === undefined ? Infinity : m;
@@ -326,6 +337,15 @@ export function owedNoAddress(s) {
   for (const t of owedList(names, live, list(s.payments), tripSimplify(people))) owed[t.to] = (owed[t.to] || 0) + t.cents;
   return people.filter((p) => owed[p.name] > 0 && !str(p.etransfer)).map((p) => ({ name: p.name, cents: owed[p.name] }));
 }
+
+// ---- simfix 3: what a stay's own note says (#178, #159, #160, #179) ----
+
+// How far ahead these stay lines are listed: from 4 days before the first night.
+const STAY_AHEAD = 4;
+
+// A note or name that reads like self check-in (#178), in any case.
+const SELF_RE = /no\s+front\s+desk|no\s+reception|self[\s-]?check[\s-]?in|keypad|key\s?box|lock\s?box|door\s+code|entry\s+code|pin\s+code|unstaffed/i;
+export const readsSelfCheckin = (stay) => !!stay && (SELF_RE.test(str(stay.note)) || SELF_RE.test(str(stay.name)));
 
 // ---- the roll call (issue 96) ----
 
