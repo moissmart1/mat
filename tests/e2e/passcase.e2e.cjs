@@ -296,6 +296,25 @@ cases.push({
   },
 });
 
+for (const viewport of [null, { width: 320, height: 568 }]) {
+  cases.push({
+    name: "#168" + (viewport ? " at 320 × 568" : "") + ": with nothing left today the heading says so, and the window's ticket on a later day says its day",
+    ...(viewport ? { viewport } : {}),
+    async run({ page }) {
+      // 22:00 on Sat Dec 12: the day's tickets are behind; the next is Sunday's express at 10:08.
+      await ready(page, { nowMs: Date.parse("2037-12-12T22:00:00+09:00") });
+      await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
+      await goTickets(page);
+      await expectText(page, ".pc-case > .pc-foil", "次 Next本日 Nothing left today");
+      await expectText(page, "#pcWin .pc-title", "Limited express to Nara");
+      await expectText(page, "#pcWin .pc-kind", "切符TicketSun 13 · 10:08");
+      assert.match(await page.getAttribute("#pcWin .pc-tk", "aria-label"), /^Show ticket: Limited express to Nara, Sun 13 · 10:08, /);
+      assert.deepEqual(await noSideways(page), { doc: true, view: true, over: [] });
+      await shot(page, "next-later-day" + (viewport ? "-320" : "") + ".png");
+    },
+  });
+}
+
 cases.push({
   name: "with no signal the case still shows everything from the phone, and a slot still opens its stub",
   async run({ page }) {
