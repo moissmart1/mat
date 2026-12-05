@@ -49,9 +49,10 @@ export function dueStamp(state, nowMs, { owner = false, dismissedDay = "" } = {}
 //   within POP_BEFORE_MS, or has begun and is still the next one (the owner,
 //   2026-11-29). One with no time keeps it down all its day, and for a ticket
 //   still unused from an earlier day.
-// - After a ticket: within POP_AFTER_MS after the time of one of the person's
-//   tickets: the same notion as slotModel (one with a picture, not one still
-//   to come; one where only others have codes is not theirs).
+// - After a ticket: within POP_AFTER_MS after the instant of one of the
+//   person's tickets, used ones included: the same notion as slotModel (one
+//   with a picture, not one still to come; one where only others have codes
+//   is not theirs).
 // - Arrival night: a trip day (an eve or a day on the plan) whose night's stay
 //   differs from the night before's (a first stay, or a hotel change), from
 //   ARRIVE_FROM_MIN local that day to ARRIVE_UNTIL_MIN the next morning. Two
@@ -80,9 +81,12 @@ function ticketBefore(s, nowMs, have) {
   return at - nowMs <= POP_BEFORE_MS;
 }
 
+// Every ticket of the person, used ones too, by its own instant (the day's own
+// zone): an eve on another clock hands over to Japan's next day 30 minutes
+// after its last stop, when its ticket is already "used" there (fix round 1, I2).
 function ticketAfter(s, nowMs, have) {
   const c = passCase(s, nowMs, { have });
-  return [c.next, ...c.today, ...c.earlier].some((t) => {
+  return [c.next, ...c.today, ...c.earlier, ...c.used].some((t) => {
     if (!t || t.later || (t.whose && t.whose.kind === "none")) return false;
     const at = timeOf(s, t.date, t.time);
     return at !== null && nowMs >= at && nowMs - at < POP_AFTER_MS;

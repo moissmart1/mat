@@ -238,3 +238,26 @@ test("#183 popQuiet: not loaded, never quiet; a broken plan never throws", () =>
   assert.equal(popQuiet(Q({ status: "loading" }), at(6, 20), have), false);
   assert.equal(popQuiet(Q({ stays: "nope", stops: null, days: null }), at(6, 20), have), false);
 });
+
+test("#183 fix round 1 (I2): the hour after a ticket on the own-clock eve holds across the hand-over to Japan time", () => {
+  // Jan 4 is the eve on Toronto's clock; its last stop (a pictured ticket at 15:00 Toronto) ends the eve at 15:30,
+  // when the Days clock moves to Japan: Jan 5 05:30, past 04:00, so the ticket is already "used" there.
+  const eve = Q({
+    eves: [{ date: "2030-01-04", tz: "America/Toronto" }],
+    stays: [],
+    stops: [tStop({ id: "fl", date: "2030-01-04", time: "15:00" })],
+    tickets: [tPic({ stop: "fl" })],
+  });
+  const toronto = (h, m) => Date.parse("2030-01-04T" + String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":00-05:00");
+  assert.equal(popQuiet(eve, toronto(15, 10), have), true, "still the eve");
+  assert.equal(popQuiet(eve, toronto(15, 40), have), true, "Japan's Jan 5 by the Days clock, 40 minutes after the ticket");
+  assert.equal(popQuiet(eve, toronto(15, 59), have), true);
+  assert.equal(popQuiet(eve, toronto(16, 1), have), false, "61 minutes after");
+});
+
+test("#183 fix round 1 (I2): yesterday's ticket across midnight, judged by its instant", () => {
+  // A ticket at 23:30 on Jan 6 (no stays, so no arrival night); at 00:20 on Jan 7 it is yesterday's.
+  const s = Q({ stays: [], stops: [tStop({ date: "2030-01-06", time: "23:30" })], tickets: [tPic()] });
+  assert.equal(popQuiet(s, at(7, 0, 20), have), true);
+  assert.equal(popQuiet(s, at(7, 0, 31), have), false);
+});
