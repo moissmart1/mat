@@ -49,6 +49,11 @@
 .cp .cp-lcd{grid-area:auto;margin-top:0;text-align:center;padding:8px 12px 9px}
 .cp-far{font-family:var(--dot);font-size:34px;font-weight:400;line-height:1.1;letter-spacing:.02em;font-variant-numeric:tabular-nums}
 .cp-way{font-size:14px;font-weight:700;margin-top:3px;line-height:1.3;min-height:1.3em}
+/* Standing at the door? Pin it here: the distance's small print (#160 C). */
+.cp-door{margin-top:7px;padding-top:6px;border-top:1px dashed currentColor;font-size:13px;font-weight:700;line-height:1.3}
+.cp-door[hidden]{display:none}
+.cp-door button{border:0;background:none;padding:0;color:inherit;font:inherit;font-weight:900;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;position:relative}
+.cp-door button::after{content:"";position:absolute;inset:-14px -10px}
 
 /* What is going on, ringed in vermilion like the stop sheet's messages. */
 .cp-msg{margin:0;font-size:14.5px;font-weight:900;line-height:1.35}

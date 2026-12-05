@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 import { tripNow } from "../plan.js";
 import { readChoice, plainOff } from "../where.js";
-import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M } from "../compass.js";
+import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M, DOOR_M } from "../compass.js";
 
 const PIN_KEY = "mat.pin.";
 // How long after Start with no heading before the dial says there is no compass.
@@ -55,6 +55,7 @@ const MARKUP = `
   <div class="lcd cp-lcd" id="cpLcd">
     <div class="cp-far" id="cpFar">– – –</div>
     <div class="cp-way" id="cpWay" aria-live="polite"></div>
+    <div class="cp-door" id="cpDoor" hidden>Standing at the door? <button type="button" id="cpDoorPin">Pin it here</button></div>
   </div>
   <p class="cp-msg" id="cpMsg"></p>
   <button type="button" class="cp-go" id="cpGo">Start</button>
@@ -119,6 +120,8 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
   const pinT = $("cpPinT");
   const pinBtn = $("cpPin");
   const unpinBtn = $("cpUnpin");
+  // The distance's small print (#160 C): over DOOR_M from the plan's spot, with no pin of this phone's.
+  const door = $("cpDoor");
 
   // The dial's ticks: every 10°, longer every 30°.
   const ticks = $("cpTicks");
@@ -229,6 +232,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
       enEl.textContent = "";
       far.textContent = "– – –";
       way.textContent = "";
+      door.hidden = true;
       say(MSG.noStays);
       go.hidden = true;
       pinRow.hidden = true;
@@ -247,6 +251,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     sheet.classList.toggle("has-heading", running && heading !== null);
 
     // The LCD: how far, and which way in words.
+    door.hidden = !(t && here && !pin && !pinning && distanceM(here, t) > DOOR_M);
     if (t && here) {
       const m = distanceM(here, t);
       const deg = hotelBearing;
@@ -435,6 +440,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     start(false);
   });
   pinBtn.addEventListener("click", () => start(true));
+  $("cpDoorPin").addEventListener("click", () => start(true));
   unpinBtn.addEventListener("click", () => {
     try { storage.removeItem(PIN_KEY + stayId); }
     catch { locProblem = "unpinFailed"; }

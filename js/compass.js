@@ -93,6 +93,8 @@ export function distanceText(m) {
 
 // Close enough to call it arrived.
 export const HERE_M = 40;
+// Further than this from the plan's spot, the glass asks whether you are at the door (#160 C).
+export const DOOR_M = 3000;
 // Walking pace for the rough time, metres a minute.
 const WALK_M_MIN = 80;
 // Further than this, a walking time means nothing: it is a train ride.

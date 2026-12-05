@@ -289,4 +289,41 @@ cases.push({
     await atRest(page, "#spop", { message: "the stamp comes up once the compass is shut" });
   },
 });
+// #160 C: more than 3 km from the plan's spot, the glass asks whether you are at the door.
+const fixAt = (page, i, lat, lng) => page.evaluate(([i, lat, lng]) => gps.fixes[i]({ coords: { latitude: lat, longitude: lng, accuracy: 5 } }), [i, lat, lng]);
+for (const [width, height] of [[390, 844], [320, 568]]) cases.push({
+  name: "(#160 C) at " + width + ": over 3 km from the plan's spot the glass says Standing at the door? Pin it here; its tap pins; near, it is not said",
+  viewport: { width, height },
+  async run({ page }) {
+    await setup(page);
+    await enter(page);
+    assert.equal(await page.locator("#cpDoor").isVisible(), false, "no position yet: nothing asked");
+    await page.click("#cpGo");
+    await fixAt(page, 0, 1.0008, 2.0008); // about 125 m
+    await expectText(page, "#cpFar", /^[\d,]+ m$/);
+    assert.equal(await page.locator("#cpDoor").isVisible(), false, "near: not asked");
+    await fixAt(page, 0, 1.0405, 2); // about 4.5 km
+    await expectText(page, "#cpFar", /km/);
+    await until(() => page.locator("#cpDoor").isVisible(), "the door line shows");
+    assert.equal(await page.locator("#cpDoor").textContent(), "Standing at the door? Pin it here");
+    const fit = await page.evaluate(() => {
+      const d = document.getElementById("cpDoor").getBoundingClientRect();
+      const lcd = document.getElementById("cpLcd").getBoundingClientRect();
+      const b = document.getElementById("cpDoorPin");
+      return { inGlass: d.left >= lcd.left && d.right <= lcd.right + 0.5 && d.bottom <= lcd.bottom + 0.5, button: b.getClientRects().length, sideways: document.getElementById("compass").scrollWidth > document.getElementById("compass").clientWidth };
+    });
+    assert.deepEqual(fit, { inGlass: true, button: 1, sideways: false });
+    await page.click("#cpDoorPin");
+    await expectText(page, "#cpPin", "Pinning…");
+    assert.equal(await page.locator("#cpDoor").isVisible(), false, "hidden while pinning");
+    await fixAt(page, 1, 1.0405, 2);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("mat.pin.")))));
+    assert.deepEqual(saved, { lat: 1.0405, lng: 2 });
+    await expectText(page, "#cpPinT", "Pinned on this phone");
+    await page.click("#cpGo");
+    await fixAt(page, 2, 1.0405, 2.0001);
+    await expectText(page, "#cpFar", /^[\d,]+ m$/);
+    assert.equal(await page.locator("#cpDoor").isVisible(), false, "pinned: the distance reads from the pin, nothing asked");
+  },
+});
 module.exports = cases;
