@@ -151,6 +151,9 @@ button.s-wl > span{text-decoration:underline dotted rgba(21,18,15,.5) 1.5px;text
 .cf-why-h+p{border-top:0}
 .cf-why p b{font-weight:900}
 .cf-why p i{font-style:normal;font-weight:900;white-space:nowrap}
+/* 端数: the shares differ only by each receipt's rounding (#186 A). */
+.cf-why p.cf-why-n{font-size:12.5px;font-weight:700;color:var(--ai);line-height:1.35}
+.cf-why p.cf-why-n b{font-weight:900;letter-spacing:.08em;margin-right:7px}
 .cf-why p.is-me{font-size:15px}
 
 .s-route b{font-weight:900;font-variant-numeric:tabular-nums}

@@ -165,4 +165,38 @@ module.exports = [
       assert.deepEqual(fit, { broken: [], sideways: true, slip: true });
     },
   },
+  {
+    name: "#186 A: shares a cent apart on even splits: the 端数 line under the shares, at 390 and gone when a line is uneven",
+    async run({ page }) {
+      const cents = EXPENSES.concat([line("whyexp00011", "2037-12-11", 37.84, "Mika")]);
+      await ready(page, { seed: { expenses: cents, payments: [] } });
+      const NOTE = "端数Cents are rounded on each receipt, so shares can differ by a few cents.";
+      await until(async () => (await why(page)).length === 4, "the 端数 line");
+      const lines = await why(page);
+      assert.equal(lines[3], NOTE, "last, under the three shares");
+      assert.match(lines[0], /share C\$1,272\.62/);
+      assert.equal(await page.locator("#slip .cf-why p.cf-why-n").count(), 1);
+      assert.equal(await page.getAttribute("#slip .cf-why-n b", "aria-hidden"), "true");
+      await shot(page, "186-A-390.png", "#slip .cf-why");
+      // An uneven line: the shares differ for a real reason, no note.
+      await page.evaluate(() => globalThis.__matTest.store.updateExpense("whyexp00011", { split: ["Mika", "Aron"] }));
+      await idle(page);
+      await until(async () => (await why(page)).length === 3, "the 端数 line goes");
+    },
+  },
+  {
+    name: "#186 A at 320 wide: the 端数 line wraps between words, nothing sideways",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await ready(page, { seed: { expenses: EXPENSES.concat([line("whyexp00011", "2037-12-11", 37.84, "Mika")]), payments: [] } });
+      await until(() => page.evaluate(() => !!document.querySelector("#slip .cf-why-n")), "the 端数 line");
+      const fit = await page.evaluate(() => {
+        const slip = document.getElementById("slip");
+        const n = slip.querySelector(".cf-why-n");
+        return { mark: n.querySelector("b").getClientRects().length, sideways: document.documentElement.scrollWidth <= innerWidth, slip: slip.scrollWidth <= slip.clientWidth, inside: n.getBoundingClientRect().right <= slip.getBoundingClientRect().right + 0.5 };
+      });
+      assert.deepEqual(fit, { mark: 1, sideways: true, slip: true, inside: true });
+      await shot(page, "186-A-320.png", "#slip .cf-why");
+    },
+  },
 ];

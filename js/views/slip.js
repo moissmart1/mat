@@ -18,7 +18,7 @@ import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName } from
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk, WET_MS } from "../fx.js";
 import { thud } from "../sound.js";
-import { drawWorking, routeSentence, whyLines, fillParts } from "./working.js";
+import { drawWorking, routeSentence, whyLines, fillParts, centsNote, CENTS_NOTE } from "./working.js";
 import { copyText } from "../clip.js";
 import { rateDay } from "../time.js";
 
@@ -557,7 +557,8 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
 
   // How it adds up (#151 A): one sentence a person, under the transfers. The
   // figures are working() for each person and the settlement's own balance.
-  function whyBlock(lines) {
+  // cents: the shares differ only by rounding (#186 A): the 端数 line under them.
+  function whyBlock(lines, cents = false) {
     const box = el("div", "cf-why");
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", "How it adds up");
@@ -570,6 +571,13 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       const p = fillParts(el("p"), l.parts);
       if (l.me) p.className = "is-me";
       box.append(p);
+    }
+    if (cents) {
+      const n = el("p", "cf-why-n");
+      const jp = el("b", "", "端数");
+      jp.setAttribute("aria-hidden", "true");
+      n.append(jp, CENTS_NOTE);
+      box.append(n);
     }
     return box;
   }
@@ -663,6 +671,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     }
     const hits = calm() ? new Set() : fresh;
     const why = whyLines(v.people.map((p) => p.name), v.me, v.bal, v.live, v.payments);
+    const cents = centsNote(v.people.map((p) => p.name), v.live, v.payments);
     const sig = JSON.stringify([
       v.me, v.owner, v.ownerName, v.simplify, v.open, why, v.address, v.purpose, v.mark, v.rate, v.rateWords,
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
@@ -706,7 +715,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       box.append(el("p", "", cantPayText(cant)), add);
       noAddr.push(box);
     }
-    const body = [cols(), ...rows, ...noAddr, whyBlock(why), but, foot, ...(v.me ? [simpBlock(v)] : [])];
+    const body = [cols(), ...rows, ...noAddr, whyBlock(why, cents), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
     if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
     else slip.replaceChildren(head, notice, ...body);

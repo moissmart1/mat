@@ -57,6 +57,24 @@ export function whyLines(names, me, bal, live, payments) {
   return order.map((n) => ({ name: n, me: n === me, parts: whyWords(n, working(n, live, payments), bal[n], me) }));
 }
 
+// Whether the 端数 line goes under the shares (#186 A): every counted line is
+// an even split among everyone (no parts, no exact amounts, nobody left out),
+// yet the shares are not all equal. Then they differ only by the leftover
+// cents of each receipt (money.js shares() gives a leftover cent to the first
+// names in the split), so always by a few cents. live: the counted lines.
+export function centsNote(names, live, payments) {
+  const all = Array.isArray(names) ? names : [];
+  const lines = (Array.isArray(live) ? live : []).filter((e) => e && !e.deleted);
+  if (all.length < 2 || lines.length < 2) return false;
+  const even = lines.every((e) => (e.splitMode || "equal") === "equal" && Array.isArray(e.split) && e.split.length === all.length && all.every((n) => e.split.includes(n)));
+  if (!even) return false;
+  const sh = all.map((n) => working(n, lines, Array.isArray(payments) ? payments : []).share);
+  return Math.max(...sh) !== Math.min(...sh);
+}
+
+// The 端数 line's words.
+export const CENTS_NOTE = "Cents are rounded on each receipt, so shares can differ by a few cents.";
+
 // Before the trip and on it, from the counted lines only (a yen line with no
 // rate is not in `live`'s figures, as everywhere else): { pre: { n, cents }, trip: { n, cents } }.
 export function beforeTrip(live) {

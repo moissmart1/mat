@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { balances } from "../js/money.js";
 import { working } from "../js/money.js";
-import { whyWords, whyLines, beforeTrip } from "../js/views/working.js";
+import { whyWords, whyLines, beforeTrip, centsNote, CENTS_NOTE } from "../js/views/working.js";
 
 const PEOPLE = ["Mika", "Aron", "Tess"];
 const line = (id, day, amount, paidBy, over = {}) => ({ id, day, title: id, amount, currency: "CAD", rate: 111, paidBy, split: PEOPLE, splitMode: "equal", splitVals: [], deleted: false, ...over });
@@ -86,4 +86,26 @@ test("#151 beforeTrip: count and sum of the counted lines, none, one, many", () 
   // A yen line is counted in dollars at its own rate; a held one (no rate) is not in `live`, so not here.
   const yen = line("y", "pre", 11100, "Aron", { currency: "JPY", rate: 111 });
   assert.deepEqual(beforeTrip([yen]).pre, { n: 1, cents: 10000 });
+});
+
+// ---- #186 A: the 端数 line when shares differ only by rounding ----
+
+test("#186 centsNote: every line even among everyone, shares a cent or two apart: the line", () => {
+  const live = [line("bus", "2037-12-10", 37.84, "Mika"), line("tea", "2037-12-10", 12, "Aron")];
+  const sh = PEOPLE.map((n) => working(n, live, []).share);
+  assert.deepEqual(sh, [1662, 1661, 1661], "a C$37.84 bus in three is 12.62, 12.61, 12.61; tea C$4.00 each");
+  assert.equal(centsNote(PEOPLE, live, []), true);
+  assert.equal(CENTS_NOTE, "Cents are rounded on each receipt, so shares can differ by a few cents.");
+});
+
+test("#186 centsNote: no line when the shares are equal, a line is uneven or for fewer people, or there is one line", () => {
+  assert.equal(centsNote(PEOPLE, LINES, []), false, "all even and all equal");
+  const bus = line("bus", "2037-12-10", 37.84, "Mika");
+  assert.equal(centsNote(PEOPLE, [bus, line("p", "2037-12-10", 30, "Aron", { splitMode: "parts", splitVals: [2, 1, 1] })], []), false, "parts");
+  assert.equal(centsNote(PEOPLE, [bus, line("x", "2037-12-10", 30, "Aron", { splitMode: "exact", splitVals: [10, 10, 10] })], []), false, "exact");
+  assert.equal(centsNote(PEOPLE, [bus, line("t", "2037-12-10", 30, "Aron", { split: ["Mika", "Aron"] })], []), false, "a line for two of three");
+  assert.equal(centsNote(PEOPLE, [bus], []), false, "one line alone");
+  assert.equal(centsNote(PEOPLE, [bus, line("d", "2037-12-10", 30, "Aron", { deleted: true })], []), false, "a removed line does not count");
+  assert.equal(centsNote(["Mika"], [bus, bus], []), false, "one person");
+  assert.equal(centsNote(PEOPLE, [], []), false);
 });
