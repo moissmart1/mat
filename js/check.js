@@ -380,11 +380,15 @@ const STAY_AHEAD = 4;
 const SELF_RE = /no\s+front\s+desk|no\s+reception|self[\s-]?check[\s-]?in|keypad|key\s?box|lock\s?box|door\s+code|entry\s+code|pin\s+code|unstaffed/i;
 export const readsSelfCheckin = (stay) => !!stay && (SELF_RE.test(str(stay.note)) || SELF_RE.test(str(stay.name)));
 
-// A time as a note writes it: "18:00", "18.00", "6pm", "6 pm", "6:30pm", "6 p.m.".
-const CLOCK = String.raw`(?<!\d)\d{1,2}(?:[:.]\d{2}(?:\s*[ap]\.?m\b\.?)?|\s*[ap]\.?m\b\.?)`;
-// Minutes past midnight of such a time, or null.
+// A time as a note writes it: "18:00", "18.00", "6pm", "6 pm", "6:30pm", "6 p.m.",
+// "24:00", "midnight". BY_CLOCK: the same without "18.00" ("pay by 12.12" is a date).
+const CLOCK = String.raw`(?:(?<!\d)\d{1,2}(?:[:.]\d{2}(?:\s*[ap]\.?m\b\.?)?|\s*[ap]\.?m\b\.?)|midnight)`;
+const BY_CLOCK = String.raw`(?:(?<!\d)\d{1,2}(?::\d{2}(?:\s*[ap]\.?m\b\.?)?|\s*[ap]\.?m\b\.?)|midnight)`;
+// Minutes past midnight of such a time, or null; "24:00" and "midnight" are 1440.
 export function clockMinutes(text) {
-  const m = /(\d{1,2})(?:[:.](\d{2}))?\s*(?:([ap])\.?m)?/i.exec(str(text));
+  const t = str(text);
+  if (/^midnight$/i.test(t)) return 1440;
+  const m = /(\d{1,2})(?:[:.](\d{2}))?\s*(?:([ap])\.?m)?/i.exec(t);
   if (!m) return null;
   let h = Number(m[1]);
   const min = m[2] ? Number(m[2]) : 0;
@@ -393,20 +397,37 @@ export function clockMinutes(text) {
     if (h < 1 || h > 12) return null;
     h = (h % 12) + (m[3].toLowerCase() === "p" ? 12 : 0);
   }
+  if (h === 24 && min === 0) return 1440;
   return h > 23 ? null : h * 60 + min;
 }
 // When check-in closes, by the note (#159): "check-in" (or "check in"), then
-// within 40 letters, never past another "check", "closes (at)", "until", "by",
-// "no later than" or "latest" before a time, or a range ("15:00-18:00", "3pm
-// to 6pm": the second time). The first in the note counts.
-const CLOSE_RE = new RegExp(
-  String.raw`check[\s-]?in(?:(?!check)[\s\S]){0,40}?(?:closes?\s+(?:at\s+)?(${CLOCK})|until\s+(${CLOCK})|by\s+(${CLOCK})|(?:no\s+later\s+than|latest)\s+(${CLOCK})|${CLOCK}\s*(?:[-–~]+|to)\s*(${CLOCK}))`,
-  "i",
-);
+// within 40 letters, never past another "check" or the end of a sentence or
+// part (".", ";", "/", a new line; a dot inside a time or "p.m." is not one),
+// "closes (at)", "until", "no later than" or "latest" before a time, or a
+// range ("15:00-18:00", "3pm to 6pm", "15:00〜22:00": the second time); or
+// "by" a time straight after it ("Check-in by 6pm", never "code sent by
+// 15:00"). The first in the note counts. A close at or before the first time
+// after "check-in" (its opening), or before 06:00, is the next day's: plus
+// 1440 ("until 2am", "3pm to 12am", "Checkin 16:00, breakfast 7:00-9:00").
+const WIN = String.raw`(?:(?!check)(?:[^.;/\n]|(?<=\d)\.(?=\d)|(?<=\b[ap])\.|(?<=\b[ap]\.m)\.))`;
+const CLOSE_RES = [
+  new RegExp(String.raw`check[\s-]?in${WIN}{0,40}?(?:closes?\s+(?:at\s+)?(${CLOCK})|until\s+(${CLOCK})|(?:no\s+later\s+than|latest)\s+(${CLOCK})|${CLOCK}\s*(?:[-–~〜～]+|to)\s*(${CLOCK}))`, "i"),
+  new RegExp(String.raw`check[\s-]?in[\s:,-]*by\s+(${BY_CLOCK})`, "i"),
+];
+const CLOCK_G = new RegExp(CLOCK, "gi");
 export function checkinCloses(note) {
-  const m = CLOSE_RE.exec(str(note));
+  const text = str(note);
+  let m = null;
+  for (const re of CLOSE_RES) {
+    const x = re.exec(text);
+    if (x && (!m || x.index < m.index)) m = x;
+  }
   if (!m) return null;
-  return clockMinutes(m.slice(1).find((x) => x !== undefined));
+  const close = clockMinutes(m.slice(1).find((x) => x !== undefined));
+  if (close === null) return null;
+  const times = [...m[0].matchAll(CLOCK_G)].map((x) => clockMinutes(x[0]));
+  const opens = times.length > 1 ? times[0] : null;
+  return close < 360 || (opens !== null && close <= opens) ? close + 1440 : close;
 }
 const hhmm = (m) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 // A whole word or name in text, any case (letters either side break it).
@@ -415,11 +436,13 @@ const ARRIVE_RE = /(?<![\p{L}])(?:check[\s-]?in|arriv(?:e|es|ed|al|ing))(?![\p{L
 // A travel leg, by its title: a bus, train, shuttle, taxi, transfer, ferry, flight, drive, or a route.
 const TRAVEL_RE = /(?<![\p{L}])(?:bus(?:es)?|trains?|shinkansen|shuttles?|limousine|tax(?:i|is)|ferry|ferries|transfers?|flights?|drives?|ubers?)(?![\p{L}])|\u2192|->/iu;
 // When the group gets to a stay on its first night (#159), in minutes past
-// midnight (past 24:00 when a leg runs over), or null: the first timed stop
-// that names the stay (name or Japanese name, in its title, detail or getting
-// there) or is within 1 km of its pin; failing that, the first that says
-// check-in or arrive. A travel leg with minutes to get there arrives that many
-// minutes after its time; any other stop, at its time.
+// midnight (past 24:00 when a leg runs over), or null. Of the day's timed
+// stops, the stay's own are those that name it (name or Japanese name, in the
+// title, detail or getting there) or lie within 1 km of its pin: the first of
+// them that also says check-in or arrive; else the last of them ("Drop the
+// bags" in the morning is not the arrival); else the last that says check-in
+// or arrive. A travel leg with minutes to get there arrives that many minutes
+// after its time; any other stop, at its time.
 export function arrivalAt(s, stay) {
   const date = str(stay && stay.firstNight);
   const pin = point(stay);
@@ -427,7 +450,9 @@ export function arrivalAt(s, stay) {
   const day = stopsFor(list(s && s.stops).filter((x) => x && typeof x === "object" && typeof x.id === "string"), date).filter((x) => minutesOf(x.time) !== null);
   const words = (x) => [x.title, x.detail, x.gettingThere].map(str).join("\n");
   const ours = (x) => names.some((n) => hasWords(words(x), n)) || (pin && point(x) && metres(pin, x) <= 1000);
-  const pick = day.find(ours) || day.find((x) => ARRIVE_RE.test(words(x)));
+  const says = (x) => ARRIVE_RE.test(words(x));
+  const own = day.filter(ours);
+  const pick = own.find(says) || own[own.length - 1] || day.filter(says).pop();
   if (!pick) return null;
   const at = minutesOf(pick.time);
   const travel = Number(pick.travelMin);

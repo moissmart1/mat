@@ -584,6 +584,41 @@ test("(#159) only from 4 days before the first night, and while the night is ahe
   assert.equal(lateIds([bus("16:00", { travelMin: 0 })]).length, 0, "a leg with no minutes arrives at its time");
 });
 
+test("(#159, fix round 1 I2) the window stops at a sentence or part; by a date is no time; a close after midnight is the next day", () => {
+  assert.equal(checkinCloses("Check-in 15:00 / out 10:00 - 11:00"), null, "past a slash");
+  assert.equal(checkinCloses("Self check-in, code sent by 15:00"), null, "by, not straight after check-in");
+  assert.equal(checkinCloses("Check-in after 16:00; pay by 12.12"), null, "past a semicolon, and 12.12 is a date");
+  assert.equal(checkinCloses("Check-in 15:00〜22:00"), 22 * 60, "a wave dash");
+  assert.equal(checkinCloses("Check-in 15:00～22:00"), 22 * 60, "a full-width tilde");
+  assert.equal(checkinCloses("Checkin 16:00, breakfast 7:00-9:00"), 24 * 60 + 9 * 60, "a close before the opening: next day");
+  assert.equal(checkinCloses("Check-in until 2am"), 26 * 60, "before 06:00: next day");
+  assert.equal(checkinCloses("Check-in 3pm to 12am"), 24 * 60);
+  assert.equal(checkinCloses("Check-in 16:00-0:00"), 24 * 60);
+  assert.equal(checkinCloses("Check-in until midnight"), 24 * 60);
+  assert.equal(checkinCloses("Check-in 15:00-24:00"), 24 * 60);
+  assert.equal(checkinCloses("Check-in from 3 p.m. until 6 p.m."), 18 * 60, "the dots of p.m. are not a full stop");
+  const evening = (note) => lateIds([stop("c1", { date: "2037-12-15", time: "21:30", title: "Check in at Pine Lodge" })], { note }).length;
+  for (const note of ["Checkin 16:00, breakfast 7:00-9:00", "Check-in 15:00 / out 10:00 - 11:00", "Self check-in, code sent by 15:00", "Check-in after 16:00; pay by 12.12", "Check-in until 2am", "Check-in 3pm to 12am", "Check-in 16:00-0:00", "Check-in until midnight"]) {
+    assert.equal(evening(note), 0, note);
+  }
+  assert.equal(evening("Check-in 15:00〜21:00"), 1, "the wave dash range still flags 21:30");
+});
+
+test("(#159, fix round 1 I3) the arrival: the stay's own stop that says check-in or arrive, else the stay's last stop of the day", () => {
+  const bags = stop("g1", { date: "2037-12-15", time: "08:00", title: "Drop the bags", lat: 42.8003, lng: 140.7003 });
+  const dinner = stop("d1", { date: "2037-12-15", time: "17:00", title: "Dinner at the market", lat: 42.83, lng: 140.75 });
+  const arrive = stop("a1", { date: "2037-12-15", time: "19:00", title: "Arrive at Pine Lodge" });
+  assert.equal(lateIds([bags, dinner, arrive]).length, 1, "the morning bag drop does not hide the 19:00 arrival");
+  assert.equal(arrivalAt(st(), { ...lateStay(), id: "sB" }) === null, true);
+  const s1 = st({ stops: [bags, dinner, arrive] });
+  assert.equal(arrivalAt(s1, lateStay()), 19 * 60);
+  const s2 = st({ stops: [bags, dinner, bus("16:00")] });
+  assert.equal(arrivalAt(s2, lateStay()), 18 * 60 + 30, "none says arrive: the stay's last stop, the bus");
+  assert.equal(lateIds([bags, dinner, bus("16:00")]).length, 1);
+  const s3 = st({ stops: [stop("a2", { date: "2037-12-15", time: "09:00", title: "Arrive at the airport" }), stop("c2", { date: "2037-12-15", time: "18:45", title: "Check in" })] });
+  assert.equal(arrivalAt(s3, lateStay({ lat: "", lng: "" })), 18 * 60 + 45, "none of the stay's own: the last that says check-in or arrive");
+});
+
 // ---- #160 part 1: the stay's pin far from that night's stops ----
 
 const pinStay = (more = {}) => full("sB", "2037-12-15", "2037-12-19", { name: "Pine Lodge", lat: 42.8, lng: 140.7, ...more });
