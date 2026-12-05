@@ -5,7 +5,7 @@
 // root and redraws on every store change. Every figure comes from money.js and
 // format.js; text from people or the Sheet goes in with textContent only.
 
-import { standing, jpyOf, cadCents, shares, expenseShares } from "../money.js";
+import { standing, jpyOf, cadCents, expenseShares, working } from "../money.js";
 import { tripDay } from "../time.js";
 import { tripNow } from "../plan.js";
 import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
@@ -295,8 +295,12 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   const inDollars = el("div", "rc-sub");
   inDollars.append(el("span", "", "in dollars"), fig("b", "", dollars(sum(live, cadCents))));
   const heldTotal = held.length ? [heldLine(held)] : [];
+  // The viewer's own share (#173): their part of every counted line, a line for one
+  // person only when it is theirs; in dollars, as everything owed is. The slip's
+  // "Your share came to" (working). Nobody chosen on this phone: no line.
+  const mine = ctx.names.includes(ctx.me);
   const each = el("div", "rc-sub");
-  each.append(el("span", "", "1人あたり each, about"), fig("b", "", yen(shares(totalYen, ctx.names)[ctx.names[0]])));
+  if (mine) each.append(el("span", "", "あなたの分 your share"), fig("b", "", dollars(working(ctx.me, live, []).share)));
   const foot = el("div", "rc-f");
   foot.append(el("i", "", "毎度ありがとうございます"), document.createTextNode("Thank you, come again."), el("div", "bars"));
 
@@ -306,7 +310,7 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   if (parts.find.parentNode !== rc) rc.replaceChildren(parts.head, el("div", "rule"), parts.find, el("div", "rule"));
   const mark = parts.find.nextSibling;
   while (mark.nextSibling) mark.nextSibling.remove();
-  rc.append(...days, tot, inDollars, ...heldTotal, each, el("div", "rule"), foot);
+  rc.append(...days, tot, inDollars, ...heldTotal, ...(mine ? [each] : []), el("div", "rule"), foot);
   return { shown: matches.length, total: all.length };
 }
 

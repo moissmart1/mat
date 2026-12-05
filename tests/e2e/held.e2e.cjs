@@ -74,7 +74,9 @@ module.exports = [
         inDollars: "in dollarsC$3,949.01",
         totHeld: "保留1 line in yen not counted yet¥3,000",
         totHeldBeforeEach: true,
-        each: "1人あたり each, about¥147,114",
+        // Mika's own share (#173): a third of each counted line he is in (the cent left over by a
+        // three-way split falls to the first name, him), never Aron and Tess's taxi, never the held yen.
+        each: "あなたの分 your shareC$1,305.57",
         say: "The trip so far is C$3,949.01, about ¥438,340, across 8 receipts. 1 more in yen is not counted yet.",
         aside: true,
       });
@@ -97,6 +99,17 @@ module.exports = [
       assert.equal(await page.locator("#rc .rc-row.is-hold").count(), 1);
       await page.fill("#rcQuery", "");
       await waitRows(page, 9);
+    },
+  },
+  {
+    name: "#173: the receipt's foot gives the viewer's own share: Aron's takes in his half of the taxi Mika was not in",
+    async run({ page }) {
+      await open(page, { seed: withHeld(), nowMs: NOON12, me: "Aron" });
+      await waitRows(page, 9);
+      const f = await figures(page);
+      // A third of each three-way line (Aron gets the second cent of a remainder of two) and half the taxi, first named.
+      assert.equal(f.each, "あなたの分 your shareC$1,321.73");
+      assert.equal(f.inDollars, "in dollarsC$3,949.01", "the trip's dollars are unchanged");
     },
   },
   {
