@@ -290,7 +290,7 @@ cases.push({
   },
 });
 // #160 C: more than 3 km from the plan's spot, the glass asks whether you are at the door.
-const fixAt = (page, i, lat, lng) => page.evaluate(([i, lat, lng]) => gps.fixes[i]({ coords: { latitude: lat, longitude: lng, accuracy: 5 } }), [i, lat, lng]);
+const fixAt = (page, i, lat, lng, accuracy = 5) => page.evaluate(([i, lat, lng, accuracy]) => gps.fixes[i]({ coords: { latitude: lat, longitude: lng, accuracy } }), [i, lat, lng, accuracy]);
 for (const [width, height] of [[390, 844], [320, 568]]) cases.push({
   name: "(#160 C) at " + width + ": over 3 km from the plan's spot the glass says Standing at the door? Pin it here; its tap pins; near, it is not said",
   viewport: { width, height },
@@ -302,7 +302,11 @@ for (const [width, height] of [[390, 844], [320, 568]]) cases.push({
     await fixAt(page, 0, 1.0008, 2.0008); // about 125 m
     await expectText(page, "#cpFar", /^[\d,]+ m$/);
     assert.equal(await page.locator("#cpDoor").isVisible(), false, "near: not asked");
-    await fixAt(page, 0, 1.0405, 2); // about 4.5 km
+    await fixAt(page, 0, 1.0405, 2, 500); // about 4.5 km, but a rough fix
+    await expectText(page, "#cpFar", /km/);
+    await page.clock.runFor(100);
+    assert.equal(await page.locator("#cpDoor").isVisible(), false, "a fix rougher than 200 m: not asked");
+    await fixAt(page, 0, 1.0405, 2); // about 4.5 km, 5 m
     await expectText(page, "#cpFar", /km/);
     await until(() => page.locator("#cpDoor").isVisible(), "the door line shows");
     assert.equal(await page.locator("#cpDoor").textContent(), "Standing at the door? Pin it here");

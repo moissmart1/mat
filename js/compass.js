@@ -95,6 +95,8 @@ export function distanceText(m) {
 export const HERE_M = 40;
 // Further than this from the plan's spot, the glass asks whether you are at the door (#160 C).
 export const DOOR_M = 3000;
+// ...and only on a fix this good or better, in metres.
+export const DOOR_FIX_M = 200;
 // Walking pace for the rough time, metres a minute.
 const WALK_M_MIN = 80;
 // Further than this, a walking time means nothing: it is a train ride.
