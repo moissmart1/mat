@@ -110,11 +110,34 @@ module.exports = [
       await ready(page, { seed: seedWith({ phone: PHONE }) });
       await openCard(page);
       assert.deepEqual(await boxes(page), [["電話番号 Phone", PHONE, "Copy"]]);
+      // The phone can be called from the card (#171): a key beside Map, digits only in its link.
+      const call = await page.evaluate(() => {
+        const a = document.querySelector("#stay .r-btns a.sy-tel");
+        return a && { text: a.textContent, href: a.getAttribute("href"), target: a.target, cls: a.className, inRow: a.parentElement === document.querySelector("#stay .sy-map").parentElement };
+      });
+      assert.deepEqual(call, { text: "電話 Call", href: "tel:0355500000", target: "", cls: "r-map alt sy-tel", inRow: true });
       await page.click("#stayDone");
       await atRest(page, "#stay", { open: false, message: "the card closes" });
       await page.evaluate(() => document.querySelector('#rail .pg[data-date="2037-12-13"]').scrollIntoView());
       await openCard(page, "2037-12-13");
       assert.equal(await page.evaluate(() => !!document.querySelector("#stay .sy-ff")), false, "Niseko lodge has neither");
+      assert.equal(await page.evaluate(() => !!document.querySelector("#stay a.sy-tel")), false, "no phone: no Call key");
+    },
+  },
+  {
+    name: "#171 at 320 × 568: the Call key sits in the row with Map and Booking, whole on screen, nothing wider than the screen",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await ready(page, { seed: seedWith({ addressEn: ADDRESS, phone: "+81 3-5550-0000" }) });
+      await openCard(page);
+      await page.evaluate(() => document.querySelector("#stay a.sy-tel").scrollIntoView({ block: "center" }));
+      const fit = await page.evaluate(() => {
+        const r = document.querySelector("#stay a.sy-tel").getBoundingClientRect();
+        const sheet = document.getElementById("stay");
+        return { href: document.querySelector("#stay a.sy-tel").getAttribute("href"), whole: r.left >= 0 && r.right <= innerWidth + 0.5 && r.height >= 40, sideways: sheet.scrollWidth > sheet.clientWidth };
+      });
+      assert.deepEqual(fit, { href: "tel:+81355500000", whole: true, sideways: false });
+      await shot(page, "171-call-320");
     },
   },
   {

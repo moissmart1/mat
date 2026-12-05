@@ -5,7 +5,7 @@
 // or part. Made-up places only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formsAddress } from "../js/views/staycard.js";
+import { formsAddress, telHref } from "../js/views/staycard.js";
 
 test("the name as a whole comma part of the address (any case) is not said twice", () => {
   assert.equal(formsAddress({ name: "Asakusa hotel", addressEn: "Asakusa Hotel, 1-1-1 Example-cho, Tokyo" }), "Asakusa Hotel, 1-1-1 Example-cho, Tokyo");
@@ -21,4 +21,16 @@ test("no address: nothing; no name: the address alone", () => {
   assert.equal(formsAddress({ name: "Example Inn", addressEn: "  " }), "");
   assert.equal(formsAddress({ name: "", addressEn: "1-1 Sample" }), "1-1 Sample");
   assert.equal(formsAddress({ name: "Example Inn", addressEn: "1-1 Sample" }), "Example Inn, 1-1 Sample");
+});
+
+test("telHref: a stay's phone as a tel: link, digits and a leading + only (#171)", () => {
+  assert.equal(telHref("+81 3-0000-1234"), "tel:+81300001234");
+  assert.equal(telHref(" 03 (0000) 1234 "), "tel:0300001234");
+  assert.equal(telHref("Front desk: 075-000-1111 ext. 2"), "tel:07500011112");
+  assert.equal(telHref("1-800-555-0100"), "tel:18005550100");
+  assert.equal(telHref("javascript:alert(1)"), "");
+  assert.equal(telHref("12345"), "");
+  assert.equal(telHref(""), "");
+  assert.equal(telHref(undefined), "");
+  for (const v of ["+81 3-0000-1234", "<b>0300001234</b>", "03\n0000 1234#k=X"]) assert.match(telHref(v), /^tel:\+?\d+$/);
 });

@@ -33,6 +33,9 @@
 // and a line saying whether its pictures are on this phone. Only rules and
 // type, no drawn objects. Without a booking the card is as it was, plus Edit.
 //
+// 電話 Call (#171): when the stay has a phone, a key beside Map and Booking
+// dials it (tel:, digits and a leading + only in the link).
+//
 // 記入用 For forms (issue 88, look A): when the stay has an address in Latin
 // letters (addressEn) or a phone, the card ends, after a tear line, with the
 // arrival card's two boxes, each with its own Copy: the stay's name and that
@@ -199,6 +202,14 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
   if (map) btns.append(link("r-map sy-map", "地図 Map ↗", map));
   const booking = safeHref(stay.link);
   if (booking) btns.append(link("r-map alt", "Booking ↗", booking));
+  // Call the stay (#171): its phone as a tel: link, digits and a leading + only.
+  const tel = telHref(stay.phone);
+  if (tel) {
+    const call = el("a", "r-map alt sy-tel", "電話 Call");
+    call.href = tel;
+    call.setAttribute("aria-label", "Call " + (str(stay.name) || str(stay.nameJp) || "the stay") + ", " + str(stay.phone));
+    btns.append(call);
+  }
   const compass = el("button", "r-map alt sy-cp", "方位 Compass");
   compass.type = "button";
   btns.append(compass);
@@ -245,6 +256,15 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
   const forms = forForms(stay);
   if (forms) nodes.push(forms);
   return nodes;
+}
+
+// A phone number as a tel: link (#171): its digits, with a + only when the
+// number starts with one; "" when fewer than 6 digits are there to dial.
+export function telHref(phone) {
+  const v = str(phone);
+  const digits = v.replace(/\D/g, "");
+  if (digits.length < 6 || digits.length > 20) return "";
+  return "tel:" + (v.startsWith("+") ? "+" : "") + digits;
 }
 
 // The address box's text: the stay's name, a comma, the address; the address
