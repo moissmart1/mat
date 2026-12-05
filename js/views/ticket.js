@@ -432,6 +432,18 @@ function row(stop, model) {
     if (detail) s.append(detail);
     body.append(s);
   }
+  // Who paid? (#181 C): printed under the stop that has just passed, at full strength on a dimmed row.
+  if (state === "today" && model.paidAsk === stop.id) {
+    r.classList.add("is-ask");
+    const ask = el("button", "r-who");
+    ask.type = "button";
+    const jp = el("b", "", "支払");
+    jp.setAttribute("aria-hidden", "true");
+    const words = el("span", "", "Who paid? ");
+    words.append(el("u", "", "Ring it up"));
+    ask.append(jp, words);
+    body.append(ask);
+  }
   r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)), more(stop, tix));
   return r;
 }

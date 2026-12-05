@@ -862,7 +862,7 @@ function start() {
       register.edit(id);
     },
   });
-  const ring = (day) => {
+  const ring = (day, title = "") => {
     if (!(store.state.trip && store.state.trip.start)) return;
     line.close(false);
     history.close(false);
@@ -872,7 +872,7 @@ function start() {
       borrowed = true;
       tabs.showTab("money", false);
     }
-    register.open(day);
+    register.open(day, title);
   };
   // Opening a Days sheet closes the register, the line sheet, History,
   // Settings and the other Days sheets.
@@ -1104,6 +1104,11 @@ function start() {
     where,
     storage: raw,
     ready: { slip: () => ready.slip(), subscribe: (fn) => ready.subscribe(fn) },
+    // Who paid? under the stop that has just passed (#181 C): the register on that stop's day, its name as the title.
+    onPaid: (id) => {
+      const st = store.state.stops.find((x) => x && x.id === id && !x.deleted);
+      if (st) ring(st.date, typeof st.title === "string" ? st.title : "");
+    },
     // The strip's hotel key: the compass on tonight's stay (focus goes back to the key).
     onHotel: () => openCompass(),
     // The strip's 全日程 終了 while something is left to settle (#99): not kept as the person's choice.

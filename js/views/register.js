@@ -3,7 +3,7 @@
 // number pad, quick chips, payer and split seals, a day stepper, and the
 // uneven split panel (js/views/uneven.js).
 //
-// mountRegister(root, store, { now, storage, onClose }) -> { open(day?), edit(id), close(), newOpen() -> still up, isOpen() }
+// mountRegister(root, store, { now, storage, onClose }) -> { open(day?, title?), edit(id), close(), newOpen() -> still up, isOpen() }
 // onClose(): called each time the register closes.
 // root is the phone; the register sits at its bottom over the Money view.
 // A new entry starts in yen when the day it is for is a trip day in Japan's
@@ -850,7 +850,9 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     showDay(draft.day);
   }
 
-  function open(day) {
+  // title: a name for "what was it?", put in only when nothing has been typed (Who paid? on Days, #181 C).
+  let prefilled = ""; // the name Who paid? put in "what was it?", taken out again if Done leaves it untouched
+  function open(day, title = "") {
     // Already open and asking (a day's own Ring up on the receipt, the rail's
     // key): nothing about the entry changes under the question (review M1).
     if (asking) return;
@@ -864,6 +866,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
       // digits never change meaning; an empty one starts as a new entry does (#141).
       if (draft.amt === "") Object.assign(draft, { cur: openCur(store.state, draft.day), curTouched: false });
     }
+    if (typeof title === "string" && title.trim() && !draft.editId && draft.amt === "" && what.value.trim() === "" && !draft.tagged) what.value = prefilled = title.trim();
     show();
   }
 
@@ -888,6 +891,9 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   }
 
   function close() {
+    // A name Who paid? put in and nothing else typed goes with Done: the next open starts blank.
+    if (prefilled && what.value === prefilled && draft.amt === "" && !draft.tagged && !draft.editId) what.value = "";
+    prefilled = "";
     endAsk(); // the question and its timer go with the register, also when something else closes it
     wakePad();
     if (!opened) return;

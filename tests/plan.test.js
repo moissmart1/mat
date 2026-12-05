@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain, tidyLine, ticketStays, newTripDay, KEEP_TICKET_MIN, stubUsed } from "../js/plan.js";
+import { minutesOf, nowIn, instantOf, openDayIndex, dayState, daysToGo, stopsFor, nextStopId, isPast, nextLine, stayFor, stayShownFor, NEXT_GRACE_MIN, NIGHT_ENDS_MIN, safeHref, mapsUrl, stayMapsUrl, inkFor, header, dayTotalYen, gateDate, issueLine, mainStop, dayMain, tidyLine, ticketStays, newTripDay, KEEP_TICKET_MIN, stubUsed, looksLikeFlight, paidAskId } from "../js/plan.js";
 
 const TZ = "Asia/Tokyo";
 const TRIP = { start: "2037-12-10", end: "2037-12-20", tz: TZ };
@@ -640,4 +640,41 @@ test("stubUsed: judged in the zone of the stop's day", () => {
   const st = { id: "a", date: "2037-12-12", time: "09:00" }; // 09:00 Toronto is 23:00 Tokyo, +14 h
   assert.equal(stubUsed(s, st, at("2037-12-12T10:59:00-05:00")), false);
   assert.equal(stubUsed(s, st, at("2037-12-12T11:00:00-05:00")), true);
+});
+
+// #181 C: Who paid? under the stop that has just passed.
+test("looksLikeFlight: words, the plane sign and a flight number as typed", () => {
+  assert.equal(looksLikeFlight({ title: "Kumo Air 204 to Sapporo" }), true);
+  assert.equal(looksLikeFlight({ title: "Fly out", detail: "Flight KA204, gate 12" }), true);
+  assert.equal(looksLikeFlight({ title: "✈ Haneda" }), true);
+  assert.equal(looksLikeFlight({ title: "Leave", detail: "KA 204 departs" }), true);
+  assert.equal(looksLikeFlight({ title: "Dinner in Shibuya", detail: "Table for 3 at 1830" }), false);
+  assert.equal(looksLikeFlight({ title: "Ramen at 12 Chome" }), false);
+  assert.equal(looksLikeFlight({}), false);
+});
+
+test("paidAskId: the last stop that has passed, unless held, a flight, or rung up since", () => {
+  const D = "2037-12-12";
+  const st = (id, time, over = {}) => ({ id, date: D, time, title: "Stop " + id, ...over });
+  const stops = [st("a", "10:00"), st("b", "12:00"), st("c", "13:30"), st("d", "")];
+  // 13:20: the next is c; b is the last that has passed.
+  assert.equal(paidAskId(stops, 13 * 60 + 20, "c"), "b");
+  // 10:30 and the next is b: a.
+  assert.equal(paidAskId(stops, 10 * 60 + 30, "b"), "a");
+  // Nothing has passed yet, a stop with no time never counts.
+  assert.equal(paidAskId(stops, 9 * 60, "a"), null);
+  // Held (a ticket, a booking, one to come): paid for before.
+  assert.equal(paidAskId(stops, 13 * 60 + 20, "c", { held: (x) => x.id === "b" }), null);
+  // A flight.
+  assert.equal(paidAskId([st("b", "12:00", { title: "Kumo Air 204" })], 13 * 60, null), null);
+  // Rung up since it began: asked with the instant of 12:00 Tokyo time.
+  let at = null;
+  assert.equal(paidAskId(stops, 13 * 60 + 20, "c", { rungSince: (ms) => ((at = ms), true) }), null);
+  assert.equal(at, Date.parse("2037-12-12T12:00:00+09:00"));
+  assert.equal(paidAskId(stops, 13 * 60 + 20, "c", { rungSince: () => false }), "b");
+  // Deleted stops are out.
+  assert.equal(paidAskId([st("a", "10:00"), st("b", "12:00", { deleted: true })], 13 * 60, null), "a");
+  // The zone is the day's own.
+  assert.equal(paidAskId(stops, 13 * 60 + 20, "c", { tz: "America/Toronto", rungSince: (ms) => ((at = ms), false) }), "b");
+  assert.equal(at, Date.parse("2037-12-12T12:00:00-05:00"));
 });

@@ -87,6 +87,12 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-j:empty{display:none}
 .r-b{min-width:0;border-radius:2px}
 .r.is-done{opacity:.4}
+/* Who paid? (#181 C): the ask prints at full strength; the stop's own time and name stay dim. */
+.r.is-done.is-ask{opacity:1}
+.r.is-ask>.r-t,.r.is-ask .r-n{opacity:.45}
+.r-who{display:flex;align-items:center;gap:7px;min-height:44px;margin:2px 0 -4px;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left}
+.r-who b{border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-weight:900;font-size:12.5px}
+.r-who u{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
 .tag{display:inline-block;background:var(--print);color:var(--stock);font-size:11px;padding:1px 6px 2px;border-radius:2px;margin-right:6px;vertical-align:2px}
 /* 近い: the nearest open stop, from where you are. */
 .tag.near{background:var(--shu);color:#fff}

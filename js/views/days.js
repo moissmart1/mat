@@ -64,7 +64,7 @@
 // next stop is not pulled into view. Never on a minute tick, a sync or a
 // redraw.
 
-import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN } from "../plan.js";
+import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, paidAskId } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
 import { meetText } from "../meet.js";
@@ -215,7 +215,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, ready = null } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, ready = null } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -809,6 +809,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       if (r) onDriver(r.dataset.id, dst);
       return;
     }
+    // Who paid? under the stop that has just passed: the register, with the stop's name in "what was it?".
+    const who = ev.target.closest(".r-who");
+    if (who) {
+      const r = who.closest(".r[data-id]");
+      if (r) onPaid(r.dataset.id);
+      return;
+    }
     const show = ev.target.closest(".r-tk");
     if (show) {
       const r = show.closest(".r[data-id]");
@@ -1064,6 +1071,16 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         if (m) model.stayTag = { ...m, ...nightOf(model.stay, { today: day.date, minutes: day.date === now.date ? now.minutes : NIGHT_ENDS_MIN }) };
         const em = model.eve && model.eve.stay && tickets.stayMark ? tickets.stayMark(model.eve.stay, s) : null;
         if (em) model.eve.stayTag = { ...em, ...nightOf(model.eve.stay, { today: model.eve.date, minutes: model.eve.state === "today" ? now.minutes : NIGHT_ENDS_MIN }) };
+      }
+      // Who paid? (#181 C): under the stop that has just passed, on today's page only, for everyone.
+      if (state === "today") {
+        const live = expenses.filter((x) => x.day === day.date && !x.deleted && typeof x.addedAt === "string");
+        const paid = paidAskId(dayStops, now.minutes, nextId, {
+          tz: zone,
+          held: (st) => !!(model.tix && model.tix[st.id]) || !!st.tkLater,
+          rungSince: (ms) => live.some((x) => Date.parse(x.addedAt) > ms),
+        });
+        if (paid) model.paidAsk = paid;
       }
       // Asked on today's ticket when it has a next stop: once, and again on a
       // later day after a Not now (#138); never with no signal. Due by the real
