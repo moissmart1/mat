@@ -1369,5 +1369,10 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     arrival,
     goStop,
     day: () => (cur >= 0 ? dates[cur] : null),
+    // The .tk of day i on the rail, read only (the new-day punch, js/views/punch.js).
+    ticketAt: (i) => {
+      const tk = rail.children[i] ? rail.children[i].firstElementChild : null;
+      return tk && tk.classList.contains("tk") ? tk : null;
+    },
   };
 }

@@ -275,9 +275,14 @@ module.exports = [
       await run(page, 1200);
       assert.equal(await arv(page), 1);
       const at = await page.evaluate(() => { const b = document.querySelector("#rail .tk").getBoundingClientRect(); return { x: b.left + b.width / 2, y: Math.max(b.top + 20, 330) }; });
-      const hit = page.evaluate(() => new Promise((res) => document.addEventListener("click", (e) => res(!!e.target), { once: true, capture: true })));
+      // The listener is in place before the tap (an unawaited evaluate could land after the click under load,
+      // and its promise would then never settle).
+      await page.evaluate(() => {
+        globalThis.__arvHit = false;
+        document.addEventListener("click", (e) => (globalThis.__arvHit = !!e.target), { once: true, capture: true });
+      });
       await page.mouse.click(at.x, at.y);
-      assert.equal(await hit, true, "the tap reached the page under it");
+      assert.equal(await page.evaluate(() => globalThis.__arvHit), true, "the tap reached the page under it");
       assert.equal(await arv(page), 0, "gone");
       await run(page, 9000);
       assert.equal(await arv(page), 0);

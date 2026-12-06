@@ -473,3 +473,32 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
 .door-k1:active,.door-k2:active,.door-in:active{transform:scale(.98)}
 .door-slip :focus-visible{outline:2px solid var(--print);outline-offset:2px}
 @media (max-width:349px){.door-keys>*{padding:0 10px;font-size:14px}.door-k1 b{font-size:14px}}
+
+/* ---------- the new-day punch (effect 2B, js/views/punch.js) ----------
+   A copy of yesterday's ticket over today's, in a layer that is exactly the part of the Days view on
+   screen: a keyhole bitten through it by the date, the view jolts once, the clipped piece falls, the copy
+   drops off the foot. Paper and black shadows only; no live filters. Nothing existing above is altered. */
+.pn{position:absolute;left:0;right:0;overflow:hidden;pointer-events:none;z-index:5}
+.pn-veil{position:absolute;border-radius:7px;background:rgba(13,11,10,.28)}
+.pn-veil.is-lift{animation:pnLift 560ms cubic-bezier(.25,.8,.3,1) forwards}
+.pn-y{position:absolute}
+.pn-y.is-press{animation:pnPress 110ms cubic-bezier(.6,0,1,.8) forwards}
+.pn-y.is-kick{animation:pnKick 480ms ease-out}
+.pn-y.is-drop{animation:pnDrop 820ms linear forwards}
+.pn-shade{position:absolute;inset:0;border-radius:7px;background:rgba(8,6,5,.66);box-shadow:0 1px 1px rgba(0,0,0,.55),0 9px 14px -7px rgba(0,0,0,.65),0 34px 44px -24px #000}
+.pn-cut{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;opacity:0}
+.pn-cut polyline{fill:none;stroke:rgba(0,0,0,.6);stroke-width:1.3;stroke-linejoin:round}
+.pn-chad{position:absolute;width:20px;height:28px;background:var(--stock);opacity:0}
+.pn-chad.is-fall{animation:pnFall 700ms cubic-bezier(.5,0,1,.6) forwards}
+#vDays.is-jolt{animation:pnJolt 340ms ease-out}
+@keyframes pnPress{from{transform:none}to{transform:translateY(2.5px) scale(.985)}}
+@keyframes pnKick{0%{transform:translateY(2.5px) scale(.985)}16%{transform:translateY(7px) rotate(1.6deg)}46%{transform:translateY(-3px) rotate(-.8deg)}74%{transform:translateY(1px) rotate(.25deg)}100%{transform:none}}
+@keyframes pnJolt{0%{transform:none}14%{transform:translateY(6px)}45%{transform:translateY(-2.5px)}72%{transform:translateY(1px)}100%{transform:none}}
+@keyframes pnFall{from{opacity:1;transform:translate(0,0) rotate(0deg)}to{opacity:1;transform:translate(11px,var(--d)) rotate(170deg)}}
+@keyframes pnDrop{
+  0%{transform:none;animation-timing-function:ease-in}
+  26%{transform:translateY(calc(var(--d) * .04)) rotate(2.4deg);animation-timing-function:cubic-bezier(.55,0,1,.55)}
+  100%{transform:translateY(var(--d)) rotate(1.1deg)}
+}
+@keyframes pnLift{from{opacity:1}to{opacity:0}}
+@media (prefers-reduced-motion: reduce){ .pn{display:none} #vDays.is-jolt{animation:none} }
