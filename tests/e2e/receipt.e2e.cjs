@@ -428,7 +428,7 @@ module.exports = [
     async run({ page }) {
       await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true, configurable: true }));
       const backend = await open(page, { seed: SEED, nowMs: NOON12, key: null });
-      await expectText(page, "#gate p", "Nothing of the trip is in this app yet. The Home Screen app keeps its own copy, apart from Safari. Find the email with your own MAT link, press and hold the link, tap Copy Link, then paste it here.");
+      await expectText(page, "#gate p", "The Home Screen app keeps its own sign-in. Find the email or message with your MAT link, press and hold the link or its button, choose Copy Link, then paste it here.");
       assert.ok(await visible(page, "#keyPaste"));
       await homelinkShot(page, "gate-standalone.png");
       await page.fill("#keyPaste", ORIGIN + "/#k=test-key");

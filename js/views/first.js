@@ -21,7 +21,10 @@ export const HOW_LINES = ["Ring up what you paid.", "The slip says who pays whom
 const NO_KEY = "This phone needs the trip link. Open it from your email again, or paste it here.";
 // The Home Screen app keeps its own storage, so opening the link elsewhere never signs it in.
 const HOME_STEPS = "Find the email with your own MAT link, press and hold the link, tap Copy Link, then paste it here.";
-const NO_KEY_HOME = "The Home Screen app keeps its own sign-in. " + HOME_STEPS;
+// #58: the gate in the Home Screen app, where opening the link again only opens Safari.
+const HOME_GATE_HEAD = "The Home Screen app keeps its own sign-in.";
+const HOME_GATE_STEPS = "Find the email or message with your MAT link, press and hold the link or its button, choose Copy Link, then paste it here.";
+const NO_KEY_HOME = HOME_GATE_HEAD + " " + HOME_GATE_STEPS;
 const KEY_REFUSED_HOME = "That link no longer works here. " + HOME_STEPS;
 // Names nobody (wave C2, R1-16): whoever sent the link knows the current one.
 export const KEY_REFUSED = "That trip link didn’t work. Ask for the current one.";
@@ -61,7 +64,7 @@ const MEMORY_KEPT = "Unsent changes are only in this app’s memory: don’t clo
 // come from GLASS_NEW alone, so issue 85's branch (a link kept, waiting for
 // signal) only passes other words to setGlass.
 export const GLASS_NEW = { mark: "調整中", top: "Not set up yet", under: "Needs your link and signal, once" };
-export const NEW_HOME = { head: "Nothing of the trip is in this app yet.", text: "The Home Screen app keeps its own copy, apart from Safari. " + HOME_STEPS };
+export const NEW_HOME = { head: HOME_GATE_HEAD, text: HOME_GATE_STEPS };
 export const NEW_SAFARI = { head: "Nothing of the trip is on this phone yet.", text: "Open your MAT link from your email again, or paste it here." };
 // True since issue 85: a link pasted with no signal is kept and the app opens by itself.
 export const NEW_NOTE = "With signal it fetches the trip and every ticket picture, once. No signal? Paste anyway: it keeps the link and opens by itself when signal is back.";
