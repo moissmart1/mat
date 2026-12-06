@@ -1251,12 +1251,29 @@ function start() {
     else if (pop.isOpen() && due({ busy: up, calm: false })) punchWaits = true;
   };
   const moments = {
-    // One moment per open: the arrival board first, else the punch.
+    // Whatever goes wrong in a moment, the open carries on to Days: a throw is dropped here.
     tryPlay() {
+      try {
+        return this.play();
+      } catch {
+        return false;
+      }
+    },
+    // One moment per open: the arrival board first, else the punch.
+    play() {
       arrivalWaits = false;
       punchWaits = false;
       clearTimeout(punchTimer);
-      punchTimer = arrival() ? 0 : setTimeout(tryPunch, 0);
+      punchTimer = 0;
+      if (arrival()) return true;
+      punchTimer = setTimeout(() => {
+        try {
+          tryPunch();
+        } catch {
+          punch.cancel();
+        }
+      }, 0);
+      return false;
     },
     afterStamp() {
       if (arrivalWaits || punchWaits) this.tryPlay();

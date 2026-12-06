@@ -181,7 +181,7 @@ export function mountArrival(root, { stripEl } = {}) {
       glass.classList.add("is-full");
       inv.classList.add("is-blink");
       later(() => {
-        glass.classList.remove("is-open");
+        glass.classList.remove("is-open", "is-settled");
         later(end, OPEN_MS);
       }, Math.max(LAMP_MS, BLINK_MS) + HOLD_MS);
     };
@@ -195,7 +195,11 @@ export function mountArrival(root, { stripEl } = {}) {
     // Open: the glass grows from the strip's height to its own.
     void glass.offsetHeight;
     glass.classList.add("is-open");
-    later(() => run(0), OPEN_MS);
+    // Open and at rest, the clip is let go so the lamp's glow shows past the glass.
+    later(() => {
+      glass.classList.add("is-settled");
+      run(0);
+    }, OPEN_MS);
     return true;
   }
 
