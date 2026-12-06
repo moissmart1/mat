@@ -299,14 +299,18 @@ button.s-wl > span{text-decoration:underline dotted rgba(21,18,15,.5) 1.5px;text
 .big.full.land .bleed{animation:bigbleed 1.7s cubic-bezier(.2,.7,.3,1) .575s forwards}
 @keyframes bigbleed{from{opacity:0;transform:scale(1)}to{opacity:.5;transform:scale(1.008)}}
 #bigSeal.land rect:first-of-type{animation:bigline 1.7s cubic-bezier(.2,.7,.3,1) .575s forwards}
-@keyframes bigline{from{stroke-width:1.8}to{stroke-width:3.1}}
+/* From the print's own 2.6 (boxSealSVG), so the frame only ever thickens. */
+@keyframes bigline{from{stroke-width:2.6}to{stroke-width:3.1}}
 #bigSeal.land text:first-of-type{animation:bigink 1.7s cubic-bezier(.2,.7,.3,1) .575s forwards}
 @keyframes bigink{from{stroke-width:0}to{stroke-width:.6}}
 .big.full.set .bleed{opacity:.5;transform:scale(1.008)}
 #bigSeal.set rect:first-of-type{stroke-width:3.1}
 #bigSeal.set text:first-of-type{stroke-width:.6}
 
-@media (prefers-reduced-motion: reduce){ .fold{transition:none} .big.full,.big.full *,.tp,.slip.is-press,.big.boxs{animation:none} }
+/* Reduced motion: each selector as specific as the one that plays it (track() never plays it then; this is the net). */
+@media (prefers-reduced-motion: reduce){ .fold{transition:none}
+  .big.full,.big.full *,.tp,.slip.is-press,.big.boxs,.big.boxs.in,.is-press .tp.top,.is-press .tp.bot,
+  .big.full.land .sh,.big.full.land .crisp,.big.full.land .bleed,#bigSeal.land rect:first-of-type,#bigSeal.land text:first-of-type{animation:none} }
 
 /* ---------- the till receipt ---------- */
 .rc{position:relative;margin:26px var(--gr) 10px var(--gl);padding:16px 14px 14px;background:var(--grain), var(--paper);color:var(--print);box-shadow:var(--lift);
