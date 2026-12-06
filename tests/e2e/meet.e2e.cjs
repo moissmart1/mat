@@ -42,19 +42,40 @@ async function ready(page, { seed = WITH_PLAN, id = SKY, tickets = 11, nowMs } =
 // "not stable", and Playwright's retry scrolls the key into view itself, moving
 // the strip of tickets sideways onto the day before: the stop's own ticket is
 // then a neighbour, and the tap only goes back to its day, copying nothing (CI
-// run 47564890835, the refused copy's case). So a tap waits for the key to hold
-// still, the view and the key in the same place on two looks in a row.
+// run 47564890835, the refused copy's case), and closing the stop while the
+// strip glides back (run 47605904996: the 44 px look found no key above or
+// below it). Two equal looks are not enough on their own: on a busy runner
+// both can come before the glide's first frame. So a tap waits for what the
+// glide is for: the strip squarely on the stop's day, the note (after a copy)
+// in view above the bar and the next-ticket slot as Days puts it (js/views/days.js
+// readable), and then the view and the key in the same place on two looks in a row.
 const tap = async (page) => {
   let last = null;
   await until(async () => {
     const now = await page.evaluate((s) => {
+      const rail = document.getElementById("rail");
+      const pg = document.querySelector(s).closest(".pg");
+      if (Math.abs(rail.scrollLeft - (pg.offsetLeft - rail.firstElementChild.offsetLeft)) > 1) return null;
+      const v = document.getElementById("vDays").getBoundingClientRect();
+      const note = document.querySelector(s + " .r-memo");
+      if (note) {
+        const over = (id) => {
+          const n = document.getElementById(id);
+          if (!n || n.hidden || !n.offsetHeight) return 0;
+          const r = n.getBoundingClientRect();
+          return r.left < v.right && r.right > v.left ? Math.max(0, v.bottom - r.top) : 0;
+        };
+        const r = note.getBoundingClientRect();
+        // 3 px for the note's slight turn (its box is a little taller than the paper).
+        if (r.top < v.top - 3 || r.bottom > v.bottom - Math.max(over("nav"), over("nextTicket")) - 8 + 3) return null;
+      }
       const b = document.querySelector(s + " .r-msg").getBoundingClientRect();
-      return [document.getElementById("vDays").scrollTop, document.getElementById("rail").scrollLeft, b.left, b.top].join(",");
+      return [document.getElementById("vDays").scrollTop, rail.scrollLeft, b.left, b.top].join(",");
     }, row);
-    const same = now === last;
+    const same = now !== null && now === last;
     last = now;
     return same;
-  }, "the key holds still");
+  }, "the key holds still, on its day, with the note in view");
   await page.click(row + " .r-msg");
   await page.clock.runFor(60);
 };
