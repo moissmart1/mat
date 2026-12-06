@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures, pictureNumbers } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures, pictureNumbers, byPageThenId } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -1495,4 +1495,21 @@ test("pictureNumbers: another person, all of us, a booking page, another place i
   assert.equal(c.has("tk1"), false, "the older identical copy is left out");
   assert.deepEqual([c.get("tk2"), c.get("tk3")], [{ n: 1, of: 2 }, { n: 2, of: 2 }], "identical copies count once");
   assert.deepEqual(pictureNumbers([copy("tk1"), copy("tk2")], null, { copies: true }).get("tk1"), { n: 1, of: 2 }, "the Edit sheet lists every row");
+});
+
+test("#150 one order: ids opposite to at, openOrder and stayPictures read 1, 2 of 2 as given", () => {
+  const p = (id, at, o = {}) => ({ id, stop: "s1", who: "Tess", page: 1, mime: "image/png", w: 100, h: 100, size: 0, at, ...o });
+  const list = [p("tk0002", "2026-12-01T09:00:00Z"), p("tk0001", "2026-12-01T10:00:00Z")];
+  const nums = pictureNumbers(list);
+  const shown = openOrder(list, "Tess", [{ name: "Tess" }], null);
+  assert.deepEqual(shown.map((t) => t.id), ["tk0001", "tk0002"], "page, then id");
+  assert.deepEqual(shown.map((t) => nums.get(t.id).n), [1, 2]);
+  const stay = (o) => ({ ...p(o.id, o.at), stop: "", stay: "y1" });
+  const tix = [stay({ id: "tk0002", at: "2026-12-01T09:00:00Z" }), stay({ id: "tk0001", at: "2026-12-01T10:00:00Z" })];
+  const sp = stayPictures({ id: "y1" }, tix, null);
+  assert.deepEqual(sp.map((t) => t.id), ["tk0001", "tk0002"]);
+  assert.deepEqual(sp.map((t) => pictureNumbers(tix).get(t.id).n), [1, 2]);
+  const pp = paperPictures({ id: "pa1" }, tix.map((t) => ({ ...t, stay: "", paper: "pa1" })), null);
+  assert.deepEqual(pp.map((t) => t.id), ["tk0001", "tk0002"]);
+  assert.deepEqual([...list].sort(byPageThenId).map((t) => t.id), ["tk0001", "tk0002"]);
 });

@@ -66,7 +66,7 @@ import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -296,11 +296,14 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     return k;
   }
 
+  // The numbers of this paint's pictures (#150), made once at the start of paint().
+  let nums = null;
+
   // A slot for one picture: filled from the keep, or fetched now.
   function slot(pic, opts = {}) {
     return pictureSlot(pic, keep, {
       ...opts,
-      num: pictureNumbers(store.state.tickets, keep.have).get(pic.id) || null,
+      num: (nums || pictureNumbers(store.state.tickets, keep.have)).get(pic.id) || null,
       onUrl: (u) => urls.push(u),
       lack: () => {
         const saving = online() && !failedNow.has(pic.id);
@@ -348,13 +351,16 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
 
   function body(stop, k, people, me) {
     const p = el("div", "stub-p");
-    const byPage = (a, b) => a.page - b.page;
     if (k.kind === "pp") {
       // Pages in the order they open (openOrder, issue #127): mine, then the
       // code for everyone, then the others'; never by upload order.
+      // By the same name as the numbering groups them (trimmed, any case), under the first spelling met.
       const groups = new Map();
+      const spelt = new Map();
       for (const t of openOrder(k.list, me, people, keep.have)) {
-        const g = t.who || "";
+        const key = (t.who || "").trim().toLowerCase();
+        if (!spelt.has(key)) spelt.set(key, t.who || "");
+        const g = spelt.get(key);
         if (!groups.has(g)) groups.set(g, []);
         groups.get(g).push(t);
       }
@@ -422,7 +428,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const head = el("div", "stub-who");
     // The seat near the top, as the one-code stub has it (#170); with none, how to enlarge.
     head.append(el("b", "", "E-TICKET"), el("span", "", str(stop.tkSeat) || "Tap to enlarge"));
-    p.append(head, ...k.list.slice().sort(byPage).map((t) => slot(t, { zoom: true, page: true })));
+    p.append(head, ...k.list.slice().sort(byPageThenId).map((t) => slot(t, { zoom: true, page: true })));
     return { node: p, seat: str(stop.tkSeat) };
   }
 
@@ -844,6 +850,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
 
   // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
   function paint(again = false) {
+    nums = pictureNumbers(store.state.tickets, keep.have);
     if (mode === "stay") {
       paintStay();
       return;

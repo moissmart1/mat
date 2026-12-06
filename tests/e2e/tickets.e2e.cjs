@@ -579,8 +579,8 @@ cases.push({
     const got = await page.evaluate(() => [...document.querySelectorAll('#tix .pp-pg[data-who="Aron"] .stub-code.can-zoom')].map((b) => [b.getAttribute("aria-label"), b.querySelector("img").alt]));
     assert.equal(got.length, 2);
     assert.notEqual(got[0][0], got[1][0], "the spoken labels differ");
-    assert.deepEqual(got.map((g) => g[0]).sort(), ["Enlarge Aron’s code, 1 of 2", "Enlarge Aron’s code, 2 of 2"]);
-    assert.deepEqual(got.map((g) => g[1]).sort(), ["Aron’s code, 1 of 2", "Aron’s code, 2 of 2"]);
+    assert.deepEqual(got.map((g) => g[0]), ["Enlarge Aron’s code, 1 of 2", "Enlarge Aron’s code, 2 of 2"], "as shown, top to bottom");
+    assert.deepEqual(got.map((g) => g[1]), ["Aron’s code, 1 of 2", "Aron’s code, 2 of 2"], "as shown, top to bottom");
   },
 });
 

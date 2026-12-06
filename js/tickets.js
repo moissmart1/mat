@@ -729,10 +729,15 @@ export function distinctPictures(list, have = null) {
 // A picture's number among its fellows (#150), for words only: { n, of }
 // by picture id. The group is the same place (stop, stay or paper), the same
 // person (sameName; empty means all of us) and the same kind (a booking page
-// or a ticket). In a group the order is page, then at, then id. Only live
+// or a ticket). In a group the order is byPageThenId. Only live
 // pictures count, and identical copies once (distinctPictures, with have);
 // copies: true counts every live row (the Edit sheet lists them all). The
 // stored page is never changed.
+// The one order of pictures in a group (#150): page, then id by localeCompare
+// (as openOrder has it). Every list the views draw and every number
+// pictureNumbers gives comes from this order, so "1 of 2" is the first shown.
+export const byPageThenId = (a, b) => (Number(a.page) || 0) - (Number(b.page) || 0) || String(a.id).localeCompare(String(b.id));
+
 export function pictureNumbers(list, have = null, { copies = false } = {}) {
   const rows = copies ? (Array.isArray(list) ? list : []).filter(live) : distinctPictures(list, have);
   const groups = new Map();
@@ -741,11 +746,9 @@ export function pictureNumbers(list, have = null, { copies = false } = {}) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  const num = (t) => Number(t.page) || 0;
-  const at = (t) => (typeof t.at === "string" ? t.at : "");
   const out = new Map();
   for (const g of groups.values()) {
-    g.sort((a, b) => num(a) - num(b) || (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    g.sort(byPageThenId);
     g.forEach((t, i) => out.set(t.id, { n: i + 1, of: g.length }));
   }
   return out;
@@ -858,9 +861,8 @@ export function openOrder(list, me, people = [], have = null) {
     const i = names.findIndex((x) => sameName(x, who));
     return i === -1 ? 1e6 : 2 + i;
   };
-  const page = (t) => Number(t.page) || 0;
   return ticketKinds(list, have).list.slice().sort((a, b) =>
-    rank(a.who) - rank(b.who) || nameKey(a.who).localeCompare(nameKey(b.who)) || page(a) - page(b) || String(a.id).localeCompare(String(b.id)));
+    rank(a.who) - rank(b.who) || nameKey(a.who).localeCompare(nameKey(b.who)) || byPageThenId(a, b));
 }
 
 // A stop's booking (the slip, 予約票): null, or { n, saved, ref, name }: n
@@ -928,7 +930,7 @@ export const hasStayFacts = (stay) => !!stay && STAY_FACTS.some((k) => typeof st
 export function stayPictures(stay, tickets, have = null) {
   if (!stay) return [];
   return distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.stay === stay.id), have)
-    .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || (Number(a.page) || 0) - (Number(b.page) || 0));
+    .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || byPageThenId(a, b));
 }
 
 // The key tag's mark for a stay: null (no booking at all), or { kind, label,
@@ -947,7 +949,7 @@ export function stayMark(stay, tickets, have) {
 export function paperPictures(paper, tickets, have = null) {
   if (!paper) return [];
   return distinctPictures((Array.isArray(tickets) ? tickets : []).filter((t) => live(t) && t.paper === paper.id), have)
-    .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || (Number(a.page) || 0) - (Number(b.page) || 0));
+    .sort((a, b) => String(a.who || "").localeCompare(String(b.who || "")) || byPageThenId(a, b));
 }
 
 // A paper's mark: null (no picture yet), or { label, saved }: label as a
