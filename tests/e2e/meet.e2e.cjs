@@ -37,7 +37,24 @@ async function ready(page, { seed = WITH_PLAN, id = SKY, tickets = 11, nowMs } =
   return backend;
 }
 // The page's clock is faked: a frame (the note's announcement waits one) comes when it runs.
+// A copy brings its note into view with a smooth scroll of the Days view, which
+// runs on the browser's real clock. A tap aimed while it glides finds the key
+// "not stable", and Playwright's retry scrolls the key into view itself, moving
+// the strip of tickets sideways onto the day before: the stop's own ticket is
+// then a neighbour, and the tap only goes back to its day, copying nothing (CI
+// run 47564890835, the refused copy's case). So a tap waits for the key to hold
+// still, the view and the key in the same place on two looks in a row.
 const tap = async (page) => {
+  let last = null;
+  await until(async () => {
+    const now = await page.evaluate((s) => {
+      const b = document.querySelector(s + " .r-msg").getBoundingClientRect();
+      return [document.getElementById("vDays").scrollTop, document.getElementById("rail").scrollLeft, b.left, b.top].join(",");
+    }, row);
+    const same = now === last;
+    last = now;
+    return same;
+  }, "the key holds still");
   await page.click(row + " .r-msg");
   await page.clock.runFor(60);
 };
