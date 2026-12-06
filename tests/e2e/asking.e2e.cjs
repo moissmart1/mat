@@ -84,6 +84,23 @@ module.exports = [
     },
   })),
   {
+    name: "the Lost? key below the location line keeps its own tap area: its top edge hits Lost?, not the line",
+    async run({ page }) {
+      await geoStub(page);
+      await ready(page);
+      await until(() => askShown(page), "today's ticket asks");
+      const hit = await page.evaluate((sel) => {
+        const lost = document.querySelector(sel + " .r-lost");
+        lost.scrollIntoView({ block: "center" });
+        const r = lost.getBoundingClientRect();
+        const x = r.left + Math.min(40, r.width / 2);
+        return [r.top + 1, r.top + 8, r.top + 15].map((y) => { const h = document.elementFromPoint(x, y); return !!h && !!h.closest(".r-lost") && !h.closest(".r-hereoff"); });
+      }, D12);
+      assert.deepEqual(hit, [true, true, true]);
+      assert.equal(await calls(page), 0);
+    },
+  },
+  {
     name: "Use it asks the phone once; a yes hides the line for good",
     async run({ page }) {
       const backend = await geoStub(page).then(() => ready(page));
