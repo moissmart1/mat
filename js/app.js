@@ -410,7 +410,12 @@ function start() {
       // Ended only because the store was saving: not a failure; tried again when it is idle.
       const again = store.busy();
       if (again && forced) retryForced = true;
-      if (started || forced) ready.passSettled(again, started);
+      // Ended because the setting no longer fetches by itself ("Only when I
+      // open one" chosen while it ran): not a failure either. Counted as one,
+      // pictures that came meanwhile made the line say "would not fetch, Try
+      // again" though nothing had failed (CI run 47597415433, phoneready).
+      const stopped = !forced && typeof opts.allowed === "function" && !opts.allowed();
+      if (started || forced) ready.passSettled(again || stopped, started);
     });
     return p;
   }

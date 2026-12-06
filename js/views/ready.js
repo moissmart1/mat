@@ -332,7 +332,8 @@ export function mountReady(phone, store, { keep, clock, storage, durable = true,
     }
     update();
   }
-  // again: the pass ended only because the store was saving; it is tried again when it is idle.
+  // again: the pass ended only because the store was saving (it is tried again when it is idle),
+  // or because the setting stopped fetching by itself: neither is a failure.
   // started: the pass sent a request (a forced one that sent none, as with the store saving, is settled too).
   function passSettled(again = false, started = true) {
     passing = false;

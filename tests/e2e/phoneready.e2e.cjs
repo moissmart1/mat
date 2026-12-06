@@ -569,6 +569,27 @@ module.exports = [
     },
   },
   {
+    name: "“Only when I open one” chosen while pictures fetch by themselves, and three more arrive: missing, never “would not fetch” (CI run 47597415433)",
+    async run({ page }) {
+      const backend = await backendAt(DAY12, { planner: false });
+      await twelve(backend);
+      await recordKinds(page);
+      const h = hold(backend);
+      await openDays(page, { backend, nowMs: DAY12 });
+      await until(() => h.asked.length > 0, "a picture is being fetched by itself");
+      await page.evaluate(() => localStorage.setItem("mat.tixFetch", "open"));
+      await addPic(backend, { stop: SKY }, "Mika", 2, 41);
+      await addPic(backend, { stop: SKY }, "Aron", 2, 42);
+      await addPic(backend, { stop: DINNER }, "", 2, 43);
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.tickets.length === 15), "the three new pictures are known");
+      h.release();
+      h.restore();
+      await waitKind(page, "missing");
+      assert.equal((await kinds(page)).includes("failed"), false, "the setting stopped the pass: nothing failed");
+    },
+  },
+  {
     name: "issue #126: the newer plan can't be saved (mat.cache full, and IndexedDB refuses it too: #133): the phone shows 15:30 but is not ready, the amber strip says this phone holds an older plan; writes allowed again, ready by itself; reopened with no signal, 15:30 survives",
     async run({ page }) {
       const backend = await backendAt(DAY12, { planner: false });
