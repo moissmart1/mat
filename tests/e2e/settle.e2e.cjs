@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const P = require("../../backend/Pure.js");
-const { NOON12, open, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { NOON12, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 
 // Aron owes Mika C$100.00.
 const line = (o) => ({ day: "2037-12-11", currency: "CAD", rate: 111, splitMode: "equal", splitVals: [], note: "", kind: "", deleted: false, ...o });
@@ -70,6 +70,31 @@ module.exports = [
       await waitRows(other, []);
       assert.equal(await other.locator("#slip .s-row.is-paid").count(), 1);
       await expectText(other, "#say", "You’re square.");
+    },
+  },
+  {
+    name: "#164 the second phone, settled by the load its stamp waited on, plays the seal and is filed with its stub",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      await waitRows(other, ["You → Mika C$100.00"]);
+      await stampIt(page, "Aron>Mika");
+      await until(() => saved(backend).length === 1, "Mika's stamp is saved");
+      await idle(page);
+      await stampIt(other, "Aron>Mika");
+      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await idle(other);
+      await waitRows(other, []);
+      await expectText(other, "#say", "You’re square.");
+      // js/views/slip.js: SEAL_MS 900, then FILE_MS 3700 from the seal (one step each:
+      // a timer set while the clock jumps waits for the next step).
+      await advance(other, backend, 900);
+      await until(() => other.evaluate(() => !!document.getElementById("bigSeal")), "the big seal comes down");
+      await advance(other, backend, 3700);
+      await until(() => other.evaluate(() => document.getElementById("slip").classList.contains("is-filed")), "filed");
+      await expectText(other, "#slip .stub b", "Settled Sat Dec 12");
+      assert.equal(await other.locator("#bigSeal, #slip .tp").count(), 0, "the big seal has gone with the receipt");
     },
   },
   {
