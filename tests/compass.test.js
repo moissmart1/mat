@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, norm, isSpot } from "../js/compass.js";
+import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, norm, isSpot, goodDoorFix, DOOR_FIX_M } from "../js/compass.js";
 
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) < tol);
 
@@ -75,4 +75,11 @@ test("tonight's hotel follows the app's night rule: last night's stay until 04:0
   assert.equal(tonightStay(stays, { date: "2037-12-20", minutes: 90 }).id, "b", "01:30 after the last night: still B");
   assert.equal(tonightStay(stays, { date: "2037-12-20", minutes: 300 }), null, "after 04:00 there is no hotel tonight");
   assert.equal(tonightStay([], { date: "2037-12-12", minutes: 60 }), null);
+});
+
+test("(#188) the door line's fix test: only a real number at most 200 m; none never passes", () => {
+  assert.equal(goodDoorFix(50), true);
+  assert.equal(goodDoorFix(DOOR_FIX_M), true);
+  assert.equal(goodDoorFix(201), false);
+  for (const v of [null, undefined, NaN, Infinity, "50", ""]) assert.equal(goodDoorFix(v), false, String(v));
 });

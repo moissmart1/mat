@@ -97,6 +97,9 @@ export const HERE_M = 40;
 export const DOOR_M = 3000;
 // ...and only on a fix this good or better, in metres.
 export const DOOR_FIX_M = 200;
+// Whether a fix's accuracy is that good (#188): a number, finite and at most
+// DOOR_FIX_M; none (null, missing) never is.
+export const goodDoorFix = (accuracy) => typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy <= DOOR_FIX_M;
 // Walking pace for the rough time, metres a minute.
 const WALK_M_MIN = 80;
 // Further than this, a walking time means nothing: it is a train ride.
