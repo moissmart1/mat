@@ -1241,7 +1241,12 @@ function start() {
     };
     if (due({})) {
       const today = tripNow(s, nowMs).date;
-      if (punch.play(shown, { today, yesterday: dayBefore(today) }) && !write()) punch.cancel();
+      // A throw part way through never leaves yesterday's copy over today's.
+      try {
+        if (punch.play(shown, { today, yesterday: dayBefore(today) }) && !write()) punch.cancel();
+      } catch {
+        punch.cancel();
+      }
     } else if (reduced && due({ calm: false })) write();
     else if (pop.isOpen() && due({ busy: up, calm: false })) punchWaits = true;
   };

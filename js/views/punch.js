@@ -17,7 +17,8 @@
 //   touched, moved or restyled; the view itself only gets is-jolt for 340 ms.
 // - Ends at once (layer removed, is-jolt off, every timer, listener and
 //   observer gone) on the first pointerdown, keydown, wheel or touchmove, on
-//   the page going hidden, on the rail's day list being drawn again, and on
+//   the page going hidden, on the rail's day list being drawn again, on today's
+//   ticket moving under the copy (the no-signal strip coming, a resize), and on
 //   cancel() (a tab change). The tap that ended it reaches what is under it.
 // Timers and CSS animations only (css/days.css .pn*); no sound; no storage.
 
@@ -108,11 +109,19 @@ export function mountPunch(root, { ticketAt } = {}) {
     const height = root.clientHeight;
     const x = t.left - v.left - root.clientLeft;
     const y = t.top - v.top - root.clientTop;
+    const top0 = root.scrollTop;
+    // Today's ticket still where the copy was laid (in the view's own scrolled content; the jolt moves both alike).
+    const inPlace = () => {
+      if (!now.isConnected) return false;
+      const a = now.getBoundingClientRect();
+      const b = root.getBoundingClientRect();
+      return Math.abs(a.left - b.left - root.clientLeft - x) < 0.5 && Math.abs(a.top - b.top - root.clientTop + root.scrollTop - (top0 + y)) < 0.5 && Math.abs(a.width - t.width) < 0.5;
+    };
 
     layer = el("div", "pn");
     layer.setAttribute("aria-hidden", "true");
     layer.inert = true;
-    layer.style.top = root.scrollTop + "px";
+    layer.style.top = top0 + "px";
     layer.style.height = height + "px";
 
     // Today's ticket sits in yesterday's shadow until the drop.
@@ -170,14 +179,26 @@ export function mountPunch(root, { ticketAt } = {}) {
     // The day list drawn again (or taken away): the copy no longer belongs.
     const watch = rail ? new MutationObserver(stop) : null;
     if (watch) watch.observe(rail, { childList: true });
+    // Today's ticket moved under the copy (the no-signal strip or the next ticket's slot coming or going on
+    // the phone, the window resized): the copy would no longer sit on it, so it ends.
+    const moved = () => {
+      if (!inPlace()) end();
+    };
+    const phone = root.closest(".phone");
+    const shift = phone ? new MutationObserver(moved) : null;
+    if (shift) shift.observe(phone, { attributes: true, attributeFilter: ["class", "style"] });
+    window.addEventListener("resize", moved);
     off = () => {
       for (const type of types) document.removeEventListener(type, stop, { capture: true });
       document.removeEventListener("visibilitychange", hidden);
       root.removeEventListener("animationend", jolted);
+      window.removeEventListener("resize", moved);
       if (watch) watch.disconnect();
+      if (shift) shift.disconnect();
     };
 
-    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    // Each step looks first: a shift no observer saw also ends it.
+    const later = (fn, ms) => timers.push(setTimeout(() => (inPlace() ? fn() : end()), ms));
     // Pressed.
     later(() => lie.classList.add("is-press"), PRESS_AT);
     // Bitten through: the hole, the kick, the jolt (once), the clipped piece falls.

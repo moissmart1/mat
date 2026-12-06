@@ -448,6 +448,54 @@ module.exports = [
     },
   },
   {
+    name: "a return with a half-typed receipt kept up on Tickets, on a new trip day: it stays on Tickets and nothing plays",
+    async run({ page }) {
+      const be = await phone(page, { nowMs: jp("2037-12-11T23:50:00"), storage: { "mat.punch": D11 } });
+      await page.click('#nav button[data-tab="tickets"]');
+      await until(async () => (await onTab(page)) === "tickets", "Tickets shows");
+      await page.click("#ring");
+      await atRest(page, "#reg", { message: "the register opens" });
+      for (const k of ["1", "2", "0", "0"]) await page.click('#pad .key[data-k="' + k + '"]');
+      await expectText(page, "#xAmt", "¥1,200");
+      // 00:21 on Dec 12: a new trip day and 31 minutes away, with the receipt kept.
+      await awayFor(page, be, 31 * MIN);
+      await run(page, 1);
+      assert.equal(await page.evaluate(() => document.getElementById("reg").classList.contains("is-open")), true, "the receipt stays up");
+      assert.equal(await onTab(page), "tickets", "still on Tickets");
+      assert.equal(await pn(page), 0);
+      await run(page, 3000);
+      assert.equal(await pn(page), 0);
+      assert.equal(await mark(page), D11, "the new day is not used up");
+    },
+  },
+  {
+    name: "the no-signal strip coming mid-moment moves today's ticket: the punch ends at once",
+    async run({ page }) {
+      await phone(page);
+      await run(page, 900);
+      assert.equal(await pn(page), 1);
+      // The strip's height reaches Days through --net-h on the phone (js/views/net.js).
+      await page.evaluate(() => document.getElementById("phone").style.setProperty("--net-h", "44px"));
+      await until(async () => (await pn(page)) === 0, "the punch ends");
+      assert.equal(await jolted(page), false);
+      await run(page, 3000);
+      assert.equal(await pn(page), 0);
+    },
+  },
+  {
+    name: "a throw after the layer is up leaves no copy behind and no error",
+    async run({ page }) {
+      await phone(page);
+      // The hole is measured with a range after the layer is appended (js/views/punch.js holeAt).
+      await page.evaluate(() => { document.createRange = () => { throw new Error("made-up failure"); }; });
+      await run(page, 1);
+      assert.equal(await pn(page), 0);
+      assert.equal(await mark(page), "", "nothing started, nothing written");
+      await run(page, 3000);
+      assert.equal(await pn(page), 0);
+    },
+  },
+  {
     name: "arrival beats the punch: on Day 2 with both due the board plays and the punch waits for the next open",
     async run({ page }) {
       await phone(page, { storage: { ...NONE, "mat.arrived": "" } });
