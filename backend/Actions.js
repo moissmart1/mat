@@ -557,7 +557,15 @@ function load_(holder, pre, args) {
       if (holder && holder.kind === "claude") delete sy.entry;
       return sy;
     }),
-    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow),
+    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow).map(function (e) {
+      // Issue 135: a title or note is typed by hand and may hold a booking
+      // number. The release check's key needs neither (it counts days and stops).
+      if (holder && holder.kind === "check") {
+        e.title = "";
+        e.note = "";
+      }
+      return e;
+    }),
     payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
@@ -568,7 +576,14 @@ function load_(holder, pre, args) {
     // the connector get "", so it is on no other phone or cache.
     sheetUrl: "",
     plannerLinked: plannerLinked,
-    todos: todosShown_(),
+    todos: todosShown_().map(function (t) {
+      // The same for a Before item's note and booking link (issue 135).
+      if (holder && holder.kind === "check") {
+        t.note = "";
+        t.link = "";
+      }
+      return t;
+    }),
     todosPulledAt: props.TODOS_PULLED_AT || "",
     paymentsPulledAt: props.PAYMENTS_PULLED_AT || "",
     stampDefs: book.defs,
