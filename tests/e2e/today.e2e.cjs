@@ -234,7 +234,9 @@ module.exports = [
       assert.equal(await has(page, row(SKY), "is-done"), true, "Sky is faded");
       assert.equal(await has(page, row(SKY), "is-next"), false);
       assert.deepEqual(await openRows(page), [DINNER], "Dinner opens itself");
-      assert.deepEqual((await kept()).filter((id) => id !== SKY), [MEIJI, LUNCH, GLOVES], "rows that did not change are kept");
+      // Who paid? (#181 C) stood under Lunch, the last stop gone by; Sky has gone by now, so it moves there and Lunch is drawn again, without it.
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#rail .r-who")].map((b) => b.closest(".r").dataset.id)), [SKY], "Who paid? moved to Sky");
+      assert.deepEqual((await kept()).filter((id) => id !== SKY && id !== LUNCH), [MEIJI, GLOVES], "rows that did not change are kept");
       const after = await page.evaluate(() => ({ top: document.getElementById("vDays").scrollTop, left: document.getElementById("rail").scrollLeft }));
       assert.deepEqual(after, before, "the screen did not move");
       await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
