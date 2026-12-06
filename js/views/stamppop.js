@@ -14,6 +14,7 @@
 //   this one. owner(): this is the owner's own link (he calls the roll; he is not asked
 //   for stamp zero). quiet(due): true when the stamp that is due must stay down
 //   at this open (js/stamppop.js popQuiet: at the door, #183); tried again at the next open.
+//   onClose(): called each time it is put down, however (the arrival board waits for it, js/app.js).
 // - tryOpen() is called by js/app.js at an open: the page's start, or a return
 //   to the app after 30 minutes or more away. Never a tab change.
 // - Not now (also the scrim and Escape) leaves a day stamp in its row for today.
@@ -58,7 +59,7 @@ function el(tag, cls, text) {
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
-export function mountStampPop(phone, store, { now = () => Date.now(), where = null, ready = null, isBusy = () => false, quiet = () => false, owner = () => false, storage = null } = {}) {
+export function mountStampPop(phone, store, { now = () => Date.now(), where = null, ready = null, isBusy = () => false, quiet = () => false, owner = () => false, storage = null, onClose = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "spopScrim";
   scrim.hidden = true;
@@ -311,6 +312,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     const back = opener;
     opener = null;
     if (restoreFocus === true && back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
+    onClose();
   }
 
   // The store changed: a pop-up still waiting closes itself when its stamp stops being due

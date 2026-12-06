@@ -33,8 +33,15 @@
 //   held (the app opens on Money after the trip while it is, js/app.js).
 // stripFor(state, nowMs, { here, pinOf, owed }) -> null | the over message |
 //   { kind: "clocks", first, second, say, key, aria }.
+// arrivalFor(state, nowMs, { phoneOffsetMin, mark }) -> null | { date, city, local, home }
+//   what the arrival board prints (js/views/arrival.js) at the first open in the
+//   trip's zone: "12.10 THU", "Tokyo", the time there and the time at home. mark: the
+//   list in mat.arrived; "clock" (already shown) or "off" means never. Only on a day
+//   that runs in the trip's zone, from the first such day to the last (a departure day on
+//   home time never qualifies). Either the phone's own clock reads that zone's time, or
+//   (a phone still on home time) it is a day after the arrival day.
 
-import { tripNow, tripOver, daysToGo, stayShownFor } from "./plan.js";
+import { tripNow, tripOver, daysToGo, stayShownFor, zoneOf } from "./plan.js";
 import { HOME_TZ } from "./todos.js";
 import { stayTarget, distanceM, distanceText } from "./compass.js";
 import { standing } from "./money.js";
@@ -125,4 +132,17 @@ export function stripFor(s, nowMs, { here = null, pinOf, owed = () => null } = {
   const c = clocksFor(s, nowMs);
   if (!c) return null;
   return { kind: "clocks", first: c.first, second: c.second, say: c.say, key: hotelKey(s, nowMs, { here, pinOf }), aria: c.aria };
+}
+
+export function arrivalFor(s, nowMs, { phoneOffsetMin, mark } = {}) {
+  if (!ready(s) || tripOver(s, nowMs) || !Array.isArray(mark) || mark.includes("clock") || mark.includes("off")) return null;
+  const zone = s.trip.tz || "Asia/Tokyo";
+  const arrival = list(s.days).filter((d) => d && typeof d.date === "string" && zoneOf(s.trip, d) === zone).map((d) => d.date).sort()[0];
+  const now = tripNow(s, nowMs);
+  if (!arrival || now.zone !== zone || now.date < arrival || (s.trip.end && now.date > s.trip.end)) return null;
+  const here = wallOf(zone, nowMs);
+  const home = wallOf(HOME_TZ, nowMs);
+  if (here.offset === home.offset) return null;
+  if (!(phoneOffsetMin === here.offset || now.date > arrival)) return null;
+  return { date: now.date.slice(5).replace("-", ".") + " " + here.day.slice(0, 3).toUpperCase(), city: cityOf(zone), local: hhmm(here.minutes), home: hhmm(home.minutes) };
 }
