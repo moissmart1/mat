@@ -135,7 +135,7 @@ function bookingForm(stay, tag) {
 // 入室方法 How to get in (issue 136): the red-ruled box for one self
 // check-in stay's words (staywords.js entryWords). owner: Type it in is drawn
 // when it is empty.
-function entryBox(w, owner) {
+export function entryBox(w, owner, door = false) {
   const box = el("div", "en-box" + (w.none ? " is-none" : "") + (w.when === "tonight" ? "" : " is-low"));
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "How to get in");
@@ -158,8 +158,59 @@ function entryBox(w, owner) {
       foot.append(key);
     }
   } else foot.textContent = w.foot;
-  box.append(head, inside, foot);
+  // On the door's paper its own foot takes the place of "On this phone…".
+  if (door && !w.none) box.append(head, inside);
+  else box.append(head, inside, foot);
   return box;
+}
+
+// The arrival-night paper (#183 L2 C): the code, the address, Show to driver
+// and Map, one paper for Days' slip. stay: the stay; entry: entryWords or null
+// (a front-desk stay: no red box, the name and address lead); owner: this
+// phone is the owner's (Type it in). Everything goes in as text.
+export function doorPaper(stay, entry, owner = false) {
+  const p = el("div", "door-paper");
+  // A long note is cut at four lines; the rest is on the Hotel card.
+  let words = entry;
+  const lines = entry && !entry.none && entry.how ? entry.how.split("\n") : [];
+  if (lines.length > 4) words = { ...entry, how: lines.slice(0, 3).join("\n") + "\n… more on the Hotel card" };
+  if (words) p.append(entryBox(words, owner, true));
+  const jp = str(stay.nameJp);
+  const adJp = str(stay.addressJp);
+  const ad = el("div", "door-ad");
+  ad.append(el("b", "", jp || str(stay.name)));
+  const adr = adJp || str(stay.addressEn);
+  if (adr) ad.append(el("span", "", adr));
+  p.append(ad);
+  const keys = el("div", "door-keys");
+  if (jp || adJp) {
+    const drv = el("button", "door-k1");
+    drv.type = "button";
+    drv.append(keyJp("運転手さんへ"), "Show to driver");
+    drv.setAttribute("aria-label", "運転手さんへ Show to driver");
+    keys.append(drv);
+  }
+  const map = stayMapsUrl(stay);
+  if (map) {
+    const m = link("door-k2", "", map);
+    m.append(keyJp("地図", true), " Map ↗");
+    keys.append(m);
+  }
+  if (keys.children.length === 1) keys.classList.add("is-one");
+  if (keys.children.length) p.append(keys);
+  const foot = el("div", "door-foot");
+  const card = el("button", "door-card");
+  card.type = "button";
+  card.append("Phone, booking: ", el("u", "", "Hotel card"));
+  const inKey = el("button", "door-in");
+  inKey.type = "button";
+  inKey.setAttribute("aria-label", "We are in. Put this away");
+  const seal = el("i", "", "済");
+  seal.setAttribute("aria-hidden", "true");
+  inKey.append(seal, "We’re in");
+  foot.append(card, inKey);
+  p.append(foot);
+  return p;
 }
 
 // The card's contents for one stay. far: "2.4 km from here", or "".
@@ -318,7 +369,7 @@ function forForms(stay) {
 }
 
 // What the driver's screen (js/views/driver.js) shows for one stay.
-const driverWhat = (stay) => ({ mark: "宿泊", title: str(stay.name) || str(stay.nameJp), nameJp: stay.nameJp, addressJp: stay.addressJp });
+export const driverWhat = (stay) => ({ mark: "宿泊", title: str(stay.name) || str(stay.nameJp), nameJp: stay.nameJp, addressJp: stay.addressJp });
 
 export function mountStayCard(root, store, { driver = null, where = null, keep = null, clock = null, onCompass = () => {}, onEdit = () => {}, onBooking = () => {} } = {}) {
   const scrim = el("div", "scrim");
@@ -337,6 +388,7 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
   const done = sheet.querySelector("#stayDone");
   let stayId = null;
   let opener = null;
+  let backTo = null; // the door's Hotel card key, when the card was opened from it
   let shown = ""; // what the card was last drawn from
   let recheck = null; // while open: is the distance still from a usable position?
 
@@ -448,7 +500,10 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
       stayId = null;
       return false;
     }
-    opener = row ? { date: row.closest(".pg").dataset.date, eve: !!row.closest(".eve") } : null;
+    // From a stay row on a ticket (its day and whether the eve's), or from the arrival-night door's Hotel card key (#183).
+    const pg = row ? row.closest(".pg") : null;
+    opener = pg ? { date: pg.dataset.date, eve: !!row.closest(".eve") } : null;
+    backTo = row && !pg && row.classList.contains("door-card") ? row : null;
     shown = "";
     sheet.classList.add("is-open");
     sheet.inert = false;
@@ -474,7 +529,9 @@ export function mountStayCard(root, store, { driver = null, where = null, keep =
     scrim.hidden = true;
     root.classList.remove("stay-open");
     if (sheet.contains(document.activeElement)) document.activeElement.blur();
-    if (restoreFocus === true) {
+    if (restoreFocus === true && backTo && backTo.isConnected) {
+      backTo.focus({ preventScroll: true });
+    } else if (restoreFocus === true) {
       const rows = [...root.querySelectorAll(".tk-stay")].filter((b) => b.dataset.stay === id);
       const rail = root.querySelector("#rail");
       // The row on the ticket in view: the one nearest the rail's middle.

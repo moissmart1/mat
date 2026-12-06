@@ -19,7 +19,7 @@
 // among the day stamps, from 1.
 
 import { stateOf, usableDefs } from "./stampbook.js";
-import { tripNow, minutesOf, instantOf, zoneOf, stayFor, dayBefore } from "./plan.js";
+import { tripNow, minutesOf, instantOf, zoneOf, arrivalStay, dayBefore } from "./plan.js";
 import { slotModel } from "./nextticket.js";
 import { passCase } from "./passcase.js";
 
@@ -83,7 +83,6 @@ const timeOf = (s, date, time) => {
   const mins = minutesOf(time);
   return mins === null ? null : instantOf(zoneOf(s.trip, rowOn(s, date)), date, mins);
 };
-const stayName = (x) => (x && typeof x.name === "string" ? x.name.trim().toLowerCase() : "");
 
 function ticketBefore(s, nowMs, have) {
   const m = slotModel(s, nowMs, { have });
@@ -111,11 +110,7 @@ export function arrivalNight(s, nowMs) {
   const date = now.minutes >= ARRIVE_FROM_MIN ? now.date : now.minutes < ARRIVE_UNTIL_MIN ? dayBefore(now.date) : "";
   const first = firstDay(s);
   if (!date || !first || date < first || !rowOn(s, date)) return false;
-  const stays = list(s.stays).filter(Boolean);
-  const tonight = stayFor(stays, date);
-  if (!tonight) return false;
-  const last = stayFor(stays, dayBefore(date));
-  return !last || (last !== tonight && (!stayName(last) || stayName(last) !== stayName(tonight)));
+  return !!arrivalStay(s, date);
 }
 
 export function popQuiet(state, nowMs, have = () => false, kind = "day") {

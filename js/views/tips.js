@@ -24,8 +24,8 @@ import { KEY, TIPS, parseKept, due, shown, finish } from "../tips.js";
 const GAP = 9;
 const SIDE = 12;
 const WIDE = 300;
-// What always keeps a tag away: the first-open paper and the no-key gate, the stamp that comes up, the undo bar.
-const IN_THE_WAY = "#gate:not([hidden]), .veil:not([hidden]), #spopScrim:not([hidden]), #ubar:not([hidden])";
+// What always keeps a tag away: the first-open paper and the no-key gate, the stamp that comes up, the undo bar, the arrival-night door (#183).
+const IN_THE_WAY = "#gate:not([hidden]), .veil:not([hidden]), #spopScrim:not([hidden]), #ubar:not([hidden]), .door-slip:not([hidden])";
 
 export function mountTips(phone, { storage = null, busy = () => false } = {}) {
   const read = () => {
