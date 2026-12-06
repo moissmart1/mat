@@ -402,9 +402,11 @@ const OTHER_USE = /^\W*(?:\S+\s+){0,2}?\S*(?:wi-?fi|safe|luggage)/i;
 const OTHER_KEY = /^(?:pin\s+code|keypad|lock\s?box)$/i;
 const readsSelf = (text) => {
   for (const m of text.matchAll(SELF_RE)) {
-    // The three words before, within its own sentence (#188: "No lift. Self check-in" is self check-in).
-    const before = text.slice(0, m.index).split(/[.;\n]/).pop().split(/\s+/).filter(Boolean).slice(-3).join(" ");
-    if (NOT_BEFORE.test(before)) continue;
+    const before = text.slice(0, m.index).split(/\s+/).filter(Boolean).slice(-3).join(" ");
+    // A "no" counts only within its own sentence (#188: "No lift. Self check-in" is
+    // self check-in); a dot inside a word or number ("hotel.guest", "12.50") ends none.
+    const own = text.slice(0, m.index).split(/[;\n]|\.(?=\s|$)/).pop().split(/\s+/).filter(Boolean).slice(-3).join(" ");
+    if (NOT_BEFORE.test(own)) continue;
     if (OTHER_KEY.test(m[0]) && (OTHER_USE.test(text.slice(m.index + m[0].length)) || /wi-?fi|safe|luggage/i.test(before))) continue;
     return true;
   }
@@ -517,7 +519,7 @@ export function pinGap(s, stay) {
 // on into a time or amount after it. phoneKey: the digits, an extension
 // ("ext 12", "x12", "内線12") left off, "+81" or "0081" read as Japan's
 // leading 0, a leading 1 on 11 digits dropped (North America).
-const PHONE_RE = /(?<=^|\s|\p{L}[:：]|(?<![\p{L}])(?:[Tt][Ee][Ll]|[Pp]h(?:one)?)\.)[+(0][\d\s().-]*\d(?!\d|[:：,.]\d)/gu;
+const PHONE_RE = /(?<=^|\s|\p{L}[:：]|(?<![\p{L}])(?:[Tt][Ee][Ll]|[Pp][Hh](?:[Oo][Nn][Ee])?)\.)[+(0][\d\s().-]*\d(?!\d|[:：,.]\d)/gu;
 export function phoneKey(text) {
   let d = str(text).replace(/\s*(?:ext\.?|x|内線)\s*\d+\s*$/i, "").replace(/\D/g, "");
   if (d.startsWith("0081")) d = d.slice(2);
