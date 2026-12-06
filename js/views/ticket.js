@@ -454,6 +454,8 @@ function row(stop, model) {
     body.append(ask);
   }
   r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)));
+  // Q4 C: Location is not on and can be asked: the next stop says so right under its leave-by line.
+  if (next && model.ask && !here) r.append(hereOff());
   // Lost? (#152 C): its own button in the middle column, never inside .r-b (a role=button).
   if (model.out && model.out === stop.id) {
     const lost = el("button", "r-lost");
@@ -465,8 +467,6 @@ function row(stop, model) {
     r.classList.add("has-lost");
     r.append(lost);
   }
-  // Q4 C: Location is not on and can be asked: the next stop says so under its leave-by line.
-  if (next && model.ask && !here) r.append(hereOff());
   r.append(more(stop, tix));
   return r;
 }

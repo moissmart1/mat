@@ -113,7 +113,7 @@ module.exports = [
       await new Promise((r) => setTimeout(r, 120));
       assert.equal(await lead(page), "Leave by 13:30, in 10 min.");
       assert.equal(await hereLine(page), null);
-      assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .r .here, #rail .r-lv.is-late").length), 0);
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#rail .r .here:not(.is-off), #rail .r-lv.is-late").length), 0); // the hollow 現在地 of "From here? Turn on" (Q4 C) is the not-on line, not a position
       if (what.startsWith("stale")) await shot(page, "1-leave-fallback-stale");
     },
   })),

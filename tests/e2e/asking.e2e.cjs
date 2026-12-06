@@ -63,7 +63,7 @@ module.exports = [
           next: row.classList.contains("is-next"),
           afterLeaveBy: !!lv && lv.getBoundingClientRect().bottom <= r.top + 1,
           outsideButton: !a.closest(".r-b"),
-          hit: r.height + 2 * Math.abs(parseFloat(after.top)),
+          hit: r.height + Math.abs(parseFloat(after.top)) + Math.abs(parseFloat(after.bottom)),
           box: !!document.querySelector(sel + " .tk-ask"),
           inside: r.left >= tk.left && r.right <= tk.right + 0.5,
           sw: document.documentElement.scrollWidth,

@@ -155,8 +155,8 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-memo small{display:block;margin-top:7px;font-size:11.5px;font-weight:500}
 @media (prefers-reduced-motion:reduce){.r-memo{transform:none}}
 /* Q4 C: 現在地 "From here? Turn on", under the next stop's leave-by line; the box drawn hollow reads as "not on". */
-.r-hereoff{grid-column:2 / -1;position:relative;display:flex;align-items:center;gap:7px;min-height:30px;margin:5px 0 0;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
-.r-hereoff::after{content:"";position:absolute;left:0;right:0;top:-7px;bottom:-7px} /* 44 px to tap */
+.r-hereoff{grid-column:2 / -1;position:relative;display:flex;align-items:center;gap:7px;min-height:22px;margin:4px 0 0;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
+.r-hereoff::after{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-16px} /* 44 px to tap, reaching down */
 .r-hereoff .here.is-off{background:none;color:var(--shu-deep);box-shadow:inset 0 0 0 1.5px var(--shu-deep)}
 .r-hereoff .here.is-off::after{display:none}
 .r-hereoff u{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
