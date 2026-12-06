@@ -125,6 +125,29 @@ module.exports = [
     },
   },
   {
+    name: "(#188 B) a dinner with a spot and nothing after it: at +40 min only Lost?, at +70 min only Who paid?; with no spot Who paid? shows from the start",
+    async run({ page }) {
+      // Stops 8 to 10 are on the day before: stop 7 (12:00) is the day's last.
+      const over = { 6: { place: "Made-up corner gate" }, 7: { date: D11 }, 8: { date: D11 }, 9: { date: D11 } };
+      const one = () => page.evaluate(() => ({ lost: [...document.querySelectorAll("#rail .r-lost")].map((b) => b.closest(".r").dataset.id), who: [...document.querySelectorAll("#rail .r-who")].map((b) => b.closest(".r").dataset.id) }));
+      const backend = await open(page, { seed: seedOf(over), tab: "days", nowMs: Date.parse("2037-12-12T12:40:00+09:00") });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
+      assert.deepEqual(await one(), { lost: [ID(7)], who: [] }, "+40: Lost? only");
+      await advance(page, backend, 30 * 60000);
+      await until(async () => JSON.stringify(await one()) === JSON.stringify({ lost: [], who: [ID(7)] }), "+70: Who paid? only");
+    },
+  },
+  {
+    name: "(#188 B) a stop with no spot shows Who paid? from the start, no Lost?",
+    async run({ page }) {
+      const over = { 7: { date: D11 }, 8: { date: D11 }, 9: { date: D11 } };
+      await open(page, { seed: seedOf(over), tab: "days", nowMs: Date.parse("2037-12-12T12:40:00+09:00") });
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
+      assert.deepEqual(await asked(page), [ID(7)]);
+      assert.equal(await page.locator("#rail .r-lost").count(), 0);
+    },
+  },
+  {
     name: "Who paid? 320 px: the row's words fit, nothing off the side",
     viewport: { width: 320, height: 568 },
     async run({ page }) {

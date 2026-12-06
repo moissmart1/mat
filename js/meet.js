@@ -50,11 +50,15 @@ function meetBy(said, time) {
 
 // Whether meetText gives a place to meet (#152 C): the saved place in words,
 // or the sign standing in for a place that is a link; not "place not set".
-export function hasSpot(stop) {
+// The same words meetText prints for the place (first line only), or "".
+export function spotWords(stop) {
   const s = stop || {};
   const place = words(s.place);
-  return isWords(place) || (place !== "" && isWords(words(s.signJp)));
+  if (isWords(place)) return place;
+  const sign = words(s.signJp);
+  return place !== "" && isWords(sign) ? sign : "";
 }
+export const hasSpot = (stop) => spotWords(stop) !== "";
 
 export function meetText(stop, day, trip) {
   const s = stop || {};

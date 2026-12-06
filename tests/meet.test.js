@@ -91,7 +91,7 @@ test("no meet-by line without a time, with nothing said, or when it would fall o
 
 // ---- #152 C: whether there is a spot to send ----
 
-import { hasSpot } from "../js/meet.js";
+import { hasSpot, spotWords } from "../js/meet.js";
 
 test("(#152) hasSpot: a place in words, or the sign for a place that is a link; never place not set", () => {
   assert.equal(hasSpot({ place: "Hachiko exit" }), true);
@@ -101,4 +101,12 @@ test("(#152) hasSpot: a place in words, or the sign for a place that is a link; 
   assert.equal(hasSpot({ place: "  " }), false);
   assert.equal(hasSpot({}), false);
   assert.equal(hasSpot(null), false);
+});
+
+test("(#152 A) spotWords: place in words, sign for a link, nothing for a bare link, first line only", () => {
+  assert.equal(spotWords({ place: "Hachiko exit" }), "Hachiko exit");
+  assert.equal(spotWords({ place: "https://maps.example.test/x", signJp: "ハチ公口" }), "ハチ公口");
+  assert.equal(spotWords({ place: "https://maps.example.test/x" }), "");
+  assert.equal(spotWords({ place: "North gate\nsecond line" }), "North gate");
+  assert.equal(spotWords({}), "");
 });

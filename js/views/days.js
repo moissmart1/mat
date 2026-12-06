@@ -71,10 +71,10 @@
 // redraw.
 
 import { keyJp } from "../keyjp.js";
-import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId, paidAskId } from "../plan.js";
+import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId, paidAskId, oneAsk, minutesOf } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
-import { meetText, hasSpot } from "../meet.js";
+import { meetText, hasSpot, spotWords } from "../meet.js";
 import { copyText } from "../clip.js";
 import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
@@ -916,7 +916,15 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     if (lost) {
       const r = lost.closest(".r[data-id]");
       const key = r && r.querySelector(".r-msg");
-      if (key) {
+      const sh = globalThis.navigator && typeof navigator.share === "function" ? navigator.share.bind(navigator) : null;
+      const st = r && list(store.state.stops).find((x) => x && x.id === r.dataset.id);
+      if (sh && st) {
+        // Straight from the tap: no await before it. A cancelled share says nothing.
+        try {
+          const p = sh({ text: meetText(st, list(store.state.eves).concat(list(store.state.days)).find((d) => d && d.date === st.date) || null, store.state.trip) });
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (e) { /* cancelled or refused: nothing to say */ }
+      } else if (key) {
         if (!r.classList.contains("is-open")) toggle(r);
         copyMeeting(r, key);
       }
@@ -1109,6 +1117,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         stay: stayShownFor(stays, day.date, { today: now.date, minutes: now.minutes }),
         nextId,
         out: outStop && hasSpot(outStop) ? outStop.id : null,
+        outSpot: outStop && hasSpot(outStop) ? spotWords(outStop) : "",
         // Only today's ticket changes with the minute; only Day 1 counts down.
         minutes: state === "today" ? now.minutes : null,
         toGo: i === 0 ? toGo : 0,
@@ -1174,7 +1183,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
           held: (st) => !!(model.tix && model.tix[st.id]) || !!st.tkLater,
           rungSince: (ms) => live.some((x) => Date.parse(x.addedAt) > ms),
         });
-        if (paid) model.paidAsk = paid;
+        const one = oneAsk({ out: model.out, paid, sinceMin: paid ? now.minutes - minutesOf((dayStops.find((x) => x.id === paid) || {}).time) : 0 });
+        if (one.paid) model.paidAsk = one.paid;
+        if (!one.out && model.out) { model.out = null; model.outSpot = ""; }
       }
       // The next stop says "From here? Turn on" (Q4 C) while Location is unset
       // (or Not now from an older version, read as unset); never with no

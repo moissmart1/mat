@@ -250,6 +250,16 @@ export function paidAskId(stops, minutes, nextId, { held = () => false, rungSinc
   return rungSince(instantOf(tz, last.date, minutesOf(last.time))) ? null : last.id;
 }
 
+// One ask per row (#188 B): when the stop the group is out for (Lost?) is also
+// the stop Who paid? would ask about, Lost? shows for the first ASK_SWAP_MIN
+// minutes from the stop's time, then Who paid? takes its place and Lost? goes.
+// sinceMin: minutes since the stop's time. Different stops: both kept.
+export const ASK_SWAP_MIN = 60;
+export function oneAsk({ out = null, paid = null, sinceMin = 0 } = {}) {
+  if (!out || !paid || out !== paid) return { out, paid };
+  return sinceMin < ASK_SWAP_MIN ? { out, paid: null } : { out: null, paid };
+}
+
 // A new open (issue #161): a ticket left held up stays up while its stop is
 // today (the Days clock's date, tripNow) and starts within the next
 // KEEP_TICKET_MIN minutes, or has started and is still the day's next stop
