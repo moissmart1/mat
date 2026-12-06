@@ -143,23 +143,24 @@ const endOf = (page, date) => page.evaluate((sel) => {
 }, tk(date));
 // A glide of the rail one day on (way 1) or back (-1) that stops part way,
 // past half way and short of the day, as an iPhone's can when a quick swipe
-// catches the last one's glide (the owner's recording, 2026-11-28). The stand-in: the
-// rail's own place written back mid-glide stops the glide there (in Safari
-// that alone leaves it between two days, unsnapped and with no scrollend);
-// here the rail's snapping is also turned off for the rest of the case, so
-// Chrome cannot snap it either and only Days can put it back on a day.
+// catches the last one's glide (the owner's recording, 2026-11-28). The stand-in: a
+// place written to the rail mid-glide stops the glide there (in Safari that
+// alone leaves it between two days, unsnapped and with no scrollend); here
+// the rail's snapping is also turned off for the rest of the case, so Chrome
+// cannot snap it either and only Days can put it back on a day.
+// The glide is stopped on its first frame and put three quarters of the way:
+// waiting for a frame that lands past half way and short of the day lost the
+// race on a busy runner, whose frames came too far apart (CI run 47605904996:
+// the first one past half way was already at 0.99).
 // Returns how far it got, in days.
-const stopPartWay = (page, way) => page.evaluate((way) => new Promise((done, fail) => {
+const stopPartWay = (page, way) => page.evaluate((way) => new Promise((done) => {
   const rail = document.getElementById("rail");
   const s = rail.firstElementChild.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0);
   const from = rail.scrollLeft;
   const on = () => {
-    const f = (rail.scrollLeft - from) / s;
-    if (Math.abs(f) < 0.55) return;
     rail.removeEventListener("scroll", on);
-    if (Math.abs(f) >= 0.97) return fail(new Error("the glide reached the day before it could be stopped: " + f));
     rail.style.scrollSnapType = "none";
-    rail.scrollLeft = rail.scrollLeft;
+    rail.scrollLeft = from + way * 0.75 * s;
     done((rail.scrollLeft - from) / s);
   };
   rail.addEventListener("scroll", on);
