@@ -274,6 +274,32 @@ test("the check key may load, rev, history and migrate, and nothing else; its lo
   assert.equal(JSON.stringify(load).includes("mika@example.com"), false);
 });
 
+test("issue 135: the check key's load carries no expense title or note and no Before note or link; counts and days stay", async () => {
+  const BOOK = [["#", "Item", "Book by", "Status", "Notes", "Booking link"], [1, "Night bus", "2037-12-01", "Booked", "Conf QZ7731905", "https://example.test/booking/QZ7731905"]];
+  const w = world(["Mika", "Aron", "Tess"], { ...SEED, ...PLAN, plannerId: "plannerid0000000000000000000x", plannerTabs: { "Book Now": BOOK, "Change Log": [["#", "Tab", "Old value", "New value"]] } });
+  assert.equal((await w.as(w.keys.Mika, "syncTodos", { force: true })).ok, true);
+  const exp = { ...ramen("exp0000077"), title: "Bus QZ7731905", note: "ref QZ7731905" };
+  assert.equal((await w.as(w.keys.Mika, "addExpense", { expense: exp })).ok, true);
+  const mine = (await w.as(w.keys.Aron, "load")).data;
+  assert.ok(JSON.stringify(mine).includes("QZ7731905"), "a person's own load is unchanged");
+  assert.equal(mine.expenses.find((e) => e.id === "exp0000077").title, "Bus QZ7731905");
+  assert.equal(mine.todos[0].note, "Conf QZ7731905");
+  const check = (await w.as(w.fake.CHECK_KEY, "load")).data;
+  assert.equal(JSON.stringify(check).includes("QZ7731905"), false);
+  const e = check.expenses.find((x) => x.id === "exp0000077");
+  assert.deepEqual([e.title, e.note, e.amount, e.paidBy], ["", "", 1200, "Mika"]);
+  assert.deepEqual([check.todos[0].item, check.todos[0].note, check.todos[0].link], ["Night bus", "", ""]);
+  assert.equal(check.expenses.length, mine.expenses.length);
+  assert.ok(check.days.length > 0 && Array.isArray(check.stops), "what ship's live check waits for is still there");
+  // Its History: the lines, none of their words (a sentence names the typed title).
+  const mineH = (await w.as(w.keys.Aron, "history")).data.entries;
+  assert.ok(JSON.stringify(mineH).includes("QZ7731905"), "a person's History still has the words");
+  const h = (await w.as(w.fake.CHECK_KEY, "history")).data.entries;
+  assert.equal(h.length, mineH.length);
+  assert.equal(JSON.stringify(h).includes("QZ7731905"), false);
+  assert.ok(h.every((x) => x.summary === "" && typeof x.id === "number"));
+});
+
 // ---------- the Claude link and the connector ----------
 
 test("the connector keeps working after TRIP_KEY is gone, and writes as the owner", () => {

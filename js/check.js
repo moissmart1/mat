@@ -393,8 +393,8 @@ export function owedNoAddress(s) {
 const STAY_AHEAD = 4;
 
 // A note or name that reads like self check-in (#178), in any case.
-// Not when "no" or "not" comes within the three words before ("No self
-// check-in"), and not a PIN code, keypad or lockbox for the wifi, a safe or
+// Not when "no" or "not" comes within the three words before in the same
+// sentence ("No self check-in"; a ".", ";" or new line ends it), and not a PIN code, keypad or lockbox for the wifi, a safe or
 // luggage (within the three words before or after).
 const SELF_RE = /no\s+front\s+desk|no\s+reception|self[\s-]?check[\s-]?in|keypad|key\s?box|lock\s?box|door\s+code|entry\s+code|pin\s+code|unstaffed/gi;
 const NOT_BEFORE = /(?<![\p{L}])(?:no|not)(?![\p{L}])/iu;
@@ -403,7 +403,10 @@ const OTHER_KEY = /^(?:pin\s+code|keypad|lock\s?box)$/i;
 const readsSelf = (text) => {
   for (const m of text.matchAll(SELF_RE)) {
     const before = text.slice(0, m.index).split(/\s+/).filter(Boolean).slice(-3).join(" ");
-    if (NOT_BEFORE.test(before)) continue;
+    // A "no" counts only within its own sentence (#188: "No lift. Self check-in" is
+    // self check-in); a dot inside a word or number ("hotel.guest", "12.50") ends none.
+    const own = text.slice(0, m.index).split(/[;\n]|\.(?=\s|$)/).pop().split(/\s+/).filter(Boolean).slice(-3).join(" ");
+    if (NOT_BEFORE.test(own)) continue;
     if (OTHER_KEY.test(m[0]) && (OTHER_USE.test(text.slice(m.index + m[0].length)) || /wi-?fi|safe|luggage/i.test(before))) continue;
     return true;
   }
@@ -412,9 +415,10 @@ const readsSelf = (text) => {
 export const readsSelfCheckin = (stay) => !!stay && (readsSelf(str(stay.note)) || readsSelf(str(stay.name)));
 
 // A time as a note writes it: "18:00", "18.00", "6pm", "6 pm", "6:30pm", "6 p.m.",
-// "24:00", "midnight". BY_CLOCK: the same without "18.00" ("pay by 12.12" is a date).
+// "24:00", "midnight". BY_CLOCK: the same without a dotted time ("pay by 12.12" is a date),
+// except one on the hour ("by 18.00": no date has a day 00; #188).
 const CLOCK = String.raw`(?:(?<!\d)\d{1,2}(?:[:.]\d{2}(?:\s*[ap]\.?m\b\.?)?|\s*[ap]\.?m\b\.?)|midnight)`;
-const BY_CLOCK = String.raw`(?:(?<!\d)\d{1,2}(?::\d{2}(?:\s*[ap]\.?m\b\.?)?|\s*[ap]\.?m\b\.?)|midnight)`;
+const BY_CLOCK = String.raw`(?:(?<!\d)\d{1,2}(?::\d{2}(?:\s*[ap]\.?m\b\.?)?|\.00(?!\d)(?:\s*[ap]\.?m\b\.?)?|\s*[ap]\.?m\b\.?)|midnight)`;
 // Minutes past midnight of such a time, or null; "24:00" and "midnight" are 1440.
 export function clockMinutes(text) {
   const t = str(text);
@@ -510,12 +514,12 @@ export function pinGap(s, stay) {
 
 // Phone numbers in a note (#179): a run of digits, spaces, dashes, dots and
 // brackets starting with "+", "0" or "(" (a booking number seldom does), with
-// 9 digits or more; it starts only at the note's start, after a space or after
-// a word and a colon ("Tel:"), never inside a time or a price, and never runs
+// 9 digits or more; it starts only at the note's start, after a space, after
+// a word and a colon ("Tel:"), or after "Tel." or "Phone." (#188), never inside a time or a price, and never runs
 // on into a time or amount after it. phoneKey: the digits, an extension
 // ("ext 12", "x12", "内線12") left off, "+81" or "0081" read as Japan's
 // leading 0, a leading 1 on 11 digits dropped (North America).
-const PHONE_RE = /(?<=^|\s|\p{L}[:：])[+(0][\d\s().-]*\d(?!\d|[:：,.]\d)/gu;
+const PHONE_RE = /(?<=^|\s|\p{L}[:：]|(?<![\p{L}])(?:[Tt][Ee][Ll]|[Pp][Hh](?:[Oo][Nn][Ee])?)\.)[+(0][\d\s().-]*\d(?!\d|[:：,.]\d)/gu;
 export function phoneKey(text) {
   let d = str(text).replace(/\s*(?:ext\.?|x|内線)\s*\d+\s*$/i, "").replace(/\D/g, "");
   if (d.startsWith("0081")) d = d.slice(2);

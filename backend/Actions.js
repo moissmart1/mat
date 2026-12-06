@@ -240,7 +240,7 @@ function dispatch_(body, holder, pre) {
     // property written, no revision moved).
     return ok_({}, holder.kind === "person" ? lookAtPlan_() : rev_());
   }
-  if (action === "history") return history_(args);
+  if (action === "history") return history_(args, holder);
   // One ticket picture's data, for a phone to keep: a read, no lock, no Log.
   // (The check key and the connector never get here: neither may ask for it.)
   if (action === "ticket") return ticket_(args);
@@ -557,7 +557,15 @@ function load_(holder, pre, args) {
       if (holder && holder.kind === "claude") delete sy.entry;
       return sy;
     }),
-    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow),
+    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow).map(function (e) {
+      // Issue 135: a title or note is typed by hand and may hold a booking
+      // number. The release check's key needs neither (it counts days and stops).
+      if (holder && holder.kind === "check") {
+        e.title = "";
+        e.note = "";
+      }
+      return e;
+    }),
     payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
@@ -568,7 +576,14 @@ function load_(holder, pre, args) {
     // the connector get "", so it is on no other phone or cache.
     sheetUrl: "",
     plannerLinked: plannerLinked,
-    todos: todosShown_(),
+    todos: todosShown_().map(function (t) {
+      // The same for a Before item's note and booking link (issue 135).
+      if (holder && holder.kind === "check") {
+        t.note = "";
+        t.link = "";
+      }
+      return t;
+    }),
     todosPulledAt: props.TODOS_PULLED_AT || "",
     paymentsPulledAt: props.PAYMENTS_PULLED_AT || "",
     stampDefs: book.defs,
@@ -684,7 +699,9 @@ function plannerProblemsFrom_(raw) {
   return { at: v.at, list: list, more: v.more };
 }
 
-function history_(args) {
+// holder: who asked. Under the release check's key each line's words are
+// left out (issue 135: a sentence names an expense's or stop's typed title).
+function history_(args, holder) {
   var ref = args.ref;
   if (ref !== undefined && ref !== null && typeof ref !== "string") return err_("bad_input", MSG_.badHistory);
   var before = args.before === undefined || args.before === null ? null : Number(args.before);
@@ -703,6 +720,7 @@ function history_(args) {
   var papersOk = args.papers === true;
   var entries = picked.slice(0, limit).map(function (e) {
     e.canUndo = canUndo(e, all) && (e.kind !== "paper" || papersOk);
+    if (holder && holder.kind === "check") e.summary = "";
     return e;
   });
   return ok_({ entries: entries, more: picked.length > limit }, rev);

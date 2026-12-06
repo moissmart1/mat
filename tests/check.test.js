@@ -724,3 +724,34 @@ test("flightmark: ticket pictures on a stop that looks like a flight and is not 
   });
   assert.deepEqual(missing(night, NOW).filter((x) => x.kind === "flightmark").map((x) => x.id), ["flightmark:g2"]);
 });
+
+// ---- #188: small follow-ups from the version 65 review ----
+
+test("(#188) a 'no' in the sentence before never hides self check-in in the next", () => {
+  const has = (note) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { note })] }), AT("2037-12-13")).some((l) => l.kind === "selfcheck");
+  assert.equal(has("No lift. Self check-in"), true);
+  assert.equal(has("No lift; keypad on the door"), true);
+  assert.equal(has("No lift\nDoor code by mail"), true);
+  assert.equal(has("No self check-in. Lift to floor 3"), false, "still negated in its own sentence");
+  assert.equal(has("Not a keypad"), false);
+  assert.equal(has("WiFi: hotel.guest pin code 1234"), false, "a dot inside a word ends no sentence; still the wifi's code");
+  assert.equal(has("Wi-Fi pass abc. PIN code 1234"), false, "the wifi exception still looks across the dot");
+});
+
+test("(#188) 'Check in by 18.00' closes at 18:00; a dotted date is still never a time", () => {
+  assert.equal(checkinCloses("Check in by 18.00"), 18 * 60);
+  assert.equal(checkinCloses("Check-in by 9.00 pm"), 21 * 60, "with pm after it");
+  assert.equal(checkinCloses("Check-in after 16:00; pay by 12.12"), null);
+  assert.equal(checkinCloses("Check-in by 12.15"), null, "12.15 may be a date");
+  assert.equal(checkinCloses("Check-in by 18.005"), null);
+});
+
+test("(#188) 'TEL.03-1234-5678' is a phone; 'No.0312345678' is not", () => {
+  assert.deepEqual(notePhones("TEL.03-1234-5678"), ["0312345678"]);
+  assert.deepEqual(notePhones("Phone.090-1111-2222"), ["09011112222"]);
+  assert.deepEqual(notePhones("PH.090-1111-2222 PHONE.03-1234-5678"), ["09011112222", "0312345678"]);
+  assert.deepEqual(notePhones("Booking No.0312345678"), [], "a booking number after No. is not a phone");
+  assert.deepEqual(notePhones("Hotel.0312345678"), [], "nor after any other word and a dot");
+  const lines = (phone, note) => missing(st({ stays: [COVER[0], full("sB", "2037-12-15", "2037-12-19", { phone, note })] }), AT("2037-12-13")).filter((l) => l.kind === "phone").length;
+  assert.equal(lines("03-9999-0000", "TEL.03-1234-5678"), 1, "a mismatch there is caught");
+});

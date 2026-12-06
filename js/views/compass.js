@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 import { tripNow } from "../plan.js";
 import { readChoice, plainOff } from "../where.js";
-import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M, DOOR_M, DOOR_FIX_M } from "../compass.js";
+import { tonightStay, stayTarget, distanceM, bearing, headingOf, turn, pointOf, distanceText, wayText, isSpot, norm, HERE_M, DOOR_M, goodDoorFix } from "../compass.js";
 
 const PIN_KEY = "mat.pin.";
 // How long after Start with no heading before the dial says there is no compass.
@@ -252,7 +252,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
 
     // The LCD: how far, and which way in words.
     // Only on a fix of 200 m or better: a rough one is no reason to doubt the plan.
-    door.hidden = !(t && here && !pin && !pinning && Number(here.accuracy) <= DOOR_FIX_M && distanceM(here, t) > DOOR_M);
+    door.hidden = !(t && here && !pin && !pinning && goodDoorFix(here.accuracy) && distanceM(here, t) > DOOR_M);
     if (t && here) {
       const m = distanceM(here, t);
       const deg = hotelBearing;
