@@ -9,7 +9,7 @@
 // that stays (stays(stopId)) but shows another person's code goes back
 // to this phone's own (or the stub is put away when there is none; #142).
 //
-// mountStub(root, store, keep) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), newOpen(), close(restoreFocus), isOpen() }
+// mountStub(root, store, keep, { clock, checkin, onAdd, onEditPaper }) -> { open(stopId, opener), openStay(stayId, opener), openPaper(paperId, opener), openPage(ticketId, opener), newOpen(), close(restoreFocus), isOpen() }
 // root is the phone (#tix is added to it; css/tickets.css puts it over Days,
 // and in the computer layout inside the Days pane). keep is js/tickets.js's
 // keep. While it is up, #phone has stub-open, so a new release waits to
@@ -62,10 +62,11 @@
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
 // missNode and staffLines are shared with the booking sheet.
 
-import { header, nightOf, staySpan } from "../plan.js";
+import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, ticketMark, isFlightStub, flightTime } from "../tickets.js";
+import { WORDS } from "../checkin.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -151,7 +152,7 @@ export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () 
         box.classList.add("can-zoom");
         box.tabIndex = 0;
         box.setAttribute("role", "button");
-        box.setAttribute("aria-label", "Enlarge " + img.alt.toLowerCase());
+        box.setAttribute("aria-label", "Enlarge " + (pic.who ? pic.who + "’s code" : img.alt.toLowerCase()));
       }
       box.replaceChildren(img);
       return;
@@ -185,7 +186,7 @@ export async function fetchPictures(store, keep, pics, failed, still = () => tru
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
 // onAdd(stopId): a ticket still to come's "Add a screenshot" (the app opens Edit at the Ticket part).
 // onEditPaper(paperId): a paper's Edit (the app opens the paper's sheet).
-export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, onEditPaper = () => {} } = {}) {
+export function mountStub(root, store, keep, { clock = null, checkin = null, onAdd = () => {}, onEditPaper = () => {} } = {}) {
   const host = el("div", "tix");
   host.id = "tix";
   host.hidden = true;
@@ -436,7 +437,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -545,6 +546,26 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     groupKey = null;
   }
 
+  // Online check-in is open (#180): a row under the band in place of the airline-app sentence, with the key that
+  // ticks this phone's "Checked in" (js/checkin.js). null when it is not open, or the phone has ticked it.
+  function checkinRow(stop) {
+    if (!checkin || !checkin.open(stop)) return null;
+    const row = el("div", "fl-ci");
+    const t = el("span");
+    const jp = el("b", "", WORDS.jp);
+    jp.setAttribute("aria-hidden", "true");
+    t.append(jp, WORDS.open, el("small", "", WORDS.how));
+    const done = el("button");
+    done.type = "button";
+    done.id = "flCheckedIn";
+    done.setAttribute("aria-label", "I have checked in for " + (str(stop.title) || "this flight"));
+    const mark = el("i", "", "済");
+    mark.setAttribute("aria-hidden", "true");
+    done.append(mark, "Checked in");
+    row.append(t, done);
+    return row;
+  }
+
   // The band and head of a stop's stub: the day's line and number, the kind and time, the title and detail.
   // flight (#140, the owner's pick C): the band says 航空券 E-ticket, not a
   // boarding pass, with the sentence under it and "Day N"; the head has no
@@ -559,17 +580,22 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       stub.style.setProperty("--line-ink", h.ink);
     }
     const band = el("div", "stub-band");
+    // The planner's booking words go when the stop is already held (#185).
+    const names = (Array.isArray(s.people) ? s.people : []).map((x) => (x && typeof x.name === "string" ? x.name : "")).filter(Boolean);
+    const detail = detailShown(stop, whoseOf(stop, picsOf(), s.me, names), tripNow(s, Date.now()).date);
     if (flight) {
       stub.classList.add("fl-c");
       const name = el("span", "", "航空券");
       name.append(el("i", "", "E-ticket, not a boarding pass"));
       band.append(name);
       if (i >= 0) band.append(el("span", "num", "Day " + (i + 1)));
-      band.append(el("span", "fl-say", "Your boarding pass is in the airline app after check-in."));
+      // While online check-in is open the row below says it in place of this sentence.
+      const ci = checkinRow(stop);
+      if (!ci) band.append(el("span", "fl-say", "Your boarding pass is in the airline app after check-in."));
       const sh = el("div", "stub-h");
       const l = el("div", "fl-l");
       l.append(el("div", "stub-t", str(stop.title)));
-      if (str(stop.detail)) l.append(el("div", "stub-w", str(stop.detail)));
+      if (detail) l.append(el("div", "stub-w", detail));
       sh.append(l);
       const t = flightTime(stop);
       if (t) {
@@ -578,29 +604,32 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
         if (t.sub) box.append(el("span", "", t.sub));
         sh.append(box);
       }
-      return [band, sh];
+      return ci ? [band, ci, sh] : [band, sh];
     }
-    const name = el("span", "", h.line ? h.line.jp || h.line.en : h.city || "切符");
-    if (h.line && h.line.jp && h.line.en) name.append(el("i", "", h.line.en));
-    const num = el("span", "num");
-    num.append(el("small", "", "D"), " " + String(i >= 0 ? i + 1 : 0).padStart(2, "0"));
-    band.append(name, num);
+    // The band names the stub's own date (#169 B), never a place; the day's line only colours it.
+    const dh = stop.date ? dayHead(stop.date, []) : null;
+    const name = el("span", "", dh ? dh.jp : "切符");
+    if (dh) name.append(el("i", "", dh.en));
+    band.append(name);
+    if (i >= 0) band.append(el("span", "num", "Day " + (i + 1)));
     const sh = el("div", "stub-h");
     const kind = el("div", "stub-k");
     const kk = el("span", "", kindJp);
     kk.append(el("i", "", kindEn));
     kind.append(kk, el("span", "", /^\d{2}:\d{2}$/.test(stop.time || "") ? stop.time : ""));
     sh.append(kind, el("div", "stub-t", str(stop.title)));
-    if (str(stop.detail)) sh.append(el("div", "stub-w", str(stop.detail)));
+    if (detail) sh.append(el("div", "stub-w", detail));
     return [band, sh];
   }
 
-  function topLine(stop, label) {
+  // The dim line beside "Put it back" (#169 B): out of the case, then used from 2 hours after the stop's time.
+  function topLine(stop) {
     const top = el("div", "oa-top");
     const back = el("button", "", "Put it back");
     back.type = "button";
     back.dataset.close = "";
-    top.append(el("span", "", label + (stop.date ? dayHead(stop.date, []).en : "")), back);
+    const used = stubUsed(store.state, stop, Date.now());
+    top.append(el("span", "", used ? "使用済 Used · " + (stop.date ? dayHead(stop.date, []).en : "") : "手元 Out of the case"), back);
     return top;
   }
 
@@ -646,8 +675,12 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     p.append(add);
     const foot = el("div", "stub-foot");
     foot.append(keptLine(null, true), el("span", "", "当日限り有効"));
-    stub.append(...stopHead(stop, stub, w.kind[0], w.kind[1]), p, el("div", "stub-perf"), foot);
-    ov.append(topLine(stop, "切取 Torn off · "), stub);
+    const head = stopHead(stop, stub, w.kind[0], w.kind[1]);
+    // A flight marked Boarding pass with no picture yet: the same check-in row, under the band.
+    const ci = stop.tkLater === "boarding" ? checkinRow(stop) : null;
+    if (ci) head.splice(1, 0, ci);
+    stub.append(...head, p, el("div", "stub-perf"), foot);
+    ov.append(topLine(stop), stub);
     host.replaceChildren(ov);
     groupKey = null;
   }
@@ -832,7 +865,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     ov.setAttribute("role", "dialog");
     ov.setAttribute("aria-modal", "true");
     ov.setAttribute("aria-label", "Ticket: " + str(stop.title));
-    const top = topLine(stop, "切取 Torn off · ");
+    const top = topLine(stop);
 
     // A redraw while the stub is still tearing off (its pictures arriving)
     // carries the tear on from where it was, rather than jumping to the end.
@@ -840,7 +873,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
     const tearAt = tearing ? tearing.currentTime : null;
     const stub = el("div", "tstub" + (again && tearAt === null ? " is-up" : ""));
-    const [band, sh] = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket", { flight: isFlightStub(stop, pics) });
+    const head = stopHead(stop, stub, "切符", k.kind === "pages" ? "E-ticket, " + k.list.length + " pages" : "Ticket", { flight: isFlightStub(stop, pics) });
 
     const b = body(stop, k, people, s.me);
     const fbox = el("div", "stub-f");
@@ -849,7 +882,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
     if (f) fbox.append(f);
     const foot = el("div", "stub-foot");
     foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "当日限り有効"));
-    stub.append(band, sh, b.node, el("div", "stub-perf"), fbox, foot);
+    stub.append(...head, b.node, el("div", "stub-perf"), fbox, foot);
     const wl = el("span", "oa-x", "Screen stays on while the stub is up.");
     wl.hidden = !locked;
     ov.append(top, stub, wl);
@@ -950,6 +983,13 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
       close();
       return;
     }
+    // Checked in (#180): this phone's own tick; the row goes and the sentence about the airline's app comes back.
+    if (ev.target.closest("#flCheckedIn")) {
+      if (checkin) checkin.mark(stopId);
+      const back = host.querySelector(".oa-top button");
+      if (back) back.focus({ preventScroll: true });
+      return;
+    }
     const cp = ev.target.closest("[data-copy]");
     if (cp) {
       copyRef(cp);
@@ -1011,6 +1051,7 @@ export function mountStub(root, store, keep, { clock = null, onAdd = () => {}, o
   };
   store.subscribe(again);
   keep.subscribe(again);
+  if (checkin) checkin.subscribe(again);
 
   // A new open (js/app.js: a return to the app after 30 minutes or more away,
   // the stamp's rule, or on a new trip day; issues #142, #161). stays(stopId):

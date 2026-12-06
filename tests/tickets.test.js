@@ -1447,3 +1447,29 @@ test("(#150, fix round 1 I1) among twins the one this phone has wins, then the n
   assert.deepEqual(stayPictures({ id: "y1" }, [st1("tk0003", "2037-12-01"), st1("tk0004", "2037-12-02")], (id) => id === "tk0003").map((t) => t.id), ["tk0003"]);
   assert.equal(paperMark({ id: "p1" }, [twin("tk0005", { stop: "", paper: "p1" }), twin("tk0006", { stop: "", paper: "p1", at: "2037-12-09" })], (id) => id === "tk0005").saved, true);
 });
+
+// #185: no booking words on a stop that is already held.
+import { heldDetail, detailShown } from "../js/tickets.js";
+test("heldDetail drops booking-status segments, keeps the rest in order", () => {
+  assert.equal(heldDetail("Rapid Niseko Liner · To book · 2h10"), "Rapid Niseko Liner · 2h10");
+  assert.equal(heldDetail("Book by Dec 1 | Window seat"), "Window seat");
+  assert.equal(heldDetail("Book online at the site · Not booked yet · To buy at station · Car 6"), "Car 6");
+  assert.equal(heldDetail("To book"), "");
+  assert.equal(heldDetail("  not booked  "), "");
+  assert.equal(heldDetail("Booked · Platform 3"), "Booked · Platform 3", "Booked is not a to-do");
+  assert.equal(heldDetail("Notebooked"), "Notebooked");
+  assert.equal(heldDetail("Go to book fair"), "Go to book fair");
+  assert.equal(heldDetail(""), "");
+  assert.equal(heldDetail(undefined), "");
+});
+test("detailShown: dropped when held (mine or all) or the date is today or earlier", () => {
+  const stop = { date: "2037-12-12", detail: "Express · To book" };
+  assert.equal(detailShown(stop, null, "2037-12-10"), "Express · To book");
+  assert.equal(detailShown(stop, { kind: "none" }, "2037-12-10"), "Express · To book");
+  assert.equal(detailShown(stop, { kind: "mine" }, "2037-12-10"), "Express");
+  assert.equal(detailShown(stop, { kind: "all" }, "2037-12-10"), "Express");
+  assert.equal(detailShown(stop, null, "2037-12-12"), "Express");
+  assert.equal(detailShown(stop, null, "2037-12-13"), "Express");
+  assert.equal(detailShown({ date: "2037-12-12", detail: "To book" }, null, "2037-12-12"), "");
+  assert.equal(detailShown({ date: "2037-12-12" }, null, "2037-12-12"), "");
+});

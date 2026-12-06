@@ -180,7 +180,7 @@ for (const size of SIZES) {
       await expectText(page, "#tix .pp-pg .stub-who", "ARONあなたの券 Your codeCar 7 · 10B");
       await expectText(page, "#tix .facts", /予約番号Booking refTEST-3001.*名義Name on bookingMIKA.*人数People3 adults.*座席SeatCar 7 · 10B/);
       await expectText(page, "#tix .kept", "保存済On this phone. Works with no signal.");
-      await expectText(page, "#tix .oa-top span", "切取 Torn off · Sat Dec 12");
+      await expectText(page, "#tix .oa-top span", "手元 Out of the case");
       // The code on pure white, at least 280 px on a 393 phone.
       const code = await page.evaluate(() => {
         const box = document.querySelector("#tix .pp-pg .stub-code");
@@ -530,6 +530,38 @@ cases.push({
     await page.click("#tix .who3 button:nth-child(2)");
     await until(async () => (await text(page, "#tix .facts")).includes("座席SeatCar 6, 15-A/B/C, all of us"), "the facts keep the group's seats on Aron's page");
     await noSideways(page);
+  },
+});
+
+// #169 B and #185: the stub says it is out of the case, then used 2 hours after the stop's time;
+// a held or past stop shows no booking words.
+cases.push({
+  name: "#169 B, #185: Used after the stop's time, the band is the stub's date; booking words go from a held or past stop",
+  viewport: { width: 393, height: 852 },
+  async run({ page }) {
+    const backend = await ticketed();
+    await as(backend, "updateStop", { id: MEIJI, patch: { detail: "Express · To book" } });
+    await as(backend, "updateStop", { id: SKY, patch: { detail: "Window seat | Book by Dec 1" } });
+    await as(backend, "updateStop", { id: DINNER, patch: { detail: "To book" } });
+    const second = await as(backend, "addTicket", { ticket: { id: tid(), stop: SKY, who: "Aron", seat: "", page: 2, mime: "image/png", w: 300, h: 300, data: png(300, 300, 77) } });
+    assert.equal(second.ok, true, second.message);
+    await ready(page, { backend, me: "Aron" });
+    await allKept(page);
+    const sub = (id) => page.evaluate((sel) => { const s = document.querySelector(sel + " .r-s"); return s ? s.textContent : null; }, row(id));
+    assert.equal(await sub(MEIJI), "Express", "held and past: the words go");
+    const skySub = await sub(SKY);
+    assert.ok(skySub.endsWith("Window seat") && !/Book by/.test(skySub), "held (three codes, one is mine): the words go: " + skySub);
+    assert.equal(await sub(DINNER), null, "a past stop with nothing left shows no detail line");
+    await showTicket(page, MEIJI);
+    await expectText(page, "#tix .oa-top span", "使用済 Used · Sat Dec 12");
+    await expectText(page, "#tix .stub-band", /^12月12日\(土\)Sat Dec 12Day \d+$/);
+    await expectText(page, "#tix .stub-w", "Express");
+    await closeStub(page);
+    await showTicket(page, SKY);
+    await expectText(page, "#tix .oa-top span", "手元 Out of the case");
+    await expectText(page, "#tix .stub-w", "Window seat");
+    // #187: with two pages for one person, each enlarges by the person's name as written.
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tix .pp-pg[data-who="Aron"] .stub-code.can-zoom')].map((b) => b.getAttribute("aria-label"))), ["Enlarge Aron’s code", "Enlarge Aron’s code"]);
   },
 });
 

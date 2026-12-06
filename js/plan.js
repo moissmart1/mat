@@ -229,6 +229,27 @@ export function outId(model) {
 }
 export const outNow = (stop, model) => !!stop && typeof stop.id === "string" && outId(model) === stop.id;
 
+// Does a stop's title or detail read like a flight? Only a guess, used to leave a flight out of "Who paid?"
+// (#181 C) and to ask the owner whether it should be marked Boarding pass (#180 C): the words flight, air,
+// airline(s), airways, the plane sign, or a flight number (two capitals and two to four digits, as typed).
+const FLIGHT_WORDS = /\b(flight|air(lines?|ways)?)\b|✈/i;
+const FLIGHT_NUMBER = /\b[A-Z]{2}\s?\d{2,4}\b/;
+export const looksLikeFlight = (stop) => {
+  const text = [stop && stop.title, stop && stop.detail].filter((x) => typeof x === "string").join(" ");
+  return FLIGHT_WORDS.test(text) || FLIGHT_NUMBER.test(text);
+};
+
+// "Who paid?" (#181 C): the one stop on today's ticket that has just passed and may have been paid for, or null.
+// It is the last timed stop whose time has gone (isPast), and only when it carries nothing that was paid for
+// before (ticket, booking or a ticket still to come: `held(stop)`), is not a flight, and nothing has been
+// rung up for today since it began (`rungSince(instantMs)`). stops in stopsFor order.
+export function paidAskId(stops, minutes, nextId, { held = () => false, rungSince = () => false, tz = "Asia/Tokyo" } = {}) {
+  let last = null;
+  for (const x of stops) if (!x.deleted && isPast(x, minutes, nextId) && (!last || minutesOf(x.time) >= minutesOf(last.time))) last = x;
+  if (!last || held(last) || looksLikeFlight(last)) return null;
+  return rungSince(instantOf(tz, last.date, minutesOf(last.time))) ? null : last.id;
+}
+
 // A new open (issue #161): a ticket left held up stays up while its stop is
 // today (the Days clock's date, tripNow) and starts within the next
 // KEEP_TICKET_MIN minutes, or has started and is still the day's next stop
@@ -553,4 +574,17 @@ export function gateDate(date) {
 
 export function issueLine(date, dayNumber, mark) {
   return date.replace(/-/g, ".") + " " + mark + "発行 " + String(dayNumber).padStart(5, "0") + "-01";
+}
+
+// A stop's stub is used (#169 B): the trip clock is 2 hours or more past the
+// stop's date and time, in the zone of its day. A stop with no time counts as
+// used from the next day; a stop with no date is never used.
+export const STUB_USED_AFTER_MIN = 120;
+export function stubUsed(s, stop, nowMs) {
+  const date = stop && typeof stop.date === "string" && DATE_RE.test(stop.date) ? stop.date : "";
+  if (!date) return false;
+  const mins = minutesOf(stop.time);
+  if (mins === null) return date < tripNow(s, nowMs).date;
+  const row = rowsOf(s).find((d) => d.date === date) || null;
+  return nowMs - instantOf(zoneOf(s && s.trip, row), date, mins) >= STUB_USED_AFTER_MIN * 60000;
 }

@@ -941,3 +941,27 @@ export function paperWhose(paper, tickets, me, people = []) {
   if (!paper) return null;
   return whoseOf({ id: paper.id, tkSeat: "" }, paperPictures(paper, tickets).map((t) => ({ ...t, stop: paper.id })), me, people);
 }
+
+// A stop already held (#185): the planner's booking-status words (To book, Book
+// by..., Book online..., Not booked..., To buy...) are dropped from its detail
+// on screen, whole or as a segment split on " · " or " | ". Other segments
+// stay in order; nothing left is "". The Sheet is never changed.
+const BOOKING_WORDS = /^(to book|book by\b.*|book online\b.*|not booked\b.*|to buy\b.*)$/i;
+export function heldDetail(detail) {
+  const text = typeof detail === "string" ? detail : "";
+  const parts = text.split(/ [·|] /).map((x) => x.trim()).filter(Boolean);
+  const keep = parts.filter((x) => !BOOKING_WORDS.test(x));
+  return keep.length === parts.length ? text.trim() : keep.join(" · ");
+}
+
+// What to show of a stop's detail: the booking words go when the stop has
+// ticket pictures for this phone's person or for all of us (whose, from
+// whoseOf, kind "mine" or "all"), or its date is today or earlier (today: the
+// trip clock's date).
+export function detailShown(stop, whose, today) {
+  const text = stop && typeof stop.detail === "string" ? stop.detail.trim() : "";
+  if (!text) return "";
+  const held = !!whose && (whose.kind === "mine" || whose.kind === "all");
+  const past = !!stop.date && typeof today === "string" && today !== "" && stop.date <= today;
+  return held || past ? heldDetail(text) : text;
+}

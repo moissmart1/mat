@@ -90,6 +90,7 @@ import { dayHead, yen, weekdayOf } from "../format.js";
 import { rng, gateStampSVG } from "../stamp.js";
 import { nightsShort, nightsLong } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
+import { detailShown } from "../tickets.js";
 import { putNoBreaks } from "./driver.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -429,13 +430,25 @@ function row(stop, model) {
   if (here) body.append(hereRow(here.dist));
   else if (near) body.append(hereRow(near.dist));
   const lead = here ? here.lead : next ? nextLine(stop, minutes) : "";
-  const detail = str(stop.detail);
+  const detail = detailShown(stop, tix ? tix.whose : null, model.today);
   if (lead || detail) {
     const s = el("div", "r-s");
     if (lead) s.append(el("b", here && here.late ? "r-lv is-late" : "r-lv", lead));
     if (lead && detail) s.append(" ");
     if (detail) s.append(detail);
     body.append(s);
+  }
+  // Who paid? (#181 C): printed under the stop that has just passed, at full strength on a dimmed row.
+  if (state === "today" && model.paidAsk === stop.id) {
+    r.classList.add("is-ask");
+    const ask = el("button", "r-who");
+    ask.type = "button";
+    const jp = el("b", "", "支払");
+    jp.setAttribute("aria-hidden", "true");
+    const words = el("span", "", "Who paid? ");
+    words.append(el("u", "", "Ring it up"));
+    ask.append(jp, words);
+    body.append(ask);
   }
   r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)));
   // Lost? (#152 C): its own button in the middle column, never inside .r-b (a role=button).
@@ -611,7 +624,7 @@ function eveStrip(eve, model) {
   h.append(left);
   if (eve.local) h.append(el("span", "", "現地"));
   const rows = el("div", "rows");
-  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, tix: model.tix, hereNext: eve.hereNext || null };
+  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null };
   rows.append(...eve.stops.map((stop) => row(stop, judged)));
   d.append(h, rows);
   if (eve.stay) d.append(stayRow(eve.stay, eve.stayTag || null));
@@ -632,7 +645,14 @@ export function ticketEl(model) {
   const kind = el("div", "tk-kind");
   const k = el("span", "", "一日乗車券");
   k.append(el("i", "", "1-Day Ticket"));
-  kind.append(k, el("span", "fare", total > 0 ? yen(total) : ""));
+  const fare = el("span", "fare", total > 0 ? yen(total) : "");
+  // The day's spending says what it is (#174 A).
+  if (total > 0) {
+    const w = el("small", "", "支出");
+    w.append(el("i", "", "Spent"));
+    fare.prepend(w);
+  }
+  kind.append(k, fare);
   head.append(kind, route(h, tripName));
   if (h.title) head.append(el("div", "tk-title", h.title));
   const dh = dayHead(date);

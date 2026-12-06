@@ -231,13 +231,13 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     b.setAttribute("aria-label", t.later ? laterAria(t, day) : "Show ticket: " + (t.title || "the next ticket") + (when ? ", " + when : "") + ", " + statusWords(t.status) + whoseWords(t));
     const band = el("span", "pc-band");
     const name = el("span", "pc-bn");
-    if (t.line && (t.line.jp || t.line.en)) {
-      name.append(t.line.jp || t.line.en);
-      if (t.line.jp && t.line.en) name.append(el("i", "", t.line.en));
+    // As the stub's band (#169 B): the ticket's own date and Day N; the line only colours it.
+    if (t.date) {
+      const dh = dayHead(t.date, []);
+      name.append(dh.jp, el("i", "", dh.en));
     } else name.append("切符", el("i", "", "Ticket"));
-    const num = el("span", "num");
-    if (t.day > 0) num.append(el("small", "", "D"), " " + String(t.day).padStart(2, "0"));
-    band.append(name, num);
+    band.append(name);
+    if (t.day > 0) band.append(el("span", "num", "Day " + t.day));
     const body = el("span", "pc-tb");
     const main = el("span", "pc-tm");
     const kind = el("span", "pc-kind");

@@ -18,6 +18,12 @@
 .net.is-led span i{font-style:normal;font-family:var(--dot);font-weight:400;margin-right:6px}
 .net.is-amber{color:#FFB04A;text-shadow:0 0 6px rgba(255,140,30,.55)}
 .net.is-fetching::before{animation:rdy-breathe 1.2s ease-in-out infinite}
+.net.is-led .net-w i{font-style:normal;font-family:var(--dot);font-weight:400;margin-right:6px}
+.net-w>span{display:block;min-width:0}
+/* The check-in line is one line whatever the flight's title: the title is cut short, the rest stays whole (#180 C). */
+.net-w>.net-fl{display:flex;align-items:baseline;white-space:nowrap}
+.net-fl-w{flex:none;white-space:pre}
+.net-fl-t{min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
 .net-w{flex:1 1 auto;min-width:0;align-self:stretch;min-height:30px;padding:0;border:0;background:none;color:inherit;font:inherit;text-shadow:inherit;text-align:left;line-height:inherit}
 .net :focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:4px}
 @media (prefers-reduced-motion: reduce){
@@ -59,3 +65,12 @@ p.rdy-note-r{display:block;margin:0;min-height:0;font-size:14px;font-weight:500;
 #setPhone b::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#6FE08A;box-shadow:0 0 6px #6FE08A}
 #setPhone.is-not b{color:#FFB04A}
 #setPhone.is-not b::before{background:#FFB04A;box-shadow:0 0 6px rgba(255,140,30,.8)}
+
+/* The notice at the head of Days while the first tickets are saved (#184 B): a printed paper, a printed scale. */
+.here-slip{position:relative;margin:8px 12px 0;padding:10px 13px 10px;border-radius:3px;background:var(--grain), var(--paper);color:var(--print);box-shadow:var(--paper-edge)}
+.here-slip p{margin:0;font-size:15px;font-weight:700;line-height:1.3}
+.here-slip p b{display:block;font-size:11.5px;font-weight:900;letter-spacing:.12em;color:var(--shu);margin-bottom:2px}
+.here-c{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:5px 8px;margin-top:9px;padding-top:8px;border-top:1.5px dashed rgba(21,18,15,.5);font-size:12.5px;font-weight:700}
+.here-c span:first-child{font-weight:900}
+.here-c .box{font-style:normal;font-weight:900;border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;margin-right:6px}
+.here-c em{flex:0 0 100%;height:7px;background:linear-gradient(90deg, var(--print) 0 var(--at), transparent var(--at)), repeating-linear-gradient(90deg, rgba(21,18,15,.55) 0 1px, transparent 1px 4.5px);border-left:1.5px solid var(--print);border-right:1.5px solid var(--print)}

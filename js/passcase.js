@@ -67,7 +67,7 @@
 //   are never in the window, a pocket or a count.
 
 import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN, tidyLine } from "./plan.js";
-import { ticketMark, stayMark, whoseOf, openOrder, sameName, lineSeatFor, paperPictures, paperMark, paperWhose } from "./tickets.js";
+import { ticketMark, stayMark, detailShown, whoseOf, openOrder, sameName, lineSeatFor, paperPictures, paperMark, paperWhose } from "./tickets.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -173,7 +173,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           date,
           time: minutesOf(stop.time) === null ? "" : stop.time,
           title: str(stop.title),
-          detail: str(stop.detail),
+          detail: detailShown(stop, later ? null : whoseOf(stop, pics, me, people), now.date),
           seat: str(stop.tkSeat),
           day: di >= 0 ? di + 1 : 0,
           line: h.line,

@@ -404,8 +404,8 @@ module.exports = [
       back();
       const h = hold(backend);
       await page.click("#netKey");
-      await until(async () => (await text(page, "#netWords")) === "Fetching 1 of 1 · Keep MAT open", "the strip says it is fetching");
-      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Fetching 1 ticket picture");
+      await until(async () => (await text(page, "#netWords")) === "保存中Saving tickets for no signal · 1 of 1", "the strip says it is fetching");
+      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Saving 1 ticket picture for no signal");
       h.release();
       h.restore();
       await waitKind(page, "ready");
@@ -441,7 +441,7 @@ module.exports = [
       await waitKind(page, "missing");
       await until(() => amberStrip(page), "the amber strip");
       assert.equal(await page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), true, "on Days");
-      assert.equal(await text(page, "#netWords"), "12 pictures not on this phone yet");
+      assert.equal(await text(page, "#netWords"), "12 tickets not saved for no signal yet");
       assert.equal(await text(page, "#netKey"), "取込Fetch now");
       assert.equal(await page.getAttribute("#netKey", "aria-label"), "Fetch 12 ticket pictures now");
       assert.deepEqual(await calmTop(page), { ...CALM, strip: true }, "the strip alone: nothing of it on Days itself");
@@ -459,8 +459,8 @@ module.exports = [
 
       const h = hold(backend);
       await page.click("#netKey");
-      await until(async () => (await text(page, "#netWords")) === "Fetching 1 of 12 · Keep MAT open", "the strip says it is fetching");
-      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Fetching 12 ticket pictures");
+      await until(async () => (await text(page, "#netWords")) === "保存中Saving tickets for no signal · 1 of 12", "the strip says it is fetching");
+      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "Saving 12 ticket pictures for no signal");
       await shot(page, "two-days-fetching");
       h.release();
       h.restore();
@@ -1022,6 +1022,79 @@ module.exports = [
       await open(page, { nowMs: WEEKS, key: null });
       await until(() => visible(page, "#gateGlass"), "the glass shows");
       assert.equal(await page.evaluate(() => document.getElementById("setPhone").hidden), true);
+    },
+  },
+  {
+    name: "the first open (#184 B): a printed notice at the head of Days while the tickets are saved (a scale, about a minute), the strip says it on the other tabs, All saved when done, not drawn on the next open; never once the phone was ready; nothing for Only when I open one",
+    async run({ page }) {
+      const backend = await backendAt(WEEKS);
+      await twelve(backend);
+      const h = hold(backend);
+      // A phone that has never been ready, 18 days before: the strip says the first pass whatever the date.
+      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.readyOnce": null } });
+      await waitKind(page, "fetching");
+      const slip = () => page.evaluate(() => {
+        const n = document.querySelector("#vDays .here-slip");
+        return n && !n.hidden ? { text: n.innerText.replace(/\s+/g, " ").trim(), at: n.querySelector("em") ? n.querySelector("em").style.getPropertyValue("--at") : null, top: Math.round(n.getBoundingClientRect().top), railTop: Math.round(document.getElementById("rail").getBoundingClientRect().top), bottom: Math.round(n.getBoundingClientRect().bottom) } : null;
+      });
+      await until(async () => !!(await slip()), "the notice shows");
+      const s1 = await slip();
+      assert.equal(s1.text, "ご案内 Your tickets, seats and door codes are here, saved so they work with no signal. 保存中Saving 1 of 12 about a minute");
+      assert.equal(s1.at, "0%");
+      assert.ok(s1.bottom <= s1.railTop, "the notice stands above the rail, covering nothing");
+      assert.equal(await visible(page, "#net"), false, "on Days the notice says it: no strip");
+      assert.equal(await page.evaluate(() => document.getElementById("rdyScrim").hidden), true);
+      await shot(page, "first-open");
+      // Money: no notice there, the one-line strip with the mark.
+      await page.click('#nav button[data-tab="money"]');
+      await until(() => amberStrip(page), "the amber strip on Money");
+      assert.equal(await text(page, "#netWords"), "保存中Saving tickets for no signal · 1 of 12");
+      assert.equal(await page.getAttribute("#netWords", "aria-label"), "Saving ticket pictures so they work with no signal, 1 of 12. Details");
+      assert.equal(await text(page, "#netKey"), "", "no key while it saves");
+      await page.click('#nav button[data-tab="days"]');
+      await until(async () => !(await visible(page, "#net")), "back on Days: the strip leaves it to the notice");
+      h.release();
+      h.restore();
+      await waitKind(page, "ready");
+      await until(async () => (await slip()) && (await slip()).text.endsWith("保存済All 12 saved. Close MAT whenever you like."), "All 12 saved");
+      assert.equal((await slip()).at, null, "no scale once saved");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.readyOnce")), "1", "this phone has been ready");
+      await shot(page, "first-open-saved");
+      // The next open: ready already, the notice is not drawn.
+      await page.reload();
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+      await waitKind(page, "ready");
+      assert.equal(await slip(), null, "not drawn on a later open");
+    },
+  },
+  {
+    name: "the first open, Only when I open one: no notice (nothing saves by itself); a phone that was ready once never meets it",
+    async run({ page }) {
+      const backend = await backendAt(WEEKS);
+      await twelve(backend);
+      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.readyOnce": null, "mat.tixFetch": "open" } });
+      await waitKind(page, "missing");
+      await advance(page, backend, 2 * MIN);
+      assert.equal(await page.evaluate(() => !!document.querySelector("#vDays .here-slip:not([hidden])")), false);
+    },
+  },
+  {
+    name: "a phone that left early: the next open says how many are not saved, and the pass starts again by itself, with the notice",
+    async run({ page }) {
+      const backend = await backendAt(WEEKS);
+      await twelve(backend);
+      const h = hold(backend);
+      await openDays(page, { backend, nowMs: WEEKS, storage: { "mat.readyOnce": null } });
+      await waitKind(page, "fetching");
+      // Never ready: nothing is written. Left early, opened again: the pass starts again and the notice is drawn again.
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.readyOnce")), null);
+      await page.reload();
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw");
+      await waitKind(page, "fetching");
+      await until(() => page.evaluate(() => { const n = document.querySelector("#vDays .here-slip"); return !!n && !n.hidden && /Saving 1 of 12/.test(n.innerText); }), "the notice again, with the count still to go");
+      h.release();
+      h.restore();
+      await waitKind(page, "ready");
     },
   },
   {

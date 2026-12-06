@@ -301,6 +301,22 @@ module.exports = [
     },
   },
   {
+    name: "#174 A: at 320 px the head's Spent figure stays inside the ticket (it may wrap under the name)",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await ready(page);
+      const m = await page.evaluate((sel) => {
+        const k = document.querySelector(sel + " .tk-kind");
+        const f = k.querySelector(".fare");
+        const kr = k.getBoundingClientRect();
+        const fr = f.getBoundingClientRect();
+        return { text: f.textContent, wrap: kr.height > 24, w: [Math.round(kr.width), Math.round(fr.width)], over: fr.right > kr.right + 0.5 || k.scrollWidth > k.clientWidth };
+      }, tk("2037-12-11"));
+      assert.match(m.text, /^支出Spent¥/);
+      assert.equal(m.over, false, JSON.stringify(m));
+    },
+  },
+  {
     name: "yesterday is used",
     async run({ page }) {
       await ready(page);
@@ -313,7 +329,7 @@ module.exports = [
       const { yen } = await import(pathToFileURL(path.join(__dirname, "..", "..", "js", "format.js")).href);
       const total = SEED.expenses.filter((e) => e.day === "2037-12-11" && !e.deleted).reduce((a, e) => a + jpyOf(e), 0);
       assert.ok(total > 0);
-      await expectText(page, d11 + " .fare", yen(total));
+      await expectText(page, d11 + " .fare", "支出Spent" + yen(total));
       await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
       await page.click("#pager .sq:nth-child(2)");
       await expectText(page, "#dayCount", /^Day 2 of 11 ?used$/);

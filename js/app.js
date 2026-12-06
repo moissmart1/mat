@@ -43,6 +43,7 @@ import { isPicture } from "./picture.js";
 import { mountReady } from "./views/ready.js";
 import { readyAnswer } from "./ready.js";
 import { mountStub } from "./views/stub.js";
+import { createCheckin } from "./checkin.js";
 import { mountStaySheet } from "./views/staysheet.js";
 import { mountCheck } from "./views/check.js";
 import { mountLinks } from "./views/links.js";
@@ -535,7 +536,7 @@ function start() {
         return;
       }
       tabs.showTab("days", false);
-      if (to.type === "stop") stopSheet.edit(to.id);
+      if (to.type === "stop") stopSheet.edit(to.id, to.at ? { at: to.at } : undefined);
       else if (to.type === "stay-edit") staySheet.open(to.id, { to: to.to });
       else if (to.type === "stay") stayCard.open(to.id);
       else if (to.type === "day") days.goDay(Math.max(0, (store.state.days || []).findIndex((d) => d && d.date === to.date)), false);
@@ -589,8 +590,11 @@ function start() {
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
   // A ticket still to come's "Add a screenshot" opens Edit at the Ticket part (issue #125).
+  // Online check-in (#180 C): this phone's own "Checked in" ticks (mat.checkin), the window by the trip's clock.
+  const checkin = createCheckin(raw, store, () => clock.now());
   const stub = mountStub(phone, store, keep, {
     clock: () => tripNow(store.state, clock.now()),
+    checkin,
     onAdd: (id) => {
       closeForDays();
       stopSheet.edit(id, { at: "ticket", coming: true });
@@ -862,7 +866,7 @@ function start() {
       register.edit(id);
     },
   });
-  const ring = (day) => {
+  const ring = (day, title = "") => {
     if (!(store.state.trip && store.state.trip.start)) return;
     line.close(false);
     history.close(false);
@@ -872,7 +876,7 @@ function start() {
       borrowed = true;
       tabs.showTab("money", false);
     }
-    register.open(day);
+    register.open(day, title);
   };
   // Opening a Days sheet closes the register, the line sheet, History,
   // Settings and the other Days sheets.
@@ -1103,6 +1107,12 @@ function start() {
     clock,
     where,
     storage: raw,
+    ready: { slip: () => ready.slip(), subscribe: (fn) => ready.subscribe(fn) },
+    // Who paid? under the stop that has just passed (#181 C): the register on that stop's day, its name as the title.
+    onPaid: (id) => {
+      const st = store.state.stops.find((x) => x && x.id === id && !x.deleted);
+      if (st) ring(st.date, typeof st.title === "string" ? st.title : "");
+    },
     // The strip's hotel key: the compass on tonight's stay (focus goes back to the key).
     onHotel: () => openCompass(),
     // The strip's 全日程 終了 while something is left to settle (#99): not kept as the person's choice.
@@ -1184,7 +1194,16 @@ function start() {
     },
   });
   mountUndoBar(phone, store);
-  mountNet(phone, store, {
+  const net = mountNet(phone, store, {
+    // Check-in open for a flight of this person's: the strip says so on every tab; a tap opens its stub (#180 C).
+    flights: () => checkin.flights(),
+    onFlight: (id, button) => {
+      closeForDays();
+      stub.open(id, button);
+    },
+    clock,
+    // Days has its own notice of the first saving (#184 B): the strip leaves it there.
+    hideSaving: () => !!ready.slip() && document.getElementById("vDays").classList.contains("is-active"),
     ready: {
       model: () => ready.model(),
       subscribe: (fn) => ready.subscribe(fn),
@@ -1193,6 +1212,7 @@ function start() {
       onOpen: (from) => ready.open(from),
     },
   });
+  checkin.subscribe(() => net.update());
   mountFirst(phone, store, {
     connected,
     storage,
@@ -1266,6 +1286,7 @@ function start() {
   });
   ready.subscribe(noSignalNow);
   tabs.onShown(() => {
+    net.update();
     squaresSoon();
     findItemSoon();
   });

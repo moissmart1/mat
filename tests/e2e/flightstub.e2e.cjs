@@ -10,7 +10,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { WITH_PLAN, makeBackend, open, until, atRest, expectText, text } = require("./helpers.cjs");
+const { WITH_PLAN, makeBackend, open, until, atRest, expectText, text, advance } = require("./helpers.cjs");
 const { png, pngBytes } = require("./pictures.cjs");
 
 const D12 = "2037-12-12";
@@ -43,9 +43,9 @@ async function ticketed({ who = ["Mika", "Aron", "Tess"], flight = true, boards 
 }
 
 // A flight whose boarding pass is still to come (tkLater boarding), with no picture yet.
-async function comingFlight() {
+async function comingFlight({ boards = "13:20" } = {}) {
   const backend = makeBackend(WITH_PLAN, { now: NOON12 });
-  const r = await as(backend, "updateStop", { id: SKY, patch: { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkLater: "boarding", boards: "13:20" } });
+  const r = await as(backend, "updateStop", { id: SKY, patch: { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkLater: "boarding", boards } });
   assert.equal(r.ok, true, r.message);
   return backend;
 }
@@ -169,7 +169,7 @@ module.exports = [
       await showTicket(page);
       const b = await band(page);
       assert.equal(b.fl, false, "not labelled an e-ticket");
-      assert.equal(b.parts[1], "D " + String(await dayNo(page)).padStart(2, "0"));
+      assert.equal(b.parts[1], "Day " + (await dayNo(page)));
       await expectText(page, "#tix .stub-k", /^切符Ticket/);
     },
   },
@@ -231,7 +231,7 @@ module.exports = [
     },
   },
   {
-    name: "#140: a rail stub is as it was: D 0N in the band, 切符 Ticket, the time on the kind line",
+    name: "#140: a rail stub's band names its date and Day N (#169 B), 切符 Ticket, the time on the kind line",
     async run({ page }) {
       const be = await ticketed({ flight: false });
       await ready(page, { backend: be, me: "Mika" });
@@ -239,7 +239,8 @@ module.exports = [
       const no = await dayNo(page);
       const b = await band(page);
       assert.equal(b.fl, false);
-      assert.equal(b.parts[1], "D " + String(no).padStart(2, "0"));
+      assert.equal(b.parts[0], "12月12日(土)Sat Dec 12");
+      assert.equal(b.parts[1], "Day " + no);
       await expectText(page, "#tix .stub-k", "切符Ticket14:00");
     },
   },
@@ -311,6 +312,112 @@ module.exports = [
       await pick(page, "Mika");
       await until(async () => !(await band(page)).ot, "the band goes back");
       assert.equal((await band(page)).parts[0], "航空券E-ticket, not a boarding pass");
+    },
+  },
+  // ---- #180 C: online check-in ----
+  {
+    name: "#180 C: while check-in is open the strip at the top says so on every tab, a tap opens the stub, whose row says it with a Checked in key; the key ticks this phone only; the stub is then as before",
+    async run({ page }) {
+      // Boards 15:30: it is 13:20, so check-in has been open since 15:30 the day before.
+      const be = await ticketed({ boards: "15:30" });
+      await ready(page, { backend: be, me: "Mika" });
+      // The pictures are saved first (the saving line has the strip until they are all here), then check-in is said.
+      await until(() => page.evaluate(() => { const n = document.getElementById("net"); return !n.hidden && n.classList.contains("is-amber") && /Check-in is open/.test(n.textContent); }), "the amber strip says check-in is open");
+      assert.equal(await text(page, "#netWords"), "搭乗手続Check-in is open · Kumo Air 204 to Sapporo · airline app");
+      assert.equal(await page.evaluate(() => document.getElementById("netKey").hidden), true, "no key on the strip");
+      // Every tab.
+      await page.click('#nav button[data-tab="money"]');
+      assert.equal(await text(page, "#netWords"), "搭乗手続Check-in is open · Kumo Air 204 to Sapporo · airline app");
+      await page.click('#nav button[data-tab="days"]');
+      // A tap opens that flight's stub, with the row in place of the sentence.
+      await page.click("#netWords");
+      await until(() => page.evaluate(() => !!document.querySelector("#tix .tstub .fl-ci")), "the stub shows the check-in row");
+      assert.deepEqual((await band(page)).parts.slice(2), [], "the sentence about the airline's app stands aside while the row says it");
+      await expectText(page, "#tix .fl-ci", "搭乗手続Online check-in is openDo it in the airline app. Your boarding pass comes there.済Checked in");
+      assert.equal(await page.getAttribute("#flCheckedIn", "aria-label"), "I have checked in for Kumo Air 204 to Sapporo");
+      assert.ok((await page.evaluate(() => document.getElementById("flCheckedIn").getBoundingClientRect().height)) >= 43, "44 px to touch");
+      await torn(page);
+      await page.click("#flCheckedIn");
+      await until(() => page.evaluate(() => !document.querySelector("#tix .fl-ci")), "the row goes");
+      assert.deepEqual((await band(page)).parts.slice(2), ["Your boarding pass is in the airline app after check-in."], "exactly the stub as before");
+      assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("mat.checkin")))), JSON.stringify([SKY]));
+      assert.equal(await page.evaluate(() => document.activeElement.parentElement.className), "oa-top", "focus on Put it back");
+      await page.click("#tix .oa-top button");
+      await atRest(page, "#tix", { open: false, cls: "is-open" }).catch(() => {});
+      await until(() => page.evaluate(() => document.getElementById("tix").hidden), "the stub is put back");
+      await until(() => page.evaluate(() => document.getElementById("net").hidden), "ticked: the strip goes");
+      // Nothing went to the backend: only this phone's tick.
+      assert.equal(be.requests.filter((r) => /heck/.test(r.action)).length, 0);
+      // Opened again later on this phone: still ticked.
+      await page.reload();
+      await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.status === "ready"), "the trip loads");
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(() => document.getElementById("net").hidden), true);
+    },
+  },
+  {
+    name: "#180 C: check-in is not said at boarding, for a flight not marked Boarding pass, or when the codes are only others'",
+    async run({ page }) {
+      // Boards at 13:20, now 13:20: boarding, so it is over.
+      const be = await ticketed({ boards: "13:20" });
+      await ready(page, { backend: be, me: "Mika" });
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => document.getElementById("net").hidden), true, "at boarding: nothing");
+      await showTicket(page);
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#tix .fl-ci").length), 0);
+      assert.equal((await band(page)).parts.length, 3, "the stub as before");
+    },
+  },
+  {
+    name: "#180 C: a plain ticket is not a flight; another person's codes alone do not say check-in to you",
+    async run({ page }) {
+      const be = await ticketed({ flight: false });
+      await ready(page, { backend: be, me: "Mika" });
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => document.getElementById("net").hidden), true);
+    },
+  },
+  {
+    name: "#180 C: the window closes with the clock: at boarding the strip goes by itself",
+    async run({ page }) {
+      const be = await ticketed({ boards: "13:50" });
+      await ready(page, { backend: be, me: "Mika" });
+      await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says it");
+      await advance(page, be, 31 * 60000);
+      await until(() => page.evaluate(() => document.getElementById("net").hidden), "13:51: boarded, the strip goes");
+    },
+  },
+  {
+    name: "#180 C: a flight marked Boarding pass with no picture yet: the strip says it, its stub (the still-to-come paper) has the same row",
+    async run({ page }) {
+      const be = await comingFlight({ boards: "15:30" });
+      await ready(page, { backend: be, me: "Mika" });
+      await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says check-in is open");
+      await page.click("#netWords");
+      await until(() => page.evaluate(() => !!document.querySelector("#tix .tstub.is-later .fl-ci")), "the paper has the row");
+      await expectText(page, "#tix .fl-ci", "搭乗手続Online check-in is openDo it in the airline app. Your boarding pass comes there.済Checked in");
+      await page.click("#flCheckedIn");
+      await until(() => page.evaluate(() => !document.querySelector("#tix .fl-ci")), "ticked");
+    },
+  },
+  {
+    name: "#180 C at 320: the strip is one line with the flight's title cut short; the stub's row fits",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      const be = await ticketed({ boards: "15:30" });
+      await ready(page, { backend: be, me: "Mika" });
+      await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says check-in is open");
+      const r = await page.evaluate(() => {
+        const n = document.getElementById("net").getBoundingClientRect();
+        return { side: document.scrollingElement.scrollWidth <= innerWidth, h: Math.round(n.height), right: n.right <= innerWidth };
+      });
+      assert.equal(r.side, true);
+      assert.ok(r.h <= 50, "one line (two would be about 64): " + r.h);
+      await page.click("#netWords");
+      await until(() => page.evaluate(() => !!document.querySelector("#tix .tstub .fl-ci")), "the row");
+      await torn(page);
+      await noSideways(page);
+      assert.equal(await page.evaluate(() => { const b = document.querySelector("#tix .fl-ci button").getBoundingClientRect(); return b.right <= innerWidth; }), true);
     },
   },
   {
