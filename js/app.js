@@ -1190,7 +1190,15 @@ function start() {
   };
   let arrivalWaits = false; // tried while a stamp was up: tried again when it is put down
   const moments = {
+    // Whatever goes wrong in the board, the open carries on to Days: a throw is dropped here.
     tryPlay() {
+      try {
+        return this.play();
+      } catch {
+        return false;
+      }
+    },
+    play() {
       arrivalWaits = false;
       const s = store.state;
       if (s.status !== "ready" || tabs.tab() !== "days" || clock.demoDay() || sheetOpen() || days.arrival.isPlaying()) return false;

@@ -107,6 +107,7 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
   document.dispatchEvent(new Event("visibilitychange"));
 }, hidden);
 
+const { png } = require("./pictures.cjs");
 const MOTIF = "plane";
 const STAMP = { id: "s03", date: "2037-12-12", name_ja: "試3", name_en: "Testville Charlie", place: "Place Charlie", motif: MOTIF, ink: "ai", shape: "round" };
 
@@ -212,6 +213,35 @@ module.exports = [
       await page.click('#nav button[data-tab="days"]');
       await run(page, 500);
       assert.equal(await arv(page), 0, "a tab change is not an open");
+    },
+  },
+  {
+    name: "never on Tickets: going to the Tickets tab and back is a tab change, not an open: no board, no mark",
+    async run({ page }) {
+      const be = makeBackend(WITH_PLAN, { now: DEC12 });
+      const r = await be.fake({ key: "test-key", actor: "Mika", action: "addTicket", args: { ticket: { id: "tkt3b000001", stop: "planstop1203", who: "", seat: "", page: 1, mime: "image/png", w: 120, h: 120, data: png(120, 120, 77) } } });
+      assert.equal(r.ok, true, r.message);
+      await open(page, { backend: be, nowMs: DEC12, tab: "days", storage: { "mat.where": "off" } });
+      await started(page);
+      await page.evaluate(() => localStorage.setItem("mat.arrived", ""));
+      await page.click('#nav button[data-tab="tickets"]');
+      await until(() => page.evaluate(() => !!document.querySelector('#nav button[data-tab="tickets"].is-active')), "Tickets is showing");
+      await run(page, 500);
+      assert.equal(await arv(page), 0, "on Tickets");
+      await page.click('#nav button[data-tab="days"]');
+      await run(page, 500);
+      assert.equal(await arv(page), 0, "back on Days");
+      assert.equal(await mark(page), "");
+    },
+  },
+  {
+    name: "never mid-use: a tap before the start has settled keeps the board down and the mark unwritten",
+    async run({ page }) {
+      await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.dispatchEvent(new Event("pointerdown"))));
+      await phone(page);
+      await run(page, 500);
+      assert.equal(await arv(page), 0);
+      assert.equal(await mark(page), "");
     },
   },
   {

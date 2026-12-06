@@ -312,7 +312,12 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
     const back = opener;
     opener = null;
     if (restoreFocus === true && back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
-    onClose();
+    // A board that waited for it must never stop the return to Days.
+    try {
+      onClose();
+    } catch {
+      // nothing: the stamp is down
+    }
   }
 
   // The store changed: a pop-up still waiting closes itself when its stamp stops being due

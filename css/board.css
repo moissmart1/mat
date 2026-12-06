@@ -84,6 +84,8 @@ button.brd.is-over:focus-visible{outline:2px solid var(--text);outline-offset:2p
 .arv-b{border-radius:6px;overflow:hidden;background:#090807;box-shadow:inset 0 0 0 1px #000, inset 0 0 14px rgba(255,140,30,.06), inset 0 1px 0 rgba(255,255,255,.05), 0 18px 30px -12px #000;
   clip-path:inset(0 0 calc(100% - 56px) 0 round 6px);transition:clip-path 320ms var(--sheet)}
 .arv-b.is-open{clip-path:inset(0 round 6px)}
+/* Open and at rest the clip goes, so the lamp's outer glow (arvLamp) shows past the glass; it is back for the close. */
+.arv-b.is-open.is-settled{clip-path:none}
 .arv-b.is-full{animation:arvLamp 1100ms ease-out}
 .arv-in{position:relative;display:grid;gap:9px;padding:13px 13px 15px}
 .arv-in::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%, transparent 0 .9px, rgba(9,8,7,.5) 1.25px) 0 0/2.6px 2.6px}
