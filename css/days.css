@@ -88,7 +88,7 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-b{min-width:0;border-radius:2px}
 .r.is-done{opacity:.4}
 /* 集合 Lost? Send the meeting spot (#152 C): a line on the closed row of the stop the group is out for. */
-.r-lost{grid-column:2 / -1;display:flex;align-items:center;gap:7px;min-height:44px;margin:1px 0 -6px;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
+.r-lost{grid-column:2 / -1;position:relative;display:flex;align-items:center;gap:7px;min-height:44px;margin:1px 0 -6px;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
 .r-lost b{flex:none;border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-weight:900;font-size:12.5px}
 .r-lost u{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
 /* Under a stop that is under way the row is dimmed, the line is not. */
@@ -145,7 +145,6 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-msg::after{content:"";position:absolute;left:-5.5px;right:-5.5px;top:-7.5px;bottom:-7.5px} /* the border is 1.5px: 6px and 4px past the key */
 .r-msg:active{transform:scale(.97)}
 .r-msg:focus-visible{outline:2px solid var(--print);outline-offset:2px}
-.r-msg b{font-weight:900;margin-right:6px}
 .r-msg.is-done{background:var(--print);color:var(--stock)}
 .r-memo{position:relative;margin:10px 0 4px;padding:11px 13px 10px 16px;border-radius:2px;background:var(--grain), #F4F1E8;color:var(--print);box-shadow:var(--paper-edge);transform:rotate(-.6deg)}
 .r-memo::before{content:"";position:absolute;left:6px;top:0;bottom:0;border-left:3px double rgba(214,60,30,.6)}
@@ -155,17 +154,13 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-memo pre{margin:0;font:inherit;font-size:14.5px;font-weight:700;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .r-memo small{display:block;margin-top:7px;font-size:11.5px;font-weight:500}
 @media (prefers-reduced-motion:reduce){.r-memo{transform:none}}
-/* The ask on today's ticket (6A): the stamp line's twin, with two plain answers. */
-.tk-ask{margin:9px 0 -4px;padding:9px 0 4px;border-top:1px solid rgba(21,18,15,.17)}
-.tk-ask p{display:flex;align-items:flex-start;gap:9px;margin:0;font-size:14px;font-weight:900;line-height:1.3}
-.tk-ask p .here{margin-top:1px}
-.tk-ask p span small{display:block;font-size:12.5px;font-weight:500;margin-top:2px}
-.tk-ask div{display:flex;gap:8px;margin:9px 0 0}
-.tk-ask button{min-height:44px;padding:0 16px;border-radius:4px;font-size:14.5px;font-weight:900}
-.tk-ask .yes{flex:1;border:0;background:var(--print);color:var(--stock)}
-.tk-ask .no{border:1.5px solid var(--print);background:none;color:var(--print)}
-.tk-ask button:active{transform:scale(.98)}
-.tk-ask+.tk-stampline{margin-top:4px}
+/* Q4 C: 現在地 "From here? Turn on", under the next stop's leave-by line; the box drawn hollow reads as "not on". */
+.r-hereoff{grid-column:2 / -1;position:relative;display:flex;align-items:center;gap:7px;min-height:22px;margin:4px 0 0;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
+.r-hereoff::after{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-16px} /* 44 px to tap, reaching down */
+.r-hereoff .here.is-off{background:none;color:var(--shu-deep);box-shadow:inset 0 0 0 1.5px var(--shu-deep)}
+.r-hereoff .here.is-off::after{display:none}
+.r-hereoff u{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
+.r-hereoff:focus-visible{outline:2px solid var(--print);outline-offset:2px}
 /* T1 現地時刻: a day that keeps its own clock. The two clocks over a hotel
    desk (only while the day is today), then the line that says the times are local. */
 .zs{display:grid;grid-template-columns:1fr 1fr;margin:11px 0 -3px;padding:9px 0 0;border-top:1px solid rgba(21,18,15,.17)}
@@ -373,10 +368,10 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
           mask:radial-gradient(circle at 0 50%,transparent 6px,#000 6.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,#000 6.5px) right/51% 100% no-repeat}
 .drv:active{transform:scale(.99)}
 .drv span{min-width:0;font-size:16.5px;font-weight:900}
-.drv span b{font-family:var(--seal);font-weight:400;margin-right:9px;font-size:17px}
+.drv span b{font-family:var(--seal)}
 .drv i{flex:none;font-size:18px;opacity:.7}
 .drv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:350px){ .drv{padding:0 14px;gap:6px} .drv span{font-size:15px} .drv span b{font-size:15.5px;margin-right:6px} }
+@media (max-width:350px){ .drv{padding:0 14px;gap:6px} .drv span{font-size:15px} }
 .stay .drv:focus-visible{outline-color:var(--print)}
 /* 行先, the destination printed on the ticket in Japanese; the whole block is the key. */
 .dst{display:block;width:100%;margin:10px 0 4px;padding:0;border:0;background:none;color:var(--print);text-align:left;font-family:var(--f)}
@@ -387,9 +382,9 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
 .dst-k{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-top:8px;padding:0 14px;border-radius:3px;background:var(--print);color:var(--stock);font-size:14.5px;font-weight:900;
   -webkit-mask:radial-gradient(circle at 0 50%,transparent 6px,#000 6.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,#000 6.5px) right/51% 100% no-repeat;
           mask:radial-gradient(circle at 0 50%,transparent 6px,#000 6.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,#000 6.5px) right/51% 100% no-repeat}
-.dst-k b{font-family:var(--seal);font-weight:400;font-size:15.5px;margin-right:7px}
+.dst-k b{font-family:var(--seal)}
 .dst-k i{opacity:.7;font-size:17px}
-@media (max-width:350px){ .dst-n{font-size:20px} .dst-a{font-size:13.5px} .dst-k{font-size:14px;padding:6px 14px 7px;line-height:1.25} .dst-k b{display:block;font-size:14.5px;margin:0} }
+@media (max-width:350px){ .dst-n{font-size:20px} .dst-a{font-size:13.5px} .dst-k{font-size:14px;padding:6px 14px 7px;line-height:1.25} .dst-k b,.dst-k b.kj.kj{display:block;margin:0} }
 .dst-h + .dst-a{border-top:0;padding-top:0;margin-top:3px}
 .dst:active .dst-k{transform:scale(.99)}
 .tk .dst:focus-visible{outline-color:var(--print)}
@@ -440,3 +435,33 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
 /* The day's spending, labelled (#174 A) */
 .fare small{font-size:12.5px;font-weight:700;margin-right:7px}
 .fare small i{font-weight:500;margin-left:4px}
+
+/* L2 C (#183): a slip at the head of Days on arrival night, over the day's ticket. Printed paper, the notice slip's own (css/ready.css).
+   Gone at 04:00, or when We're in is tapped. */
+.door-slip[hidden]{display:none}
+.door-slip{position:relative;margin:8px 12px 0;padding:9px 12px 10px;border-radius:3px;background:var(--grain), var(--paper);color:var(--print);box-shadow:var(--paper-edge)}
+.door-h{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;margin-bottom:8px}
+.door-h span{display:grid;justify-items:start;gap:1px;font-size:11px;font-weight:700;line-height:1.2}
+.door-h span b{border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-size:12.5px;font-weight:900}
+.door-h strong{font-size:16.5px;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+.door-h i{font-style:normal;font-size:12.5px;font-weight:700;white-space:nowrap}
+.door-paper .en-box{margin:0}
+.door-paper .en-box .en-how{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.door-ad{display:grid;gap:2px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(21,18,15,.17)}
+.door-ad:first-child{margin-top:0;padding-top:0;border-top:0}
+.door-ad b{font-size:19px;font-weight:900;line-height:1.25;letter-spacing:.02em;overflow-wrap:anywhere}
+.door-ad span{font-size:15px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.door-keys{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:11px}
+.door-keys.is-one{grid-template-columns:minmax(0,1fr)}
+.door-keys>*{display:flex;align-items:center;justify-content:center;min-height:46px;margin:0;padding:0 14px;border-radius:3px;font:inherit;font-size:14.5px;font-weight:900;text-decoration:none;white-space:nowrap}
+.door-k1{border:0;background:var(--print);color:var(--stock)}
+.door-k1 b{font-family:var(--seal)}
+.door-k2{border:1.5px solid var(--print);background:none;color:var(--print)}
+.door-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:8px;border-top:1.5px dashed rgba(21,18,15,.45);font-size:12.5px;font-weight:700}
+.door-card{min-height:44px;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:12.5px;font-weight:700;text-align:left}
+.door-card u{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
+.door-in{min-height:44px;padding:0 11px;border:1.5px solid var(--print);border-radius:3px;background:none;color:var(--print);font:inherit;font-size:13px;font-weight:900;white-space:nowrap}
+.door-in i{font-style:normal;font-family:var(--seal);font-weight:400;color:var(--shu-deep);margin-right:6px}
+.door-k1:active,.door-k2:active,.door-in:active{transform:scale(.98)}
+.door-slip :focus-visible{outline:2px solid var(--print);outline-offset:2px}
+@media (max-width:349px){.door-keys>*{padding:0 10px;font-size:14px}.door-k1 b{font-size:14px}}

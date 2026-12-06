@@ -405,6 +405,20 @@ export function stayFor(stays, date) {
   return best;
 }
 
+// The stay a night begins at a new place: tonight's stay (stayFor) when last
+// night's is a different one, or there was none (the first stay, a hotel
+// change; the night before may be the eve's). Two rows with the same name are
+// one stay (a second booking at the same hotel). null otherwise. One rule for
+// the stamp pop-up's quiet hour (js/stamppop.js) and the door (staywords.js).
+export function arrivalStay(s, date) {
+  const stays = list(s && s.stays).filter(Boolean);
+  const tonight = stayFor(stays, date);
+  if (!tonight) return null;
+  const last = stayFor(stays, dayBefore(date));
+  const name = (x) => (x && typeof x.name === "string" ? x.name.trim().toLowerCase() : "");
+  return !last || (last !== tonight && (!name(last) || name(last) !== name(tonight))) ? tonight : null;
+}
+
 // The night ends at 04:00 in the trip's zone (R37).
 export const NIGHT_ENDS_MIN = 240;
 

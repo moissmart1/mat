@@ -17,7 +17,7 @@ import { mountLine } from "./views/line.js";
 import { mountHistory } from "./views/history.js";
 import { mountYou } from "./views/you.js";
 import { mountCompass } from "./views/compass.js";
-import { mountStayCard } from "./views/staycard.js";
+import { mountStayCard, driverWhat } from "./views/staycard.js";
 import { mountDriver } from "./views/driver.js";
 import { mountAllDays } from "./views/alldays.js";
 import { mountStopSheet } from "./views/stopsheet.js";
@@ -1113,6 +1113,18 @@ function start() {
       closeForDays();
       stayCard.open(id, row);
     },
+    // The door's Show to driver (#183 L2 C): the stay's Japanese on the driver's screen; Done gives focus back to the key.
+    onDoorDriver: (id, key) => {
+      const stay = (store.state.stays || []).find((x) => x && x.id === id && !x.deleted);
+      if (!stay) return;
+      closeForDays();
+      driver.open(driverWhat(stay), () => (key.isConnected ? key : document.querySelector(".door-slip .door-k1")));
+    },
+    // The door's Type it in: Edit stay, scrolled to Getting in.
+    onDoorEdit: (id) => {
+      closeForDays();
+      staySheet.open(id, { to: "entry" });
+    },
     onAllDays: () => {
       closeForDays();
       allDays.open();
@@ -1138,6 +1150,7 @@ function start() {
       mark: (stop, s) => tixMark(stop, s),
       stayMark: (stay, s) => (s.ticketsReady ? stayMark(stay, s.tickets, keep.have) : null),
       subscribe: (fn) => keep.subscribe(fn),
+      have: (x) => keep.have(x),
     },
     // Show ticket: the stub, for a stop's ticket pictures only (it closes itself on a stop with none).
     onTicket: (id, button) => {

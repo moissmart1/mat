@@ -34,7 +34,7 @@
 .clk-key>span:last-child{display:grid;min-width:0;line-height:1.15}
 .clk-key b{font-size:14.5px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .clk-key small{font-size:10.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.clk-key small i{font-style:normal;font-family:var(--seal);font-weight:400;margin-right:4px}
+.clk-key small i{font-style:normal;font-family:var(--seal);font-weight:400;margin-right:4px;font-size:.8em;opacity:.62}
 .clk-key:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 /* With the key, the clocks give up a little room to it. */
 .clk.has-key .led-in{padding-left:9px}

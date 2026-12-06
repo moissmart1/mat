@@ -9,10 +9,9 @@
 // - clock: the trip's clock (js/clock.js). Every "now" here comes from
 //   clock.now(), never Date.now(), and is judged in the trip's time zone.
 // - where: the phone's position (js/where.js), or null. While its choice is
-//   unset, today's ticket with a next stop asks (.tk-ask): Use it asks
-//   the phone; Not now means not today (#138): declined on the Days clock's
-//   date at the real time (a demo's day is never stored), asked again on a
-//   later day (where.js askDue). Never asked while the
+//   unset (an older Not now reads as unset), today's next stop prints
+//   "現在地 From here? Turn on" (.r-hereoff, Q4 C): a tap asks the phone, and
+//   nothing declines; it stays until Location is on. Never shown while the
 //   phone has no signal (the store's online false). Location Off in You
 //   stays off: never asked again.
 // - onHotel(key): the strip's hotel key was tapped (the compass on tonight's
@@ -28,6 +27,13 @@
 //   onBooking(stopId, button): an open stop's booking slip (.r-bk) was tapped.
 //   onDriver(stopId, button): an open stop's 行先 block (its Japanese for a
 //   taxi driver) was tapped.
+// - The door (#183 L2 C, js/staywords.js doorNow): on arrival night a slip
+//   (.door-slip) stands between the strip and the rail with the stay's code,
+//   address, Show to driver (onDoorDriver(stayId, button)) and Map; Hotel card
+//   is onStay; Type it in is onDoorEdit(stayId). From 15:00 (sooner after the
+//   day's last ticket) to 04:00, or until We're in: this phone's own key
+//   mat.doorIn holds the stay it was tapped for. The first-open notice waits
+//   while it shows. tickets.have(pictureId) says what is on this phone.
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
 //   back to the screen then does not move the rail (R32) until it closes; a
 //   later day than Days was last seen on is kept till then (#162).
@@ -64,6 +70,7 @@
 // next stop is not pulled into view. Never on a minute tick, a sync or a
 // redraw.
 
+import { keyJp } from "../keyjp.js";
 import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId, paidAskId } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
@@ -75,7 +82,9 @@ import { mountBoard } from "./board.js";
 import { stripFor } from "../board.js";
 import { settleState } from "./slip.js";
 import { pinOn } from "./compass.js";
-import { askDue } from "../where.js";
+import { doorPaper } from "./staycard.js";
+import { doorNow, nightsShort } from "../staywords.js";
+import { ownerOf } from "../check.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -215,7 +224,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, ready = null } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, ready = null } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -265,13 +274,77 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   slipP.append(slipB, document.createTextNode("Your tickets, seats and door codes are here, saved so they work with no signal."));
   const slipC = el("div", "here-c");
   slip.append(slipP, slipC);
+  // The door (#183 L2 C): a slip at the head of Days on arrival night, with the
+  // code, the address, Show to driver and Map. When both are due the door is
+  // drawn and the notice waits (it is drawn again once the door is put away).
+  const door = el("div", "door-slip");
+  door.setAttribute("role", "group");
+  door.setAttribute("aria-label", "Tonight’s stay: how to get in");
+  door.hidden = true;
+  let doorId = ""; // the stay the door is drawn for
+  let doorSig = "";
+  const DOOR_KEY = "mat.doorIn";
+  const doorKept = () => {
+    try {
+      return (storage && storage.getItem(DOOR_KEY)) || "";
+    } catch {
+      return "";
+    }
+  };
+  const doorWrite = (id) => {
+    try {
+      if (!storage) return;
+      if (id) storage.setItem(DOOR_KEY, id);
+      else storage.removeItem(DOOR_KEY);
+    } catch {
+      // private mode: the slip comes back at the next open; We're in is not kept
+    }
+  };
+  function drawDoor(s, nowMs) {
+    // This phone's We're in is kept for the stay it was tapped on; another stay clears it.
+    const d = doorNow(s, nowMs, { have: (x) => !!(tickets && tickets.have && tickets.have(x)), doorIn: "" });
+    const kept = doorKept();
+    const shown = d && kept !== d.stay.id ? d : null;
+    if (kept && d && kept !== d.stay.id) doorWrite("");
+    const owner = shown ? ownerOf(s) : false;
+    const sig = shown ? JSON.stringify([shown, owner]) : "";
+    if (sig === doorSig) return;
+    doorSig = sig;
+    doorId = shown ? shown.stay.id : "";
+    door.hidden = !shown;
+    if (!shown) {
+      door.replaceChildren();
+    } else {
+      const head = el("div", "door-h");
+      const lead = el("span");
+      const jp = el("b", "", "宿泊");
+      jp.setAttribute("aria-hidden", "true");
+      lead.append(jp, "Tonight");
+      const nm = typeof shown.stay.name === "string" && shown.stay.name.trim() ? shown.stay.name.trim() : typeof shown.stay.nameJp === "string" ? shown.stay.nameJp.trim() : "";
+      head.append(lead, el("strong", "", nm));
+      const nights = nightsShort(shown.night);
+      if (nights) head.append(el("i", "", nights));
+      door.replaceChildren(head, doorPaper(shown.stay, shown.entry, owner));
+    }
+    drawSlip();
+  }
+  door.addEventListener("click", (ev) => {
+    if (!doorId) return;
+    const t = ev.target;
+    if (t.closest(".door-in")) {
+      doorWrite(doorId);
+      drawDoor(store.state, clock.now());
+    } else if (t.closest(".door-card")) onStay(doorId, t.closest(".door-card"));
+    else if (t.closest(".door-k1")) onDoorDriver(doorId, t.closest(".door-k1"));
+    else if (t.closest(".en-type")) onDoorEdit(doorId);
+  });
   let slipSig = "";
   function drawSlip() {
     const line = ready ? ready.slip() : null;
-    const sig = line ? JSON.stringify(line) : "";
+    const sig = (line ? JSON.stringify(line) : "") + (doorSig ? "|door" : "");
     if (sig === slipSig) return;
     slipSig = sig;
-    slip.hidden = !line;
+    slip.hidden = !line || !!doorSig;
     if (!line) return;
     const a = el("span");
     const box = el("i", "box", line.jp);
@@ -287,7 +360,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     }
     slipC.replaceChildren(...parts);
   }
-  root.replaceChildren(demo, bar, board.el, slip, rail);
+  root.replaceChildren(demo, bar, board.el, door, slip, rail);
   if (ready) ready.subscribe(drawSlip);
   drawSlip();
 
@@ -518,9 +591,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const rest = () => {
       if (!key.isConnected) return;
       key.classList.remove("is-done");
-      const j = el("b", "", "伝言");
-      j.setAttribute("aria-hidden", "true");
-      key.replaceChildren(j, "Copy meeting details");
+      key.replaceChildren(keyJp("伝言"), "Copy meeting details");
     };
     if (ok) {
       key.classList.add("is-done");
@@ -777,15 +848,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       jump(dates.indexOf(paper.closest(".pg").dataset.date), true, false);
       return;
     }
-    if (where && ev.target.closest(".tk-ask .yes")) {
-      where.ask();
-      return;
-    }
-    if (where && ev.target.closest(".tk-ask .no")) {
-      // The real day (never a demo's, as the stamp count): Not now on a demo
-      // of a later day must not hold the question off until that day.
-      const s = store.state;
-      where.decline(tripReady(s) ? tripNow(s, Date.now()).date : "");
+    if (where && ev.target.closest(".r-hereoff")) {
+      where.ask(); // the phone's own question follows; the stop stays as it is
       return;
     }
     if (ev.target.closest(".tk-stampline")) {
@@ -957,6 +1021,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
 
   function render(s) {
     showDemo();
+    drawDoor(s, clock.now());
     if (s.status === "nokey") {
       wipe();
       return;
@@ -1097,10 +1162,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         });
         if (paid) model.paidAsk = paid;
       }
-      // Asked on today's ticket when it has a next stop: once, and again on a
-      // later day after a Not now (#138); never with no signal. Due by the real
-      // day, as the tap keeps it (a demo of a later day is not a later day).
-      if (nextId && where && where.supported() && s.online !== false && askDue(where.state(), where.declinedOn ? where.declinedOn() : "", tripNow(s, Date.now()).date)) model.ask = true;
+      // The next stop says "From here? Turn on" (Q4 C) while Location is unset
+      // (or Not now from an older version, read as unset); never with no
+      // signal. Off in You and the phone's no take it away.
+      const asked = !!where && (where.state() === "unset" || where.state() === "notnow");
+      if ((nextId || (model.eve && model.eve.nextId)) && where && where.supported() && s.online !== false && asked) model.ask = true;
       const sig = JSON.stringify(model);
       if (sigs.get(day.date) === sig) return;
       sigs.set(day.date, sig);

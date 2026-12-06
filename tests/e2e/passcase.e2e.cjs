@@ -161,7 +161,7 @@ cases.push({
       const css = (sel, p) => getComputedStyle(document.querySelector(sel))[p];
       return [css("#ticketsBtn", "height"), css("#ticketsBtn", "borderTopLeftRadius"), css("#ticketsBtn", "fontWeight"), css('#nav [data-tab="money"]', "fontSize") === css("#ticketsBtn", "fontSize"), getComputedStyle(document.querySelector("#ticketsBtn small")).fontSize];
     });
-    assert.deepEqual(k, ["56px", "10px", "900", true, "10.5px"]);
+    assert.deepEqual(k, ["56px", "10px", "900", true, "9px"]);
     // Leaving the app on Tickets: it is not what it opens on next time.
     assert.notEqual(await page.evaluate(() => localStorage.getItem("mat.tab")), "tickets");
   },

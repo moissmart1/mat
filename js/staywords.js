@@ -14,10 +14,15 @@
 // - cardCell(stay, mark): the hotel card form's left cell.
 // - entryWords(stay, today, minutes): the words of how to get in to a self
 //   check-in stay (issue 136), or null when the stay is not self check-in.
+// - doorNow(s, nowMs, { have, doorIn }): the arrival-night door (#183): the
+//   stay whose first night this is, and how to get in, from 15:00 (or sooner
+//   once the day's last ticket of this person's is used) to 04:00. null
+//   otherwise, and after We're in on this phone (doorIn = that stay's id).
 // night is js/plan.js nightOf's { total, n, state }.
 
 import { dayHead } from "./format.js";
-import { NIGHT_ENDS_MIN, dayBefore } from "./plan.js";
+import { NIGHT_ENDS_MIN, dayBefore, tripNow, arrivalStay, nightOf } from "./plan.js";
+import { passCase } from "./passcase.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -130,4 +135,36 @@ export function entryWords(stay, today, minutes) {
   const big = lines[at];
   const how = lines.slice(at + 1).filter(Boolean).join("\n");
   return { when, head, code: big, how, long: [...big].length > ENTRY_LONG, none: "", foot: ENTRY_KEPT };
+}
+
+// ---- the door (#183 L2 C) ----
+export const DOOR_FROM_MIN = 15 * 60;
+
+const mineToday = (t, date) => !!t && t.date === date && !t.later && !(t.whose && t.whose.kind === "none");
+
+// Today had at least one ticket of this person's and none is still ahead today
+// (the pass case's own answer, as the stamp pop-ups reckon it).
+function ticketsDone(s, nowMs, have, date) {
+  let c;
+  try {
+    c = passCase(s, nowMs, { have });
+  } catch {
+    return false;
+  }
+  const ahead = [c.next, ...(c.today || [])].some((t) => mineToday(t, date));
+  return !ahead && (c.earlier || []).some((t) => mineToday(t, date));
+}
+
+// -> { stay, entry, night } | null. entry: entryWords for a self check-in stay
+// (a front-desk stay: null). Before 04:00 the night is the day before's, as
+// entryWords has it. Pure: callers pass the instant and what is on this phone.
+export function doorNow(s, nowMs, { have = () => false, doorIn = "" } = {}) {
+  if (!s || s.status !== "ready") return null;
+  const now = tripNow(s, nowMs);
+  const late = now.minutes < NIGHT_ENDS_MIN;
+  const stay = arrivalStay(s, late ? dayBefore(now.date) : now.date);
+  if (!stay || typeof stay.id !== "string" || !stay.id) return null;
+  if (doorIn && doorIn === stay.id) return null;
+  if (!late && now.minutes < DOOR_FROM_MIN && !ticketsDone(s, nowMs, have, now.date)) return null;
+  return { stay, entry: entryWords(stay, now.date, now.minutes), night: nightOf(stay, { today: now.date, minutes: now.minutes }) };
 }

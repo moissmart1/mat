@@ -633,7 +633,7 @@ module.exports = [
   {
     // The question for the owner (#183): on arrival night, after the day's last ticket, is the stay's
     // way in (door code, address, Show to driver) on the first screen of Days, with no scrolling?
-    // The layout is not changed here; the picture is saved when MAT_ARRIVAL_SHOT names a file.
+    // Since L2 C the answer is yes (the door slip); the picture is saved when MAT_ARRIVAL_SHOT names a file.
     name: "arrival night after the last ticket, 390 x 844: what the first screen of Days shows",
     viewport: { width: 390, height: 844 },
     async run({ page }) {
@@ -656,10 +656,14 @@ module.exports = [
         return {
           stayRow: inView(pg && pg.querySelector(".tk-stay")),
           entryBox: inView(document.querySelector(".en-box")),
+          door: inView(document.querySelector(".door-slip:not([hidden]) .door-k1")) && inView(document.querySelector(".door-slip:not([hidden]) .door-k2")) && inView(document.querySelector(".door-slip:not([hidden]) .door-ad")),
           scrollY: Math.round(scrollY),
         };
       });
       assert.equal(seen.scrollY, 0, "no scrolling");
+      // L2 C (#183): the slip at the head of Days holds the code, the address, Show to driver and Map on the first screen.
+      assert.equal(seen.entryBox, true, "the code is in view");
+      assert.equal(seen.door, true, "the address, Show to driver and Map are in view");
       if (process.env.MAT_ARRIVAL_SHOT) {
         await page.evaluate(() => document.fonts && document.fonts.ready);
         await page.screenshot({ path: process.env.MAT_ARRIVAL_SHOT });
