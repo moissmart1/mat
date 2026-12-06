@@ -32,6 +32,8 @@ import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
 import { arrivalFor } from "./board.js";
+import { punchDue, dayList, dayBefore } from "./punch.js";
+import { mountPunch } from "./views/punch.js";
 import { mountToTop } from "./views/totop.js";
 import { mountTips } from "./views/tips.js";
 import { KEY as TIPS_KEY, parseKept, due as dueTip } from "./tips.js";
@@ -1189,29 +1191,77 @@ function start() {
     }
   };
   let arrivalWaits = false; // tried while a stamp was up: tried again when it is put down
-  const moments = {
-    tryPlay() {
-      arrivalWaits = false;
-      const s = store.state;
-      if (s.status !== "ready" || tabs.tab() !== "days" || clock.demoDay() || sheetOpen() || days.arrival.isPlaying()) return false;
-      const marks = arrivedMarks();
-      const words = marks && arrivalFor(s, Date.now(), { phoneOffsetMin: -new Date().getTimezoneOffset(), mark: marks });
-      if (!words) return false;
-      if (pop.isOpen()) {
-        arrivalWaits = true;
+  // True when the board took this open (it plays, it waits for the stamp, or Reduce Motion wrote its mark).
+  const arrival = () => {
+    const s = store.state;
+    if (s.status !== "ready" || tabs.tab() !== "days" || clock.demoDay() || sheetOpen() || days.arrival.isPlaying()) return false;
+    const marks = arrivedMarks();
+    const words = marks && arrivalFor(s, Date.now(), { phoneOffsetMin: -new Date().getTimezoneOffset(), mark: marks });
+    if (!words) return false;
+    if (pop.isOpen()) return (arrivalWaits = true);
+    if (globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      markArrived(marks);
+      return true;
+    }
+    if (!days.arrival.play(words)) return false;
+    if (!markArrived(marks)) days.arrival.cancel();
+    return true;
+  };
+  // The new-day punch (effect 2B, js/views/punch.js): at an open on a trip day after the first, once a day.
+  // js/punch.js punchDue says when; the once-only mark is today's date in mat.punch ("off" there: never).
+  // Looked at just after the open has run its course (a return moves the rail to today in Days' own handler,
+  // after this one), never over anything up; under the day's stamp it waits for the stamp to be put down.
+  // Written when it starts (also under Reduce Motion, where nothing plays), never when something was up;
+  // storage that will not answer: no punch, no throw.
+  const PUNCH = "mat.punch";
+  const punch = mountPunch(document.getElementById("vDays"), { ticketAt: days.ticketAt });
+  let punchWaits = false; // tried while a stamp was up: tried again when it is put down
+  let punchTimer = 0;
+  const tryPunch = () => {
+    punchTimer = 0;
+    const s = store.state;
+    let mark;
+    try {
+      mark = raw.getItem(PUNCH);
+    } catch {
+      return;
+    }
+    const nowMs = Date.now();
+    const shown = dayList(s).findIndex((d) => d.date === days.day());
+    const up = !s.me || sheetOpen() || !!tips.current() || days.arrival.isPlaying() || punch.isPlaying();
+    const reduced = !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const due = (over) => punchDue(s, nowMs, { mark, tab: tabs.tab(), dayShown: shown, busy: up || pop.isOpen(), demo: !!clock.demoDay(), calm: reduced, ...over });
+    const write = () => {
+      try {
+        raw.setItem(PUNCH, tripNow(s, nowMs).date);
+        return true;
+      } catch {
         return false;
       }
-      if (globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) return markArrived(marks) && false;
-      if (!days.arrival.play(words)) return false;
-      if (!markArrived(marks)) days.arrival.cancel();
-      return true;
+    };
+    if (due({})) {
+      const today = tripNow(s, nowMs).date;
+      if (punch.play(shown, { today, yesterday: dayBefore(today) }) && !write()) punch.cancel();
+    } else if (reduced && due({ calm: false })) write();
+    else if (pop.isOpen() && due({ busy: up, calm: false })) punchWaits = true;
+  };
+  const moments = {
+    // One moment per open: the arrival board first, else the punch.
+    tryPlay() {
+      arrivalWaits = false;
+      punchWaits = false;
+      clearTimeout(punchTimer);
+      punchTimer = arrival() ? 0 : setTimeout(tryPunch, 0);
     },
     afterStamp() {
-      if (arrivalWaits) this.tryPlay();
+      if (arrivalWaits || punchWaits) this.tryPlay();
     },
   };
   tabs.onShown((t) => {
-    if (t !== "days") days.arrival.cancel();
+    if (t !== "days") {
+      days.arrival.cancel();
+      punch.cancel();
+    }
   });
   mountMoney(document.getElementById("vMoney"), store, {
     onRing: ring,
