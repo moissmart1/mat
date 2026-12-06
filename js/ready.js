@@ -52,6 +52,10 @@ const pics = (n) => (n === 1 ? "1 picture" : n + " pictures");
 const tickets = (n) => (n === 1 ? "1 ticket picture" : n + " ticket pictures");
 const ONLY_OPEN = "“Only when I open one”";
 
+// No signal, and a boarding pass still to come that is in the airline's app, not in MAT (#191).
+const OFF_EXT = "No signal · plan and tickets saved here. Boarding pass: airline app";
+const OFF_EXT_ARIA = "No signal. The plan and saved tickets are on this phone. The next boarding pass is in the airline’s app, not in MAT. Details";
+
 export const KEY_JP = "取込";
 
 // Progress of a pass: when one starts, of = n; while it runs, at = of - n + 1
@@ -65,12 +69,12 @@ export function track(prev, n, fetching) {
   return { at: Math.min(of, of - left + 1), of, left };
 }
 
-function lineWords(kind, n, mode, total, progress) {
+function lineWords(kind, n, mode, total, progress, ext = false) {
   switch (kind) {
     case "ready":
       return { jp: "圏外OK", l1: "Ready for no signal", right: total === 0 ? "the trip" : total === 1 ? "trip · 1 ticket" : "trip · all " + total + " tickets" };
     case "ready-off":
-      return { jp: "圏外", l1: "No signal · everything is on this phone", right: "" };
+      return { jp: "圏外", l1: ext ? OFF_EXT : "No signal · everything is on this phone", right: "" };
     case "missing":
       return { jp: "", l1: n === 1 ? "1 ticket not saved for no signal yet" : n + " tickets not saved for no signal yet", right: "", key: "Fetch now" };
     case "fetching":
@@ -94,7 +98,7 @@ function lineWords(kind, n, mode, total, progress) {
   }
 }
 
-function ariaFor(kind, n, total, where, progress, l1) {
+function ariaFor(kind, n, total, where, progress, l1, ext = false) {
   const place = where === "home" ? "in the Home Screen app" : "in Safari";
   switch (kind) {
     case "ready": {
@@ -102,7 +106,7 @@ function ariaFor(kind, n, total, where, progress, l1) {
       return "Ready for no signal. " + what + " on this phone, " + place + ". Details";
     }
     case "ready-off":
-      return "No signal. Everything is on this phone. Details";
+      return ext ? OFF_EXT_ARIA : "No signal. Everything is on this phone. Details";
     case "missing":
       return tickets(n) + (n === 1 ? " is" : " are") + " not on this phone yet. Details";
     case "fetching":
@@ -122,7 +126,7 @@ export function youRow(m) {
     case "ready":
       return { small: m.total === 0 ? "Works with no signal: the trip" : m.total === 1 ? "Works with no signal: the trip and 1 ticket" : "Works with no signal: the trip and all " + m.total + " tickets", value: "Ready", not: false };
     case "ready-off":
-      return { small: "No signal now. Everything is on this phone", value: "Ready", not: false };
+      return { small: m.ext ? "No signal now. The plan and tickets are saved here; the next boarding pass is in the airline’s app" : "No signal now. Everything is on this phone", value: "Ready", not: false };
     case "missing":
       return { small: m.n === 1 ? "1 picture is not on this phone yet" : m.n + " pictures are not on this phone yet", value: m.n + " to fetch", not: true };
     case "fetching":
@@ -191,6 +195,9 @@ function missingItems(s, missing) {
 
 const lastDay = (days) => (Array.isArray(days) ? days : []).map((d) => (d && typeof d.date === "string" ? d.date : "")).filter(Boolean).sort().pop() || "";
 
+// A boarding pass still to come that lives in the airline's app (a stop marked tkLater "boarding"), today or later.
+const passOutside = (s, today) => (Array.isArray(s.stops) ? s.stops : []).some((x) => x && !x.deleted && x.tkLater === "boarding" && typeof x.date === "string" && x.date >= today);
+
 export function phoneReady(s, nowMs, env) {
   if (!s || s.status !== "ready" || s.ticketsReady !== true || !s.trip || !s.trip.start) return null;
   const today = tripNow(s, nowMs).date;
@@ -220,10 +227,11 @@ export function phoneReady(s, nowMs, env) {
   // Private window only when there is no storage at all and this is not the Home Screen app.
   const why =
     kind !== "nokeep" ? "" : env.queueFailed === true ? "queue" : env.noStore === true && !env.standalone ? "private" : env.cacheFailed === true && env.kept === true ? "cache" : "fails";
-  const w = lineWords(why === "fails" ? "nokeep-fails" : why === "queue" ? "nokeep-queue" : why === "cache" ? "nokeep-cache" : kind, n, mode, total, progress);
+  const ext = passOutside(s, today);
+  const w = lineWords(why === "fails" ? "nokeep-fails" : why === "queue" ? "nokeep-queue" : why === "cache" ? "nokeep-cache" : kind, n, mode, total, progress, ext);
   const soon = MISSING.includes(kind) && online && (toGo === 1 || toGo === 2) ? { key: soonKey(kind, n, progress) } : null;
   let strip = null;
-  if (kind === "ready-off") strip = { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" };
+  if (kind === "ready-off") strip = { tone: "green", jp: "圏外", text: w.l1 };
   else if (kind === "wait") strip = { tone: "red", text: "No signal. " + tickets(n) + (n === 1 ? " is" : " are") + " not on this phone." };
   // "Only when I open one" is the person's choice: no strip for it, but one and two days before.
   else if (MISSING.includes(kind) && online && ((toGo <= 2 && (mode === "all" || soon)) || (kind === "fetching" && first))) strip = { tone: "amber", ...(w.jp ? { jp: w.jp } : {}), text: w.l1, right: w.right || "", key: w.key || "" };
@@ -245,7 +253,8 @@ export function phoneReady(s, nowMs, env) {
     jp: w.jp,
     right: w.right,
     key: w.key || "",
-    aria: ariaFor(kind, n, total, where, progress, w.l1),
+    ext: kind === "ready-off" && ext,
+    aria: ariaFor(kind, n, total, where, progress, w.l1, ext),
     keyAria: w.key ? (kind === "failed" ? "Try again: fetch " + tickets(n) : "Fetch " + tickets(n) + " now") : "",
     items: missingItems(s, missing),
   };
