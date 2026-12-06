@@ -228,6 +228,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
+  count.setAttribute("aria-haspopup", "dialog"); // it opens All days (#190)
   const pager = el("div", "pager");
   pager.id = "pager";
   // The stamp book's way in: a small ring and how many stamps this person has.
@@ -645,8 +646,14 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   function showDay() {
     const word = !dates.length ? "" : states[cur] === "today" ? "today" : states[cur] === "used" ? "used" : ahead[cur] === 1 ? "tomorrow" : ahead[cur] > 1 ? "in " + ahead[cur] + " days" : "";
     const parts = [];
-    if (dates.length) parts.push(el("span", "", "Day " + (cur + 1) + " of " + dates.length));
+    if (dates.length) parts.push(el("span", "bar-n", "Day " + (cur + 1) + " of " + dates.length));
     if (word) parts.push(" ", el("i", "", word));
+    if (dates.length) {
+      // The boxed 全日程 mark follows the word (#190 B, A). Its words are drawn by css/days.css (.bar-all), so the counter's own text stays "Day 3 of 11 today".
+      const mark = el("em", "bar-all");
+      mark.setAttribute("aria-hidden", "true");
+      parts.push(mark);
+    }
     count.replaceChildren(...parts);
     count.hidden = !dates.length;
     rail.querySelectorAll(".pg[data-date]").forEach(page => {

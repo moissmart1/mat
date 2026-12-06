@@ -99,10 +99,10 @@
 /* ---------- the way in: the Days bar and today's ticket ---------- */
 /* The stamp button: a small ring and the count, beside the day counter. */
 .bar-l{display:flex;align-items:center;gap:12px;min-width:0}
-/* With the stamp button the bar has three things to say: the button sits at the right of the counter's line and the squares drop to a line of their own (a phone is too narrow for all three; a wider column keeps one line). */
-.bar.has-stamp{flex-wrap:wrap;row-gap:0}
-.bar.has-stamp .bar-l{flex:1 1 auto;justify-content:space-between}
-.bar.has-stamp .pager{margin-left:-2px}
+/* With the stamp button, and with the boxed 全日程 mark on the counter (#190), the bar has three things to say: the button sits at the right of the counter's line and the squares drop to a line of their own (a phone is too narrow for all three; a wider column keeps one line). */
+.bar{flex-wrap:wrap;row-gap:0}
+.bar .bar-l{flex:1 1 auto;justify-content:space-between}
+.bar .pager{margin-left:-2px}
 .bar-stamp{display:flex;align-items:center;gap:6px;flex:none;min-height:44px;min-width:44px;padding:0 4px;border:0;background:none;color:var(--text);
   font-family:var(--dot);font-weight:400;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .bar-stamp svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--shu);stroke-width:2.2}
