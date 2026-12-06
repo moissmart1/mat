@@ -211,10 +211,12 @@ function patchTicket(old, fresh) {
     old.replaceWith(fresh);
     return fresh;
   }
-  if (old.getAttribute("style") !== fresh.getAttribute("style")) {
-    const style = fresh.getAttribute("style");
-    if (style === null) old.removeAttribute("style");
-    else old.setAttribute("style", style);
+  // The line's colour (--line, --line-ink) is copied through the CSSOM: the
+  // page's CSP refuses a style attribute written with setAttribute (#134),
+  // which would leave the ticket with no colour at all.
+  if (old.style.cssText !== fresh.style.cssText) {
+    if (!fresh.style.cssText) old.removeAttribute("style");
+    else old.style.cssText = fresh.style.cssText;
   }
   a.forEach((n, i) => {
     if (n.classList.contains("rows")) patchRows(n, b[i]);
