@@ -32,6 +32,7 @@ import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
 import { mountTips } from "./views/tips.js";
+import { KEY as TIPS_KEY, parseKept, due as dueTip } from "./tips.js";
 import { tabName } from "./todos.js";
 import { rollingCount } from "./fx.js";
 import { createUpdater, otherVersionIn } from "./update.js";
@@ -1240,6 +1241,13 @@ function start() {
   document.addEventListener("scroll", moved, true);
   document.addEventListener("pointerdown", moved, true);
   const still = (ms) => Date.now() - lastMove >= ms;
+  const tipDue = (id) => {
+    try {
+      return dueTip(id, parseKept(raw.getItem(TIPS_KEY)));
+    } catch {
+      return false;
+    }
+  };
   let squaresTimer = 0;
   const squaresSoon = () => {
     if (squaresTimer) return;
@@ -1248,6 +1256,8 @@ function start() {
       if (!still(1000)) return squaresSoon();
       const pager = document.getElementById("pager");
       if (pager && pager.querySelectorAll(".sq").length >= 2) tip("squares", pager, "below");
+      // The day-number tag (#190) takes its turn once the squares tag is spent (one tag at a time).
+      if (!tipsOff && !tipDue("squares")) tip("dayCount", document.getElementById("dayCount"), "below");
     }, 1500);
   };
   // The receipt's Find tag: Money shown, six lines or more, the Find line whole inside the phone. Looked at on a tab change,
@@ -1297,6 +1307,9 @@ function start() {
   });
   phone.addEventListener("click", (ev) => {
     if (ev.target.closest("#pager .sq, #dayCount")) tips.used("squares");
+    if (ev.target.closest("#dayCount")) tips.used("dayCount");
+    // Got it on the squares tag: the day-number tag may follow.
+    else if (ev.target.closest(".tip button")) squaresSoon();
   });
   phone.addEventListener("input", (ev) => {
     if (ev.target.id === "allDaysFind") tips.used("findStop");
