@@ -220,7 +220,7 @@ module.exports = [
         // The name's own dimming: the .r-b's (ours) or the .r-n's inside it (Who paid?, #181 C, when the row also asks).
         const name = op(r.querySelector(".r-b")) * op(r.querySelector(".r-n"));
         const who = r.querySelector(".r-who");
-        return { done: r.classList.contains("is-done"), row: op(r), time: op(r.querySelector(".r-t")) <= 0.45, name: name <= 0.45, lost: op(r.querySelector(".r-lost")), who: who ? op(who) * op(r.querySelector(".r-b")) : 1 };
+        return { done: r.classList.contains("is-done"), row: op(r), time: op(r.querySelector(".r-t")) >= 0.3 && op(r.querySelector(".r-t")) <= 0.45, name: name >= 0.3 && name <= 0.45, lost: op(r.querySelector(".r-lost")), who: who ? op(who) * op(r.querySelector(".r-b")) : 1 };
       }, row);
       assert.deepEqual(dim, { done: true, row: 1, time: true, name: true, lost: 1, who: 1 });
       assert.equal(await page.locator("#rail .r-lost").count(), 1);
