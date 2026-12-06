@@ -20,10 +20,10 @@
 //   zero; toGo: days until the trip starts (daysToGo), counted down on Day 1;
 //   stampOpen: today's stamp in the stamp book is open and not yet pressed,
 //   so the ticket carries a line, .tk-stampline, that opens the book.
-// - ask: today's ticket asks whether to use where the phone is
-//   (.tk-ask under the date, with Use it and Not now; the Days view sees to
-//   the taps and to when it is asked, #138). Without it the ticket is exactly
-//   as it was.
+// - ask: Location is not on and the phone can be asked: today's next stop
+//   prints 現在地 "From here? Turn on" under its leave-by line (.r-hereoff,
+//   Q4 C; the Days view sees to the tap and to when it shows). No box, no
+//   Not now. Without it the ticket is exactly as it was.
 // - hereNext: leave-by from where you are (plan.js hereLine) for today's next
 //   stop, or absent: a 現在地 line under its name (distance, minutes on
 //   foot) and the leave line from the walking minutes, in vermilion when late.
@@ -462,6 +462,8 @@ function row(stop, model) {
     r.classList.add("has-lost");
     r.append(lost);
   }
+  // Q4 C: Location is not on and can be asked: the next stop says so under its leave-by line.
+  if (next && model.ask && !here) r.append(hereOff());
   r.append(more(stop, tix));
   return r;
 }
@@ -520,21 +522,20 @@ function hereRow(text) {
   return fx;
 }
 
-// The line under the date on today's ticket: may MAT use where you are?
-function askLine() {
-  const d = el("div", "tk-ask");
-  const p = el("p");
-  const words = el("span", "", "Use where you are for leave-by times and the Compass home?");
-  words.append(el("small", "", "Your location stays on this phone."));
-  p.append(hereBox(), words);
-  const yes = el("button", "yes", "Use it");
-  yes.type = "button";
-  const no = el("button", "no", "Not now");
-  no.type = "button";
-  const btns = el("div");
-  btns.append(yes, no);
-  d.append(p, btns);
-  return d;
+// "現在地 From here? Turn on" (Q4 C): under the next stop's leave-by line, in
+// the place where the 現在地 distance prints once Location is on. A button in
+// the middle column, never inside .r-b (a role=button); the hollow 現在地 box
+// reads as "not on". The Days view sees to the tap.
+function hereOff() {
+  const b = el("button", "r-hereoff");
+  b.type = "button";
+  b.setAttribute("aria-label", "Use where you are for leave-by times. Turn on");
+  const box = el("span", "here is-off", "現在地");
+  box.setAttribute("aria-hidden", "true");
+  const words = el("span", "", "From here? ");
+  words.append(el("u", "", "Turn on"));
+  b.append(box, words);
+  return b;
 }
 
 // 宿泊 Tonight and the stay's name: a button that opens the hotel card.
@@ -624,7 +625,7 @@ function eveStrip(eve, model) {
   h.append(left);
   if (eve.local) h.append(el("span", "", "現地"));
   const rows = el("div", "rows");
-  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null };
+  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null, ask: !!model.ask };
   rows.append(...eve.stops.map((stop) => row(stop, judged)));
   d.append(h, rows);
   if (eve.stay) d.append(stayRow(eve.stay, eve.stayTag || null));
@@ -661,7 +662,6 @@ export function ticketEl(model) {
   const dateRow = el("div", "tk-date");
   dateRow.append(when, validity(number, toGo));
   head.append(dateRow);
-  if (model.ask) head.append(askLine());
   if (model.stampOpen) head.append(stampLine());
   if (model.zone) head.append(zoneStrip(model.zone));
   if (state === "used") head.append(gate(day, h, mark));

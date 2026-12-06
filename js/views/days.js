@@ -9,10 +9,9 @@
 // - clock: the trip's clock (js/clock.js). Every "now" here comes from
 //   clock.now(), never Date.now(), and is judged in the trip's time zone.
 // - where: the phone's position (js/where.js), or null. While its choice is
-//   unset, today's ticket with a next stop asks (.tk-ask): Use it asks
-//   the phone; Not now means not today (#138): declined on the Days clock's
-//   date at the real time (a demo's day is never stored), asked again on a
-//   later day (where.js askDue). Never asked while the
+//   unset (an older Not now reads as unset), today's next stop prints
+//   "現在地 From here? Turn on" (.r-hereoff, Q4 C): a tap asks the phone, and
+//   nothing declines; it stays until Location is on. Never shown while the
 //   phone has no signal (the store's online false). Location Off in You
 //   stays off: never asked again.
 // - onHotel(key): the strip's hotel key was tapped (the compass on tonight's
@@ -75,7 +74,6 @@ import { mountBoard } from "./board.js";
 import { stripFor } from "../board.js";
 import { settleState } from "./slip.js";
 import { pinOn } from "./compass.js";
-import { askDue } from "../where.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -777,15 +775,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       jump(dates.indexOf(paper.closest(".pg").dataset.date), true, false);
       return;
     }
-    if (where && ev.target.closest(".tk-ask .yes")) {
-      where.ask();
-      return;
-    }
-    if (where && ev.target.closest(".tk-ask .no")) {
-      // The real day (never a demo's, as the stamp count): Not now on a demo
-      // of a later day must not hold the question off until that day.
-      const s = store.state;
-      where.decline(tripReady(s) ? tripNow(s, Date.now()).date : "");
+    if (where && ev.target.closest(".r-hereoff")) {
+      where.ask(); // the phone's own question follows; the stop stays as it is
       return;
     }
     if (ev.target.closest(".tk-stampline")) {
@@ -1097,10 +1088,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         });
         if (paid) model.paidAsk = paid;
       }
-      // Asked on today's ticket when it has a next stop: once, and again on a
-      // later day after a Not now (#138); never with no signal. Due by the real
-      // day, as the tap keeps it (a demo of a later day is not a later day).
-      if (nextId && where && where.supported() && s.online !== false && askDue(where.state(), where.declinedOn ? where.declinedOn() : "", tripNow(s, Date.now()).date)) model.ask = true;
+      // The next stop says "From here? Turn on" (Q4 C) while Location is unset
+      // (or Not now from an older version, read as unset); never with no
+      // signal. Off in You and the phone's no take it away.
+      const asked = !!where && (where.state() === "unset" || where.state() === "notnow");
+      if ((nextId || (model.eve && model.eve.nextId)) && where && where.supported() && s.online !== false && asked) model.ask = true;
       const sig = JSON.stringify(model);
       if (sigs.get(day.date) === sig) return;
       sigs.set(day.date, sig);

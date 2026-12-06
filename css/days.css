@@ -155,17 +155,13 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-memo pre{margin:0;font:inherit;font-size:14.5px;font-weight:700;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .r-memo small{display:block;margin-top:7px;font-size:11.5px;font-weight:500}
 @media (prefers-reduced-motion:reduce){.r-memo{transform:none}}
-/* The ask on today's ticket (6A): the stamp line's twin, with two plain answers. */
-.tk-ask{margin:9px 0 -4px;padding:9px 0 4px;border-top:1px solid rgba(21,18,15,.17)}
-.tk-ask p{display:flex;align-items:flex-start;gap:9px;margin:0;font-size:14px;font-weight:900;line-height:1.3}
-.tk-ask p .here{margin-top:1px}
-.tk-ask p span small{display:block;font-size:12.5px;font-weight:500;margin-top:2px}
-.tk-ask div{display:flex;gap:8px;margin:9px 0 0}
-.tk-ask button{min-height:44px;padding:0 16px;border-radius:4px;font-size:14.5px;font-weight:900}
-.tk-ask .yes{flex:1;border:0;background:var(--print);color:var(--stock)}
-.tk-ask .no{border:1.5px solid var(--print);background:none;color:var(--print)}
-.tk-ask button:active{transform:scale(.98)}
-.tk-ask+.tk-stampline{margin-top:4px}
+/* Q4 C: 現在地 "From here? Turn on", under the next stop's leave-by line; the box drawn hollow reads as "not on". */
+.r-hereoff{grid-column:2 / -1;position:relative;display:flex;align-items:center;gap:7px;min-height:30px;margin:5px 0 0;padding:0;border:0;background:none;color:var(--print);font:inherit;font-size:13.5px;font-weight:700;text-align:left;cursor:pointer}
+.r-hereoff::after{content:"";position:absolute;left:0;right:0;top:-7px;bottom:-7px} /* 44 px to tap */
+.r-hereoff .here.is-off{background:none;color:var(--shu-deep);box-shadow:inset 0 0 0 1.5px var(--shu-deep)}
+.r-hereoff .here.is-off::after{display:none}
+.r-hereoff u{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:900}
+.r-hereoff:focus-visible{outline:2px solid var(--print);outline-offset:2px}
 /* T1 現地時刻: a day that keeps its own clock. The two clocks over a hotel
    desk (only while the day is today), then the line that says the times are local. */
 .zs{display:grid;grid-template-columns:1fr 1fr;margin:11px 0 -3px;padding:9px 0 0;border-top:1px solid rgba(21,18,15,.17)}
