@@ -262,6 +262,16 @@ module.exports = [
     },
   },
   {
+    name: "(#152 A) a note's meet at: line is the spot printed on the Lost? line and shared",
+    async run({ page }) {
+      const seed = { ...WITH_PLAN, stops: WITH_PLAN.stops.map((x) => (x.id === SKY ? { ...x, note: "Bring cash. meet at: Made-up North Exit. Then up." } : x)) };
+      await ready(page, { seed });
+      await page.click(row + " .r-b");
+      await until(() => page.evaluate((s) => !document.querySelector(s).classList.contains("is-open") && !!document.querySelector(s + " .r-lost"), row), "closed with the line");
+      assert.equal(await text(page, row + " .r-lost"), "集合Meet at Made-up North ExitLost? Send this to the chat");
+    },
+  },
+  {
     name: "(#152 A) a long spot keeps to two lines",
     viewport: { width: 320, height: 568 },
     async run({ page }) {

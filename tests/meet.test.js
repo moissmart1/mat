@@ -110,3 +110,12 @@ test("(#152 A) spotWords: place in words, sign for a link, nothing for a bare li
   assert.equal(spotWords({ place: "North gate\nsecond line" }), "North gate");
   assert.equal(spotWords({}), "");
 });
+
+test("(#152 A) spotWords: a note's meet at: line wins; no such line falls back to the place", () => {
+  assert.equal(spotWords({ note: "Bring cash. Meet at: Made-up North Exit", place: "Old place" }), "Made-up North Exit");
+  assert.equal(spotWords({ note: "MEET AT: Gate 4. Then walk on", place: "Old place" }), "Gate 4");
+  assert.equal(spotWords({ note: "Bring cash\nmeet at: Clock tower\nlater", place: "" }), "Clock tower");
+  assert.equal(spotWords({ note: "Just a note", place: "Old place" }), "Old place");
+  assert.equal(spotWords({ place: "Old place" }), "Old place");
+  assert.equal(spotWords({ note: "meet at: https://maps.example.test/x", place: "Old place" }), "Old place");
+});
