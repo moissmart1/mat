@@ -1,0 +1,155 @@
+// The back-to-top button (issue #189, option D1; js/views/totop.js, css/totop.css).
+// The clock is 13:20 on Dec 12 in Japan, Day 3. Every stop and name is made up.
+// The slot (Your next ticket) stands on Days from a ticket on a made-up tea stop.
+
+const assert = require("node:assert/strict");
+const { WITH_PLAN, NOON12, makeBackend, open, until, atRest } = require("./helpers.cjs");
+const { png } = require("./pictures.cjs");
+
+const KEY = "test-key";
+const TEA = "planstop1206";
+
+function seed() {
+  const s = JSON.parse(JSON.stringify(WITH_PLAN));
+  s.stops.push({ id: TEA, date: "2037-12-12", time: "17:00", title: "Tea ceremony" });
+  return s;
+}
+
+async function ready(page, { tab, slot = false } = {}) {
+  const backend = makeBackend(seed(), { now: NOON12 - 300000 });
+  if (slot) {
+    const r = await backend.fake({ key: KEY, actor: "Mika", action: "addTicket", args: { ticket: { id: "tpt000000001", stop: TEA, who: "", seat: "", page: 1, mime: "image/png", w: 300, h: 300, data: png(300, 300, 71) } } });
+    assert.equal(r.ok, true, r.message);
+  }
+  await open(page, { backend, tab });
+  await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg").length === 11), "the tickets draw");
+  if (slot) await until(() => page.evaluate(() => document.getElementById("phone").classList.contains("has-slot")), "the slot stands");
+  return backend;
+}
+
+const view = (tab) => (tab === "days" ? "#vDays" : "#vMoney");
+// Makes sure the screen has more to scroll than 700 px (Money in the seed is short).
+const roomy = (page, tab) =>
+  page.evaluate((sel) => {
+    const v = document.querySelector(sel);
+    if (v.scrollHeight - v.clientHeight < 700) {
+      const pad = document.createElement("div");
+      pad.id = "testPad";
+      pad.style.cssText = "height:1500px;flex:none";
+      v.append(pad);
+    }
+  }, view(tab));
+const scrollTo = (page, tab, y) => page.evaluate(([sel, y]) => { document.querySelector(sel).scrollTop = y; }, [view(tab), y]);
+const top = (page, tab) => page.evaluate((sel) => Math.round(document.querySelector(sel).scrollTop), view(tab));
+const shown = (page) => page.evaluate(() => { const b = document.querySelector(".to-top"); const s = getComputedStyle(b); return s.visibility === "visible" && Number(s.opacity) > 0.5; });
+const gone = (page) => page.evaluate(() => { const s = getComputedStyle(document.querySelector(".to-top")); return s.visibility === "hidden"; });
+
+// Nine points over the circle's box, the circle let through: nothing of the bar, Ring up, the slot's key or the undo line is under it,
+// and its box never meets theirs.
+async function clear(page, label) {
+  const r = await page.evaluate(() => {
+    const b = document.querySelector(".to-top"), q = b.getBoundingClientRect();
+    b.style.pointerEvents = "none";
+    const hit = [];
+    for (const fx of [0.02, 0.5, 0.98]) for (const fy of [0.02, 0.5, 0.98]) {
+      const e = document.elementFromPoint(q.left + q.width * fx, q.top + q.height * fy);
+      const f = e && e.closest("#nav, #ring, .ntk-tk, #ubar, .net");
+      if (f) hit.push(f.id || f.className);
+    }
+    b.style.pointerEvents = "";
+    const meets = [];
+    for (const sel of ["#nav", "#ring", ".ntk-tk", "#ubar"]) {
+      const n = document.querySelector(sel);
+      if (!n || n.hidden || !n.offsetHeight || getComputedStyle(n).visibility === "hidden") continue;
+      const o = n.getBoundingClientRect();
+      if (o.left < q.right && o.right > q.left && o.top < q.bottom && o.bottom > q.top) meets.push(sel);
+    }
+    return { hit, meets, box: [q.left, q.top, q.right, q.bottom].map(Math.round), w: q.width, h: q.height, inside: q.left >= 0 && q.right <= innerWidth && q.top >= 0 && q.bottom <= innerHeight, side: document.documentElement.scrollWidth <= innerWidth };
+  });
+  assert.deepEqual(r.hit, [], label + ": under the circle " + r.hit);
+  assert.deepEqual(r.meets, [], label + ": the circle's box meets " + r.meets);
+  assert.equal(r.w, 44, label);
+  assert.equal(r.h, 44, label);
+  assert.ok(r.inside && r.side, label + ": inside the screen, no sideways scroll");
+  return r;
+}
+
+async function seen(page, tab, slot, label) {
+  await ready(page, { tab, slot });
+  await roomy(page, tab);
+  await scrollTo(page, tab, 600);
+  await until(() => shown(page), label + ": it shows");
+  const r = await clear(page, label);
+  const nav = await page.evaluate(() => document.getElementById("nav").getBoundingClientRect().top);
+  const slotTop = await page.evaluate(() => { const n = document.querySelector(".ntk-tk"); return n && getComputedStyle(n).visibility !== "hidden" ? n.getBoundingClientRect().top : null; });
+  // Just above the slot on Days (when one stands) and just above the bar on Money.
+  const want = slot && tab === "days" ? slotTop : nav;
+  assert.ok(want - r.box[3] >= 8 && want - r.box[3] <= 20, label + ": 12 px above " + (slot && tab === "days" ? "the slot" : "the bar") + ", got " + (want - r.box[3]));
+  if (slot && tab === "days") assert.ok(slotTop !== null, label + ": the slot is on show");
+}
+
+const cases = [];
+for (const [w, h] of [[390, 844], [320, 568]]) {
+  cases.push({
+    name: "the circle clears the bar, Ring up and the slot on Days at " + w,
+    viewport: { width: w, height: h },
+    async run({ page }) { await seen(page, "days", true, "Days " + w); },
+  });
+  cases.push({
+    name: "the circle clears the bar and Ring up on Money at " + w,
+    viewport: { width: w, height: h },
+    async run({ page }) { await seen(page, "money", false, "Money " + w); },
+  });
+}
+
+module.exports = [
+  ...cases,
+  {
+    name: "hidden at the top, shows past 240 px, a tap glides Money to the top and it goes; it has a name",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      assert.equal(await gone(page), true, "hidden at the top");
+      assert.equal(await page.$eval(".to-top", (b) => b.getAttribute("aria-label")), "Back to the top");
+      await scrollTo(page, "money", 200);
+      await page.waitForTimeout(300);
+      assert.equal(await gone(page), true, "still hidden at 200");
+      await scrollTo(page, "money", 300);
+      await until(() => shown(page), "shown at 300");
+      await page.click(".to-top");
+      await until(async () => (await top(page, "money")) === 0, "the glide reaches the top");
+      await until(() => gone(page), "it goes at the top");
+    },
+  },
+  {
+    name: "Days: a tap goes to the top of the day in view, the day stays, and the top is the remembered place",
+    async run({ page }) {
+      await ready(page, { tab: "days" });
+      await roomy(page, "days");
+      const label = () => page.$eval("#dayCount", (b) => b.textContent);
+      const before = await label();
+      await scrollTo(page, "days", 500);
+      await until(() => shown(page), "shown on Days");
+      await page.click(".to-top");
+      await until(async () => (await top(page, "days")) === 0, "the glide reaches the top");
+      assert.equal(await label(), before, "the day did not change");
+      // Swipe to the next day: the top is kept (without the tap, the 500 would follow).
+      await page.evaluate(() => document.querySelector("#pager .sq.is-cur").nextElementSibling.click());
+      await until(async () => (await label()) !== before, "the next day shows");
+      await page.waitForTimeout(600);
+      assert.equal(await top(page, "days"), 0, "the next day opens at its top");
+    },
+  },
+  {
+    name: "it is hidden while the register stands over the screen",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 600);
+      await until(() => shown(page), "shown");
+      await page.click("#ring");
+      await atRest(page, "#reg", { message: "the register opens" });
+      assert.equal(await gone(page), true, "gone under the register");
+    },
+  },
+];

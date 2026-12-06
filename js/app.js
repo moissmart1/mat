@@ -31,6 +31,7 @@ import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
+import { mountToTop } from "./views/totop.js";
 import { mountTips } from "./views/tips.js";
 import { KEY as TIPS_KEY, parseKept, due as dueTip } from "./tips.js";
 import { tabName } from "./todos.js";
@@ -1200,6 +1201,7 @@ function start() {
     },
   });
   mountUndoBar(phone, store);
+  mountToTop(phone, tabs);
   const net = mountNet(phone, store, {
     // Check-in open for a flight of this person's: the strip says so on every tab; a tap opens its stub (#180 C).
     flights: () => checkin.flights(),
