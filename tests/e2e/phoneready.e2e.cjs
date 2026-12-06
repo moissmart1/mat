@@ -1119,6 +1119,23 @@ module.exports = [
     },
   },
   {
+    name: "#191: no signal with the next boarding pass in the airline's app: the strip says what MAT saved and where the pass is, on Days and Money",
+    async run({ page }) {
+      const backend = await backendAt(DAY12, { planner: false });
+      await twelve(backend);
+      assert.equal((await as(backend, "updateStop", { id: DINNER, patch: { tkLater: "boarding" } })).ok, true);
+      await openDays(page, { backend, nowMs: DAY12 });
+      await waitKind(page, "ready");
+      await noSignal(page, backend);
+      await waitKind(page, "ready-off");
+      await expectText(page, "#net", "圏外No signal · plan and tickets saved here. Boarding pass: airline app");
+      assert.equal(await page.evaluate(() => /everything/i.test(document.getElementById("net").textContent)), false);
+      assert.equal(await noSideways(page), true, "nothing off the side");
+      await page.click('#nav button[data-tab="money"]');
+      await expectText(page, "#net", "圏外No signal · plan and tickets saved here. Boarding pass: airline app");
+    },
+  },
+  {
     name: "320 px, You row This phone with pictures to fetch: label and value do not overlap, nothing off the side, 44 px to touch",
     viewport: { width: 320, height: 568 },
     async run({ page }) {

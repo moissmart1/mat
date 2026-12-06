@@ -364,3 +364,26 @@ test("the first pass on a phone says so whatever the date; slipLine; waitWords",
   assert.equal(slipLine({ kind: "failed", mode: "all", n: 3 }), null);
   assert.equal(slipLine(null), null);
 });
+
+test("#191: no signal with a boarding pass still in the airline's app says what MAT saved and where the pass is; with none due it stays plain", () => {
+  const flight = (more) => STOPS.map((x) => (x.id === "sky00001" ? { ...x, tkLater: "boarding", ...more } : x));
+  const m = phoneReady(state({ online: false, stops: flight() }), DAY12, env());
+  assert.equal(m.kind, "ready-off");
+  assert.equal(m.ext, true);
+  assert.deepEqual(m.strip, { tone: "green", jp: "圏外", text: "No signal · plan and tickets saved here. Boarding pass: airline app" });
+  assert.ok(!/everything/i.test(m.strip.text + m.aria));
+  assert.equal(m.aria, "No signal. The plan and saved tickets are on this phone. The next boarding pass is in the airline’s app, not in MAT. Details");
+  assert.match(youRow(m).small, /boarding pass is in the airline’s app/);
+  // None due: today's words.
+  const plain = phoneReady(state({ online: false }), DAY12, env());
+  assert.equal(plain.ext, false);
+  assert.equal(plain.strip.text, "No signal · everything is on this phone");
+  assert.equal(plain.aria, "No signal. Everything is on this phone. Details");
+  // A flight already past, or taken off the plan: plain too.
+  assert.equal(phoneReady(state({ online: false, stops: flight({ date: "2037-12-11" }) }), DAY12, env()).ext, false);
+  assert.equal(phoneReady(state({ online: false, stops: flight({ deleted: true }) }), DAY12, env()).ext, false);
+  // Missing pictures keep their own warning.
+  assert.equal(phoneReady(state({ online: false, stops: flight() }), DAY12, env({ have: lacking("s1") })).strip.tone, "red");
+  // With signal the line never says "everything".
+  assert.equal(phoneReady(state({ stops: flight() }), DAY12, env()).ext, false);
+});
