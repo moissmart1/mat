@@ -16,17 +16,21 @@
 import { owedList, direct, routedVia, balances, tripSimplify } from "../money.js";
 import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName } from "../format.js";
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
-import { wetInk, WET_MS } from "../fx.js";
+import { wetInk } from "../fx.js";
 import { thud } from "../sound.js";
 import { drawWorking, routeSentence, whyLines, fillParts, centsNote, CENTS_NOTE } from "./working.js";
 import { copyText } from "../clip.js";
 import { rateDay } from "../time.js";
 
 const ARM_MS = 8000;
-// Settling (mock-up 2B): the last stamp lands, SEAL_MS later the square seal
-// lands on the head, FILE_MS after that the slip folds to its filed line.
-const SEAL_MS = 520;
-const FILE_MS = 1100;
+// Settling (effect 1A, Mo 2026-12-06): the last stamp lands; SEAL_MS later a
+// 精算済 seal as wide as the receipt comes down across the payments (it hits
+// the paper IMPACT_MS after it starts: the thud), the paper dips, the ink
+// spreads and the receipt tears off the head; FILE_MS after the seal started
+// the slip folds to its filed line (mock-up 2B), the square seal on the head.
+const SEAL_MS = 900; // last stamp -> the big seal starts down
+const IMPACT_MS = 330; // seal starts -> it hits the paper (the thud)
+const FILE_MS = 3700; // seal starts -> the slip is filed
 const FOLD = 2;
 const MAX_CENTS = 10000000; // $100,000, the backend's limit
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
@@ -270,10 +274,13 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   let shown = null; // signature of the last drawing
   let view = null;
   // The settled seal. phase: null (not settled), "stamped" (the last stamp
-  // has just landed here; the seal is on its way), "sealed" (the seal is on
-  // the head, the slip not filed yet) or "filed". unfiled: Open was tapped.
-  // land: draw the seal landing, once.
-  const seal = { phase: null, unfiled: false, land: false };
+  // has just landed here; the seal is on its way), "sealed" (the big seal is
+  // on the receipt, which tears off the head: the slip is drawn in two pieces)
+  // or "filed". unfiled: Open was tapped. land: draw the big seal coming
+  // down, once (any later draw of the sealed phase draws its end state).
+  // gone: the receipt has torn off, so the fold is empty until Open. hold:
+  // the filing draw, before the fold starts to close.
+  const seal = { phase: null, unfiled: false, land: false, gone: false, hold: false };
   let sealTimers = [];
 
   function disarm() {
@@ -292,6 +299,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function shake() {
+    if (seal.phase === "sealed") return; // the big seal's press is the shake now
     slip.classList.remove("shake");
     void slip.offsetWidth; // play the shake again
     slip.classList.add("shake");
@@ -300,16 +308,17 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   function clearSeal() {
     sealTimers.forEach(clearTimeout);
     sealTimers = [];
+    Object.assign(seal, { phase: null, unfiled: false, land: false, gone: false, hold: false });
   }
 
   // Follows the slip into and out of being settled. Settled when first drawn
-  // (or after a reload): filed at once. Settled while on screen: the seal
-  // lands, then the slip is filed; with reduced motion it is simply filed.
+  // (or after a reload): filed at once. Settled while on screen: the big seal
+  // comes down and the receipt tears off (all CSS keyframes from the one
+  // draw), then the slip is filed; with reduced motion it is simply filed.
   function track(before, v) {
     const st = v && settledOf(v.open, v.stamps);
     if (!st) {
       clearSeal();
-      Object.assign(seal, { phase: null, unfiled: false, land: false });
       return;
     }
     if (seal.phase) return;
@@ -322,19 +331,27 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       seal.phase = "sealed";
       seal.land = true;
       draw();
-      thud();
-      shake();
-      sealTimers.push(setTimeout(() => {
-        seal.phase = "filed";
-        fileClasses();
-      }, FILE_MS));
+      sealTimers.push(setTimeout(thud, IMPACT_MS));
+      sealTimers.push(setTimeout(fileNow, FILE_MS));
     }, SEAL_MS));
+  }
+
+  // The receipt has gone: today's filed slip, its fold still open and empty,
+  // then the fold closes. The open fold is laid out (a forced reflow) before
+  // is-filed goes on, so the fold's transition plays from it.
+  function fileNow() {
+    Object.assign(seal, { phase: "filed", gone: true, hold: true });
+    draw(true);
+    void slip.offsetHeight;
+    seal.hold = false;
+    fileClasses();
   }
 
   // Filed or not is a class on the slip, so the fold plays between the two.
   function fileClasses() {
-    const filed = seal.phase === "filed" && !seal.unfiled;
+    const filed = seal.phase === "filed" && !seal.unfiled && !seal.hold;
     slip.classList.toggle("is-filed", filed);
+    slip.classList.toggle("is-gone", seal.phase === "filed" && seal.gone);
     const inner = slip.querySelector(".fold > div");
     if (inner) inner.inert = filed;
   }
@@ -621,15 +638,40 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     box.style.setProperty("--rot", "-4deg");
     // Built from digits and constants only (js/stamp.js boxSealSVG).
     box.innerHTML = boxSealSVG(st.seed, st.day);
-    if (seal.land) {
-      seal.land = false;
-      box.classList.add("land", "wet");
-      setTimeout(() => {
-        box.classList.remove("wet");
-        box.classList.add("dry");
-      }, WET_MS);
-    }
+    // The filing draw after the big seal: simply there, faded in.
+    if (seal.hold) box.classList.add("in");
     return box;
+  }
+
+  // The big seal (effect 1A): as wide as the receipt, across the payments. A
+  // shadow that closes in, a soft copy of the print for the ink that spreads,
+  // and the print. land: coming down, once; set: its end state.
+  function bigSealOf(st) {
+    const box = el("div", "big full " + (seal.land ? "land" : "set"));
+    seal.land = false;
+    box.id = "bigSeal";
+    box.setAttribute("aria-hidden", "true");
+    const bleed = el("div", "ink bleed");
+    const crisp = el("div", "ink crisp");
+    // Built from digits and constants only (js/stamp.js boxSealSVG).
+    bleed.innerHTML = crisp.innerHTML = boxSealSVG(st.seed, st.day);
+    box.append(el("div", "sh"), bleed, crisp);
+    return box;
+  }
+
+  // The sealed phase: the slip in two pieces of paper, the head and the
+  // receipt, joined at a perforation. Nothing on the receipt can be tapped.
+  function piecesOf(st, head, body) {
+    const piece = (cls, ...kids) => {
+      const w = el("div", "tp " + cls);
+      const p = el("div", "tp-p");
+      p.append(...kids);
+      w.append(p);
+      return w;
+    };
+    const bot = piece("bot", ...body, bigSealOf(st));
+    bot.inert = true;
+    return [piece("top", head, notice), bot];
   }
 
   // Which focused control to put focus back on after a redraw.
@@ -677,7 +719,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       v.stamps.map((p) => [p.id, p.from, p.to, p.cad, p.seed, p.rot, p.jpy, p.rate, paidDay(v, p)]),
       ui.work ? [v.live.map((e) => [e.id, e.title, e.amount, e.currency, e.rate, e.paidBy, e.split, e.splitMode, e.splitVals, e.day]), v.payments.map((p) => [p.id, p.removed])] : 0,
       { ...ui, amt: undefined, swap: undefined },
-      seal.phase === "sealed" || seal.phase === "filed",
+      seal.phase === "stamped" ? null : seal.phase,
     ]);
     fresh = new Set();
     if (sig === shown && !force && !hits.size) {
@@ -724,8 +766,16 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     but.append(el("b", "", "但"), el("span", "", v.purpose));
     const body = [cols(), ...rows, whyBlock(why, cents), but, foot, ...(v.me ? [simpBlock(v)] : [])];
     const st = seal.phase === "sealed" || seal.phase === "filed" ? settledOf(v.open, v.stamps) : null;
-    if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
+    const split = !!st && seal.phase === "sealed";
+    const landing = split && seal.land;
+    if (split) slip.replaceChildren(...piecesOf(st, head, body));
+    else if (st) slip.replaceChildren(holes(), head, notice, foldOf(body), stubOf(st), sealOf(st));
     else slip.replaceChildren(head, notice, ...body);
+    slip.classList.toggle("is-tear", split);
+    // The press takes the place of the last stamp's shake: a shake left on
+    // would play again when the press comes off.
+    if (landing) slip.classList.remove("shake");
+    slip.classList.toggle("is-press", landing);
     fileClasses();
 
     if (focus) {
@@ -866,6 +916,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     if (t.closest("button.s-curk")) return swapCur();
     if (t.closest("#unfile")) {
       seal.unfiled = true;
+      seal.gone = false;
       fileClasses();
       const first = slip.querySelector(".fold button");
       if (first) first.focus({ preventScroll: true });
