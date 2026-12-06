@@ -75,6 +75,7 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 //   personal key made on the backend, kept as backend.ownKeys[name], so two
 //   pages on one backend share it) in place of the shared key; me is then
 //   theirs (security, 2026-11-18).
+// - mat.arrived is seeded as ["off"] (the arrival board never plays, js/app.js moments); a case about it passes "mat.arrived": "" in storage.
 // - mat.readyOnce is set by default (a phone that has been ready once, #184 B: no notice at the head of Days); pass null in storage for a first open.
 // - tab: the screen the app last showed, put into localStorage as mat.tab,
 //   with mat.tabDay the Japan date of nowMs (as if it was shown today), so
@@ -126,7 +127,7 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     };
   }));
 
-  const kept = { "mat.key": key, "mat.me": me, "mat.how": how, "mat.tab": tab, "mat.tabDay": tab === null ? null : japanDate(nowMs), "mat.readyOnce": "1" };
+  const kept = { "mat.key": key, "mat.me": me, "mat.how": how, "mat.tab": tab, "mat.tabDay": tab === null ? null : japanDate(nowMs), "mat.readyOnce": "1", "mat.arrived": '["off"]' };
   const youOff = storage["mat.where"] === "off" && !("mat.whereOff" in storage) ? { "mat.whereOff": "you" } : {};
   const entries = Object.entries({ ...kept, ...youOff, ...storage })
     .filter(([, v]) => v !== null && v !== undefined)

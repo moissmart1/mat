@@ -31,6 +31,7 @@ import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
+import { arrivalFor } from "./board.js";
 import { mountToTop } from "./views/totop.js";
 import { mountTips } from "./views/tips.js";
 import { KEY as TIPS_KEY, parseKept, due as dueTip } from "./tips.js";
@@ -580,6 +581,8 @@ function start() {
     // stamp also the hour after one, and arrival night from the trip's first day on.
     quiet: (due) => popQuiet(store.state, Date.now(), (x) => !!keep && keep.have(x), due.kind),
     owner: () => tripCheck.owner(),
+    // Put down: a board that waited for it is tried now (moments, below).
+    onClose: () => moments.afterStamp(),
   });
   // The real ticket, torn off the day's ticket (js/views/stub.js); a stay's
   // booking off its hook, its night by the trip's clock.
@@ -715,6 +718,7 @@ function start() {
     } else if (onReturn) pop.tryOpen();
     // After the stamp's try, so anything up at the return still keeps the stamp down as before (#142).
     if (!putAway()) openFresh();
+    moments.tryPlay();
   });
   // The slow timer exists only while a demo runs.
   let demoGuard = null;
@@ -1163,6 +1167,60 @@ function start() {
     onBooking: (id, button) => bookingSheet.open(id, button),
     onDriver: (id, button) => openStopDriver(id, button),
   });
+  // The arrival board (effect 3B, js/views/arrival.js): at an open, the first time in Japan. Its words are
+  // js/board.js arrivalFor; the once-only mark is "clock" in the list in mat.arrived ("off" there: never).
+  // Only on Days with nothing up and no demo; under a stamp it waits for the stamp to be put down. Written
+  // when it starts (also under reduced motion, where nothing plays); unreadable storage: no board, no throw.
+  const ARRIVED = "mat.arrived";
+  const arrivedMarks = () => {
+    try {
+      const v = JSON.parse(raw.getItem(ARRIVED) || "[]");
+      return Array.isArray(v) ? v.filter((x) => typeof x === "string") : null;
+    } catch {
+      return null;
+    }
+  };
+  const markArrived = (marks) => {
+    try {
+      raw.setItem(ARRIVED, JSON.stringify(marks.concat("clock")));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let arrivalWaits = false; // tried while a stamp was up: tried again when it is put down
+  const moments = {
+    // Whatever goes wrong in the board, the open carries on to Days: a throw is dropped here.
+    tryPlay() {
+      try {
+        return this.play();
+      } catch {
+        return false;
+      }
+    },
+    play() {
+      arrivalWaits = false;
+      const s = store.state;
+      if (s.status !== "ready" || tabs.tab() !== "days" || clock.demoDay() || sheetOpen() || days.arrival.isPlaying()) return false;
+      const marks = arrivedMarks();
+      const words = marks && arrivalFor(s, Date.now(), { phoneOffsetMin: -new Date().getTimezoneOffset(), mark: marks });
+      if (!words) return false;
+      if (pop.isOpen()) {
+        arrivalWaits = true;
+        return false;
+      }
+      if (globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) return markArrived(marks) && false;
+      if (!days.arrival.play(words)) return false;
+      if (!markArrived(marks)) days.arrival.cancel();
+      return true;
+    },
+    afterStamp() {
+      if (arrivalWaits) this.tryPlay();
+    },
+  };
+  tabs.onShown((t) => {
+    if (t !== "days") days.arrival.cancel();
+  });
   mountMoney(document.getElementById("vMoney"), store, {
     onRing: ring,
     onLine: (id) => {
@@ -1451,6 +1509,7 @@ function start() {
     if (store.state.status === "ready") store.loadHistory();
     // The start's own load has settled (answered, or failed with a kept trip on show): an open.
     if (!touched) pop.tryOpen();
+    if (!touched) moments.tryPlay();
     // Beside the fake backend only: the open check has run (tests/e2e/stamppop.e2e.cjs waits for it).
     if (globalThis.__matTest) globalThis.__matTest.started = true;
   });

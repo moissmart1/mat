@@ -74,4 +74,47 @@ button.brd.is-over:focus-visible{outline:2px solid var(--text);outline-offset:2p
 }
 @media (prefers-reduced-motion: reduce){
   .clk-key{transition:none}
+  .arv{display:none}
 }
+
+/* ---------- the arrival board (effect 3B, js/views/arrival.js) ----------
+   Laid over Days at the strip's place, once, on the first open in Japan; the strip, the rail and
+   the tickets under it do not change. Type on the board's black glass only; no live filters. */
+.arv{position:absolute;z-index:5;pointer-events:none}
+.arv-b{border-radius:6px;overflow:hidden;background:#090807;box-shadow:inset 0 0 0 1px #000, inset 0 0 14px rgba(255,140,30,.06), inset 0 1px 0 rgba(255,255,255,.05), 0 18px 30px -12px #000;
+  clip-path:inset(0 0 calc(100% - 56px) 0 round 6px);transition:clip-path 320ms var(--sheet)}
+.arv-b.is-open{clip-path:inset(0 round 6px)}
+/* Open and at rest the clip goes, so the lamp's outer glow (arvLamp) shows past the glass; it is back for the close. */
+.arv-b.is-open.is-settled{clip-path:none}
+.arv-b.is-full{animation:arvLamp 1100ms ease-out}
+.arv-in{position:relative;display:grid;gap:9px;padding:13px 13px 15px}
+.arv-in::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%, transparent 0 .9px, rgba(9,8,7,.5) 1.25px) 0 0/2.6px 2.6px}
+.arv-1{display:flex;justify-content:space-between;gap:8px;font-family:var(--dot);font-size:13px;line-height:1.2;color:#FFA53A;min-height:16px}
+.arv-2{display:flex;align-items:center;gap:12px;min-height:60px;font-weight:900;color:#FFB04A;text-shadow:0 0 7px rgba(255,140,30,.6);line-height:1}
+.arv-inv{flex:none;font-size:34px;padding:7px 8px 9px;border-radius:2px;color:#090807;text-shadow:none;letter-spacing:.06em;background:transparent}
+.arv-inv.is-lit{background:#FFB04A;animation:arvLit 260ms}
+.arv-inv.is-lit.is-blink{animation:arvLit 260ms, arvBlink 1150ms linear}
+.arv-city{min-width:0;font-size:min(50px,12.5vw);letter-spacing:.02em}
+.arv-city.is-long{font-size:38px}
+.arv-3{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding-top:9px;border-top:1px solid #2b231e}
+.arv-c{display:grid;line-height:1}
+.arv-c small{font-family:var(--dot);font-size:12px;opacity:.85;margin-bottom:5px}
+.arv-c b{font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.arv-c.is-local{color:#FFB04A;text-shadow:0 0 6px rgba(255,140,30,.6)}
+.arv-c.is-local small{color:#FFA53A}
+.arv-c.is-local b{font-size:38px}
+.arv-c.is-home{justify-items:end;text-align:right;color:#6FE08A;text-shadow:0 0 6px rgba(80,220,120,.5)}
+.arv-c.is-home b{font-size:26px}
+.arv .c{position:relative;display:inline-block;white-space:pre}
+.arv .c i{visibility:hidden;font-style:normal}
+.arv .c u{position:absolute;inset:0;text-align:center;text-decoration:none;opacity:0}
+.arv .c u.k{animation:arvLock 340ms ease-out}
+.arv-inv .c{color:#090807}
+@keyframes arvLock{from{filter:brightness(2.1) blur(.7px)}to{filter:brightness(1) blur(0)}}
+@keyframes arvLit{0%{background:transparent}30%{background:#FFE0AC}100%{background:#FFB04A}}
+@keyframes arvLamp{
+  0%{box-shadow:inset 0 0 0 1px #000, inset 0 0 14px rgba(255,140,30,.06), 0 0 0 0 rgba(255,140,30,0)}
+  25%{box-shadow:inset 0 0 0 1px #000, inset 0 0 40px rgba(255,140,30,.3), 0 0 46px 2px rgba(255,140,30,.42)}
+  100%{box-shadow:inset 0 0 0 1px #000, inset 0 0 18px rgba(255,140,30,.1), 0 0 26px 0 rgba(255,140,30,.16)}
+}
+@keyframes arvBlink{0%,24%{opacity:1}25%,49%{opacity:.12}50%,74%{opacity:1}75%,99%{opacity:.12}100%{opacity:1}}

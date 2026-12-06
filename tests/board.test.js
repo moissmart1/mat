@@ -4,7 +4,7 @@
 // day the message that the trip is over. Every name here is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clocksFor, hotelKey, overFor, stripFor, leftToSettle } from "../js/board.js";
+import { clocksFor, hotelKey, overFor, stripFor, leftToSettle, arrivalFor } from "../js/board.js";
 import { dec9State, seedState, et } from "./fixtures/dec9.js";
 
 const jp = (iso) => Date.parse(iso + ":00+09:00");
@@ -168,4 +168,52 @@ test("leftToSettle: a payment open for anyone, or a yen line waiting for a rate"
   assert.equal(leftToSettle({ list: [], held: 0, provisional: true }), false, "provisional alone is a sync in progress, not money owed");
   assert.equal(leftToSettle({ list: [] }), false);
   assert.equal(leftToSettle(null), false);
+});
+
+// ---- the arrival board's words (effect 3B) ----
+const JP = 540; // the phone's own offset on Japan time, in minutes
+const TO = -300; // and on Toronto's winter time
+const ARR = (s, ms, phoneOffsetMin, mark = []) => arrivalFor(s, ms, { phoneOffsetMin, mark });
+
+test("arrival: the first day in Japan, phone on Japan time: the four words", () => {
+  assert.deepEqual(ARR(seedState(), jp("2037-12-10T15:00"), JP), { date: "12.10 THU", city: "Tokyo", local: "15:00", home: "01:00" });
+});
+
+test("arrival: the first day, phone still on home time: nothing; the day after: the words (the fallback)", () => {
+  assert.equal(ARR(seedState(), jp("2037-12-10T15:00"), TO), null);
+  assert.deepEqual(ARR(seedState(), jp("2037-12-11T09:30"), TO), { date: "12.11 FRI", city: "Tokyo", local: "09:30", home: "19:30" });
+});
+
+test("arrival: a departure day on home time never qualifies, in either phone zone; Day 2 is the arrival day", () => {
+  const s = dec9State();
+  const dep = et("2037-12-09T07:00");
+  assert.equal(ARR(s, dep, TO), null);
+  assert.equal(ARR(s, dep, JP), null, "a phone set to Japan time at the departure airport");
+  assert.equal(ARR(s, et("2037-12-08T17:00"), TO), null, "the eve");
+  assert.equal(ARR(s, jp("2037-12-10T12:00"), TO), null, "arrival day, phone on home time");
+  assert.equal(ARR(s, jp("2037-12-10T12:00"), JP).date, "12.10 THU");
+  assert.equal(ARR(s, jp("2037-12-11T12:00"), TO).date, "12.11 FRI");
+});
+
+test("arrival: never before the trip or after the last day", () => {
+  for (const off of [JP, TO]) {
+    assert.equal(ARR(seedState(), to("2037-11-21T19:00"), off), null);
+    assert.equal(ARR(seedState(), jp("2037-12-21T10:00"), off), null);
+  }
+  assert.notEqual(ARR(seedState(), jp("2037-12-20T23:00"), JP), null, "the last day itself");
+});
+
+test("arrival: a mark in the list, an unreadable list or a state not ready: nothing", () => {
+  const at = jp("2037-12-10T15:00");
+  assert.equal(ARR(seedState(), at, JP, ["clock"]), null);
+  assert.equal(ARR(seedState(), at, JP, ["off"]), null);
+  assert.equal(ARR(seedState(), at, JP, null), null);
+  assert.notEqual(ARR(seedState(), at, JP, ["some other mark"]), null);
+  assert.equal(ARR(seedState({ status: "loading" }), at, JP), null);
+  assert.equal(ARR(null, at, JP), null);
+});
+
+test("arrival: a trip whose zone is home's own offset: nothing to arrive into", () => {
+  const s = seedState({ trip: { ...seedState().trip, tz: "America/New_York" } });
+  assert.equal(ARR(s, Date.parse("2037-12-12T12:00:00-05:00"), TO), null);
 });

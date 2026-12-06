@@ -79,6 +79,7 @@ import { copyText } from "../clip.js";
 import { summary as bookSummary, countText } from "../stampbook.js";
 import { isPhone, isWide } from "../shape.js";
 import { mountBoard } from "./board.js";
+import { mountArrival } from "./arrival.js";
 import { stripFor } from "../board.js";
 import { settleState } from "./slip.js";
 import { pinOn } from "./compass.js";
@@ -265,6 +266,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   // at the very top of the phone (js/views/net.js) says when this phone is
   // not ready, and the trip check is in You.
   const board = mountBoard({ onHotel, onMoney });
+  // The arrival board (effect 3B) is laid over the strip on the first open in Japan (js/views/arrival.js); it adds nothing here.
+  const arrival = mountArrival(root, { stripEl: board.el });
   // The notice of the first saving (#184 B): between the board and the rail, only while this phone saves
   // its tickets for the first time (js/ready.js slipLine). Words by textContent.
   const slip = el("div", "here-slip");
@@ -1007,6 +1010,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   // store says status "nokey"): nothing of it stays in the page. Merely
   // loading or offline is not this: those keep what is drawn.
   function wipe() {
+    arrival.cancel();
     board.clear();
     dates = [];
     states = [];
@@ -1038,6 +1042,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const stampToday = showStamps(s);
     const ok = s.status === "ready" && s.trip && s.trip.start && list(s.days).length;
     if (!ok) {
+      arrival.cancel();
       board.update(null);
       if (!dates.length) {
         count.hidden = true;
@@ -1361,6 +1366,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
 
   return {
     goDay: (index, smooth) => jump(index, smooth),
+    arrival,
     goStop,
     day: () => (cur >= 0 ? dates[cur] : null),
   };
