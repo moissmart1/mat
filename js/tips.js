@@ -11,6 +11,7 @@ export const MAX_SHOWN = 2;
 
 export const TIPS = {
   squares: { id: "squares", text: "Tap a square to jump to that day." },
+  dayCount: { id: "dayCount", text: "Tap the day number to see every day in a list, and search them." },
   nosignal: { id: "nosignal", text: "No signal is fine. Everything is on this phone, and what you add is sent when it’s back." },
   findStop: { id: "findStop", text: "Type part of a name or place to find a stop on any day." },
   findItem: { id: "findItem", text: "Type part of an item here to find what we paid for it." },

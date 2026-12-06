@@ -7,6 +7,7 @@ const DAY12 = Date.parse("2037-12-12T13:20:00+09:00");
 const SQUARES = "Tap a square to jump to that day.";
 const NOSIGNAL = "No signal is fine. Everything is on this phone, and what you add is sent when it’s back.";
 const FIND_STOP = "Type part of a name or place to find a stop on any day.";
+const DAY_COUNT = "Tap the day number to see every day in a list, and search them.";
 const FIND_ITEM = "Type part of an item here to find what we paid for it.";
 
 const tipsOf = (page) => page.evaluate(() => [...document.querySelectorAll(".tip")].map((t) => t.querySelector("p").textContent.replace("ご案内", "")));
@@ -75,7 +76,14 @@ module.exports = [
       assert.deepEqual(await kept(page), { squares: { n: 1, done: false } });
       await page.click(".tip button");
       assert.deepEqual(await tipsOf(page), []);
-      assert.deepEqual(await kept(page), { squares: { n: 1, done: true } });
+      assert.equal((await kept(page)).squares.done, true);
+      // One at a time: the day-number tag takes its turn next, beside the counter.
+      await soon(page, backend, DAY_COUNT);
+      assert.deepEqual(await tipsOf(page), [DAY_COUNT]);
+      assert.equal(await page.evaluate(() => document.querySelector(".tip").getBoundingClientRect().top >= document.getElementById("dayCount").getBoundingClientRect().bottom), true, "under the counter");
+      assert.equal(await inPhone(page), true);
+      await page.click(".tip button");
+      assert.equal((await kept(page)).dayCount.done, true);
       await page.reload();
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg").length === 11), "the tickets draw again");
       await none(page, backend);
@@ -100,6 +108,13 @@ module.exports = [
       await page.click("#pager .sq:nth-child(6)");
       await until(async () => (await tipsOf(page)).length === 0, "the tag goes");
       assert.equal((await kept(page)).squares.done, true);
+      // A square is not the counter: the day-number tag still comes, once, and the app worked under it.
+      await soon(page, backend, DAY_COUNT);
+      await page.click("#dayCount");
+      await atRest(page, "#allDays", { message: "All days opens" });
+      assert.equal((await kept(page)).dayCount.done, true, "a tap on the counter ends it");
+      await page.click("#allDaysDone");
+      await atRest(page, "#allDays", { open: false });
       await page.reload();
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg").length === 11), "the tickets draw again");
       await none(page, backend);
@@ -116,6 +131,11 @@ module.exports = [
       assert.deepEqual(await kept(page), { squares: { n: 2, done: false } });
       await page.reload();
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg").length === 11), "the tickets draw a third time");
+      // The squares are spent: the day-number tag takes the turn, then nothing.
+      await tag(page, backend, DAY_COUNT);
+      await page.click(".tip button");
+      await page.reload();
+      await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg").length === 11), "the tickets draw a fourth time");
       await none(page, backend);
     },
   },
@@ -145,7 +165,7 @@ module.exports = [
   {
     name: "closing All days takes its tag with it, not ended: it comes again at the next open",
     async run({ page }) {
-      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await page.click("#dayCount");
       await atRest(page, "#allDays");
       await advance(page, backend, 600);
@@ -163,7 +183,7 @@ module.exports = [
   {
     name: "going offline with everything kept: the no-signal tag, once per moment, Got it ends it; never with pictures missing",
     async run({ page }) {
-      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await noSignal(page, backend);
       await until(() => page.evaluate(() => /everything is on this phone/.test(document.getElementById("net").textContent)), "the green line says so");
       await until(async () => (await tipsOf(page)).includes(NOSIGNAL), "the no-signal tag shows: " + JSON.stringify(await tipsOf(page)));
@@ -177,7 +197,7 @@ module.exports = [
   {
     name: "no tag with no signal when this phone is not ready for it (no offline shell: the line is not the green one)",
     async run({ page }) {
-      const backend = await days(page, { shell: false, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await days(page, { shell: false, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await noSignal(page, backend);
       await none(page, backend);
       assert.equal(await page.evaluate(() => /everything is on this phone/.test(document.getElementById("net").textContent)), false);
@@ -186,7 +206,7 @@ module.exports = [
   {
     name: "Money: the Find tag shows above the Find line once it has scrolled into view, typing ends it",
     async run({ page }) {
-      const backend = await open(page, { seed: SEED, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await open(page, { seed: SEED, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length >= 6), "the receipt draws");
       await advance(page, backend, 2000);
       await page.evaluate(() => document.getElementById("rcFind").scrollIntoView({ block: "center" }));
@@ -202,7 +222,7 @@ module.exports = [
   {
     name: "Money: a receipt that grows to six lines with the Find line already in view brings the tag (no scroll, no tab change)",
     async run({ page }) {
-      const backend = await open(page, { seed: { ...SEED, expenses: SEED.expenses.slice(0, 3) }, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await open(page, { seed: { ...SEED, expenses: SEED.expenses.slice(0, 3) }, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length > 0), "the receipt draws");
       assert.equal(await page.evaluate(() => document.querySelectorAll("#rc .rc-row").length < 6), true, "fewer than six lines");
       await page.evaluate(() => document.getElementById("rcFind").scrollIntoView({ block: "center" }));
@@ -221,7 +241,7 @@ module.exports = [
   {
     name: "Money: the Find line scrolled back up to the top of the screen: the tag flips under the line, inside the phone, and is counted once seen",
     async run({ page }) {
-      const backend = await open(page, { seed: SEED, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await open(page, { seed: SEED, nowMs: NOON12, tips: true, storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length >= 6), "the receipt draws");
       await page.evaluate(() => {
         const f = document.getElementById("rcFind");
@@ -282,7 +302,7 @@ module.exports = [
   {
     name: "You > Show the tips again clears what was kept, and the tag comes again",
     async run({ page }) {
-      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, findStop: { n: 2, done: false } }) } });
+      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true }, findStop: { n: 2, done: false } }) } });
       await none(page, backend);
       await page.click("#youBtn");
       await atRest(page, "#you");
@@ -334,7 +354,7 @@ module.exports = [
   {
     name: "the Escape that closes All days closes its tag but does not end it",
     async run({ page }) {
-      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true } }) } });
+      const backend = await days(page, { storage: { "mat.tips": JSON.stringify({ squares: { n: 1, done: true }, dayCount: { n: 1, done: true } }) } });
       await page.click("#dayCount");
       await atRest(page, "#allDays");
       await advance(page, backend, 600);
