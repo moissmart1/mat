@@ -291,6 +291,13 @@ test("issue 135: the check key's load carries no expense title or note and no Be
   assert.deepEqual([check.todos[0].item, check.todos[0].note, check.todos[0].link], ["Night bus", "", ""]);
   assert.equal(check.expenses.length, mine.expenses.length);
   assert.ok(check.days.length > 0 && Array.isArray(check.stops), "what ship's live check waits for is still there");
+  // Its History: the lines, none of their words (a sentence names the typed title).
+  const mineH = (await w.as(w.keys.Aron, "history")).data.entries;
+  assert.ok(JSON.stringify(mineH).includes("QZ7731905"), "a person's History still has the words");
+  const h = (await w.as(w.fake.CHECK_KEY, "history")).data.entries;
+  assert.equal(h.length, mineH.length);
+  assert.equal(JSON.stringify(h).includes("QZ7731905"), false);
+  assert.ok(h.every((x) => x.summary === "" && typeof x.id === "number"));
 });
 
 // ---------- the Claude link and the connector ----------

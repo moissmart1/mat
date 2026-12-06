@@ -6,4 +6,5 @@
 // the e-Transfer addresses, people's pictures, booking refs and names on
 // bookings, the Sheet's address, and the free text where a booking number
 // may be typed: expense titles and notes, Before notes and links (issue 135).
+// Its history has every line but none of their words.
 var CHECK_KEY_HASH = "f2f89b3b2b97f6b6cbdb1ffb78d6124b8f7394a1f8ba693e6ca1c3fe358a6aea";
