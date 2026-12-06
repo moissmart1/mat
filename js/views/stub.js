@@ -66,7 +66,7 @@ import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -135,7 +135,17 @@ export function missNode(saving, until = UNTIL_BELOW) {
 // type says (an <img> from a blob: address, handed to onUrl to be let go
 // later), else what lack(pic) gives (it may start fetching). zoom: a button
 // that enlarges it; page: one of several pages.
-export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () => {}, lack = () => missNode(false) } = {}) {
+// The words for one picture (#150): "Tess’s code", "The ticket" or "Page 2";
+// with several in its group (num: { n, of } from pictureNumbers) the number
+// in the sequence, "Tess’s code, 1 of 2" or "Page 1 of 2". Display only.
+export function pictureWords(pic, { page = false, num = null } = {}) {
+  const many = !!num && num.of > 1;
+  if (pic.who) return pic.who + "’s code" + (many ? ", " + num.n + " of " + num.of : "");
+  if (many) return "Page " + num.n + " of " + num.of;
+  return page ? "Page " + pic.page : "The ticket";
+}
+
+export function pictureSlot(pic, keep, { zoom = false, page = false, num = null, onUrl = () => {}, lack = () => missNode(false) } = {}) {
   const box = el("div", "stub-code" + (page ? " is-page" : ""));
   box.dataset.id = pic.id;
   const fill = async () => {
@@ -145,14 +155,14 @@ export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () 
       const url = URL.createObjectURL(blob);
       onUrl(url);
       const img = el("img", "code");
-      img.alt = pic.who ? pic.who + "’s code" : page ? "Page " + pic.page : "The ticket";
+      img.alt = pictureWords(pic, { page, num });
       img.decoding = "async";
       img.src = url;
       if (zoom) {
         box.classList.add("can-zoom");
         box.tabIndex = 0;
         box.setAttribute("role", "button");
-        box.setAttribute("aria-label", "Enlarge " + (pic.who ? pic.who + "’s code" : img.alt.toLowerCase()));
+        box.setAttribute("aria-label", "Enlarge " + (pic.who ? img.alt : img.alt.toLowerCase()));
       }
       box.replaceChildren(img);
       return;
@@ -290,6 +300,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   function slot(pic, opts = {}) {
     return pictureSlot(pic, keep, {
       ...opts,
+      num: pictureNumbers(store.state.tickets, keep.have).get(pic.id) || null,
       onUrl: (u) => urls.push(u),
       lack: () => {
         const saving = online() && !failedNow.has(pic.id);
@@ -927,7 +938,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     urls.push(url);
     const box = el("div");
     const img = el("img", "code");
-    img.alt = "Page " + pic.page;
+    img.alt = pictureWords(pic, { page: true, num: pictureNumbers(store.state.tickets, keep.have).get(pic.id) || null });
     img.src = url;
     box.append(img);
     host.hidden = false;

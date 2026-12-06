@@ -40,7 +40,7 @@
 // textContent; a thumbnail is an <img> from a blob: URL of bytes the phone
 // made itself (or checked, from the keep).
 
-import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking } from "../tickets.js";
+import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking, pictureNumbers } from "../tickets.js";
 import { newId } from "../time.js";
 import { fillSeal } from "../picture.js";
 
@@ -216,7 +216,11 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   }
 
   function whoLabel(t) {
-    if (t.who) return t.who + "’s code";
+    // Several in a group are numbered in sequence, 1 of 2 (#150); every row listed counts.
+    const num = pictureNumbers(liveOn(placeOf(t)), null, { copies: true }).get(t.id);
+    const many = !!num && num.of > 1;
+    if (t.who) return t.who + "’s code" + (many ? ", " + num.n + " of " + num.of : "");
+    if (many) return "Page " + num.n + " of " + num.of;
     return liveOn(placeOf(t)).length > 1 ? "Page " + t.page : "For all three";
   }
 

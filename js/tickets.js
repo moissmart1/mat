@@ -726,6 +726,31 @@ export function distinctPictures(list, have = null) {
   });
 }
 
+// A picture's number among its fellows (#150), for words only: { n, of }
+// by picture id. The group is the same place (stop, stay or paper), the same
+// person (sameName; empty means all of us) and the same kind (a booking page
+// or a ticket). In a group the order is page, then at, then id. Only live
+// pictures count, and identical copies once (distinctPictures, with have);
+// copies: true counts every live row (the Edit sheet lists them all). The
+// stored page is never changed.
+export function pictureNumbers(list, have = null, { copies = false } = {}) {
+  const rows = copies ? (Array.isArray(list) ? list : []).filter(live) : distinctPictures(list, have);
+  const groups = new Map();
+  for (const t of rows) {
+    const k = JSON.stringify([t.stop || "", t.stay || "", t.paper || "", nameKey(t.who), isBooking(t) ? 1 : 0]);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  const num = (t) => Number(t.page) || 0;
+  const at = (t) => (typeof t.at === "string" ? t.at : "");
+  const out = new Map();
+  for (const g of groups.values()) {
+    g.sort((a, b) => num(a) - num(b) || (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    g.forEach((t, i) => out.set(t.id, { n: i + 1, of: g.length }));
+  }
+  return out;
+}
+
 // A booking page (a confirmation, an itinerary, a receipt: version 50, 1A),
 // not a ticket: only when marked, and never a stay's picture (that is its
 // booking already). Everything else is a ticket.
