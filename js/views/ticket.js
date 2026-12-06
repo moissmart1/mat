@@ -87,6 +87,7 @@
 
 import { minutesOf, issueLine, isPast, nextLine, mapsUrl, safeHref, gateDate } from "../plan.js";
 import { dayHead, yen, weekdayOf } from "../format.js";
+import { keyJp } from "../keyjp.js";
 import { rng, gateStampSVG } from "../stamp.js";
 import { nightsShort, nightsLong } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -208,7 +209,7 @@ function more(stop, tix) {
     const show = el("button", "r-tk");
     show.type = "button";
     const w = el("span");
-    w.append(el("b", "", "切符"), "Show ticket");
+    w.append(keyJp("切符"), "Show ticket");
     show.append(w, el("i", "", showWords(tix)));
     inner.append(show);
   }
@@ -229,7 +230,11 @@ function more(stop, tix) {
     return a;
   };
   const map = mapsUrl(stop);
-  if (map) btns.append(link("r-map", "地図 Directions from here ↗", map));
+  if (map) {
+    const dir = link("r-map", "", map);
+    dir.append(keyJp("地図", true), " Directions from here ↗");
+    btns.append(dir);
+  }
   const own = safeHref(stop.link);
   if (own) btns.append(link("r-map alt", "Ticket or booking ↗", own));
   // Opens the stop sheet on this stop (js/views/stopsheet.js).
@@ -239,9 +244,7 @@ function more(stop, tix) {
   // 伝言: copies the stop's name, time and place (the Days view sees to the tap).
   const msg = el("button", "r-msg");
   msg.type = "button";
-  const mj = el("b", "", "伝言");
-  mj.setAttribute("aria-hidden", "true");
-  msg.append(mj, "Copy meeting details");
+  msg.append(keyJp("伝言"), "Copy meeting details");
   btns.append(msg);
   inner.append(btns);
   if (map) {
@@ -277,7 +280,7 @@ function destination(stop) {
   }
   const k = el("span", "dst-k");
   const w = el("span");
-  w.append(el("b", "", "運転手さんへ"), "Show it large");
+  w.append(keyJp("運転手さんへ"), "Show it large");
   const go = el("i", "", "›");
   go.setAttribute("aria-hidden", "true");
   k.append(w, go);

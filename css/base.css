@@ -97,6 +97,10 @@ i{font-style:normal}
 .here{display:inline-flex;align-items:center;height:18px;padding:0 5px 1px;border-radius:2px;background:var(--shu);color:#fff;font-size:11.5px;font-weight:900;
   letter-spacing:.04em;line-height:1;white-space:nowrap;position:relative;flex:none}
 .here::after{content:"";position:absolute;left:7px;bottom:-4px;border:4px solid transparent;border-top-color:var(--shu);border-bottom:0}
+/* The Japanese word on a key (Q3 B, js/keyjp.js): about three quarters of the English, light, about 60% ink.
+   Headings, labels, tags and stamps keep their own size. Doubled so it outranks each key's own rules. */
+.kj.kj{font-size:.72em;font-weight:500;letter-spacing:.02em;opacity:.62;margin-right:.45em;vertical-align:.08em}
+.kj.kj.kj-sp{margin-right:.1em}
 .dist{font-family:var(--dot);font-weight:400;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* ---------- payer seals (also the register's) ---------- */

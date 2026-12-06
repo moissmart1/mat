@@ -63,6 +63,7 @@
 // next stop is not pulled into view. Never on a minute tick, a sync or a
 // redraw.
 
+import { keyJp } from "../keyjp.js";
 import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId, paidAskId } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
@@ -516,9 +517,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const rest = () => {
       if (!key.isConnected) return;
       key.classList.remove("is-done");
-      const j = el("b", "", "伝言");
-      j.setAttribute("aria-hidden", "true");
-      key.replaceChildren(j, "Copy meeting details");
+      key.replaceChildren(keyJp("伝言"), "Copy meeting details");
     };
     if (ok) {
       key.classList.add("is-done");

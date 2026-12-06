@@ -49,7 +49,9 @@
 .ntk-lw:empty{display:none}
 .ntk-ld{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ntk-go{align-self:stretch;display:grid;align-content:center;justify-items:center;gap:1px;padding:0 13px 0 12px;border-left:1.5px dashed rgba(21,18,15,.5);font-size:12px;font-weight:900}
-.ntk-go b{font-size:16px;letter-spacing:.08em}
+/* Q3 B: Show leads, the Japanese under it, small and light */
+.ntk-go{font-size:15px}
+.ntk-go b.kj.kj{order:2;margin:0;font-size:10.5px;letter-spacing:.04em;vertical-align:baseline}
 .ntk-lip{position:absolute;left:0;right:0;bottom:0;height:9px;border-radius:5px;background:linear-gradient(#050404,#1d1816);
   box-shadow:inset 0 2px 3px #000, 0 1px 0 rgba(255,255,255,.09)}
 

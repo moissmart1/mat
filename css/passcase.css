@@ -90,7 +90,6 @@
   transition:transform .12s ease-out}
 .pc-show:active{transform:scale(.98)}
 .pc-show span{font-size:18px;font-weight:900;white-space:nowrap}
-.pc-show span b{margin-right:9px;letter-spacing:.06em}
 .pc-show i{min-width:0;font-size:12.5px;font-weight:700;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc-show:focus-visible{outline-offset:3px}
 
@@ -138,7 +137,7 @@
 .pc-tk.is-later .pc-th0{display:grid;place-items:center;align-content:center;gap:3px;width:84px;height:84px;padding:2px;border:1.6px dashed rgba(21,18,15,.6);border-radius:2px;text-align:center;font-size:11px;font-weight:900;line-height:1.2}
 .pc-tk.is-later .pc-th0 b{font-family:var(--seal);font-weight:400;font-size:13px;line-height:1.15}
 .pc-show.is-ref0>span{display:flex;align-items:baseline;min-width:0;font-size:17px}
-.pc-show.is-ref0>span b{flex:none;font-size:12px;letter-spacing:.04em;margin-right:8px}
+.pc-show.is-ref0>span b{flex:none;font-size:12px;letter-spacing:.04em;margin-right:8px;font-weight:500;opacity:.62}
 .pc-show.is-ref0>span b span{font-size:inherit}
 .pc-show.is-ref0 .pc-ref{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pc-show.is-ref0 i{flex:none;min-width:44px;text-align:right;opacity:1;font-size:14px;font-weight:900}

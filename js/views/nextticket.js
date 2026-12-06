@@ -27,6 +27,7 @@
 
 import { slotModel } from "../nextticket.js";
 import { fillSeal } from "../picture.js";
+import { keyJp } from "../keyjp.js";
 import { sameName } from "../tickets.js";
 
 const LOOK_MS = 30000;
@@ -84,9 +85,7 @@ export function mountNextTicket(phone, store, { clock = null, keep = null, where
   line.append(lw, ld);
   mid.append(label, title, line);
   const go = el("span", "ntk-go");
-  const gj = el("b", "", "切符");
-  gj.setAttribute("aria-hidden", "true");
-  go.append(gj, el("span", "", "Show"));
+  go.append(keyJp("切符"), el("span", "", "Show"));
   b.append(seal, mid, go);
   const lip = el("span", "ntk-lip");
   lip.setAttribute("aria-hidden", "true");

@@ -55,6 +55,7 @@ import { span, tripOver, dayBefore } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
 import { dayHead } from "../format.js";
+import { keyJp } from "../keyjp.js";
 import { nightsShort, nightsLong } from "../staywords.js";
 import { copyText } from "../clip.js";
 
@@ -355,7 +356,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     show.dataset.act = "stay";
     show.dataset.stay = k.id;
     const w = el("span");
-    w.append(deco("b", "", "予約票"), "Show booking");
+    w.append(keyJp("予約票"), "Show booking");
     const nl = nightsLong(k);
     show.append(w, deco("i", "", nl ? nl + " ›" : "›"));
     show.setAttribute("aria-label", "Show booking: " + k.name + (nl ? ", " + nl.toLowerCase() : ""));
@@ -406,7 +407,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       k.dataset.id = t.id;
       k.setAttribute("aria-label", "Show booking: " + (t.title || "the booking"));
       const l = el("span");
-      l.append(deco("b", "", "予約票"), "Show booking");
+      l.append(keyJp("予約票"), "Show booking");
       k.append(l);
       out.push(k);
     }
@@ -493,7 +494,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       show.dataset.act = "show";
       show.dataset.id = c.next.id;
       const w = el("span");
-      w.append(deco("b", "", "切符"), "Show ticket");
+      w.append(keyJp("切符"), "Show ticket");
       show.append(w);
       const sw = showWords(c.next);
       if (sw) show.append(el("i", "", sw));

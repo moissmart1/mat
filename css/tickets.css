@@ -17,7 +17,6 @@
   transition:transform .12s ease-out}
 .r-tk:active{transform:scale(.98)}
 .r-tk span{font-size:16px;font-weight:900}
-.r-tk span b{margin-right:8px;letter-spacing:.06em}
 .r-tk i{font-size:12.5px;font-weight:700;opacity:.8;white-space:nowrap}
 .r-tk:focus-visible{outline-offset:3px}
 
@@ -194,7 +193,6 @@
 .bk-key{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:56px;margin:10px 0 2px;padding:0 16px;border:0;border-radius:3px;background:var(--print);color:var(--stock);font-weight:900;text-align:left;transition:transform .12s ease-out}
 .bk-key:active{transform:scale(.99)}
 .bk-key span{min-width:0;font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bk-key span b{margin-right:9px;letter-spacing:.08em}
 .bk-key i{flex:none;font-size:13px;font-weight:700;white-space:nowrap}
 .stay .bk-key:focus-visible{outline-color:var(--print)}
 .sy-tkline{display:flex;align-items:center;gap:6px;margin:8px 0 0;font-size:12.5px;font-weight:700}
@@ -251,7 +249,6 @@
 .pc-stay-b{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:48px;margin-top:10px;padding:0 14px;border:0;border-radius:3px;background:var(--paper);color:var(--print);font-size:15.5px;font-weight:900;text-align:left;box-shadow:var(--paper-edge);transition:transform .15s ease-out,box-shadow .15s}
 .pc-stay-b:active{transform:translateY(1.5px);box-shadow:var(--paper-down)}
 .pc-stay-b span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pc-stay-b b{margin-right:8px;letter-spacing:.08em}
 .pc-stay-b i{flex:none;font-size:13px;font-weight:700;white-space:nowrap}
 /* The booking held up: the white stub, the number large on white. */
 #tix .tstub.is-stay .stub-k>span:last-child{flex:none;white-space:nowrap}
@@ -270,7 +267,6 @@
   .bk-g b{font-size:20px}
   .bk-key{padding:0 11px;gap:6px}
   .bk-key span{font-size:15px}
-  .bk-key span b{margin-right:6px;letter-spacing:.02em}
   .pc-stay-r small{flex-basis:100%}
   .pc-stay-b{padding:0 11px;font-size:15px}
   #tix .tstub.is-stay .ref-big b{font-size:32px}

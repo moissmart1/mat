@@ -987,7 +987,7 @@ module.exports.push({
 });
 
 module.exports.push({
-  name: "a tab key is a key: 56 px, 10 px radius, 15 px / 900 label, 10.5 px small label, pressed it moves down 1.5 px; Ring up is paper with a ＋ about 22 px over 10.5 px words",
+  name: "a tab key is a key: 56 px, 10 px radius, 15 px / 900 label, 9 px light small Japanese (Q3 B), pressed it moves down 1.5 px; Ring up is paper with a ＋ about 22 px over 10.5 px words",
   viewport: { width: 430, height: 760 },
   async run({ page }) {
     await ready(page, { go: false });
@@ -1016,7 +1016,7 @@ module.exports.push({
         ringWords: getComputedStyle(document.querySelector("#ring .ring-w")).fontSize,
       };
     });
-    assert.deepEqual([k.h, k.r, k.fs, k.fw, k.sfs, k.sfw], ["56px", "10px", "15px", "900", "10.5px", "700"]);
+    assert.deepEqual([k.h, k.r, k.fs, k.fw, k.sfs, k.sfw], ["56px", "10px", "15px", "900", "9px", "500"]);
     assert.equal(k.shadow, "rgba(255, 255, 255, 0.1) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.4) 0px -2px 0px 0px inset, rgba(0, 0, 0, 0.5) 0px 2px 3px 0px");
     assert.deepEqual([k.offBg, k.offFg], ["rgb(44, 38, 35)", "rgb(161, 150, 142)"]);
     assert.deepEqual([k.onBg, k.onFg], ["rgb(59, 51, 47)", "rgb(244, 240, 234)"]);

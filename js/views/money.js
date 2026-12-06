@@ -10,6 +10,7 @@ import { tripDay } from "../time.js";
 import { tripNow } from "../plan.js";
 import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
 import { beforeTrip } from "./working.js";
+import { keyJp } from "../keyjp.js";
 import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime, ownerName } from "../format.js";
 import { copyText } from "../clip.js";
 import { fillSeal } from "../picture.js";
@@ -346,7 +347,8 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   const preGo = el("button", "", "See them");
   preGo.type = "button";
   preGo.id = "sayPreGo";
-  const histBtn = el("button", "hist-btn", "履歴 History");
+  const histBtn = el("button", "hist-btn");
+  histBtn.append(keyJp("履歴", true), " History");
   histBtn.type = "button";
   histBtn.id = "histBtn";
   const histN = el("span", "hist-n");

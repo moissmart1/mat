@@ -145,7 +145,6 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-msg::after{content:"";position:absolute;left:-5.5px;right:-5.5px;top:-7.5px;bottom:-7.5px} /* the border is 1.5px: 6px and 4px past the key */
 .r-msg:active{transform:scale(.97)}
 .r-msg:focus-visible{outline:2px solid var(--print);outline-offset:2px}
-.r-msg b{font-weight:900;margin-right:6px}
 .r-msg.is-done{background:var(--print);color:var(--stock)}
 .r-memo{position:relative;margin:10px 0 4px;padding:11px 13px 10px 16px;border-radius:2px;background:var(--grain), #F4F1E8;color:var(--print);box-shadow:var(--paper-edge);transform:rotate(-.6deg)}
 .r-memo::before{content:"";position:absolute;left:6px;top:0;bottom:0;border-left:3px double rgba(214,60,30,.6)}
@@ -369,10 +368,10 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
           mask:radial-gradient(circle at 0 50%,transparent 6px,#000 6.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,#000 6.5px) right/51% 100% no-repeat}
 .drv:active{transform:scale(.99)}
 .drv span{min-width:0;font-size:16.5px;font-weight:900}
-.drv span b{font-family:var(--seal);font-weight:400;margin-right:9px;font-size:17px}
+.drv span b{font-family:var(--seal)}
 .drv i{flex:none;font-size:18px;opacity:.7}
 .drv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:350px){ .drv{padding:0 14px;gap:6px} .drv span{font-size:15px} .drv span b{font-size:15.5px;margin-right:6px} }
+@media (max-width:350px){ .drv{padding:0 14px;gap:6px} .drv span{font-size:15px} }
 .stay .drv:focus-visible{outline-color:var(--print)}
 /* 行先, the destination printed on the ticket in Japanese; the whole block is the key. */
 .dst{display:block;width:100%;margin:10px 0 4px;padding:0;border:0;background:none;color:var(--print);text-align:left;font-family:var(--f)}
@@ -383,9 +382,9 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
 .dst-k{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-top:8px;padding:0 14px;border-radius:3px;background:var(--print);color:var(--stock);font-size:14.5px;font-weight:900;
   -webkit-mask:radial-gradient(circle at 0 50%,transparent 6px,#000 6.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,#000 6.5px) right/51% 100% no-repeat;
           mask:radial-gradient(circle at 0 50%,transparent 6px,#000 6.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 6px,#000 6.5px) right/51% 100% no-repeat}
-.dst-k b{font-family:var(--seal);font-weight:400;font-size:15.5px;margin-right:7px}
+.dst-k b{font-family:var(--seal)}
 .dst-k i{opacity:.7;font-size:17px}
-@media (max-width:350px){ .dst-n{font-size:20px} .dst-a{font-size:13.5px} .dst-k{font-size:14px;padding:6px 14px 7px;line-height:1.25} .dst-k b{display:block;font-size:14.5px;margin:0} }
+@media (max-width:350px){ .dst-n{font-size:20px} .dst-a{font-size:13.5px} .dst-k{font-size:14px;padding:6px 14px 7px;line-height:1.25} .dst-k b,.dst-k b.kj.kj{display:block;margin:0} }
 .dst-h + .dst-a{border-top:0;padding-top:0;margin-top:3px}
 .dst:active .dst-k{transform:scale(.99)}
 .tk .dst:focus-visible{outline-color:var(--print)}

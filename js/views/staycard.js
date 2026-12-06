@@ -60,6 +60,7 @@ import { copyText } from "../clip.js";
 import { stayMark } from "../tickets.js";
 import { nightsShort, nightsLong, nightLabel, stayArrow, cardCell, entryWords } from "../staywords.js";
 import { ownerOf } from "../check.js";
+import { keyJp } from "../keyjp.js";
 
 const MARKUP = `
 <div class="sheet-top"><span>Where you sleep<i>宿泊</i></span><button type="button" id="stayDone">Done</button></div>
@@ -199,20 +200,26 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
   if (note) nodes.push(el("div", "sy-note", note));
   const btns = el("div", "r-btns");
   const map = stayMapsUrl(stay);
-  if (map) btns.append(link("r-map sy-map", "地図 Map ↗", map));
+  if (map) {
+    const m = link("r-map sy-map", "", map);
+    m.append(keyJp("地図", true), " Map ↗");
+    btns.append(m);
+  }
   const booking = safeHref(stay.link);
   if (booking) btns.append(link("r-map alt", "Booking ↗", booking));
   // Call the stay (#171): its phone as a tel: link, digits and a leading + only.
   const tel = telHref(stay.phone);
   if (tel) {
-    const call = el("a", "r-map alt sy-tel", "電話 Call");
+    const call = el("a", "r-map alt sy-tel");
+    call.append(keyJp("電話", true), " Call");
     // The number it dials, as typed (#179 A): the same text as For forms.
     call.append(el("b", "sy-telno", str(stay.phone).trim()));
     call.href = tel;
     call.setAttribute("aria-label", "Call " + (str(stay.name) || str(stay.nameJp) || "the stay") + ", " + str(stay.phone));
     btns.append(call);
   }
-  const compass = el("button", "r-map alt sy-cp", "方位 Compass");
+  const compass = el("button", "r-map alt sy-cp");
+  compass.append(keyJp("方位", true), " Compass");
   compass.type = "button";
   btns.append(compass);
   // Edit stay: always the last key, so the row is always drawn.
@@ -225,7 +232,7 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
     const drv = el("button", "drv");
     drv.type = "button";
     const words = el("span");
-    words.append(el("b", "", "運転手さんへ"), "Show to driver");
+    words.append(keyJp("運転手さんへ"), "Show to driver");
     const arrow = el("i", "", "›");
     arrow.setAttribute("aria-hidden", "true");
     drv.append(words, arrow);
@@ -236,9 +243,7 @@ function card(stay, far = "", tag = null, entry = null, owner = false) {
     const key = el("button", "bk-key");
     key.type = "button";
     const words = el("span");
-    const jpKey = el("b", "", "予約票");
-    jpKey.setAttribute("aria-hidden", "true");
-    words.append(jpKey, "Show booking");
+    words.append(keyJp("予約票"), "Show booking");
     const nl = nightsLong(tag.night);
     const goes = el("i", "", nl ? nl + " ›" : "›");
     goes.setAttribute("aria-hidden", "true");
