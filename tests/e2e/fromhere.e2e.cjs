@@ -57,9 +57,15 @@ async function laidOut(page, id, maxLines = 1) {
   // The key's words stay on one line.
   const lines = await page.evaluate((sel) => {
     const a = document.querySelector(sel + " a.r-map");
-    const range = document.createRange();
-    range.selectNodeContents(a);
-    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    // The words only: the small Japanese word beside them (Q3 B) sits a little off the line, which is not a line.
+    const tops = new Set();
+    for (const t of a.childNodes) {
+      if (t.nodeType !== 3 || !t.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) tops.add(Math.round(r.top));
+    }
+    return tops.size;
   }, row(id));
   // On a 320 phone the stop's column is narrower than the words: two even lines, never cut.
   assert.ok(lines <= maxLines, "地図 Directions from here ↗ is on " + lines + " line(s), at most " + maxLines);

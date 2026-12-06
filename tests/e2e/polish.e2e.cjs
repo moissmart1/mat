@@ -627,7 +627,8 @@ cases.push({
 // ---- 7. every screen at 320x568 ----
 // What is wrong on the screen showing, as sentences: sideways scroll, text off
 // the screen's sides, clipped or ellipsised, set smaller than the smallest
-// label (10.5 px, the bar's small words), or drawn over other text. Text that
+// label (10.5 px, the bar's small words; the Japanese on a key and on the bar,
+// Q3 B, 9 px), or drawn over other text. Text that
 // is covered by something on top (a sheet over Days, the bar over a scrolled
 // view) is not looked at, and the day strip scrolls sideways by design.
 const SMALLEST = 10.5;
@@ -663,7 +664,9 @@ async function trouble(page) {
     }
     for (const l of leaves) {
       const fs = parseFloat(getComputedStyle(l.el).fontSize);
-      if (fs < smallest) out.push("set at " + fs + " px: " + desc(l.el) + " " + JSON.stringify(l.text));
+      // The Japanese word on a key and on the bar (Q3 B) is set smaller by design: 9 px is its floor.
+      const floor = l.el.closest(".kj, #nav small, .clk-key small i") && /[぀-ヿ㐀-鿿]/.test(l.text) ? 9 : smallest;
+      if (fs < floor) out.push("set at " + fs + " px: " + desc(l.el) + " " + JSON.stringify(l.text));
       const chips = l.el.closest(".chips");
       const scrollableChips = chips && ["auto", "scroll"].includes(getComputedStyle(chips).overflowX) && chips.scrollWidth > chips.clientWidth;
       if (!scrollableChips && l.rs.some((r) => r.right > innerWidth + 0.5 || r.left < -0.5)) out.push("off the screen's side: " + desc(l.el) + " " + JSON.stringify(l.text));
