@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures, pictureNumbers, byPageThenId } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -1472,4 +1472,44 @@ test("detailShown: dropped when held (mine or all) or the date is today or earli
   assert.equal(detailShown(stop, null, "2037-12-13"), "Express");
   assert.equal(detailShown({ date: "2037-12-12", detail: "To book" }, null, "2037-12-12"), "");
   assert.equal(detailShown({ date: "2037-12-12" }, null, "2037-12-12"), "");
+});
+
+// #150: pictures numbered in sequence within a place, a person and a kind.
+test("pictureNumbers: two page-1 pictures for one person are 1 of 2 and 2 of 2; pages 1, 1, 2 are 1, 2, 3 of 3", () => {
+  const p = (id, o = {}) => ({ id, stop: "s1", who: "Tess", page: 1, mime: "image/png", w: 100, h: 100, size: 0, at: "2026-12-01T10:00:00Z", ...o });
+  const two = pictureNumbers([p("tk0002"), p("tk0001")]);
+  assert.deepEqual([two.get("tk0001"), two.get("tk0002")], [{ n: 1, of: 2 }, { n: 2, of: 2 }], "the same page and time: by id");
+  const three = pictureNumbers([p("tk0003", { page: 2 }), p("tk0002", { at: "2026-12-01T11:00:00Z" }), p("tk0001")]);
+  assert.deepEqual(["tk0001", "tk0002", "tk0003"].map((id) => three.get(id)), [{ n: 1, of: 3 }, { n: 2, of: 3 }, { n: 3, of: 3 }], "by page, then at, then id");
+  assert.deepEqual(pictureNumbers([p("tk0001", { page: 5 })]).get("tk0001"), { n: 1, of: 1 });
+});
+
+test("pictureNumbers: another person, all of us, a booking page, another place is its own group; a gone row is not counted; copies count once", () => {
+  const p = (id, o = {}) => ({ id, stop: "s1", who: "Tess", page: 1, mime: "image/png", w: 100, h: 100, size: 0, at: "2026-12-01T10:00:00Z", ...o });
+  const n = pictureNumbers([p("a"), p("b", { who: " tess " }), p("c", { who: "Mika" }), p("d", { who: "" }), p("e", { who: "", role: "booking" }), p("f", { stop: "s2" }), p("g", { who: "", stop: "", stay: "y1" }), p("h", { who: "Tess", gone: true })]);
+  assert.deepEqual([n.get("a"), n.get("b")], [{ n: 1, of: 2 }, { n: 2, of: 2 }], "names match as the backend matches them");
+  for (const id of ["c", "d", "e", "f", "g"]) assert.deepEqual(n.get(id), { n: 1, of: 1 }, id);
+  assert.equal(n.has("h"), false, "a gone row has no number");
+  const copy = (id) => p(id, { size: 4096, at: "2026-12-01T10:0" + id.slice(-1) + ":00Z" });
+  const c = pictureNumbers([copy("tk1"), copy("tk2"), p("tk3", { page: 2 })]);
+  assert.equal(c.has("tk1"), false, "the older identical copy is left out");
+  assert.deepEqual([c.get("tk2"), c.get("tk3")], [{ n: 1, of: 2 }, { n: 2, of: 2 }], "identical copies count once");
+  assert.deepEqual(pictureNumbers([copy("tk1"), copy("tk2")], null, { copies: true }).get("tk1"), { n: 1, of: 2 }, "the Edit sheet lists every row");
+});
+
+test("#150 one order: ids opposite to at, openOrder and stayPictures read 1, 2 of 2 as given", () => {
+  const p = (id, at, o = {}) => ({ id, stop: "s1", who: "Tess", page: 1, mime: "image/png", w: 100, h: 100, size: 0, at, ...o });
+  const list = [p("tk0002", "2026-12-01T09:00:00Z"), p("tk0001", "2026-12-01T10:00:00Z")];
+  const nums = pictureNumbers(list);
+  const shown = openOrder(list, "Tess", [{ name: "Tess" }], null);
+  assert.deepEqual(shown.map((t) => t.id), ["tk0001", "tk0002"], "page, then id");
+  assert.deepEqual(shown.map((t) => nums.get(t.id).n), [1, 2]);
+  const stay = (o) => ({ ...p(o.id, o.at), stop: "", stay: "y1" });
+  const tix = [stay({ id: "tk0002", at: "2026-12-01T09:00:00Z" }), stay({ id: "tk0001", at: "2026-12-01T10:00:00Z" })];
+  const sp = stayPictures({ id: "y1" }, tix, null);
+  assert.deepEqual(sp.map((t) => t.id), ["tk0001", "tk0002"]);
+  assert.deepEqual(sp.map((t) => pictureNumbers(tix).get(t.id).n), [1, 2]);
+  const pp = paperPictures({ id: "pa1" }, tix.map((t) => ({ ...t, stay: "", paper: "pa1" })), null);
+  assert.deepEqual(pp.map((t) => t.id), ["tk0001", "tk0002"]);
+  assert.deepEqual([...list].sort(byPageThenId).map((t) => t.id), ["tk0001", "tk0002"]);
 });

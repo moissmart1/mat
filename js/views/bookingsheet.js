@@ -21,7 +21,7 @@
 // - beforeOpen(): app.js closes the other sheets.
 // Every word is set with textContent.
 
-import { bookingOf, isBooking, distinctPictures } from "../tickets.js";
+import { bookingOf, isBooking, distinctPictures, pictureNumbers, byPageThenId } from "../tickets.js";
 import { dayHead } from "../format.js";
 import { pictureSlot, fetchPictures, missNode, staffLines } from "./stub.js";
 
@@ -68,7 +68,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
 
   const online = () => store.state.online !== false;
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
-  const pagesOf = () => distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t)), keep.have).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
+  const pagesOf = () => distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t)), keep.have).sort(byPageThenId);
   const forget = () => {
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
@@ -156,10 +156,12 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
       const cap = el("div", "bks-cap", "予約確認書 Confirmation, " + pagesWord(pages.length));
       cap.append(el("span", "", "Tap to enlarge"));
       const grid = el("div", "bks-pages" + (pages.length === 1 ? " is-one" : ""));
+      const nums = pictureNumbers(store.state.tickets, keep.have);
       for (const t of pages) {
         grid.append(pictureSlot(t, keep, {
           zoom: true,
           page: true,
+          num: nums.get(t.id) || null,
           onUrl: (u) => urls.push(u),
           lack: () => {
             const saving = online() && !failedNow.has(t.id);

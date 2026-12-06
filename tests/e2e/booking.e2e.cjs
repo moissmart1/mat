@@ -220,7 +220,7 @@ cases.push({
     // A page enlarges on its own, over the sheet.
     await page.click("#bks .bks-pages .can-zoom >> nth=1");
     await until(() => page.evaluate(() => { const z = document.querySelector("#tix .zoom img"); return !!z && z.naturalWidth > 0 && !document.getElementById("tix").hidden; }), "the page is enlarged");
-    assert.equal(await page.evaluate(() => document.querySelector("#tix .zoom img").alt), "Page 2");
+    assert.equal(await page.evaluate(() => document.querySelector("#tix .zoom img").alt), "Page 2 of 2");
     assert.equal(await page.evaluate(() => !!document.querySelector("#tix .tstub")), false, "no stub: the page alone");
     // Fitted to the screen's width (#167): never wider, nothing sideways.
     assert.deepEqual(await page.evaluate(() => {

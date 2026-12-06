@@ -561,7 +561,26 @@ cases.push({
     await expectText(page, "#tix .oa-top span", "手元 Out of the case");
     await expectText(page, "#tix .stub-w", "Window seat");
     // #187: with two pages for one person, each enlarges by the person's name as written.
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tix .pp-pg[data-who="Aron"] .stub-code.can-zoom')].map((b) => b.getAttribute("aria-label"))), ["Enlarge Aron’s code", "Enlarge Aron’s code"]);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tix .pp-pg[data-who="Aron"] .stub-code.can-zoom')].map((b) => b.getAttribute("aria-label"))), ["Enlarge Aron’s code, 1 of 2", "Enlarge Aron’s code, 2 of 2"]);
+  },
+});
+
+// #150: two pictures of one person that both say page 1 (two documents, not copies) are told apart.
+cases.push({
+  name: "#150: two page-1 pictures for one person are numbered 1 of 2 and 2 of 2 in the labels",
+  viewport: { width: 393, height: 852 },
+  async run({ page }) {
+    const backend = await ticketed();
+    const second = await as(backend, "addTicket", { ticket: { id: tid(), stop: SKY, who: "Aron", seat: "", page: 1, mime: "image/png", w: 200, h: 340, data: png(200, 340, 55) } });
+    assert.equal(second.ok, true, second.message);
+    await ready(page, { backend, me: "Aron" });
+    await allKept(page);
+    await showTicket(page, SKY);
+    const got = await page.evaluate(() => [...document.querySelectorAll('#tix .pp-pg[data-who="Aron"] .stub-code.can-zoom')].map((b) => [b.getAttribute("aria-label"), b.querySelector("img").alt]));
+    assert.equal(got.length, 2);
+    assert.notEqual(got[0][0], got[1][0], "the spoken labels differ");
+    assert.deepEqual(got.map((g) => g[0]), ["Enlarge Aron’s code, 1 of 2", "Enlarge Aron’s code, 2 of 2"], "as shown, top to bottom");
+    assert.deepEqual(got.map((g) => g[1]), ["Aron’s code, 1 of 2", "Aron’s code, 2 of 2"], "as shown, top to bottom");
   },
 });
 

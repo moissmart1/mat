@@ -66,7 +66,7 @@ import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
+import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -135,7 +135,17 @@ export function missNode(saving, until = UNTIL_BELOW) {
 // type says (an <img> from a blob: address, handed to onUrl to be let go
 // later), else what lack(pic) gives (it may start fetching). zoom: a button
 // that enlarges it; page: one of several pages.
-export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () => {}, lack = () => missNode(false) } = {}) {
+// The words for one picture (#150): "Tess’s code", "The ticket" or "Page 2";
+// with several in its group (num: { n, of } from pictureNumbers) the number
+// in the sequence, "Tess’s code, 1 of 2" or "Page 1 of 2". Display only.
+export function pictureWords(pic, { page = false, num = null } = {}) {
+  const many = !!num && num.of > 1;
+  if (pic.who) return pic.who + "’s code" + (many ? ", " + num.n + " of " + num.of : "");
+  if (many) return "Page " + num.n + " of " + num.of;
+  return page ? "Page " + pic.page : "The ticket";
+}
+
+export function pictureSlot(pic, keep, { zoom = false, page = false, num = null, onUrl = () => {}, lack = () => missNode(false) } = {}) {
   const box = el("div", "stub-code" + (page ? " is-page" : ""));
   box.dataset.id = pic.id;
   const fill = async () => {
@@ -145,14 +155,14 @@ export function pictureSlot(pic, keep, { zoom = false, page = false, onUrl = () 
       const url = URL.createObjectURL(blob);
       onUrl(url);
       const img = el("img", "code");
-      img.alt = pic.who ? pic.who + "’s code" : page ? "Page " + pic.page : "The ticket";
+      img.alt = pictureWords(pic, { page, num });
       img.decoding = "async";
       img.src = url;
       if (zoom) {
         box.classList.add("can-zoom");
         box.tabIndex = 0;
         box.setAttribute("role", "button");
-        box.setAttribute("aria-label", "Enlarge " + (pic.who ? pic.who + "’s code" : img.alt.toLowerCase()));
+        box.setAttribute("aria-label", "Enlarge " + (pic.who ? img.alt : img.alt.toLowerCase()));
       }
       box.replaceChildren(img);
       return;
@@ -286,10 +296,14 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     return k;
   }
 
+  // The numbers of this paint's pictures (#150), made once at the start of paint().
+  let nums = null;
+
   // A slot for one picture: filled from the keep, or fetched now.
   function slot(pic, opts = {}) {
     return pictureSlot(pic, keep, {
       ...opts,
+      num: (nums || pictureNumbers(store.state.tickets, keep.have)).get(pic.id) || null,
       onUrl: (u) => urls.push(u),
       lack: () => {
         const saving = online() && !failedNow.has(pic.id);
@@ -337,13 +351,16 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
 
   function body(stop, k, people, me) {
     const p = el("div", "stub-p");
-    const byPage = (a, b) => a.page - b.page;
     if (k.kind === "pp") {
       // Pages in the order they open (openOrder, issue #127): mine, then the
       // code for everyone, then the others'; never by upload order.
+      // By the same name as the numbering groups them (trimmed, any case), under the first spelling met.
       const groups = new Map();
+      const spelt = new Map();
       for (const t of openOrder(k.list, me, people, keep.have)) {
-        const g = t.who || "";
+        const key = (t.who || "").trim().toLowerCase();
+        if (!spelt.has(key)) spelt.set(key, t.who || "");
+        const g = spelt.get(key);
         if (!groups.has(g)) groups.set(g, []);
         groups.get(g).push(t);
       }
@@ -411,7 +428,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const head = el("div", "stub-who");
     // The seat near the top, as the one-code stub has it (#170); with none, how to enlarge.
     head.append(el("b", "", "E-TICKET"), el("span", "", str(stop.tkSeat) || "Tap to enlarge"));
-    p.append(head, ...k.list.slice().sort(byPage).map((t) => slot(t, { zoom: true, page: true })));
+    p.append(head, ...k.list.slice().sort(byPageThenId).map((t) => slot(t, { zoom: true, page: true })));
     return { node: p, seat: str(stop.tkSeat) };
   }
 
@@ -833,6 +850,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
 
   // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
   function paint(again = false) {
+    nums = pictureNumbers(store.state.tickets, keep.have);
     if (mode === "stay") {
       paintStay();
       return;
@@ -927,7 +945,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     urls.push(url);
     const box = el("div");
     const img = el("img", "code");
-    img.alt = "Page " + pic.page;
+    img.alt = pictureWords(pic, { page: true, num: pictureNumbers(store.state.tickets, keep.have).get(pic.id) || null });
     img.src = url;
     box.append(img);
     host.hidden = false;
