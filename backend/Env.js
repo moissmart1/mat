@@ -282,3 +282,22 @@ function cacheGet_(key) {
 function cachePut_(key, value, seconds) {
   CacheService.getScriptCache().put(key, value, seconds);
 }
+
+// One request to an airport's flight feed (Flights.js): req = { method,
+// url, body } from flightRequest (Pure.js), only to Haneda's or Narita's own
+// address. No header beyond the content type. -> { code, text }, or null when
+// it could not be made (never rethrown: nothing of it is logged).
+function flightFetch_(req) {
+  if (!req || (req.url.indexOf(FL_HND_URL_) !== 0 && req.url.indexOf(FL_NRT_URL_) !== 0)) return null;
+  try {
+    var opts = { method: req.method, muteHttpExceptions: true, followRedirects: false };
+    if (req.body !== null && req.body !== undefined) {
+      opts.contentType = "application/json";
+      opts.payload = req.body;
+    }
+    var res = UrlFetchApp.fetch(req.url, opts);
+    return { code: res.getResponseCode(), text: res.getContentText("UTF-8") };
+  } catch (e) {
+    return null;
+  }
+}

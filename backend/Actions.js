@@ -393,7 +393,8 @@ function bumpRev_() {
 var PLAN_LOOK_LOCK_MS_ = 1000;
 function lookAtPlan_() {
   // REV and the kept print in one read: what rev_() alone cost before.
-  var props = getProps_(["REV", "PLAN_PRINT"]);
+  // FLIGHT_ON (Flights.js) in the same read: no read of its own.
+  var props = getProps_(["REV", "PLAN_PRINT", "FLIGHT_ON"]);
   var rev = revOf_(props.REV);
   try {
     var now = Date.parse(nowIso_());
@@ -407,6 +408,9 @@ function lookAtPlan_() {
       if (step === "bump" || step === "keep") setProp_("PLAN_PRINT", at + ":" + print);
       return { ok: true, rev: at };
     }, PLAN_LOOK_LOCK_MS_);
+    // Live flight status (Flights.js): at most one airport request a look, only while FLIGHT_ON is "1".
+    var flown = flightStep_(props.FLIGHT_ON);
+    if (typeof flown === "number") return flown;
     if (got && got.ok === true && typeof got.rev === "number") return got.rev;
   } catch (e) {
     if (typeof console !== "undefined" && console.warn) console.warn("lookAtPlan_: skipped");
@@ -506,7 +510,7 @@ function tripInfo_() {
 // The Script Properties load reads, in one getProperties() (issue 16).
 // SEEN (issue 96, the owner's roll call) and PERSON_KEYS (only each link's
 // day, for that roll call) come in the same read: no read of their own.
-var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE"];
+var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP"];
 
 // holder: who asked (handle_). me is the key's person ("" for the shared or
 // check key) and personal whether it is a person's own key, so a phone on
@@ -600,6 +604,13 @@ function load_(holder, pre, args) {
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
   var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
   if (isOwner) data.sheetUrl = sheetUrl_();
+  // Live flight status (Flights.js): what the airports last said, for a
+  // person's own phone only, while FLIGHT_ON is "1". The check key, the
+  // connector and the retired shared key get an empty list. Never a fetch here.
+  // The owner alone also gets the day's lookups and the problems.
+  var flightsOn = props.FLIGHT_ON === "1";
+  data.flights = flightsOn && holder && holder.kind === "person" ? flightsShown_(props.FLIGHTS_STATE, props.FLIGHTS_MAP, data.stops) : [];
+  if (flightsOn && isOwner) data.flightUse = flightUse_();
   // Issue 92: the owner's phone may change the friends' links. Nobody else's load has this key.
   if (isOwner && props.LINKS_PHONE !== "off") data.links = true;
   // Papers for the whole trip (issue #94): the live ones, once migrate has made the tab.
