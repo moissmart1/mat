@@ -484,7 +484,7 @@ cases.push({
     await until(() => visible(page, "#un"), "the panel opens");
     // As a keyboard would: the layout viewport shrinks to almost nothing.
     await page.setViewportSize({ width: 844, height: 140 });
-    await until(() => page.evaluate(() => document.getElementById("un").style.getPropertyValue("--un-room") === "120px"), "the panel keeps 120 px");
+    await until(() => page.evaluate(() => getComputedStyle(document.getElementById("un")).maxHeight === "120px"), "the panel keeps 120 px");
   },
 });
 
