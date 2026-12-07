@@ -103,6 +103,11 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .r-lost span{display:grid;gap:1px;min-width:0}
 .r-lost strong{font-size:14.5px;font-weight:900;line-height:1.3;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .r-lost small{font-size:13px;font-weight:700}
+/* A short landscape screen: the spot and the ask share a line, so the stop still shows whole. */
+@media (orientation:landscape) and (max-height:520px){
+  .r-lost{margin:1px 0 -6px;align-items:center}
+  .r-lost span{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.6em;row-gap:0}
+}
 /* Under a stop that is under way the row is dimmed, the line is not. */
 .r.is-done.has-lost{opacity:1}
 .r.is-done.has-lost:not(.is-ask)>:not(.r-lost){opacity:.4}
