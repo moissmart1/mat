@@ -193,6 +193,24 @@ export async function fetchPictures(store, keep, pics, failed, still = () => tru
   }
 }
 
+export function appendDetails(box, stop, factsClass = "facts") {
+  if (str(stop.tkHow)) {
+    const dl = el("dl", factsClass);
+    const row = el("div");
+    row.append(el("dt", "", "How to use"), el("dd", "", stop.tkHow));
+    dl.append(row);
+    box.append(dl);
+  }
+  const url = manageUrl(stop.tkManage);
+  if (url) {
+    const link = el("a", "r-map alt", "Manage booking ↗");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    box.append(link);
+  }
+}
+
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
 // onAdd(stopId): a ticket still to come's "Add a screenshot" (the app opens Edit at the Ticket part).
 // onEditPaper(paperId): a paper's Edit (the app opens the paper's sheet).
@@ -286,24 +304,6 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       dl.append(d);
     }
     return dl;
-  }
-
-  function appendDetails(box, stop) {
-    if (str(stop.tkHow)) {
-      const dl = el("dl", "facts");
-      const row = el("div");
-      row.append(el("dt", "", "How to use"), el("dd", "", stop.tkHow));
-      dl.append(row);
-      box.append(dl);
-    }
-    const url = manageUrl(stop.tkManage);
-    if (url) {
-      const link = el("a", "r-map alt", "Manage booking ↗");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      box.append(link);
-    }
   }
 
   function keptLine(kind, all) {

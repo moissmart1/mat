@@ -917,8 +917,28 @@ test("key page: two people, an outbound file of 2 pages and a return file of 7 p
 test("ticket instructions and the whole manage URL fill only empty stop fields", () => {
   const url = "https://example.test/".padEnd(500, "a");
   const row = { ticket_id: "T1", how_to_use: "Use\nthe gate", manage_url: url };
-  const fill = (s, r = row) => factsFor([{ stop: "s", who: "A", rowIds: ["T1"] }], [r], [{ id: "s", ...s }]);
+  const fill = (s, r = row) => factsFor([{ stop: "s", who: "", rowIds: ["T1"] }], [r], [{ id: "s", ...s }]);
   assert.deepEqual(fill({}), { s: { tkHow: "Use the gate", tkManage: url } });
   assert.deepEqual(fill({ tkHow: "Keep", tkManage: url }), {});
   assert.deepEqual(fill({ tkHow: "Keep" }, { ...row, manage_url: url + "x" }), {});
+});
+
+test("new pictures share personal details only when different travellers agree on that field", () => {
+  const a = { ticket_id: "T1", how_to_use: "Gate", manage_url: "https://example.test/a" };
+  const b = { ...a, ticket_id: "T2", manage_url: "https://example.test/b" };
+  const items = ["A", "B"].map((who, i) => ({ stop: "s", who, rowIds: ["T" + (i + 1)] }));
+  const fill = (lines, pics) => factsFor(pics, lines, [{ id: "s" }]);
+  assert.deepEqual(fill([a], [items[0], items[0]]), {});
+  const onePerson = items.map(it => ({ ...it, who: "A Example" }));
+  assert.deepEqual(fill([{ ...a, traveler: "A" }, { ...b, manage_url: a.manage_url }], onePerson), {});
+  assert.deepEqual(fill([a, b], items), { s: { tkHow: "Gate" } });
+  assert.deepEqual(fill([a, { ...b, manage_url: a.manage_url }], items), { s: { tkHow: "Gate", tkManage: a.manage_url } });
+  assert.deepEqual(fill([a, { ...b, how_to_use: "", manage_url: "" }], items), {});
+});
+
+test("a new picture cannot partially restore an offer left out of the same review", () => {
+  const declined = { s: { tkHow: "Gate", tkManage: "https://example.test/manage" } };
+  const row = { ticket_id: "T1", manage_url: declined.s.tkManage, seat: "Bench" };
+  const got = factsFor([{ stop: "s", rowIds: ["T1"] }], [row], [{ id: "s" }], { declined });
+  assert.deepEqual(got, { s: { tkSeat: "Bench" } });
 });

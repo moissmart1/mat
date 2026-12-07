@@ -8,7 +8,7 @@ const url = "https://example.test/manage";
 const owner = SEED.expenses[0].paidBy;
 const print = "aaaaaaaaaaaa";
 
-async function start(page, filled) {
+async function start(page, filled, { picture = true, later = "" } = {}) {
   const backend = makeBackend({ ...SEED, ...PLAN, desk: true, plannerId: "made-up-planner-0000000000000000",
     plannerTabs: { Tickets: [["ticket_id", "start_date", "how_to_use", "manage_url"], ["T001", "2037-12-12", how, url]] },
   }, { now: NOON12 });
@@ -16,8 +16,8 @@ async function start(page, filled) {
   const call = (action, args) => backend.fake({ key: ownKey(backend, owner), action, args });
   const ticket = { id: "samplepic001", stop, who: "", seat: "", page: 1, mime: "image/png", w: 60, h: 60,
     data: pngBytes(60, 60, 9).toString("base64"), from: "T001:" + print };
-  assert.equal((await call("addTicket", { ticket })).ok, true);
-  if (filled) assert.equal((await call("updateStop", { id: stop, patch: { tkHow: how, tkManage: url } })).ok, true);
+  if (picture) assert.equal((await call("addTicket", { ticket })).ok, true);
+  if (filled) assert.equal((await call("updateStop", { id: stop, patch: { tkHow: how, tkManage: url, tkLater: later } })).ok, true);
   await open(page, { backend, nowMs: NOON12, own: owner, tab: "days" });
   await page.clock.resume();
   return backend;
@@ -61,10 +61,10 @@ cases.push({
     await page.locator("#tix [data-close]").dispatchEvent("click");
     await page.locator("#youBtn").dispatchEvent("click");
     await page.locator("#setBulk").dispatchEvent("click");
-    const offer = page.locator('#bulk [data-cell="details:' + stop + '"]');
+    const offer = page.locator('#bulk [data-cell^="details:' + stop + '"]');
     await offer.waitFor();
     await offer.click();
-    assert.equal(await page.locator("#bulkPunch").isDisabled(), true);
+    assert.equal(await page.locator("#bulkPunch").innerText(), "Save my choices");
     await offer.click();
     assert.equal(backend.requests.filter((r) => r.action === "updateStop").length, 0);
     await page.locator("#bulkPunch").click();
@@ -77,6 +77,52 @@ cases.push({
     await page.locator("#tape .tp-row").first().locator(".tp-undo").click();
     await until(() => !saved().tk_how && !saved().tk_manage, "Undo clears both facts");
     assert.equal(backend.fake.tables.Tickets.filter((t) => !t.gone).length, 1);
+  },
+});
+cases.push({
+  name: "a confirmed leave survives reopening until the planner details change",
+  async run({ page }) {
+    const backend = await start(page, false);
+    const offer = page.locator('#bulk [data-cell^="details:"]');
+    async function review() {
+      await page.locator("#youBtn").dispatchEvent("click");
+      await page.locator("#setBulk").dispatchEvent("click");
+      await page.locator("#bulkPunch").waitFor();
+    }
+    await review();
+    await offer.click();
+    await page.locator("#bulkPunch").click();
+    await until(() => page.evaluate(() => !!localStorage.getItem("mat.listSkip")), "the choice is kept");
+    await page.reload();
+    await review();
+    assert.equal(await offer.count(), 0);
+    assert.equal(backend.requests.filter(r => r.action === "updateStop").length, 0);
+    backend.fake.planner.tabs.Tickets[1][2] = "Use the next gate";
+    await page.reload();
+    await review();
+    await offer.waitFor();
+  },
+});
+
+cases.push({
+  name: "a text-only booking and a ticket still to come both show their instructions and manage link",
+  async run({ page }) {
+    await start(page, true, { picture: false, later: "pickup" });
+    const row = page.locator('#rail .r[data-id="' + stop + '"]');
+    await row.locator(".r-b").dispatchEvent("click");
+    await row.locator(".r-bk").dispatchEvent("click");
+    const check = async (selector) => {
+      const box = page.locator(selector);
+      await box.getByText("How to use", { exact: true }).waitFor();
+      assert.equal(await box.getByText(how, { exact: true }).count(), 1);
+      const link = box.getByRole("link", { name: "Manage booking ↗" });
+      assert.deepEqual(await link.evaluate(a => [a.href, a.target, a.rel]), [url, "_blank", "noopener noreferrer"]);
+    };
+    await check("#bks");
+    await page.locator("#bksDone").dispatchEvent("click");
+    await page.locator("#ticketsBtn").click();
+    await page.locator("#pcWin .pc-tk").click();
+    await check("#tix .is-later");
   },
 });
 module.exports = cases;

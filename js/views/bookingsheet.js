@@ -23,7 +23,7 @@
 
 import { bookingOf, isBooking, distinctPictures, pictureNumbers, byPageThenId } from "../tickets.js";
 import { dayHead } from "../format.js";
-import { pictureSlot, fetchPictures, missNode, staffLines } from "./stub.js";
+import { appendDetails, pictureSlot, fetchPictures, missNode, staffLines } from "./stub.js";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -77,7 +77,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
   function signature() {
     const stop = stopOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat],
+      stop && [stop.title, stop.time, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage],
       pagesOf().map((t) => [t.id, t.page, t.mime, keep.have(t.id)]),
       online(),
     ]);
@@ -137,6 +137,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
     b.append(el("span", "rv-l", [day, time].filter(Boolean).join(" · ")), el("b", "bks-t", name));
     const f = facts(stop);
     if (f) b.append(f);
+    appendDetails(b, stop, "bks-f");
     slip.append(stub, b);
     const parts = [slip];
 

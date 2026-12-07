@@ -59,7 +59,7 @@ import { LIMITS, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate } from "../ti
 import { parseList, sortFiles, viewerLoad, factsFor, stayFactsFor, seatFor, stopLabel, placeKey, placeOf, spanOf, monthDay, nightsOf } from "../bulk.js";
 import { newId } from "../time.js";
 import { minutesOf } from "../plan.js";
-import { listPlan, byHand, noticeText, readSkip, writeSkip } from "../autoadd.js";
+import { detailKey, placedDetailLines, listPlan, byHand, noticeText, readSkip, writeSkip } from "../autoadd.js";
 import { slipModel, toAnswers, extrasOf, skipsOf, addedSlip, SAVED } from "../bulkslip.js";
 import { printOf, rowText } from "../bulkbatch.js";
 
@@ -1379,7 +1379,11 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     if (phase !== "sorted") return;
     const r = sorted();
     const done = (r.listDone || []).filter((d) => d.act !== "keep");
-    const confirmed = Object.entries(r.details || {}).filter(([id]) => !outs.has("details:" + id));
+    const confirmed = Object.entries(r.details || {}).filter(([id, patch]) => !outs.has(detailKey(id, patch)));
+    const declined = { ...(mode === "list" && plan ? plan.leftDetails : {}) };
+    for (const [id, patch] of Object.entries(r.details || {})) {
+      if (outs.has(detailKey(id, patch))) declined[id] = patch;
+    }
     if (!r.items.length && !done.length && !confirmed.length) return;
     // Fix round 1, M7: what is added is what was shown; a trip changed since is drawn again first.
     if (sigOf(r) !== lastSig) {
@@ -1635,20 +1639,23 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     adding.step = "facts";
     draw();
     const missed = (id, why) => adding.notAdded.push({ label: (stopOf(id) || {}).title || (r.items.find((i) => i.stop === id) || {}).label || "A stop", why: "details not filled: " + FACTS_WHY[why] });
-    const placed = adding.items.filter((i) => !isStayPlace(i) && i.saved + i.waiting > 0);
+    const stopItems = adding.items.filter((i) => !isStayPlace(i) && !i.newStop);
+    const placedLines = placedDetailLines(rows, store.state);
     const backfill = new Map(confirmed);
-    const stopIds = new Set([...placed.map((i) => i.stop), ...backfill.keys()]);
+    const stopIds = new Set([...stopItems.map((i) => i.stop), ...backfill.keys()]);
     adding.details = 0;
     for (const id of stopIds) {
       if (dead()) break;
       const now = stopOf(id);
-      const mineHere = placed.filter((i) => i.stop === id);
-      const want = factsFor(mineHere, rows, now ? [now] : [{ id }])[id] || {};
-      // The tied picture and value must still be present when this write starts.
-      const current = plan && plan.details[id];
+      const mineHere = stopItems.filter((i) => i.stop === id);
+      const approved = {};
+      const current = plan?.details[id];
       for (const [key, value] of Object.entries(backfill.get(id) || {})) {
-        if (current && current[key] === value && now && !now[key]) want[key] = value;
+        if (current?.[key] === value) approved[key] = value;
       }
+      const want = factsFor(mineHere, rows, now ? [now] : [{ id }], {
+        placedLines, confirmed: { [id]: approved }, declined,
+      })[id] || {};
       if (!Object.keys(want).length) continue;
       if (!now) {
         missed(id, "gone");
@@ -1704,7 +1711,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     const ok = adding.items.filter((i) => i.saved + i.waiting > 0).length;
     // What this Add did, for Take all back (bulk C): ids, counts and times only.
     adding.doneAt = new Date(now()).toISOString();
-    if (listing && takeBack && (ok || adding.off || madeStops.size || made.size)) {
+    if (listing && takeBack) {
       const on = (id) => (store.state.tickets || []).some((t) => t && t.id === id && !t.gone);
       const stopsMade = [...madeStops.values()].filter((v) => typeof v === "string");
       adding.stopsMade = stopsMade.map((id) => ({ title: (stopOf(id) || {}).title || "A stop", day: dayNum((stopOf(id) || {}).date) }));
@@ -1799,6 +1806,8 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     }
     if (!sl.m.canAdd) return;
     const k = skipsOf({ base: sl.base, picks, outs, extras: sl.extras });
+    const leftDetails = sl.m.details.filter(c => c.out).map(c => c.key);
+    if (leftDetails.length) addSkip(leftDetails);
     for (const key of k.items.concat(k.cards)) leftOut(key);
     for (const key of k.keeps) {
       const card = sl.base.cards.find((c) => c.key === key);

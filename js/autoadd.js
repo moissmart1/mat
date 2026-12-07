@@ -25,7 +25,8 @@
 //   or for everyone) gets nothing from the list.
 // - noticeText(n) -> the notice's words.
 
-import { idsAtStart, listDetails, placeKey, keyPageLine, legStops } from "./bulk.js";
+import { printOf } from "./bulkbatch.js";
+import { idsAtStart, detailLine, listDetails, placeKey, keyPageLine, legStops } from "./bulk.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const low = (v) => str(v).toLowerCase();
@@ -38,6 +39,29 @@ const KINDS = ["application/pdf", "image/png", "image/jpeg"];
 // The first ticket id a file's name starts with (the line its tie names), or "".
 export function firstId(name, rows) {
   return idsAtStart(name, rows || [])[0] || "";
+}
+
+// Keep the skip entry short and keep the instructions and URL out of localStorage.
+export const detailKey = (id, patch) => "details:" + id + ":" + printOf({ tkHow: patch.tkHow, tkManage: patch.tkManage });
+
+export function placedDetailLines(rows, state) {
+  const rowOf = new Map();
+  for (const row of rows) {
+    if (!row || !str(row.ticket_id)) continue;
+    const key = tidKey(row.ticket_id);
+    // A tie stores the shortened ID. A collision cannot identify its line.
+    rowOf.set(key, rowOf.has(key) ? null : row);
+  }
+  const owner = state.people?.[0]?.name;
+  const lines = new Map();
+  for (const t of state.tickets || []) {
+    if (!t || t.gone || !t.stop || t.stay || t.paper || !t.from || (owner && t.by !== owner)) continue;
+    const row = rowOf.get(tidOfTie(t.from));
+    if (row && str(row.status) && low(row.status) !== "active") continue;
+    if (!lines.has(t.stop)) lines.set(t.stop, []);
+    lines.get(t.stop).push(detailLine(row || {}, t.who));
+  }
+  return lines;
 }
 
 export function listPlan({ rows = [], files = [], state = {}, skip = new Set() } = {}) {
@@ -133,16 +157,18 @@ export function listPlan({ rows = [], files = [], state = {}, skip = new Set() }
     if (groups.has(tid) || byTid.has(tid) || (str(r.status) && low(r.status) !== "active") || (!days.has(str(r.start_date)) && low(r.type) !== "lodging")) continue;
     quiet.noFile += 1;
   }
-  const details = {};
-  const stops = new Map((state.stops || []).filter((s) => s && !s.deleted).map((s) => [s.id, s]));
-  for (const t of live) {
-    const stop = stops.get(t.stop);
-    const row = rowOf.get(tidOfTie(t.from));
-    if (!stop || t.stay || t.paper || !row || (str(row.status) && low(row.status) !== "active")) continue;
-    const patch = listDetails(row, { ...stop, ...details[t.stop] });
-    if (Object.keys(patch).length) details[t.stop] = { ...details[t.stop], ...patch };
+  const details = {}, leftDetails = {};
+  const placed = placedDetailLines(rows, state);
+  for (const stop of state.stops || []) {
+    if (!stop || stop.deleted || !placed.has(stop.id)) continue;
+    const patch = listDetails(placed.get(stop.id), stop);
+    if (!Object.keys(patch).length) continue;
+    if (skip.has(detailKey(stop.id, patch))) {
+      quiet.skipped += 1;
+      leftDetails[stop.id] = patch;
+    } else details[stop.id] = patch;
   }
-  return { fresh, changed, cancelled, quiet, details };
+  return { fresh, changed, cancelled, quiet, details, leftDetails };
 }
 
 // A stop someone filled by hand: any live picture there with no tie, for the
@@ -166,7 +192,7 @@ export function noticeText({ fresh = 0, other = 0 } = {}) {
   return "";
 }
 
-// The skip list kept on this phone (mat.listSkip): ties only, the newest 400.
+// The skip list kept on this phone (mat.listSkip): ties and detail fingerprints, the newest 400.
 export const SKIP_MAX = 400;
 export function readSkip(text) {
   try {

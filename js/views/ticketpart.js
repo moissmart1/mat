@@ -116,7 +116,8 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   fhead.append(el("b", "", "控"), W.shown);
   const fields = {};
   const pair = () => el("div", "st-2");
-  const rows = [];
+  const rows = [pair(), pair()];
+  if (!onStay && !onPaper) rows.push(pair());
   FACTS.forEach(([k, label], i) => {
     const l = el("label", "st-f");
     const f = el("input");
@@ -126,8 +127,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     f.autocomplete = "off";
     f.enterKeyHint = i === FACTS.length - 1 ? "done" : "next";
     l.append(el("span", "", label), f);
-    if (i % 2 === 0) rows.push(pair());
-    rows[rows.length - 1].append(l);
+    rows[Math.floor(i / 2)].append(l);
     fields[k] = f;
   });
   facts.append(fhead, ...rows);

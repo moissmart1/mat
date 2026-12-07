@@ -24,6 +24,7 @@
 // - skipsOf({ base, picks, outs, extras }) -> what Add remembers as left out
 //   or kept on this phone: { items: [item keys], cards: [file card keys], keeps: [list card keys] }.
 
+import { detailKey } from "./autoadd.js";
 import { placeKey, placeOf, stopLabel, dayMark, spanOf, monthDay, nightsOf } from "./bulk.js";
 import { LIMITS } from "./tickets.js";
 import { clock } from "./format.js";
@@ -384,7 +385,7 @@ export function slipModel({ base, picks = new Map(), outs = new Set(), state = {
   const off = done.filter((d) => d.act === "off").reduce((k, d) => k + d.card.drop.length, 0);
   const details = Object.entries(base.details || {}).map(([id, patch]) => {
     const stop = (state.stops || []).find((s) => s.id === id);
-    const key = "details:" + id;
+    const key = detailKey(id, patch);
     const title = [patch.tkHow && "How to use", patch.tkManage && "Manage booking"].filter(Boolean).join(" · ");
     return { key, small: stop.title, title, aria: stop.title + ": " + title, out: outs.has(key) };
   });
@@ -392,7 +393,7 @@ export function slipModel({ base, picks = new Map(), outs = new Set(), state = {
   const none = !details.length && !(base.items || []).length && !(base.cards || []).length;
   // Nothing to add, but choices he tapped (a line kept, a question left out): the key saves them (fix round 2, R1).
   const tapped = skipsOf({ base, picks, outs, extras });
-  const save = !taking && !add && !off && tapped.items.length + tapped.cards.length + tapped.keeps.length > 0;
+  const save = !taking && !add && !off && (details.some(c => c.out) || tapped.items.length + tapped.cards.length + tapped.keeps.length > 0);
   const sure = cells.reduce((n, c) => n + c.tickets, 0);
   const say = none ? "Nothing new on the list." : [sure || (!questions.length && !details.length) ? plural(sure, "ticket", "tickets") + " ready to add" : "", questions.length ? questions.length + " to check" : "", details.length ? "Ticket details selected for " + plural(taking, "stop", "stops") : ""].filter(Boolean).join(", ") + ".";
   const ms = Date.parse(listAt);
