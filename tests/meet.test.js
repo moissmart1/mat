@@ -91,7 +91,7 @@ test("no meet-by line without a time, with nothing said, or when it would fall o
 
 // ---- #152 C: whether there is a spot to send ----
 
-import { hasSpot } from "../js/meet.js";
+import { hasSpot, spotWords } from "../js/meet.js";
 
 test("(#152) hasSpot: a place in words, or the sign for a place that is a link; never place not set", () => {
   assert.equal(hasSpot({ place: "Hachiko exit" }), true);
@@ -101,4 +101,21 @@ test("(#152) hasSpot: a place in words, or the sign for a place that is a link; 
   assert.equal(hasSpot({ place: "  " }), false);
   assert.equal(hasSpot({}), false);
   assert.equal(hasSpot(null), false);
+});
+
+test("(#152 A) spotWords: place in words, sign for a link, nothing for a bare link, first line only", () => {
+  assert.equal(spotWords({ place: "Hachiko exit" }), "Hachiko exit");
+  assert.equal(spotWords({ place: "https://maps.example.test/x", signJp: "ハチ公口" }), "ハチ公口");
+  assert.equal(spotWords({ place: "https://maps.example.test/x" }), "");
+  assert.equal(spotWords({ place: "North gate\nsecond line" }), "North gate");
+  assert.equal(spotWords({}), "");
+});
+
+test("(#152 A) spotWords: a note's meet at: line wins; no such line falls back to the place", () => {
+  assert.equal(spotWords({ note: "Bring cash. Meet at: Made-up North Exit", place: "Old place" }), "Made-up North Exit");
+  assert.equal(spotWords({ note: "MEET AT: Gate 4. Then walk on", place: "Old place" }), "Gate 4");
+  assert.equal(spotWords({ note: "Bring cash\nmeet at: Clock tower\nlater", place: "" }), "Clock tower");
+  assert.equal(spotWords({ note: "Just a note", place: "Old place" }), "Old place");
+  assert.equal(spotWords({ place: "Old place" }), "Old place");
+  assert.equal(spotWords({ note: "meet at: https://maps.example.test/x", place: "Old place" }), "Old place");
 });

@@ -50,11 +50,26 @@ function meetBy(said, time) {
 
 // Whether meetText gives a place to meet (#152 C): the saved place in words,
 // or the sign standing in for a place that is a link; not "place not set".
-export function hasSpot(stop) {
+// A "meet at: <spot>" line in the stop's note (any case), to the end of the line or sentence.
+const NOTE_SPOT = /meet at:[ \t]*(.+?)(?:\.(?:\s|$)|[\n\r\u2028\u2029]|$)/i;
+const noteSpot = (stop) => {
+  const m = NOTE_SPOT.exec(stop && typeof stop.note === "string" ? stop.note : "");
+  const v = m ? m[1].trim() : "";
+  return isWords(v) ? v : "";
+};
+
+// The same words meetText prints for the place (first line only), or "": the note's
+// "meet at:" first, else the saved place, else the sign for a place that is a link.
+export function spotWords(stop) {
   const s = stop || {};
+  const ns = noteSpot(s);
+  if (ns) return ns;
   const place = words(s.place);
-  return isWords(place) || (place !== "" && isWords(words(s.signJp)));
+  if (isWords(place)) return place;
+  const sign = words(s.signJp);
+  return place !== "" && isWords(sign) ? sign : "";
 }
+export const hasSpot = (stop) => spotWords(stop) !== "";
 
 export function meetText(stop, day, trip) {
   const s = stop || {};
@@ -73,9 +88,11 @@ export function meetText(stop, day, trip) {
   const by = meetBy(s.gettingThere, time);
   if (by) out.push("Meet by " + by);
   // The sign stands in only for a place that is a link; an empty place is "place not set".
-  if (isWords(place)) out.push("Meet: " + place);
+  const ns = noteSpot(s);
+  if (ns) out.push("Meet: " + ns);
+  else if (isWords(place)) out.push("Meet: " + place);
   else if (place !== "" && sign) out.push("Meet: " + sign);
   else out.push("Meet: place not set");
-  if (sign && isWords(place)) out.push(sign);
+  if (sign && (ns || isWords(place))) out.push(sign);
   return out.join("\n");
 }

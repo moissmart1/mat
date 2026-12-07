@@ -220,19 +220,20 @@ module.exports = [
     viewport: { width, height },
     async run({ page }) {
       await ready(page);
+      await page.evaluate(() => { Object.defineProperty(navigator, "share", { configurable: true, value: undefined }); }); // the old path: copy
       await page.click(row + " .r-b"); // closed, as people find it
       await until(() => page.evaluate((s) => !document.querySelector(s).classList.contains("is-open"), row), "the stop closes");
       assert.equal(await page.locator("#rail .r-lost").count(), 1, "one line on the whole rail");
-      assert.equal(await text(page, row + " .r-lost"), "集合Lost? Send the meeting spot");
-      assert.equal(await page.getAttribute(row + " .r-lost", "aria-label"), "Lost? Send the meeting spot. Copies it for the chat", "holds the visible words (voice control)");
+      assert.equal(await text(page, row + " .r-lost"), "集合Meet at Shibuya SkyLost? Send this to the chat");
+      assert.equal(await page.getAttribute(row + " .r-lost", "aria-label"), "Meet at Shibuya Sky. Lost? Send this to the chat", "holds the visible words (voice control)");
       const look = await page.evaluate((s) => {
         const r = document.querySelector(s);
         const l = r.querySelector(".r-lost");
         const b = l.getBoundingClientRect();
         const t = r.closest(".tk").getBoundingClientRect();
-        return { own: l.parentElement === r && !l.closest(".r-b"), tall: b.height >= 44, inside: b.left >= t.left - 0.5 && b.right <= t.right + 0.5, lines: l.querySelector("u").getClientRects().length, sideways: document.documentElement.scrollWidth > innerWidth };
+        return { own: l.parentElement === r && !l.closest(".r-b"), tall: b.height >= 44, inside: b.left >= t.left - 0.5 && b.right <= t.right + 0.5, lines: l.querySelector("small").getClientRects().length <= (innerWidth === 320 ? 2 : 1), sideways: document.documentElement.scrollWidth > innerWidth };
       }, row);
-      assert.deepEqual(look, { own: true, tall: true, inside: true, lines: 1, sideways: false });
+      assert.deepEqual(look, { own: true, tall: true, inside: true, lines: true, sideways: false });
       if (process.env.MAT_TAB_SHOTS) await page.screenshot({ path: process.env.MAT_TAB_SHOTS + "/152-C-" + width + ".png" });
       await page.click(row + " .r-lost");
       await page.clock.runFor(60);
@@ -248,9 +249,43 @@ module.exports = [
     },
   })),
   {
-    name: "(#152 C) 15:00, the Sky deck under way: its row is dimmed but the Lost line is not; 12:00 (lunch, no place, next): no line at all",
+    name: "(#152 A) with navigator.share the tap shares the meeting text and the row stays shut; a cancelled share says nothing",
     async run({ page }) {
-      await open(page, { seed: WITH_PLAN, tab: "days", nowMs: Date.parse("2037-12-12T15:00:00+09:00") });
+      await ready(page);
+      await page.click(row + " .r-b");
+      await until(() => page.evaluate((s) => !document.querySelector(s).classList.contains("is-open"), row), "the stop closes");
+      await page.evaluate(() => { window.__shared = []; navigator.share = (d) => { window.__shared.push(d); return Promise.reject(new DOMException("cancelled", "AbortError")); }; });
+      await page.click(row + " .r-lost");
+      await page.clock.runFor(60);
+      assert.deepEqual(await page.evaluate(() => window.__shared), [{ text: SKY_TEXT }]);
+      assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-open") || !!document.querySelector(s + " .r-memo"), row), false, "row stays shut, nothing copied");
+    },
+  },
+  {
+    name: "(#152 A) a note's meet at: line is the spot printed on the Lost? line and shared",
+    async run({ page }) {
+      const seed = { ...WITH_PLAN, stops: WITH_PLAN.stops.map((x) => (x.id === SKY ? { ...x, note: "Bring cash. meet at: Made-up North Exit. Then up." } : x)) };
+      await ready(page, { seed });
+      await page.click(row + " .r-b");
+      await until(() => page.evaluate((s) => !document.querySelector(s).classList.contains("is-open") && !!document.querySelector(s + " .r-lost"), row), "closed with the line");
+      assert.equal(await text(page, row + " .r-lost"), "集合Meet at Made-up North ExitLost? Send this to the chat");
+    },
+  },
+  {
+    name: "(#152 A) a long spot keeps to two lines",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      const seed = { ...WITH_PLAN, stops: WITH_PLAN.stops.map((x) => (x.id === SKY ? { ...x, place: "The far north side of the big square beside the tall glass tower with the clock, second gate after the fountain, left of the kiosk" } : x)) };
+      await ready(page, { seed });
+      await until(() => page.evaluate((s) => !!document.querySelector(s + " .r-lost"), row), "the line");
+      const r = await page.evaluate((s) => { const st = document.querySelector(s + " .r-lost strong"); const lh = parseFloat(getComputedStyle(st).lineHeight); return { lines: Math.round(st.getBoundingClientRect().height / lh), sideways: document.documentElement.scrollWidth > innerWidth }; }, row);
+      assert.deepEqual(r, { lines: 2, sideways: false });
+    },
+  },
+  {
+    name: "(#152 C) 14:30, the Sky deck under way (#188 B: Lost? for the first hour): its row is dimmed but the Lost line is not; 12:00 (lunch, no place, next): no line at all",
+    async run({ page }) {
+      await open(page, { seed: WITH_PLAN, tab: "days", nowMs: Date.parse("2037-12-12T14:30:00+09:00") });
       await until(() => page.evaluate((s) => !!document.querySelector(s + " .r-lost"), row), "the Lost line on the Sky deck");
       const dim = await page.evaluate((s) => {
         const r = document.querySelector(s);

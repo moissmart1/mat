@@ -460,10 +460,14 @@ function row(stop, model) {
   if (model.out && model.out === stop.id) {
     const lost = el("button", "r-lost");
     lost.type = "button";
-    lost.setAttribute("aria-label", "Lost? Send the meeting spot. Copies it for the chat");
+    const spot = str(model.outSpot);
+    lost.setAttribute("aria-label", (spot ? "Meet at " + spot + ". " : "") + "Lost? Send this to the chat");
     const lj = el("b", "", "集合");
     lj.setAttribute("aria-hidden", "true");
-    lost.append(lj, el("u", "", "Lost? Send the meeting spot"));
+    const sp = el("span", "");
+    sp.append(el("strong", "", spot ? "Meet at " + spot : ""), el("small", "", "Lost? "));
+    sp.lastChild.append(el("u", "", "Send this to the chat"));
+    lost.append(lj, sp);
     r.classList.add("has-lost");
     r.append(lost);
   }

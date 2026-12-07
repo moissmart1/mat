@@ -710,3 +710,15 @@ test("paidAskId: the last stop that has passed, unless held, a flight, or rung u
   assert.equal(paidAskId(stops, 13 * 60 + 20, "c", { tz: "America/Toronto", rungSince: (ms) => ((at = ms), false) }), "b");
   assert.equal(at, Date.parse("2037-12-12T12:00:00-05:00"));
 });
+
+import { oneAsk, ASK_SWAP_MIN } from "../js/plan.js";
+test("(#188 B) oneAsk: Lost? for the first hour, then Who paid?; different stops keep both", () => {
+  assert.equal(ASK_SWAP_MIN, 60);
+  assert.deepEqual(oneAsk({ out: "a", paid: "b", sinceMin: 5 }), { out: "a", paid: "b" });
+  assert.deepEqual(oneAsk({ out: "a", paid: "a", sinceMin: 0 }), { out: "a", paid: null });
+  assert.deepEqual(oneAsk({ out: "a", paid: "a", sinceMin: 59 }), { out: "a", paid: null });
+  assert.deepEqual(oneAsk({ out: "a", paid: "a", sinceMin: 60 }), { out: null, paid: "a" });
+  assert.deepEqual(oneAsk({ out: "a", paid: "a", sinceMin: 179 }), { out: null, paid: "a" });
+  assert.deepEqual(oneAsk({ out: "a", paid: null, sinceMin: 90 }), { out: "a", paid: null });
+  assert.deepEqual(oneAsk({ out: null, paid: "a", sinceMin: 90 }), { out: null, paid: "a" });
+});
