@@ -439,6 +439,20 @@ test("review #3: Narita's next page is asked before giving up; a cut-off Haneda 
   assert.ok(c.calls().length > n, "asked again after the hour");
 });
 
+test("re-review: a number no feed lists, with cut-off lists, begins again twice at most, then none and one trip check line", async () => {
+  const w = world();
+  const cut = () => ({ code: 200, text: JSON.stringify({ count: 500, date: "x", flightlists: [hndItem({ nos: ["ZZ 999"] })] }) });
+  w.book.HNDAI20371209 = cut;
+  w.book.HNDAI20371210 = cut;
+  const per = P.flightAsks(IN.date, true).length;
+  for (let i = 0; i < 80; i++) await w.tick(5);
+  assert.equal(JSON.parse(w.fake.props.FLIGHTS_MAP)["ZZ12|2037-12-09"], "none");
+  assert.equal(w.calls().length, 3 * per, "the first round and two restarts, no more");
+  for (let i = 0; i < 6; i++) await w.tick(61);
+  assert.equal(w.calls().length, 3 * per);
+  assert.deepEqual((await w.load()).flightUse.problems, ["No single match for one flight on Dec 9"]);
+});
+
 test("review #4: a booking under a codeshare number matches through Narita's CODE SHARE row to its operating flight", async () => {
   const w = world({ stops: [NRT_STOP], start: jst("2037-12-18T05:00:00") });
   w.book.NRTAD20371218 = (req) => {

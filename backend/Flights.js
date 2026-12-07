@@ -24,6 +24,7 @@
 
 var FLIGHT_LOCK_MS_ = 1000;
 var FL_PAGES_MAX_ = 4; // Narita pages asked past the first, at most
+var FL_RESTARTS_MAX_ = 2; // times a number's asks begin again after a cut-off list, at most
 
 function flightJson_(raw, empty) {
   try {
@@ -161,6 +162,8 @@ function flightKeep_(pick, list, nowIso, now, usedKey) {
   if (pick.kind === "find") {
     var prog = isObj_(map[mk]) && !map[mk].ap ? map[mk] : {};
     var cut = !!prog.cut || list.cut === true;
+    // Restarts of this number's asks so far (a cut-off list): carried on every step, at most FL_RESTARTS_MAX_.
+    var again = typeof prog.again === "number" ? prog.again : 0;
     if (m.ok) {
       var facts0 = flightFactsFrom(m.flight, pick.ask, nowIso);
       map[mk] = { ap: ap, dir: pick.ask.dir, dom: pick.ask.dom, date: pick.ask.date, expMs: facts0.expMs };
@@ -168,15 +171,16 @@ function flightKeep_(pick, list, nowIso, now, usedKey) {
       if (pick.via) map[mk].via = pick.via;
     } else if (m.why === "share" && !pick.via && ap === "NRT") {
       // Booked under a codeshare number: its operating flight is asked for on the same list.
-      map[mk] = { i: pick.i, via: m.via, cut: cut };
+      map[mk] = { i: pick.i, via: m.via, cut: cut, again: again };
     } else if (m.why === "none" && list.more === true && page < FL_PAGES_MAX_) {
-      map[mk] = { i: pick.i, page: page + 1, via: pick.via || undefined, cut: cut };
+      map[mk] = { i: pick.i, page: page + 1, via: pick.via || undefined, cut: cut, again: again };
     } else if ((m.why === "none" || m.why === "time") && pick.i + 1 < flightAsks(leg.date, leg.abroad).length) {
       // Not on this list, or only another day's flight of the same number: the next ask.
-      map[mk] = { i: pick.i + 1, cut: cut || list.more === true };
-    } else if (m.why === "none" && (cut || list.more === true)) {
-      // A list was cut off on the way: not a "none"; the asks begin again in an hour.
-      map[mk] = { i: 0, wait: now + 3600000 };
+      map[mk] = { i: pick.i + 1, cut: cut || list.more === true, again: again };
+    } else if ((m.why === "none" || m.why === "time") && (cut || list.more === true) && again < FL_RESTARTS_MAX_) {
+      // A list was cut off on the way: not yet a "none"; the asks begin again in an hour, twice at most,
+      // so a number no feed lists (a flight that never touches Haneda or Narita) can't use up the day's cap.
+      map[mk] = { i: 0, wait: now + 3600000, again: again + 1 };
     } else {
       map[mk] = "none";
       problems = flightProblem_(problems, "No single match for one flight on " + flightDayName_(leg.date), nowIso);
