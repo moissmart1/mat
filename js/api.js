@@ -21,12 +21,14 @@ const phoneOnline = () => !(globalThis.navigator && globalThis.navigator.onLine 
 // How long one request may take, reply included, before it counts as no
 // signal. Weak signal must not leave requests piling up.
 export const API_TIMEOUT_MS = 30000;
+// A caller may give one request a shorter timeout (timeoutMs in the options):
+// js/store.js confirmSignal does, CONFIRM_TIMEOUT_MS.
 const BAD_REPLY = "The trip sheet sent back something unexpected.";
 
 export function createApi({ url, getKey, getActor, fetchImpl, timeoutMs = API_TIMEOUT_MS, isOnline = phoneOnline }) {
   // key: another key than the phone's own, for one request (a key that came
   // in the address is tried this way before it is kept: js/store.js boot).
-  return async function api(action, args = {}, { actor, key } = {}) {
+  return async function api(action, args = {}, { actor, key, timeoutMs: oneTimeout } = {}) {
     const body = { key: key || getKey(), actor: actor || getActor(), via: "app", action, args };
     if (!isOnline()) throw fail("network", UNREACHABLE, true);
     let env;
@@ -48,7 +50,7 @@ export function createApi({ url, getKey, getActor, fetchImpl, timeoutMs = API_TI
         timer = setTimeout(() => {
           if (abort) abort.abort();
           reject(new Error("timeout"));
-        }, timeoutMs);
+        }, oneTimeout || timeoutMs);
         // Under Node (the unit tests) a pending request must not hold the process open.
         if (timer && typeof timer.unref === "function") timer.unref();
       });

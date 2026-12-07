@@ -140,6 +140,20 @@ test("api rejects with the backend's error code, network when fetch fails, serve
   }
 });
 
+test("api: one request can carry a shorter timeout (the confirming rev's 8 s)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal = null;
+  const never = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+  const api = createApi({ url: URL, getKey: () => "k", getActor: () => "Mika", fetchImpl: never, timeoutMs: 30000 });
+  const request = api("rev", {}, { timeoutMs: 8000 }).then(() => null, (e) => e);
+  t.mock.timers.tick(7999);
+  assert.equal(signal.aborted, false, "not before its own timeout");
+  t.mock.timers.tick(1);
+  const err = await request;
+  assert.equal(err.code, "network");
+  assert.ok(signal.aborted, "aborted at 8 s, not 30 s");
+});
+
 test("api gives up after its timeout: a request that never settles is a network failure", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let signal = null;

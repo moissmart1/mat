@@ -937,6 +937,10 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // seconds back on screen it waits until they are over, and nobody waits on
   // it. Otherwise it is sent at once and resolves when it has answered (or
   // not), so a read's caller knows before it goes on (see call()).
+  // The confirming "rev" gives up after 8 s, not the 30 s of other asks: a network
+  // that swallows requests (a captive portal) shows No signal in about 38 s, not 60,
+  // and 8 s still covers an Apps Script cold start (usually 3 to 6 s).
+  const CONFIRM_TIMEOUT_MS = 8000;
   let confirmRun = null;
   function confirmSignal() {
     if (!state.online) return undefined;
@@ -985,7 +989,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         keyMoved();
         throw lateError();
       }
-      const sendOpts = heldKey !== null ? { ...(opts || {}), key: heldKey } : opts;
+      const keyOpts = heldKey !== null ? { ...(opts || {}), key: heldKey } : opts;
+      const sendOpts = confirming ? { ...(keyOpts || {}), timeoutMs: CONFIRM_TIMEOUT_MS } : keyOpts;
       try {
         const r = sendOpts ? await api(action, args, sendOpts) : await api(action, args);
         if (wipes !== wipesAt) throw lateError();
