@@ -8,8 +8,13 @@
 // Motion and in the computer's two panes. Every name, place and amount here is made up (the seed's).
 
 const assert = require("node:assert/strict");
-const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, visible } = require("./helpers.cjs");
+const { SEED, WITH_PLAN, makeBackend, open, advance, until, atRest, text, visible } = require("./helpers.cjs");
 const { geoStub } = require("./geostub.cjs");
+const fs = require("node:fs");
+// The 12-day trip whose evening before (Dec 8) and Day 1 (Dec 9) run on Eastern time (tests/fixtures/dec9.json).
+const DEC9 = JSON.parse(fs.readFileSync(require("node:path").join(__dirname, "..", "fixtures", "dec9.json"), "utf8"));
+// 13:12 on Mon Dec 7 in Toronto: already the eve's date in Japan, so the Days clock has moved to the eve's zone.
+const TWO_OUT = Date.parse("2037-12-07T13:12:00-05:00");
 
 // 08:20 on Sat Dec 12 in Japan: 18:20 on Fri Dec 11 in Toronto.
 const AM = Date.parse("2037-12-12T08:20:00+09:00");
@@ -151,6 +156,15 @@ module.exports = [
       await ready(page, { nowMs: BEFORE });
       await expectStrip(page, { clocks: [["Toronto · Sat", "19:00"], ["東京 Tokyo · Sun", "09:00"]], say: ["Japan is", "14 h ahead"], key: null });
       assert.equal(await text(page, "#brdSay"), "Toronto, Saturday 19:00. Tokyo, Sunday 09:00. Japan is 14 h ahead.");
+      assert.deepEqual(await fits(page), []);
+    },
+  },
+  {
+    name: "two days out at 13:12 in Toronto, the evening before still to come: the clocks before the trip, not a bare top of Days",
+    timezoneId: "America/Toronto",
+    async run({ page }) {
+      await ready(page, { nowMs: TWO_OUT, seed: { ...SEED, ...DEC9 } });
+      await expectStrip(page, { clocks: [["Toronto · Mon", "13:12"], ["東京 Tokyo · Tue", "03:12"]], say: ["Japan is", "14 h ahead"], key: null });
       assert.deepEqual(await fits(page), []);
     },
   },

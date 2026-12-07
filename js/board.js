@@ -13,7 +13,8 @@
 // - before the trip: first is home, second the trip's zone; say "Japan is"
 //   "14 h ahead" (half hours "9.5 h").
 // - null: not ready, no trip, the trip over, or here at home's offset (the
-//   evening before and Day 1 in Eastern time).
+//   evening before and Day 1 in Eastern time, from the eve's own midnight;
+//   before it, the clocks before the trip even once the Days clock has moved).
 // hotelKey(state, nowMs, { here, pinOf }) -> null | { id, far, aria }
 //   tonight's stay on a trip day (the compass's own rule, js/compass.js
 //   tonightStay), as the compass lists stays (not deleted, named). far: how
@@ -78,7 +79,12 @@ export function clocksFor(s, nowMs) {
   if (!ready(s) || tripOver(s, nowMs)) return null;
   const now = tripNow(s, nowMs);
   const home = wallOf(HOME_TZ, nowMs);
-  if (wallOf(now.zone, nowMs).offset === home.offset) return null;
+  // Home's offset: nothing, once a day on another clock is in force (the evening before, Day 1 in
+  // Eastern time) or when the trip's own zone is home's. Not while the Days clock has only moved to the
+  // eve's zone early (js/plan.js tripNow, from the eve's date in Japan): until the eve's own midnight
+  // the date there has no row of its own, and the strip shows the clocks before the trip.
+  const dated = list(s.eves).concat(list(s.days)).some((d) => d && d.date === now.date);
+  if (wallOf(now.zone, nowMs).offset === home.offset && (!now.local || dated)) return null;
   if (!onTrip(s, nowMs, now)) {
     const zone = s.trip.tz || "Asia/Tokyo";
     const a = clockOf(HOME_TZ, nowMs, true);
