@@ -722,3 +722,12 @@ test("(#188 B) oneAsk: Lost? for the first hour, then Who paid?; different stops
   assert.deepEqual(oneAsk({ out: "a", paid: null, sinceMin: 90 }), { out: "a", paid: null });
   assert.deepEqual(oneAsk({ out: null, paid: "a", sinceMin: 90 }), { out: null, paid: "a" });
 });
+
+test("paidAskId: a bag collected or left is not paid for; a bag sent is (cash)", () => {
+  const AT = 800; // 13:20
+  const mk = (sign) => [stop("a", "10:00", { signJp: sign }), stop("b", "15:00")];
+  assert.equal(paidAskId(mk("受取"), AT, "b"), null);
+  assert.equal(paidAskId(mk("預け"), AT, "b"), null);
+  assert.equal(paidAskId(mk("発送"), AT, "b"), "a");
+  assert.equal(paidAskId(mk(""), AT, "b"), "a");
+});

@@ -76,6 +76,7 @@ const SHELL = [
   "js/nextticket.js",
   "js/passcase.js",
   "js/picture.js",
+  "js/bags.js",
   "js/plan.js",
   "js/plankeep.js",
   "js/punch.js",

@@ -86,6 +86,7 @@ import { pinOn } from "./compass.js";
 import { doorPaper } from "./staycard.js";
 import { doorNow, nightsShort } from "../staywords.js";
 import { ownerOf } from "../check.js";
+import { transitFor, packFor } from "../bags.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -1109,6 +1110,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         state,
         header: header(day),
         stops: dayStops,
+        // Bags sent ahead: on their way today, and to pack tonight (js/bags.js).
+        bag: { transit: transitFor(stops, day.date), pack: packFor(stops, day.date) },
         stays,
         total: dayTotalYen(expenses, day.date),
         today: now.date,

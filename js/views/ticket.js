@@ -93,6 +93,7 @@ import { nightsShort, nightsLong } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
 import { detailShown } from "../tickets.js";
 import { putNoBreaks } from "./driver.js";
+import { bagKind, bagName, BAG } from "../bags.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -410,7 +411,9 @@ function row(stop, model) {
   body.setAttribute("role", "button");
   body.tabIndex = 0;
   body.setAttribute("aria-expanded", "false");
-  const title = str(stop.title);
+  const bag = bagKind(stop);
+  if (bag) r.classList.add("is-bag");
+  const title = bag ? bagName(stop) : str(stop.title);
   const near = model.near && model.near[stop.id] ? model.near[stop.id] : null;
   if (title || next) {
     const n = el("div", "r-n");
@@ -418,6 +421,12 @@ function row(stop, model) {
     else if (near && near.near) n.append(el("span", "tag near", "近い"));
     if (title) n.append(title);
     body.append(n);
+  }
+  // A bag line: its mark and English straight under the name (発送 Bags out), nothing drawn.
+  if (bag) {
+    const bx = el("div", "r-fx bag");
+    bx.append(el("b", "", BAG[bag].jp), " ", el("span", "", BAG[bag].en));
+    body.append(bx);
   }
   // A time that cannot slip: 指定 beside the English, under the name.
   if (stop.fixed === true) {
@@ -453,7 +462,7 @@ function row(stop, model) {
     ask.append(jp, words);
     body.append(ask);
   }
-  r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)));
+  r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", bag ? "" : str(stop.signJp)));
   // Q4 C: Location is not on and can be asked: the next stop says so right under its leave-by line.
   if (next && model.ask && !here) r.append(hereOff());
   // Lost? (#152 C): its own button in the middle column, never inside .r-b (a role=button).
@@ -677,6 +686,20 @@ export function ticketEl(model) {
   if (stops.length) rows.append(...stops.map((stop) => row(stop, model)));
   else rows.append(el("div", "r-none", "Nothing planned yet."));
 
+  // Pack tonight: the bag that goes in the morning (a send tomorrow before noon), on a day not yet used.
+  if (state !== "used" && model.bag) {
+    for (const p of model.bag.pack) {
+      const pr = el("div", "r is-bag is-pack");
+      const pb = el("div", "r-b");
+      const px = el("div", "r-fx bag");
+      const what = str(p.what);
+      px.append(el("b", "", "荷造"), " ", el("span", "", (what ? what + " goes tomorrow" : "Bags go tomorrow") + (p.time ? ", " + p.time : "")));
+      pb.append(el("div", "r-n", "Pack tonight"), px, el("div", "r-s", (p.back ? "It is back on " + dayHead(p.back).en + ". " : "") + "Keep an overnight bag with you."));
+      pr.append(el("div", "r-t", "今夜"), pb, el("div", "r-j"));
+      rows.append(pr);
+    }
+  }
+
   const foot = el("div", "tk-foot");
   foot.append(el("span", "", issueLine(date, number, mark)), el("span", "", "Good for this day only"));
 
@@ -685,7 +708,18 @@ export function ticketEl(model) {
   if (state === "used") perf.append(el("span", "punch"));
   tk.append(band(h, number));
   if (model.eve && model.eve.stops.length) tk.append(eveStrip(model.eve, model));
-  tk.append(head, perf, rows);
+  tk.append(head, perf);
+  // On its way: a bag sent ahead, between the send and its arrival (not on a used day).
+  if (state !== "used" && model.bag) {
+    for (const t of model.bag.transit) {
+      const line = el("div", "tk-bagline");
+      const sp = el("span", "");
+      sp.append("On its way: " + str(t.what) + ". ", el("strong", "", (t.where ? t.where + ", " : "") + dayHead(t.date).en + "."));
+      line.append(el("b", "", "輸送中"), sp);
+      tk.append(line);
+    }
+  }
+  tk.append(rows);
   // A stay typed into the Sheet by hand with no id cannot be opened: no row.
   const stay = model.stay;
   // ＋ Add a stop: after the day's stops, before the night's stay.
