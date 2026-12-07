@@ -2415,8 +2415,8 @@ function flMsOf_(t, fallbackDate) {
 // check-in open, go to the gate, a new time, by bus); null for a word not
 // known (shown as nothing, and one line in the owner's trip check).
 var FL_WORDS_ = {
-  "on time": "ontime", "scheduled": null, "delayed": "delayed", "boarding": "boarding", "departed": "departed",
-  "final call": "boarding", "final boarding call": "boarding", "gate close": "boarding",
+  "on time": "ontime", "scheduled": "", "delayed": "delayed", "boarding": "boarding", "departed": "departed",
+  "final call": "boarding", "final boarding call": "boarding", "gate close": "boarding", "gate closed": "boarding",
   "arriving": "arriving", "arrived": "landed", "landed": "landed", "baggage available": "landed", "in terminal": "landed", "customs": "landed",
   "canceled": "canceled", "cancelled": "canceled",
   "check in": "", "check-in": "", "go to gate": "", "new time": "", "by bus": "", "code share": "",
@@ -2466,6 +2466,19 @@ function flTrust_(t) {
   return t ? { date: t.date, min: t.min } : t;
 }
 
+// Haneda's status word: its text when known; else (an English word not
+// listed, or a delay reason in Japanese) its category, always arrived,
+// departed, delayed, canceled or blank; only when that is not known either
+// is the text kept, to be counted unknown.
+var FL_HND_CATEGORY_ = { arrived: "Arrived", departed: "Departed", delayed: "Delayed", canceled: "Canceled", cancelled: "Canceled", "": "" };
+function flHndWord_(st) {
+  if (flightWord(st.text) !== null) return st.text;
+  var c = st.category === undefined || st.category === null ? "" : st.category;
+  if (typeof c !== "string") return st.text;
+  c = c.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(FL_HND_CATEGORY_, c) ? FL_HND_CATEGORY_[c] : st.text;
+}
+
 function flHnd_(it) {
   var nos = [];
   (Array.isArray(it.airlines) ? it.airlines : []).forEach(function (a) {
@@ -2485,7 +2498,7 @@ function flHnd_(it) {
     nos: nos,
     sched: flTrust_(flightTimeOf(it.on_time, date.key)),
     changed: date.change_date ? flTrust_(flightTimeOf(it.change_time, date.change_date)) : flightTimeOf(it.change_time, date.key),
-    word: isObj_(it.status) ? it.status.text : it.status,
+    word: isObj_(it.status) ? flHndWord_(it.status) : it.status,
     terminal: isObj_(it.terminal) ? flText_(it.terminal.terminal) : "",
     gate: gate,
     share: false,

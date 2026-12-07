@@ -21,13 +21,13 @@ const jst = (s) => Date.parse(s + "+09:00");
 function hnd(items) {
   return { code: 200, text: JSON.stringify({ count: items.length, date: "x", flightlists: items }) };
 }
-function hndItem({ nos = ["ZZ 012"], on = "14:30", change = "", text = "", term = "3", day = "20371210", gate = null } = {}) {
+function hndItem({ nos = ["ZZ 012"], on = "14:30", change = "", text = "", category = "", term = "3", day = "20371210", gate = null } = {}) {
   return {
     flightType: 2, direction: 2, area_name: "Somewhere", via_area_name: "",
     airlines: nos.map((n) => ({ airline: "Made-up Air", icon_url: "", link_url: "", flightNumber: n })),
     date: { key: day, display_date: "", change_date: day },
     on_time: on, change_time: change, terminal: { terminal: term, hm_facility_id: "" },
-    status: { color: "", text, category: "", reason: "" },
+    status: { color: "", text, category, reason: "" },
     options: gate ? [{ type: "gate", title: "Gate", items: [{ text: gate }] }] : [],
   };
 }
@@ -121,7 +121,8 @@ test("status words: exact words only, case-blind; Baggage Available and IN TERMI
   for (const [w, v] of Object.entries(want)) assert.equal(P.flightWord(w), v, w);
   assert.equal(P.flightWord(""), "");
   assert.equal(P.flightWord(undefined), "");
-  for (const w of ["Delayed a bit", "Diverted", "Gate Closed", "Scheduled", 7, {}]) assert.equal(P.flightWord(w), null, String(w));
+  for (const w of ["Delayed a bit", "Diverted", 7, {}]) assert.equal(P.flightWord(w), null, String(w));
+  for (const w of ["Scheduled", "SCHEDULED", "scheduled"]) assert.equal(P.flightWord(w), "", w + ": blank, not unknown");
 });
 
 test("times: HH:MM, HHMM and dated forms; estimate against actual; late across midnight", () => {
@@ -183,6 +184,25 @@ test("matching: operating number or codeshare, spaced or padded; none, two, or a
   // A changed gate (changeGateNo) wins over the gate.
   const g = P.flightsFromAnswer("NRT", nrt([nrtItem({ gate: "12", changeGate: "15" }), nrtItem({ code: "QQ0302", gate: "21" })]).text);
   assert.deepEqual([g[0].gate, g[1].gate], ["15", "21"]);
+});
+
+test("Haneda: Gate Closed is boarding; an unknown text falls back to the category; only both unknown is unknown", () => {
+  assert.equal(P.flightWord("Gate Closed"), "boarding");
+  const row = (text, category) => ({ ...hndItem(), status: { color: "", text, category, reason: "" } });
+  const read = (text, category) => {
+    const f = P.flightsFromAnswer("HND", hnd([row(text, category)]).text)[0];
+    const x = P.flightFactsFrom(f, { ap: "HND", dir: "A", dom: "I", date: "2037-12-10" }, "x");
+    return [x.status, x.unknown];
+  };
+  assert.deepEqual(read("Held at origin", "delayed"), ["delayed", false], "an English text not listed");
+  assert.deepEqual(read("天候調査", "delayed"), ["delayed", false], "a delay reason in Japanese");
+  assert.deepEqual(read("機材到着遅れ", "canceled"), ["canceled", false]);
+  assert.deepEqual(read("到着済み", "arrived"), ["landed", false]);
+  assert.deepEqual(read("出発済み", "departed"), ["departed", false]);
+  assert.deepEqual(read("案内中", ""), [null, false], "blank category: no word, not unknown");
+  assert.deepEqual(read("Arriving", "delayed"), ["arriving", false], "a known text wins");
+  assert.deepEqual(read("Diverted", "diverted"), [null, true], "both unknown");
+  assert.deepEqual(read("Diverted", 3), [null, true]);
 });
 
 test("malformed answers read as nothing: HTML, empty, no list, wrong types", () => {
@@ -380,7 +400,7 @@ test("a friend's phone gets the facts, not flightUse; the owner gets both", asyn
 
 test("an unknown status word: the times show, the word does not, one trip check line", async () => {
   const w = world();
-  w.book.HNDAI20371210 = hnd([hndItem({ text: "Diverted", on: "14:30", change: "15:00", day: "20371210" })]);
+  w.book.HNDAI20371210 = hnd([hndItem({ text: "Diverted", category: "diverted", on: "14:30", change: "15:00", day: "20371210" })]);
   for (let i = 0; i < 3; i++) await w.tick(1);
   const d = await w.load();
   assert.equal(d.flights[0].status, null);
