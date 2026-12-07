@@ -2256,6 +2256,415 @@ function ticketSnap_(t, stopTitle) {
   return snap;
 }
 
+// ---- live flight status (Haneda and Narita's own feeds) ----
+// Pure parts only: which numbers a flight stop names, what each feed is
+// asked, how an answer is read, which flight in it is ours, the status word,
+// the times, and when the next look is due. Flights.js does the fetching.
+// The feeds are undocumented: everything here reads defensively, and anything
+// it does not read cleanly gives nothing (never a wrong status) and a problem
+// line for the owner's trip check. No flight, airport or time of the real
+// trip is in this file or its tests.
+
+var FL_HND_URL_ = "https://tokyo-haneda.com/en/app/api/v2/flight/search";
+var FL_NRT_URL_ = "https://www.narita-airport.jp/api/bff/searchFlight/";
+var FL_AIRPORT_NAME_ = { HND: "Haneda", NRT: "Narita" };
+var FL_LEG_CAP_ = 80; // requests a leg, at most
+var FL_DAY_CAP_ = 150; // requests a Japan day, unless FLIGHT_DAY_CAP says otherwise
+var FL_FAILS_ = 5; // failures in a row before an airport rests
+var FL_REST_MS_ = 2 * 60 * 60 * 1000;
+var FL_DISCOVER_LEAD_MS_ = 6 * 60 * 60 * 1000; // discovery starts this long before the stop's own time
+var FL_DISCOVER_AFTER_MS_ = 36 * 60 * 60 * 1000; // and is not begun later than this after it
+var FL_DEP_TIME_SLACK_MIN_ = 20;
+var FL_PROBLEMS_MAX_ = 8;
+var FL_ASKS_MAX_ = 12;
+
+// Every flight number a stop names (title and detail), as "ZZ12": the two
+// letters (or letter and digit) and the number with no leading zeros, each
+// once, in order. A number written as a clock time ("T3 12:50") is not one.
+function flightNumbers(title, detail) {
+  var text = cellText_(title) + "\n" + cellText_(detail);
+  var re = /\b([A-Z][A-Z0-9]|[0-9][A-Z])\s?0*(\d{1,4})\b(?![:.]\d)/g;
+  var out = [];
+  var m;
+  while ((m = re.exec(text)) !== null) {
+    var no = m[1] + String(Number(m[2]));
+    if (out.indexOf(no) === -1) out.push(no);
+  }
+  return out;
+}
+
+// A flight number as the feeds write it ("ZZ 0012", "zz12", "ZZ012"),
+// compared form: "ZZ12"; "" when it is not one. A bare number takes the
+// airline code given (Haneda lists some that way).
+function flightNoKey(v, airline) {
+  var t = cellText_(v).toUpperCase().replace(/\s+/g, "");
+  var m = /^([A-Z][A-Z0-9]|[0-9][A-Z])0*(\d{1,4})$/.exec(t);
+  if (m) return m[1] + String(Number(m[2]));
+  var code = cellText_(airline).toUpperCase().replace(/\s+/g, "");
+  if (/^\d{1,4}$/.test(t) && /^([A-Z][A-Z0-9]|[0-9][A-Z])$/.test(code)) return code + String(Number(t));
+  return "";
+}
+
+// "YYYY-MM-DD" plus n days.
+function flDayPlus_(date, n) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cellText_(date));
+  if (!m) return "";
+  var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n));
+  return d.toISOString().slice(0, 10);
+}
+
+// The feeds asked to find a number first seen on a stop dated `date`, in
+// order (at most FL_ASKS_MAX_): Haneda arrivals intl (that day and the next),
+// Haneda departures intl, Narita arrivals intl then domestic (both days),
+// Narita departures intl then domestic, Haneda arrivals and departures
+// domestic. Each: { ap, dir ("A"|"D"), dom ("I"|"D"), date }.
+// abroad: the stop's day runs on another zone than Japan's (a departure
+// abroad): then no departure from Japan is asked for, only arrivals.
+function flightAsks(date, abroad) {
+  var next = flDayPlus_(date, 1);
+  if (!next) return [];
+  var q = function (ap, dir, dom, d) { return { ap: ap, dir: dir, dom: dom, date: d }; };
+  return [
+    q("HND", "A", "I", date), q("HND", "A", "I", next), q("HND", "D", "I", date),
+    q("NRT", "A", "I", date), q("NRT", "A", "I", next), q("NRT", "A", "D", date), q("NRT", "A", "D", next),
+    q("NRT", "D", "I", date), q("NRT", "D", "D", date),
+    q("HND", "A", "D", date), q("HND", "D", "D", date),
+  ].filter(function (a) { return !abroad || a.dir === "A"; }).slice(0, FL_ASKS_MAX_);
+}
+
+// The request for one ask and number: { method, url, body } (body: a string,
+// or null). Haneda: a plain JSON POST, the number left empty (the answer is
+// read here, as in the probe). Narita: a GET with the airline's code.
+function flightRequest(ask, no) {
+  var ymd = cellText_(ask.date);
+  if (ask.ap === "HND") {
+    return {
+      method: "post", url: FL_HND_URL_,
+      body: JSON.stringify({ flightType: ask.dom === "D" ? 1 : 2, arrivalType: ask.dir === "D" ? 1 : 2, searchDt: ymd.replace(/-/g, ""), airportCodes: [], airlineCodes: [], flightNumber: "", status: [] }),
+    };
+  }
+  var code = cellText_(no).slice(0, 2);
+  return {
+    method: "get",
+    url: FL_NRT_URL_ + "?locale=en&domInter=" + (ask.dom === "D" ? "D" : "I") + "&flightDepArr=" + (ask.dir === "D" ? "D" : "A") + "&date=" + ymd + "&page=" + (ask.page > 0 ? Math.floor(ask.page) : 0) + "&time=00:00&size=100&keyword=" + encodeURIComponent(code),
+    body: null,
+  };
+}
+
+// A time in a feed's field: { date: "YYYY-MM-DD" | "", min } or null. Reads
+// "14:05", "1405", "2037-12-10 14:05", "2037-12-10T14:05:00+09:00",
+// "2037/12/10 14:05"; `day` (a date field beside it) fills a missing date.
+function flightTimeOf(v, day) {
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  var t = String(v).trim();
+  if (t === "") return null;
+  var date = "";
+  var dm = /(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})(?=[T\s]|$)/.exec(t);
+  var hm = /(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?::\d{2})?(?![\d])/.exec(t.replace(/[+-]\d{2}:\d{2}$/, ""));
+  if (dm) date = dm[1] + "-" + dm[2] + "-" + dm[3];
+  var min = null;
+  if (hm) min = Number(hm[1]) * 60 + Number(hm[2]);
+  else if (/^\d{4}$/.test(t) && Number(t.slice(0, 2)) < 24 && Number(t.slice(2)) < 60) min = Number(t.slice(0, 2)) * 60 + Number(t.slice(2));
+  if (min === null) return null;
+  var fill = false;
+  if (!date && day !== undefined && day !== null) {
+    var dd = /^(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})$/.exec(cellText_(day).trim());
+    if (dd) {
+      date = dd[1] + "-" + dd[2] + "-" + dd[3];
+      fill = true;
+    }
+  }
+  // fill: the date came from a field beside the time, not the time's own
+  // (Narita gives one date for both times): then it is not trusted across midnight.
+  return fill ? { date: date, min: min, fill: true } : { date: date, min: min };
+}
+
+// "HH:MM" of a read time.
+function flHhmm_(t) {
+  return t ? (t.min < 600 ? "0" : "") + Math.floor(t.min / 60) + ":" + (t.min % 60 < 10 ? "0" : "") + (t.min % 60) : null;
+}
+
+// Minutes from a to b (read times): by their dates when both have one, else
+// the nearer way round the clock.
+function flMinutesBetween_(a, b) {
+  if (!a || !b) return null;
+  if (a.date && b.date && !a.fill && !b.fill) {
+    var da = Date.parse(a.date + "T00:00:00Z");
+    var db = Date.parse(b.date + "T00:00:00Z");
+    if (isFinite(da) && isFinite(db)) return Math.round((db - da) / 60000) + b.min - a.min;
+  }
+  var d = b.min - a.min;
+  if (d >= 720) d -= 1440;
+  if (d < -720) d += 1440;
+  return d;
+}
+
+// The ms (UTC) of a read time on the airport's clock (Asia/Tokyo, UTC+9,
+// no summer time); fallbackDate when it has no date of its own. null when
+// there is no date to place it on.
+function flMsOf_(t, fallbackDate) {
+  if (!t) return null;
+  var date = t.date || cellText_(fallbackDate);
+  var base = Date.parse(date + "T00:00:00Z");
+  return isFinite(base) ? base + (t.min - 9 * 60) * 60000 : null;
+}
+
+// The airport's status word in the app's own set, case-blind, exact words
+// only: ontime, delayed, boarding, departed, arriving, landed, canceled; ""
+// for none (a blank word); null for a word not known (shown as nothing).
+var FL_WORDS_ = {
+  "on time": "ontime", "scheduled": null, "delayed": "delayed", "boarding": "boarding", "departed": "departed",
+  "arriving": "arriving", "arrived": "landed", "landed": "landed", "baggage available": "landed", "in terminal": "landed",
+  "canceled": "canceled", "cancelled": "canceled",
+};
+function flightWord(word) {
+  if (word === undefined || word === null) return "";
+  if (typeof word !== "string") return null;
+  var w = word.trim().toLowerCase().replace(/\s+/g, " ");
+  if (w === "") return "";
+  return Object.prototype.hasOwnProperty.call(FL_WORDS_, w) && FL_WORDS_[w] ? FL_WORDS_[w] : null;
+}
+var FL_FINAL_ = ["landed", "departed", "canceled"];
+
+// A feed's answer read into a list of flights, or null when it is not what
+// the probe found (not JSON, no list, a list item that is not an object).
+// Each flight: { nos: ["ZZ12", ...], sched, changed (read times or null),
+// word (the airport's text), terminal, gate (text or "") }.
+function flightsFromAnswer(ap, text) {
+  var got;
+  try {
+    got = JSON.parse(text);
+  } catch (e) {
+    return null;
+  }
+  if (!isObj_(got)) return null;
+  var list = ap === "HND" ? got.flightlists : isObj_(got.flights) ? got.flights.data : undefined;
+  if (!Array.isArray(list)) return null;
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i];
+    if (!isObj_(it)) return null;
+    out.push(ap === "HND" ? flHnd_(it) : flNrt_(it));
+  }
+  // more: Narita has a next page; cut: Haneda counts more than it listed.
+  // Either way a number not found in it is not "none".
+  out.more = ap === "NRT" && got.flights.hasNextPage === true;
+  out.cut = ap === "HND" && typeof got.count === "number" && got.count > list.length;
+  return out;
+}
+
+function flText_(v) {
+  return typeof v === "string" || typeof v === "number" ? String(v).trim() : "";
+}
+
+// Haneda dates each time with its own field (date.key, date.change_date): kept as the time's own date.
+function flTrust_(t) {
+  return t ? { date: t.date, min: t.min } : t;
+}
+
+function flHnd_(it) {
+  var nos = [];
+  (Array.isArray(it.airlines) ? it.airlines : []).forEach(function (a) {
+    if (!isObj_(a)) return;
+    var k = flightNoKey(a.flightNumber, a.airline);
+    if (k && nos.indexOf(k) === -1) nos.push(k);
+  });
+  var date = isObj_(it.date) ? it.date : {};
+  var gate = "";
+  (Array.isArray(it.options) ? it.options : []).forEach(function (o) {
+    if (gate || !isObj_(o) || !/gate/i.test(flText_(o.type) + " " + flText_(o.title))) return;
+    var items = Array.isArray(o.items) ? o.items : [o.items];
+    var g = items.map(function (x) { return isObj_(x) ? flText_(x.text || x.value || x.name) : flText_(x); }).filter(Boolean)[0];
+    if (g && /^[A-Z0-9-]{1,6}$/i.test(g)) gate = g;
+  });
+  return {
+    nos: nos,
+    sched: flTrust_(flightTimeOf(it.on_time, date.key)),
+    changed: date.change_date ? flTrust_(flightTimeOf(it.change_time, date.change_date)) : flightTimeOf(it.change_time, date.key),
+    word: isObj_(it.status) ? it.status.text : it.status,
+    terminal: isObj_(it.terminal) ? flText_(it.terminal.terminal) : "",
+    gate: gate,
+    share: false,
+  };
+}
+
+function flNrt_(it) {
+  var nos = [];
+  var k = flightNoKey(it.flightCode);
+  if (k) nos.push(k);
+  (Array.isArray(it.codeShare) ? it.codeShare : []).forEach(function (c) {
+    var ck = isObj_(c) ? flightNoKey(c.codeShareNo, c.letterCode) : "";
+    if (ck && nos.indexOf(ck) === -1) nos.push(ck);
+  });
+  var word = isObj_(it.status) ? it.status.status : it.status;
+  var g = Array.isArray(it.gate) ? it.gate.map(function (x) { return isObj_(x) ? flText_(x.gateNo) : ""; }).filter(Boolean)[0] || "" : "";
+  return {
+    nos: nos,
+    sched: flightTimeOf(it.scheduledTime, it.date),
+    changed: flightTimeOf(it.changeScheduledTime, it.date),
+    word: word,
+    terminal: flText_(it.displayTerminal),
+    gate: /^[A-Z0-9-]{1,6}$/i.test(g) ? g : "",
+    // A codeshare row points at the operating one: never ours.
+    share: typeof word === "string" && word.trim().toUpperCase() === "CODE SHARE",
+  };
+}
+
+// The one flight in a read list that is ours: { ok: true, flight } or
+// { ok: false, why: "none" | "two" | "time" }. Ours = the number equals the
+// operating number or a codeshare in its list; exactly one such flight; for a
+// departure, its scheduled time within 20 min of the stop's own ("HH:MM").
+// For an arrival, the scheduled landing must fall after the stop's own
+// moment (startMs: the stop's date and time on its own day's clock) and
+// within FL_ARR_MAX_MS_ of it: a daily flight's other days never match.
+// Without a stop moment, no arrival matches. Narita (#4): a number found
+// only on a CODE SHARE row -> { ok: false, why: "share", via } with the
+// operating number that row names, to be asked for in its place.
+var FL_ARR_MAX_MS_ = 22 * 60 * 60 * 1000;
+function flightMatch(flights, no, ask, stopTime, startMs) {
+  var hits = (flights || []).filter(function (f) { return f && !f.share && f.nos.indexOf(no) !== -1; });
+  if (hits.length === 0) {
+    var shares = (flights || []).filter(function (f) { return f && f.share && f.nos.indexOf(no) !== -1; });
+    if (shares.length === 1) {
+      var others = shares[0].nos.filter(function (n) { return n !== no; });
+      if (others.length === 1) return { ok: false, why: "share", via: others[0] };
+    }
+    return { ok: false, why: shares.length > 1 ? "two" : "none" };
+  }
+  if (hits.length > 1) return { ok: false, why: "two" };
+  var f = hits[0];
+  if (!f.sched) return { ok: false, why: "time" };
+  if (ask.dir === "D") {
+    var own = flightTimeOf(stopTime);
+    if (!own || !TIME_RE_.test(cellText_(stopTime))) return { ok: false, why: "time" };
+    var d = Math.abs(flMinutesBetween_({ date: "", min: own.min }, { date: "", min: f.sched.min }));
+    if (d > FL_DEP_TIME_SLACK_MIN_) return { ok: false, why: "time" };
+  } else {
+    var landMs = flMsOf_(f.sched, ask.date);
+    if (typeof startMs !== "number" || !isFinite(startMs) || landMs === null || landMs <= startMs || landMs - startMs > FL_ARR_MAX_MS_) return { ok: false, why: "time" };
+  }
+  return { ok: true, flight: f };
+}
+
+// What the phones are told of a matched flight: the facts, all text as
+// printed (absent: null). status: the app's word or null (an unknown word:
+// unknown true); late: minutes (changed - scheduled) when both read.
+function flightFactsFrom(f, ask, asOfIso) {
+  var status = flightWord(f.word);
+  var sched = f.sched;
+  var changed = f.changed;
+  var actual = !!changed && (status === "landed" || status === "departed");
+  var out = {
+    status: status || null,
+    unknown: status === null,
+    sched: flHhmm_(sched),
+    time: changed ? flHhmm_(changed) : null,
+    actual: actual,
+    late: sched && changed ? flMinutesBetween_(sched.date ? sched : { date: "", min: sched.min }, changed.date ? changed : { date: "", min: changed.min }) : null,
+    terminal: f.terminal || null,
+    gate: ask.dir === "D" && f.gate ? f.gate : null,
+    asOf: asOfIso,
+    schedMs: null,
+    expMs: null,
+  };
+  var schedMs = flMsOf_(sched, ask.date);
+  out.schedMs = schedMs;
+  out.expMs = schedMs !== null && typeof out.late === "number" ? schedMs + out.late * 60000 : schedMs;
+  return out;
+}
+
+// Whether two facts differ in what a phone prints.
+function flightFactsChanged(a, b) {
+  if (!a || !b) return !!a !== !!b;
+  var keys = ["status", "sched", "time", "actual", "late", "terminal", "gate"];
+  for (var i = 0; i < keys.length; i++) if (a[keys[i]] !== b[keys[i]]) return true;
+  return false;
+}
+
+// The window a leg is looked at in (ms): arrivals from 14 h before the
+// expected arrival to 4 h after; departures from 6 h before to 1 h after.
+function flightWindow(dir, expMs) {
+  if (typeof expMs !== "number" || !isFinite(expMs)) return null;
+  return dir === "D" ? { from: expMs - 6 * 3600000, to: expMs + 3600000 } : { from: expMs - 14 * 3600000, to: expMs + 4 * 3600000 };
+}
+
+// The gap before the next look at a leg: 30 min while the expected time is
+// more than 3 h away, 10 min inside 3 h, 5 min inside 45 min.
+function flightGapMs(nowMs, expMs) {
+  var away = expMs - nowMs;
+  if (away > 3 * 3600000) return 30 * 60000;
+  if (away > 45 * 60000) return 10 * 60000;
+  return 5 * 60000;
+}
+
+// The flight legs on the plan: one per (flight stop, number), for live stops
+// marked Boarding pass (tkLater "boarding") with a date.
+// stops: as stopFromRow gives them. -> [{ key, stopId, no, date, time, startMs }]
+// zones: { "YYYY-MM-DD": { tz, off } } the zone of each trip day and its
+// offset from UTC in minutes (a day not listed: Japan's, +540). startMs is
+// the stop's own moment on its day's clock (noon when it has no time);
+// abroad: its day runs on another zone than Japan's.
+var FL_JAPAN_ZONES_ = ["Asia/Tokyo", "Japan"];
+function flightLegs(stops, zones) {
+  var out = [];
+  (stops || []).forEach(function (st) {
+    if (!st || st.deleted || st.tkLater !== "boarding" || !/^\d{4}-\d{2}-\d{2}$/.test(cellText_(st.date))) return;
+    var z = zones && isObj_(zones[st.date]) ? zones[st.date] : null;
+    var off = z && typeof z.off === "number" && isFinite(z.off) ? z.off : 540;
+    var abroad = !!z && typeof z.tz === "string" && z.tz !== "" && FL_JAPAN_ZONES_.indexOf(z.tz) === -1;
+    flightNumbers(st.title, st.detail).forEach(function (no) {
+      var t = flightTimeOf(st.time) || { date: "", min: 12 * 60 };
+      var base = Date.parse(st.date + "T00:00:00Z");
+      out.push({ key: st.id + "|" + no, stopId: st.id, no: no, date: st.date, time: cellText_(st.time), startMs: isFinite(base) ? base + (t.min - off) * 60000 : null, abroad: abroad });
+    });
+  });
+  return out;
+}
+
+// The one thing to do now, if any: { kind: "find", leg, ask, i } (the next
+// ask of a number's discovery), { kind: "look", leg, ask } (a look at a found
+// leg), or null; and due: the ms when something next could be (null: never).
+// map: FLIGHTS_MAP ({ "<no>|<date>": { ap, dir, dom, date, page, via } |
+// "none" | { i: next ask, page, via, cut, wait } }: page the Narita page to
+// ask, via the operating number a CODE SHARE row named, cut a list was cut
+// off on the way, wait no ask before then); state: FLIGHTS_STATE ({ key: { n, next, fin, f } });
+// rest: { HND: ms, NRT: ms } (an airport resting until then).
+function flightNext(legs, map, state, nowMs, rest) {
+  var due = null;
+  var later = function (ms) { if (typeof ms === "number" && isFinite(ms) && (due === null || ms < due)) due = ms; };
+  var resting = function (ap) { return rest && typeof rest[ap] === "number" && rest[ap] > nowMs; };
+  var pick = null;
+  for (var i = 0; i < legs.length && !pick; i++) {
+    var leg = legs[i];
+    var mk = leg.no + "|" + leg.date;
+    var found = map[mk];
+    if (found === "none") continue;
+    if (!isObj_(found) || !found.ap) {
+      var prog = isObj_(found) ? found : {};
+      var at = typeof prog.i === "number" ? prog.i : 0;
+      var asks = flightAsks(leg.date, leg.abroad);
+      if (at >= asks.length || leg.startMs === null) continue;
+      if (nowMs < leg.startMs - FL_DISCOVER_LEAD_MS_) { later(leg.startMs - FL_DISCOVER_LEAD_MS_); continue; }
+      if (nowMs > leg.startMs + FL_DISCOVER_AFTER_MS_) continue;
+      if (typeof prog.wait === "number" && prog.wait > nowMs) { later(prog.wait); continue; }
+      if (resting(asks[at].ap)) { later(rest[asks[at].ap]); continue; }
+      var a = asks[at];
+      pick = { kind: "find", leg: leg, ask: { ap: a.ap, dir: a.dir, dom: a.dom, date: a.date, page: prog.page > 0 ? prog.page : 0 }, i: at, via: typeof prog.via === "string" ? prog.via : "" };
+      continue;
+    }
+    var st = isObj_(state[leg.key]) ? state[leg.key] : {};
+    if (st.fin || (st.n || 0) >= FL_LEG_CAP_) continue;
+    var exp = st.f && typeof st.f.expMs === "number" ? st.f.expMs : typeof found.expMs === "number" ? found.expMs : null;
+    var w = flightWindow(found.dir, exp);
+    if (!w || nowMs > w.to) continue;
+    var when = Math.max(w.from, typeof st.next === "number" ? st.next : 0);
+    if (nowMs < when) { later(when); continue; }
+    if (resting(found.ap)) { later(rest[found.ap]); continue; }
+    pick = { kind: "look", leg: leg, ask: { ap: found.ap, dir: found.dir, dom: found.dom, date: found.date, page: found.page > 0 ? found.page : 0 }, via: typeof found.via === "string" ? found.via : "" };
+  }
+  return { pick: pick, due: pick ? nowMs : due };
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
 }

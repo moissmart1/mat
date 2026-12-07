@@ -70,6 +70,7 @@ const MONEY = script("Money.js");
 const MCP = script("Mcp.js");
 const KEYS = script("Keys.js");
 const SETUP = script("Setup.js");
+const FLIGHTS = script("Flights.js");
 
 const TRIP_KEY = "test-key";
 // The release check's key in tests (the real one lives outside the repo):
@@ -147,6 +148,9 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   const geocoder = { answer: () => null };
   // The ticket shelf (Env.js deskPost_): answer(payload) stands in for the desk's web app.
   const desk = { answer: () => null, calls: [] };
+  // The airports' flight feeds (Env.js flightFetch_): answer(req) -> { code, text } | null, or throws
+  // (made-up answers only); calls lists each request ({ method, url, body }). Default: no answer.
+  const flightFeed = { answer: () => null, calls: [] };
   if (seed && seed.desk) {
     props.TICKET_DESK_URL = "https://script.google.com/macros/s/desk-invented/exec";
     props.TICKET_DESK_KEY = "desk-key-invented-" + "5".repeat(46);
@@ -309,6 +313,27 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       }
     },
     deskReady_: () => !!props.TICKET_DESK_URL && !!props.TICKET_DESK_KEY,
+    // Same as Env.js: a zone's offset from UTC in minutes at an instant; null when it can't be read.
+    zoneOffsetMin_(tz, ms) {
+      try {
+        const p = {};
+        for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms))) p[x.type] = x.value;
+        return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(ms / 60000) * 60000) / 60000);
+      } catch {
+        return null;
+      }
+    },
+    // Same as Env.js: only the two feeds' own addresses; null when it could not be made; never throws.
+    flightFetch_(req) {
+      if (!req || (req.url.indexOf(P.FL_HND_URL_) !== 0 && req.url.indexOf(P.FL_NRT_URL_) !== 0)) return null;
+      flightFeed.calls.push(copy(req));
+      try {
+        const got = flightFeed.answer(copy(req));
+        return got && typeof got === "object" ? { code: got.code, text: String(got.text) } : null;
+      } catch {
+        return null;
+      }
+    },
     // Same as Sheets.js (issue 155): a print of the named tabs the Sheet has,
     // every stored cell, in the order given; null when none is there.
     // Test-only: a test changes fake.tables directly to play an edit made
@@ -451,6 +476,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   KEYS.runInContext(world);
   SETUP.runInContext(world);
   ACTIONS.runInContext(world);
+  FLIGHTS.runInContext(world);
   MONEY.runInContext(world);
   MCP.runInContext(world);
   // A request the connector hands to handle_ is recorded like one from a phone.
@@ -544,6 +570,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   fake.CHECK_KEY = CHECK_KEY;
   fake.planner = planner;
   fake.desk = desk;
+  fake.flightFeed = flightFeed;
   fake.cache = scriptCache;
   fake.tableReads = tableReads;
   fake.sheetCalls = sheetCalls;

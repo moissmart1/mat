@@ -384,6 +384,21 @@
 #tix .fl-t small{display:block;font-size:11.5px;font-weight:700}
 #tix .fl-t b{display:block;font-size:29px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
 #tix .fl-t span{display:block;margin-top:2px;font-size:12.5px;font-weight:700;white-space:nowrap}
+/* Live flight status (the owner's pick C): overprinted on the time box. The old time struck out, the new one
+   in vermilion with a small overprint; a delay keeps the old boarding time, struck out (Mo, 2026-12-06).
+   Terminal and gate under the title. Printed in ink, no new colour beyond the stamp's vermilion. */
+#tix .fl-t s{display:block;font-size:13px;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums;text-decoration-thickness:1.5px}
+#tix .fl-t s.fl-ob{font-size:12px;margin-top:2px;white-space:nowrap}
+#tix .fl-t b.is-new{color:var(--shu-deep)}
+#tix .fl-t b.is-cut{text-decoration:line-through;text-decoration-thickness:2px;opacity:.6}
+#tix .fl-t .fl-arr{font-variant-numeric:tabular-nums}
+#tix .fl-t .fl-arr s{display:inline;font-size:inherit;margin-right:4px}
+#tix .fl-t .fl-asof{font-weight:500;font-size:11.5px;opacity:.75}
+#tix .fl-t .c-over{display:inline-block;width:auto;margin-top:5px;border:1.5px solid var(--shu-deep);color:var(--shu-deep);border-radius:2px;padding:0 5px 1px;font-size:12.5px;font-weight:900;white-space:nowrap;transform:rotate(-2deg)}
+#tix .fl-t .c-over.is-ok{border-color:var(--print);color:var(--print);transform:none}
+#tix .c-gate{margin-top:7px;font-size:13.5px;font-weight:900;font-variant-numeric:tabular-nums}
+#tix .c-gate i{font-style:normal;font-weight:500;font-size:12px;margin-right:4px}
+#tix .c-gate span+span{margin-left:12px}
 
 /* #142 A (the owner's pick): another person's code in view, the band turns vermilion and says whose (white on #B83218, 6:1) */
 #tix .tstub.ot-a .stub-band{min-height:56px;padding:7px 10px 8px 13px;background:var(--shu-deep);color:#fff}
