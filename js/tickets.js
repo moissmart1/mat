@@ -898,6 +898,86 @@ export function flightTime(stop) {
   return null;
 }
 
+// Live flight status (flight-status brief, the owner's pick C: overprinted on
+// the stub's time box). flights: state.flights from load ([{ stopId, no,
+// dir "arr"|"dep", status, sched, time, actual, late, terminal, gate, asOf }],
+// strings as printed, absent facts null). -> null (the stub exactly as
+// today) or what to print:
+//   box: null (the time box as today) or { small, struck, big, isNew, cut, sub, boards }
+//     small the label; struck an old time printed struck out before big; big
+//     the figure; isNew in vermilion; cut the big figure struck (cancelled);
+//     sub the line under it; boards the old boarding time, struck out, kept
+//     on a delayed departure (Mo, 2026-12-06: the airport gives no new
+//     boarding time, so none is shown or made up).
+//   arr: null or { struck, time, est }: an arrival not yet landed, under the box.
+//   over: null or { text, ok }: the small overprint (ok: printed in ink, not vermilion).
+//   terminal, gate: text or null. asOf: "as of HH:MM" or "". say: one sentence.
+// A stop with two flights shows the one in play: the departure until it has
+// left (or is cancelled), then the arrival. The word "Delayed" carries its
+// minutes only when both times read and the difference is 15 min or more.
+const HHMM = /^\d{2}:\d{2}$/;
+const FL_WORD = { ontime: "定刻 On time", boarding: "搭乗 Boarding", departed: "出発 Departed", landed: "到着 Landed", canceled: "欠航 Cancelled" };
+const FL_FINAL = ["landed", "departed", "canceled"];
+export function flightFacts(stop, flights, nowMs) {
+  if (!stop || !Array.isArray(flights)) return null;
+  const mine = flights.filter((f) => f && typeof f === "object" && f.stopId === stop.id && (f.dir === "arr" || f.dir === "dep"));
+  if (!mine.length) return null;
+  const dep = mine.find((f) => f.dir === "dep");
+  const arr = mine.find((f) => f.dir === "arr");
+  const f = dep && !(arr && dep.status === "departed") ? dep : arr || dep;
+  const t = (v) => (typeof v === "string" && HHMM.test(v) ? v : null);
+  const status = typeof f.status === "string" && (FL_WORD[f.status] || f.status === "delayed" || f.status === "arriving") ? f.status : null;
+  const sched = t(f.sched);
+  const time = t(f.time);
+  const late = typeof f.late === "number" && isFinite(f.late) && sched && time ? Math.round(f.late) : null;
+  const actual = f.actual === true && !!time;
+  const terminal = typeof f.terminal === "string" && f.terminal.trim() ? f.terminal.trim().slice(0, 8) : null;
+  const gate = f.dir === "dep" && typeof f.gate === "string" && f.gate.trim() ? f.gate.trim().slice(0, 8) : null;
+  if (!status && !time && !terminal && !gate) return null;
+  const moved = !!time && !!sched && time !== sched;
+  const lateWord = (n) => Math.abs(n) + " min " + (n < 0 ? "early" : "late");
+  let over = null;
+  if (status === "delayed") over = { text: "遅延 " + (late !== null && late >= 15 ? lateWord(late) : "Delayed"), ok: false };
+  else if (status === "canceled") over = { text: FL_WORD.canceled, ok: false };
+  else if (status === "ontime" || status === "boarding") over = { text: FL_WORD[status], ok: true };
+  else if (status === "departed" && f.dir === "dep") over = { text: FL_WORD.departed, ok: true };
+  let box = null;
+  let arrLine = null;
+  const ft = flightTime(stop);
+  if (f.dir === "dep") {
+    if (status === "canceled") box = ft ? { small: ft.jp + " " + ft.en, struck: null, big: ft.time, isNew: false, cut: true, sub: ft.sub || null, boards: null } : null;
+    else if (status === "departed" && actual) box = { small: "出発 Departed", struck: moved ? sched : null, big: time, isNew: false, cut: false, sub: late !== null && Math.abs(late) >= 15 ? lateWord(late) : null, boards: null };
+    else if (moved && status !== "departed") {
+      const boards = ft && ft.jp === "搭乗" ? ft.time : null;
+      box = { small: "出発 Departs", struck: sched, big: time, isNew: true, cut: false, sub: actual ? null : "est.", boards: boards ? "搭乗 Boards " + boards : null };
+    }
+  } else {
+    if (status === "landed" && actual) {
+      box = { small: "到着 Landed", struck: null, big: time, isNew: false, cut: false, sub: late !== null && Math.abs(late) >= 15 ? lateWord(late) : null, boards: null };
+      over = null;
+    } else if (status === "canceled") {
+      box = ft ? { small: ft.jp + " " + ft.en, struck: null, big: ft.time, isNew: false, cut: true, sub: ft.sub || null, boards: null } : null;
+    } else if (time || sched) {
+      arrLine = { struck: moved ? sched : null, time: time || sched, est: !actual && !!time };
+    }
+  }
+  let asOf = "";
+  const at = typeof f.asOf === "string" ? Date.parse(f.asOf) : NaN;
+  if (isFinite(at) && !FL_FINAL.includes(status) && nowMs - at > 30 * 60000) {
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
+    asOf = "as of " + p;
+  }
+  const parts = [];
+  if (over) parts.push(over.text.replace(/^\S+ /, ""));
+  if (box && !box.cut) parts.push(box.small.replace(/^\S+ /, "") + " " + box.big + (box.sub ? ", " + box.sub : ""));
+  if (box && box.boards) parts.push("boarding time " + box.boards.replace(/^\S+ Boards /, "") + " no longer holds");
+  if (arrLine) parts.push("arrives " + arrLine.time + (arrLine.est ? ", estimated" : ""));
+  if (terminal) parts.push("terminal " + terminal);
+  if (gate) parts.push("gate " + gate);
+  if (asOf) parts.push(asOf);
+  return { dir: f.dir, status, box, arr: arrLine, over, terminal, gate, asOf, say: parts.join(". ") + "." };
+}
+
 // A real ticket still to come (version 50): the stop's tkLater when it is one
 // of the three, else "".
 const LATER = ["boarding", "pickup", "later"];

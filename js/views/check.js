@@ -26,7 +26,7 @@
 // - ready: { answer(), subscribe(fn) }: this phone's own ready answer (app.js).
 // Every word is set with textContent.
 
-import { missing, ownerOf, rollRow, rollStamps, ROLL_NOTE } from "../check.js";
+import { missing, ownerOf, rollRow, rollStamps, ROLL_NOTE, flightLines } from "../check.js";
 import { bookStampSVG, tiltOf, usableDefs } from "../stampbook.js";
 import { weekdayOf, dayHead } from "../format.js";
 import { safeHref } from "../plan.js";
@@ -99,6 +99,23 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
   rollNote.hidden = true;
   sheet.insertBefore(rollNote, $("ckMissH"));
   sheet.insertBefore(roll, rollNote);
+  // Live flight status (the owner's load alone has flightUse): the day's lookups and any problem, as text.
+  // Put in the sheet only while there is something to say, so with it off the sheet is exactly as before.
+  const flights = el("div", "ck-rf ck-fl");
+  flights.id = "ckFlights";
+  let flightSig = "";
+  function drawFlights() {
+    const ls = flightLines(store.state);
+    const key = JSON.stringify(ls);
+    if (key === flightSig) return;
+    flightSig = key;
+    if (!ls.length) {
+      flights.remove();
+      return;
+    }
+    flights.replaceChildren(...ls.map((t) => el("p", "", t)));
+    if (!flights.isConnected) sheet.insertBefore(flights, $("ckMissH"));
+  }
   let rollSig = "";
 
   let lines = [];
@@ -234,6 +251,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
 
   function drawSheet() {
     drawRoll();
+    drawFlights();
     head.textContent = "Still missing: " + (lines.length ? lines.length : "nothing");
     headNote.hidden = !lines.length;
     rows.hidden = !lines.length;
@@ -279,10 +297,11 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
       return;
     }
     const next = missing(s, now());
-    const key = JSON.stringify([next, rollKey(s)]) + "|" + safeHref(s.sheetUrl);
+    const key = JSON.stringify([next, rollKey(s), flightLines(s)]) + "|" + safeHref(s.sheetUrl);
     if (key === sig) return;
     sig = key;
     lines = next;
+    drawFlights();
     if (opened) drawSheet();
   }
 

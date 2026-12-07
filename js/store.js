@@ -63,7 +63,7 @@ const TODO_PULLS = 4;
 
 // How often an open phone asks for the planner's payments on its own.
 const PAY_AUTO_MS = 10 * 60 * 1000;
-const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links"];
+const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse"];
 // Every kind of item the store keeps, the field it is found by and the flag
 // that marks it gone. Stays and day headers only ever change here through an
 // undo from History (their writes come in later tasks). A todo is an item
@@ -381,6 +381,9 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // Only an array is a roll call: an old backend, a friend's load or a saved trip from before has none.
     if (!Array.isArray(state.roll)) state.roll = null;
     state.links = state.links === true;
+    // Live flight status (backend/Flights.js): a list from a backend that has it on, else none.
+    if (!Array.isArray(state.flights)) state.flights = [];
+    if (!state.flightUse || typeof state.flightUse !== "object") state.flightUse = null;
     // A cache or a backend from before the book has neither list.
     if (!Array.isArray(state.stampDefs)) state.stampDefs = [];
     // A backend where migrate has not made the ticket tabs sends no tickets at all.

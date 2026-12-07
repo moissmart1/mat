@@ -604,12 +604,12 @@ function load_(holder, pre, args) {
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
   var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
   if (isOwner) data.sheetUrl = sheetUrl_();
-  // Live flight status (Flights.js): what the airports last said, for a
-  // person's own phone only, while FLIGHT_ON is "1". The check key, the
-  // connector and the retired shared key get an empty list. Never a fetch here.
-  // The owner alone also gets the day's lookups and the problems.
+  // Live flight status (Flights.js): what the airports last said, for the
+  // phones, while FLIGHT_ON is "1". The release check's key and the
+  // connector get an empty list. Never a fetch here. The owner, on their own
+  // link, alone also gets the day's lookups and the problems.
   var flightsOn = props.FLIGHT_ON === "1";
-  data.flights = flightsOn && holder && holder.kind === "person" ? flightsShown_(props.FLIGHTS_STATE, props.FLIGHTS_MAP, data.stops) : [];
+  data.flights = flightsOn && holder && holder.kind !== "check" && holder.kind !== "claude" ? flightsShown_(props.FLIGHTS_STATE, props.FLIGHTS_MAP, data.stops) : [];
   if (flightsOn && isOwner) data.flightUse = flightUse_();
   // Issue 92: the owner's phone may change the friends' links. Nobody else's load has this key.
   if (isOwner && props.LINKS_PHONE !== "off") data.links = true;

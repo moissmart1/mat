@@ -31,7 +31,7 @@ import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
-import { arrivalFor } from "./board.js";
+import { arrivalFor, landedFor } from "./board.js";
 import { punchDue, dayList, dayBefore } from "./punch.js";
 import { mountPunch } from "./views/punch.js";
 import { mountToTop } from "./views/totop.js";
@@ -720,6 +720,7 @@ function start() {
     } else if (onReturn) pop.tryOpen();
     // After the stamp's try, so anything up at the return still keeps the stamp down as before (#142).
     if (!putAway()) openFresh();
+    openedAt = Date.now();
     moments.tryPlay();
   });
   // The slow timer exists only while a demo runs.
@@ -1182,9 +1183,10 @@ function start() {
       return null;
     }
   };
-  const markArrived = (marks) => {
+  const markArrived = (marks, ...add) => {
     try {
-      raw.setItem(ARRIVED, JSON.stringify(marks.concat("clock")));
+      const more = (add.length ? add : ["clock"]).filter((m) => !marks.includes(m));
+      raw.setItem(ARRIVED, JSON.stringify(marks.concat(more)));
       return true;
     } catch {
       return false;
@@ -1195,18 +1197,44 @@ function start() {
   const arrival = () => {
     const s = store.state;
     if (s.status !== "ready" || tabs.tab() !== "days" || clock.demoDay() || sheetOpen() || days.arrival.isPlaying()) return false;
-    const marks = arrivedMarks();
-    const words = marks && arrivalFor(s, Date.now(), { phoneOffsetMin: -new Date().getTimezoneOffset(), mark: marks });
+    let marks = arrivedMarks();
+    // The live trigger first (flight status): a landing the airport reported. The phone-clock board having
+    // played for that arrival day, its mark is only written (never both for one arrival).
+    const live = marks && landedFor(s, Date.now(), { mark: marks });
+    if (live && live.silent) {
+      if (!markArrived(marks, live.key)) return false;
+      marks = arrivedMarks();
+      if (!marks) return false;
+    }
+    const landed = live && !live.silent ? live : null;
+    const words = landed ? landed.words : marks && arrivalFor(s, Date.now(), { phoneOffsetMin: -new Date().getTimezoneOffset(), mark: marks });
     if (!words) return false;
+    const marksFor = landed ? [landed.key, "clock"] : ["clock"];
     if (pop.isOpen()) return (arrivalWaits = true);
     if (globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      markArrived(marks);
+      markArrived(marks, ...marksFor);
       return true;
     }
     if (!days.arrival.play(words)) return false;
-    if (!markArrived(marks)) days.arrival.cancel();
+    if (!markArrived(marks, ...marksFor)) days.arrival.cancel();
     return true;
   };
+  // A landed fact that arrives within 90 s of an open, nothing touched since (the check after the first
+  // open after landing reads the airport's answer a few seconds later): the board is tried then.
+  let openedAt = 0;
+  const LANDED_LATE_MS = 90000;
+  let landedSeen = "";
+  store.subscribe((s) => {
+    const now = (Array.isArray(s.flights) ? s.flights : []).filter((f) => f && f.dir === "arr" && f.status === "landed").map((f) => f.stopId + ":" + f.no).join(",");
+    if (now === landedSeen) return;
+    landedSeen = now;
+    if (!now || touched || !openedAt || Date.now() - openedAt > LANDED_LATE_MS) return;
+    try {
+      arrival();
+    } catch {
+      // the open carries on as it was
+    }
+  });
   // The new-day punch (effect 2B, js/views/punch.js): at an open on a trip day after the first, once a day.
   // js/punch.js punchDue says when; the once-only mark is today's date in mat.punch ("off" there: never).
   // Looked at just after the open has run its course (a return moves the rail to today in Days' own handler,
@@ -1573,7 +1601,10 @@ function start() {
     if (store.state.status === "ready") store.loadHistory();
     // The start's own load has settled (answered, or failed with a kept trip on show): an open.
     if (!touched) pop.tryOpen();
-    if (!touched) moments.tryPlay();
+    if (!touched) {
+      openedAt = Date.now();
+      moments.tryPlay();
+    }
     // Beside the fake backend only: the open check has run (tests/e2e/stamppop.e2e.cjs waits for it).
     if (globalThis.__matTest) globalThis.__matTest.started = true;
   });

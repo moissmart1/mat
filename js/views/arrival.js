@@ -117,7 +117,8 @@ export function mountArrival(root, { stripEl } = {}) {
       r3.append(g);
       return [cellsOf(label, l), cellsOf(time, b)];
     };
-    const [localL, localT] = clock("is-local", "現地 Local", words.local);
+    // A live landing (flight status) may say how early or late it was: "現地 Local · 18 min early".
+    const [localL, localT] = clock("is-local", typeof words.localLabel === "string" && words.localLabel ? words.localLabel : "現地 Local", words.local);
     const [homeL, homeT] = clock("is-home", "自宅 Home", words.home);
     // The eight groups, in order: [cells, ms].
     const groups = [

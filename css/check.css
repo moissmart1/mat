@@ -40,6 +40,8 @@
    signal, stamped as a register. Owner's phone only; rows are not buttons. */
 .ck-roll{margin:0 calc(var(--gr) * -1) 0 calc(var(--gl) * -1)}
 .ck-roll[hidden],.ck-rf[hidden]{display:none}
+.ck-fl p{margin:0}
+.ck-fl p+p{margin-top:3px;font-weight:700}
 .ck-rh,.ck-p{display:grid;grid-template-columns:minmax(0,1fr) 62px 62px}
 .ck-rh{color:var(--ai);font-size:10.5px;font-weight:700;border-bottom:1px solid rgba(40,64,143,.4);background:rgba(40,64,143,.09)}
 .ck-rh span{padding:4px 0;text-align:center;line-height:1.15;align-self:center}

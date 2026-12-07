@@ -620,3 +620,17 @@ export function rollRow(e, { owner = false, ownReady = null, stamp = null, book 
   else out.lines.push({ text: "Opened " + shortDay(opened), not: false }, { text: "Nothing said about no signal yet", not: false });
   return out;
 }
+
+// Live flight status in the owner's trip check (backend/Flights.js): while
+// the backend has it on, its load gives the owner flightUse { used, cap,
+// problems }. -> [] (nothing to say: off, or another person's phone), or the
+// lines: "Flight lookups today: 37 of 150", then one per problem as the
+// backend words it ("Haneda did not answer as expected at 14:05").
+export function flightLines(s) {
+  const u = s && s.flightUse;
+  if (!u || typeof u !== "object") return [];
+  const n = (v) => (typeof v === "number" && isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  const out = ["Flight lookups today: " + n(u.used) + " of " + n(u.cap)];
+  for (const p of Array.isArray(u.problems) ? u.problems : []) if (typeof p === "string" && p.trim()) out.push(p.trim().slice(0, 120));
+  return out;
+}

@@ -146,3 +146,47 @@ export function arrivalFor(s, nowMs, { phoneOffsetMin, mark } = {}) {
   if (!(phoneOffsetMin === here.offset || now.date > arrival)) return null;
   return { date: now.date.slice(5).replace("-", ".") + " " + here.day.slice(0, 3).toUpperCase(), city: cityOf(zone), local: hhmm(here.minutes), home: hhmm(home.minutes) };
 }
+
+// The arrival board's live trigger (flight status, arrival-3b-brief.md): a
+// landing in the trip's zone that the airport has reported (state.flights,
+// an arrival with status "landed" and its actual time). mark: the list in
+// mat.arrived. -> null, or { key: "<stopId>:<no>", silent, words }:
+//   silent: the phone-clock board has already played for this arrival day
+//     (mark has "clock") and the landing is on that day: the caller writes
+//     the key without playing (never both for one arrival);
+//   words: what the board prints: date "LANDED 14:12", city, local and home
+//     now, localLabel "現地 Local · 18 min early" when 15 min or more off.
+// Only a landing no more than 12 hours ago, not in mark; never with "off".
+// The landing's date is the airport's day of the fact (asOf), the day
+// before when the time is later than the fact's own clock.
+const LANDED_MAX_MS = 12 * 60 * 60 * 1000;
+export function landedFor(s, nowMs, { mark } = {}) {
+  if (!ready(s) || !Array.isArray(mark) || mark.includes("off")) return null;
+  const zone = (s.trip && s.trip.tz) || "Asia/Tokyo";
+  const arrival = list(s.days).filter((d) => d && typeof d.date === "string" && zoneOf(s.trip, d) === zone).map((d) => d.date).sort()[0];
+  for (const f of list(s.flights)) {
+    if (!f || f.dir !== "arr" || f.status !== "landed" || f.actual !== true || typeof f.time !== "string" || !/^\d{2}:\d{2}$/.test(f.time)) continue;
+    const key = str(f.stopId) + ":" + str(f.no);
+    if (!str(f.stopId) || !str(f.no) || mark.includes(key)) continue;
+    const asOf = typeof f.asOf === "string" ? Date.parse(f.asOf) : NaN;
+    if (!isFinite(asOf)) continue;
+    const seen = wallOf(zone, asOf);
+    const min = Number(f.time.slice(0, 2)) * 60 + Number(f.time.slice(3));
+    const landedMs = asOf - (seen.minutes - min) * 60000 - (min > seen.minutes ? 86400000 : 0);
+    if (nowMs - landedMs > LANDED_MAX_MS || landedMs - nowMs > 5 * 60000) continue;
+    const landedDay = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(landedMs));
+    if (mark.includes("clock") && landedDay === arrival) return { key, silent: true, words: null };
+    const here = wallOf(zone, nowMs);
+    const home = wallOf(HOME_TZ, nowMs);
+    const late = typeof f.late === "number" && isFinite(f.late) ? Math.round(f.late) : null;
+    return {
+      key, silent: false,
+      words: {
+        date: "LANDED " + f.time, city: cityOf(zone), local: hhmm(here.minutes), home: hhmm(home.minutes),
+        localLabel: late !== null && Math.abs(late) >= 15 ? "現地 Local · " + Math.abs(late) + " min " + (late < 0 ? "early" : "late") : "",
+        landedDay,
+      },
+    };
+  }
+  return null;
+}
