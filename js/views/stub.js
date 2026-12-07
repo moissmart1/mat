@@ -197,7 +197,9 @@ export function appendDetails(box, stop, factsClass = "facts") {
   if (str(stop.tkHow)) {
     const dl = el("dl", factsClass);
     const row = el("div");
-    row.append(el("dt", "", "How to use"), el("dd", "", stop.tkHow));
+    const dt = el("dt", "", "使い方");
+    dt.append(el("i", "", "How to use"));
+    row.append(dt, el("dd", "", stop.tkHow));
     dl.append(row);
     box.append(dl);
   }
