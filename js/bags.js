@@ -28,7 +28,8 @@ export function bagName(stop) {
   return title ? BAG[k].verb + " " + title : BAG[k].en;
 }
 
-const live = (stops) => (Array.isArray(stops) ? stops : []).filter((x) => x && !x.deleted && typeof x.date === "string");
+// Only real dates (YYYY-MM-DD) pair: a hand-typed "Dec 14" never prints as "undefined NaN".
+const live = (stops) => (Array.isArray(stops) ? stops : []).filter((x) => x && !x.deleted && typeof x.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
 const key = (x) => {
   const m = minutesOf(x.time);
   return x.date + " " + String(m === null ? 0 : m).padStart(4, "0");

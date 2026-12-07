@@ -77,3 +77,12 @@ test("packFor: the day before only; before noon or untimed", () => {
   // A month's end.
   assert.equal(packFor([s("o", "2037-12-01", "09:00", "発送")], "2037-11-30").length, 1);
 });
+
+test("a stop with a hand-typed date never pairs (no 'undefined NaN' line)", () => {
+  const stops = [
+    { id: "s1", date: "2026-12-10", time: "17:00", signJp: "発送", title: "board", detail: "Counter." },
+    { id: "c1", date: "Dec 14", time: "18:45", signJp: "受取", title: "board", detail: "Lodge." },
+  ];
+  assert.equal(pairOf(stops, stops[0]), null);
+  assert.deepEqual(transitFor(stops, "2026-12-12"), []);
+});
