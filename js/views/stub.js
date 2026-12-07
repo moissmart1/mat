@@ -66,7 +66,7 @@ import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, flightFacts, whoseOf, detailShown } from "../tickets.js";
+import { manageUrl, ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, flightFacts, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -190,6 +190,26 @@ export async function fetchPictures(store, keep, pics, failed, still = () => tru
     }
     const blob = got && got.id === t.id && got.mime === t.mime ? fromBase64(got.data, got.mime) : null;
     if (!blob || !(await keep.put(t.id, blob, { gen: at }))) failed.add(t.id);
+  }
+}
+
+export function appendDetails(box, stop, factsClass = "facts") {
+  if (str(stop.tkHow)) {
+    const dl = el("dl", factsClass);
+    const row = el("div");
+    const dt = el("dt", "", "使い方");
+    dt.append(el("i", "", "How to use"));
+    row.append(dt, el("dd", "", stop.tkHow));
+    dl.append(row);
+    box.append(dl);
+  }
+  const url = manageUrl(stop.tkManage);
+  if (url) {
+    const link = el("a", "r-map alt", "Manage booking ↗");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    box.append(link);
   }
 }
 
@@ -454,7 +474,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -725,6 +745,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       r.append(l, cp);
       p.append(r);
     }
+    appendDetails(p, stop);
     const add = el("button", "stub-add", "＋ Add a screenshot of it, so it’s here too");
     add.type = "button";
     add.dataset.add = "";
@@ -937,6 +958,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     fbox.dataset.facts = "";
     const f = facts(stop, b.seat);
     if (f) fbox.append(f);
+    appendDetails(fbox, stop);
     const foot = el("div", "stub-foot");
     foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "当日限り有効"));
     stub.append(...head, b.node, el("div", "stub-perf"), fbox, foot);
@@ -950,6 +972,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     swipeSeals(ov, b, again, (n) => {
       const nf = facts(stop, b.seats[n]);
       fbox.replaceChildren(...(nf ? [nf] : []));
+      appendDetails(fbox, stop);
     });
   }
 

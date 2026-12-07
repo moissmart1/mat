@@ -75,7 +75,7 @@ test("listTickets: lines in the list's own shape, dates and times made plain, on
   assert.equal(rows[0].traveler, "ALL");
   assert.equal(rows[0].confirmation, "QZ48810");
   const text = JSON.stringify(rows);
-  for (const never of ["drive.google.com", "private note", "booking.example.test", "booking_key"]) assert.equal(text.includes(never), false, never);
+  for (const never of ["drive.google.com", "private note", "booking_key"]) assert.equal(text.includes(never), false, never);
 });
 
 test("listTickets: the desk is asked at most once in 10 minutes unless forced, never twice in 30 seconds; the planner is read each time", async () => {
@@ -317,4 +317,16 @@ test("addTicket: the 8 a stop holds is per viewer: everyone's pictures count aga
   // A picture for everyone counts against Mika (8): refused; Aron (3) would still fit as their own.
   assert.equal((await add({ who: "" })).ok, false);
   assert.equal((await add({ who: "Aron", page: 4 })).ok, true);
+});
+
+test("list rows keep optional instructions and whole HTTPS links", () => {
+  const read = (cols, vals) => P.listRowsFrom([["ticket_id", "start_date", ...cols], ["T001", "", ...vals]]).rows[0];
+  const cols = ["how_to_use", "manage_url"];
+  const url = "https://example.test/".padEnd(500, "x");
+  const row = read(cols, ["Gate\n" + "x".repeat(200), url]);
+  assert.equal(row.how_to_use, "Gate " + "x".repeat(195));
+  assert.equal(row.manage_url, url);
+  for (const bad of ["javascript:void(0)", "http://example.test/", url + "x"]) assert.equal(read(cols, ["", bad]).manage_url, "");
+  assert.equal(read([], []).how_to_use, "");
+  assert.equal(read([], []).manage_url, "");
 });

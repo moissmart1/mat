@@ -4,7 +4,7 @@
 // invented lines, handles and prints.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { listPlan, byHand, noticeText, tieOf, tidKey, firstId, readSkip, writeSkip, SKIP_MAX } from "../js/autoadd.js";
+import { listPlan, detailKey, byHand, noticeText, tieOf, tidKey, firstId, readSkip, writeSkip, SKIP_MAX } from "../js/autoadd.js";
 import { createApi, API_TIMEOUT_MS } from "../js/api.js";
 
 const DAYS = Array.from({ length: 11 }, (_, i) => ({ date: "2037-12-" + String(10 + i).padStart(2, "0") }));
@@ -247,4 +247,42 @@ test("key page: a changed file (a new print) on a connection is a key-page card,
 test("key page: a line that is not a connection is never marked", () => {
   const p = listPlan({ rows: ROWS, files: FILES.map((f) => (f.h[0] === "3" ? { ...f, print: "zzzzzzzzzzz9" } : f)), state: state([tk("x3", "s-tr", "T003:ccccccccccc3", { who: "B" })]) });
   assert.ok(!p.changed[0].keyPage);
+});
+
+test("placed list pictures offer missing instructions once per live stop", () => {
+  const rows = [{ ticket_id: "T1", how_to_use: "Use the gate", manage_url: "https://example.test/manage" }];
+  const pic = { stop: "s", from: "T1:aaaaaaaaaaaa", by: "A" };
+  const state = { people: [{ name: "A" }], tickets: [pic, pic, { ...pic, stop: "other", by: "B" }],
+    stops: [{ id: "s", tkHow: "Keep" }, { id: "other" }] };
+  assert.deepEqual(listPlan({ rows, state }).details, { s: { tkManage: rows[0].manage_url } });
+  state.stops[0].deleted = true;
+  assert.deepEqual(listPlan({ rows, state }).details, {});
+});
+
+test("placed personal pictures need agreement before offering a shared field", () => {
+  const rows = ["A", "B"].map((who, i) => ({ ticket_id: "T" + i, traveler: who, how_to_use: "Gate", manage_url: "https://example.test/" + who }));
+  const tickets = rows.map(r => ({ stop: "s", who: r.traveler, from: r.ticket_id + ":aaaaaaaaaaaa" }));
+  const offer = pics => listPlan({ rows, state: { tickets: pics, stops: [{ id: "s" }] } }).details;
+  assert.deepEqual(offer([tickets[0], tickets[0]]), {});
+  rows.push({ ...rows[0], ticket_id: "T-0", traveler: "", manage_url: "https://example.test/other" });
+  assert.deepEqual(offer(tickets), {}, "two rows shorten to the same tie");
+  rows.pop();
+  assert.deepEqual(offer(tickets), { s: { tkHow: "Gate" } });
+  rows[1].manage_url = rows[0].manage_url;
+  assert.deepEqual(offer(tickets), { s: { tkHow: "Gate", tkManage: rows[0].manage_url } });
+});
+
+test("a saved skip covers only the offered stop and values", () => {
+  const rows = [{ ticket_id: "T1", how_to_use: "Gate", manage_url: "https://example.test/gate" }];
+  const state = { stops: [{ id: "s" }, { id: "t" }], tickets: ["s", "t"].map(stop => ({ stop, from: "T1:aaaaaaaaaaaa" })) };
+  const initial = listPlan({ rows, state }).details;
+  const saved = writeSkip(new Set([detailKey("s", initial.s)]));
+  assert.ok(!saved.includes(rows[0].manage_url));
+  const review = () => listPlan({ rows, state, skip: readSkip(saved) }).details;
+  assert.deepEqual(review(), { t: initial.t });
+  rows[0].how_to_use = "Ramp";
+  assert.equal(review().s.tkHow, "Ramp");
+  rows[0].how_to_use = "Gate";
+  rows[0].manage_url += "/new";
+  assert.equal(review().s.tkManage, rows[0].manage_url);
 });

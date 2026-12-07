@@ -9,7 +9,7 @@ var TABS = {
   // big line of its row in All days (blank: the app picks). All three typed in
   // the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
-  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"],
+  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
   // self_checkin, entry (issue 136): "yes" for a self check-in stay, and how
   // to get in (the door code first). The entry is private: never in History's
@@ -393,9 +393,12 @@ function validateStop(input, dayDates) {
   if (!at.ok) return at;
   var facts = {};
   for (var i = 0; i < TICKET_FACTS_.length; i++) {
-    var fact = optText_(input[TICKET_FACTS_[i]], TICKET_LIMITS.fact, "Keep each ticket detail under " + TICKET_LIMITS.fact + " letters.");
+    var key = TICKET_FACTS_[i];
+    var max = key === "tkHow" ? 200 : key === "tkManage" ? 500 : TICKET_LIMITS.fact;
+    var fact = optText_(input[key], max, "Keep each ticket detail under " + max + " letters.");
+    if (key === "tkManage" && fact.ok && fact.value && !safeHttpsUrl(fact.value)) return fail_("The manage link has to start with https://.");
     if (!fact.ok) return fact;
-    facts[TICKET_FACTS_[i]] = fact.value;
+    facts[key] = fact.value;
   }
   // For a taxi driver (#95): the stay's own words and limits.
   var nameJp = optText_(input.nameJp, 80, "Keep the Japanese name under 80 letters.");
@@ -410,7 +413,7 @@ function validateStop(input, dayDates) {
   if (typeof boards !== "string" || (boards !== "" && !TIME_RE_.test(boards))) return fail_("Use a boarding time like 09:20.");
   return {
     ok: true,
-    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards },
+    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, tkHow: facts.tkHow, tkManage: facts.tkManage, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards },
   };
 }
 
@@ -660,6 +663,8 @@ function stopFromRow(o) {
     tkName: cellText_(o.tk_name),
     tkPeople: cellText_(o.tk_people),
     tkSeat: cellText_(o.tk_seat),
+    tkHow: cellText_(o.tk_how).slice(0, 200),
+    tkManage: safeHttpsUrl(cellText_(o.tk_manage)),
     nameJp: cellText_(o.name_jp),
     addressJp: cellText_(o.address_jp),
     // Typed in the Sheet too: trimmed and in any case, only the four values read; anything else is "".
@@ -801,6 +806,8 @@ function stopToRow(s) {
   put_(o, "tk_name", s.tkName);
   put_(o, "tk_people", s.tkPeople);
   put_(o, "tk_seat", s.tkSeat);
+  put_(o, "tk_how", s.tkHow);
+  put_(o, "tk_manage", s.tkManage);
   put_(o, "name_jp", s.nameJp);
   put_(o, "address_jp", s.addressJp);
   put_(o, "tk_later", s.tkLater);
@@ -1370,7 +1377,7 @@ function expenseDiff_(before, after) {
   return "changed " + after.title + (changed.length ? ": " + changed.join(", ") : "");
 }
 
-var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"]];
+var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["tkHow", "ticket"], ["tkManage", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"]];
 
 function stopDiff_(before, after) {
   if (before.title !== after.title) return "renamed " + before.title + " to " + after.title;
@@ -2012,7 +2019,7 @@ function changeLogRow(rows, fields) {
 // picture is kept in chunks of at most `chunk` characters, one Sheet cell
 // each (a cell holds at most 50,000). Each fact is text up to `fact` letters.
 var TICKET_LIMITS = { maxSide: 1500, maxChars: 450000, perStop: 8, perTrip: 120, chunk: 45000, fact: 60 };
-var TICKET_FACTS_ = ["tkRef", "tkName", "tkPeople", "tkSeat"];
+var TICKET_FACTS_ = ["tkRef", "tkName", "tkPeople", "tkSeat", "tkHow", "tkManage"];
 var STAY_FACTS_ = ["tkRef", "tkName", "tkPeople", "tkRoom"];
 var TICKET_MIMES_ = { "image/jpeg": [0xff, 0xd8, 0xff], "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] };
 var B64_RE_ = /^[A-Za-z0-9+\/]+={0,2}$/;
@@ -2144,8 +2151,8 @@ function ticketFromRow(o) {
 // owner looks, adds what is new through addTicket (js/autoadd.js).
 
 // The columns of the list the phone uses (matching and the stop's facts); the
-// rest (file links, notes, booking links) never leave the backend.
-var LIST_COLS_ = ["ticket_id", "start_date", "start_time", "end_date", "end_time", "type", "title", "provider", "confirmation", "traveler", "ticket_ref", "seat", "holder", "status"];
+// rest (file links and notes) never leave the backend.
+var LIST_COLS_ = ["ticket_id", "start_date", "start_time", "end_date", "end_time", "type", "title", "provider", "confirmation", "traveler", "ticket_ref", "seat", "holder", "status", "how_to_use", "manage_url"];
 var LIST_MAX_ROWS_ = 300;
 var LIST_CELL_MAX_ = 200;
 
@@ -2206,6 +2213,10 @@ function listRowsFrom(rows, year) {
     LIST_COLS_.forEach(function (c) {
       var at = head.indexOf(c);
       var v = at === -1 ? "" : r[at];
+      if (c === "manage_url") {
+        o[c] = safeHttpsUrl(v);
+        return;
+      }
       var text = c === "start_date" || c === "end_date" ? listDay(v, year) : c === "start_time" || c === "end_time" ? listTime(v) : plannerText_(v).replace(/[\r\n\t]+/g, " ");
       o[c] = text.slice(0, LIST_CELL_MAX_);
     });

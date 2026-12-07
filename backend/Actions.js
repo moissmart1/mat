@@ -114,7 +114,7 @@ function planKind_(kind) {
   if (kind === "stop") {
     return {
       tab: "Stops", key: "id", deletable: true, fromRow: stopFromRow, toRow: stopToRow, missing: MSG_.noStop,
-      fields: ["date", "time", "title", "detail", "gettingThere", "travelMin", "fixed", "place", "signJp", "booked", "link", "photo", "note", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkSeat", "nameJp", "addressJp", "tkLater", "boards"],
+      fields: ["date", "time", "title", "detail", "gettingThere", "travelMin", "fixed", "place", "signJp", "booked", "link", "photo", "note", "lat", "lng", "tkRef", "tkName", "tkPeople", "tkSeat", "tkHow", "tkManage", "nameJp", "addressJp", "tkLater", "boards"],
     };
   }
   if (kind === "stay") {
@@ -547,6 +547,8 @@ function load_(holder, pre, args) {
       if (holder && holder.kind === "check") {
         st.tkRef = "";
         st.tkName = "";
+        st.tkHow = "";
+        st.tkManage = "";
       }
       return st;
     }),
@@ -1245,7 +1247,11 @@ function updateStop_(args, ctx) {
 
   // Validate the whole stop as it would be, not the patch alone.
   var merged = planFields_(plan, cur);
-  keys.forEach(function (k) { merged[k] = patch[k]; });
+  keys.forEach(function (k) {
+    // A list review may have been open while another phone edited this fact.
+    if (args.fillTicketFacts === true && TICKET_FACTS_.indexOf(k) !== -1 && cur[k]) return;
+    merged[k] = patch[k];
+  });
   merged.id = id;
   var v = validateStop(merged, tripDates_());
   if (!v.ok) return err_("bad_input", v.message);
@@ -2586,7 +2592,7 @@ function ticketsReady_() {
 // A stop with any fact filled on a Sheet whose Stops tab lacks the columns: refused rather than dropped.
 function factsNeedMigrate_(stop) {
   var any = stop.tkRef !== "" || stop.tkName !== "" || stop.tkPeople !== "" || stop.tkSeat !== "";
-  return any && !hasColumn_("Stops", "tk_seat");
+  return (any && !hasColumn_("Stops", "tk_seat")) || (stop.tkHow !== "" && !hasColumn_("Stops", "tk_how")) || (stop.tkManage !== "" && !hasColumn_("Stops", "tk_manage"));
 }
 
 // A stop with its Japanese for a taxi driver (#95) on a Sheet whose Stops tab lacks the columns: refused rather than dropped.

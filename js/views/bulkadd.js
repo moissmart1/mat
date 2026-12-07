@@ -59,7 +59,7 @@ import { LIMITS, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate } from "../ti
 import { parseList, sortFiles, viewerLoad, factsFor, stayFactsFor, seatFor, stopLabel, placeKey, placeOf, spanOf, monthDay, nightsOf } from "../bulk.js";
 import { newId } from "../time.js";
 import { minutesOf } from "../plan.js";
-import { listPlan, byHand, noticeText, readSkip, writeSkip } from "../autoadd.js";
+import { detailKey, placedDetailLines, listPlan, byHand, noticeText, readSkip, writeSkip } from "../autoadd.js";
 import { slipModel, toAnswers, extrasOf, skipsOf, addedSlip, SAVED } from "../bulkslip.js";
 import { printOf, rowText } from "../bulkbatch.js";
 
@@ -250,6 +250,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     const hand = byHand(r.items, store.state.tickets);
     for (const it of hand.out) r.out.push({ kind: "hand", file: it.file, label: it.label, key: it.key, ...placeOf(it), why: "filled by hand" });
     r.items = hand.keep;
+    r.details = plan ? plan.details : {};
     r.quiet = 0;
     r.cards = r.cards.concat(cards.filter((c) => !lanswers.has(c.key)));
     r.listDone = cards.filter((c) => lanswers.has(c.key)).map((c) => ({ card: c, act: lanswers.get(c.key) }));
@@ -339,7 +340,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     const stubs = plan.fresh.map((f) => ({ key: f.file.h, name: f.file.name, kind: f.file.mime, pages: 1, sig: null }));
     const r = sortFiles({ files: stubs, rows: listData.rows, state: store.state });
     const fresh = byHand(r.items, store.state.tickets).keep.length + r.cards.length;
-    return noticeText({ fresh, other: plan.changed.length + plan.cancelled.length });
+    return noticeText({ fresh, other: plan.changed.length + plan.cancelled.length + Object.keys(plan.details).length });
   }
   let told = "";
   function replan() {
@@ -1022,7 +1023,8 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       const pics = ok.reduce((s, i) => s + i.saved + i.waiting, 0);
       const waiting = ok.reduce((s, i) => s + i.waiting, 0);
       const to = stays ? [stops ? plural(stops, "stop", "stops") : "", plural(stays, "stay", "stays")].filter(Boolean).join(" and ") : plural(stops, "stop", "stops");
-      nodes.push(el("p", "ba-done-h", ok.length ? plural(ok.length, "ticket", "tickets") + " added to " + to + "." : a.off ? plural(a.off, "picture", "pictures") + " taken off." : "No ticket was added."));
+      nodes.push(el("p", "ba-done-h", ok.length ? plural(ok.length, "ticket", "tickets") + " added to " + to + "." : a.off ? plural(a.off, "picture", "pictures") + " taken off." : a.details ? "Ticket details added." : "No ticket was added."));
+      if (a.details) nodes.push(el("p", "ba-done-s", "Updated " + plural(a.details, "stop", "stops") + ". Undo from History."));
       if (ok.length && a.off) nodes.push(el("p", "ba-done-s", plural(a.off, "old picture", "old pictures") + " taken off. History puts them back."));
       // A stop added from the list, said by name (fix round 2, R4).
       for (const s of a.stopsMade || []) nodes.push(el("p", "ba-done-s", "Added the stop " + s.title + (s.day ? " on Day " + s.day : "") + "."));
@@ -1215,6 +1217,10 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         for (const c of m.cells) grid.append(slipCell(c));
         slip.append(grid);
       }
+      if (m.details.length) {
+        slip.append(twoSides("sl-h", "Ticket details"));
+        for (const c of m.details) slip.append(slipCell(c));
+      }
       if (m.check) {
         slip.append(twoSides("sl-h", m.check.left, m.check.right));
         m.questions.forEach((q, i) => slip.append(slipQuestion(q, i)));
@@ -1319,7 +1325,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     else topB.focus({ preventScroll: true });
   }
 
-  const sigOf = (r) => JSON.stringify([r.items.map((i) => [i.key, placeKey(i), i.who, i.pages]), r.cards.map((c) => [c.key, c.kind, c.choices.map((x) => placeKey(x))]), r.out.map((o) => o.kind + (o.key || "")), r.now, r.after, (store.state.stops || []).map((x) => x.id + x.date + x.time + x.title + !!x.deleted), (store.state.stays || []).map((x) => x.id + x.firstNight + x.lastNight + x.name + !!x.deleted)]);
+  const sigOf = (r) => JSON.stringify([r.details, r.items.map((i) => [i.key, placeKey(i), i.who, i.pages]), r.cards.map((c) => [c.key, c.kind, c.choices.map((x) => placeKey(x))]), r.out.map((o) => o.kind + (o.key || "")), r.now, r.after, (store.state.stops || []).map((x) => x.id + x.date + x.time + x.title + !!x.deleted), (store.state.stays || []).map((x) => x.id + x.firstNight + x.lastNight + x.name + !!x.deleted)]);
 
   // After an answer or a change of the trip: sort again and draw.
   function afterChange() {
@@ -1373,7 +1379,12 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     if (phase !== "sorted") return;
     const r = sorted();
     const done = (r.listDone || []).filter((d) => d.act !== "keep");
-    if (!r.items.length && !done.length) return;
+    const confirmed = Object.entries(r.details || {}).filter(([id, patch]) => !outs.has(detailKey(id, patch)));
+    const declined = { ...(mode === "list" && plan ? plan.leftDetails : {}) };
+    for (const [id, patch] of Object.entries(r.details || {})) {
+      if (outs.has(detailKey(id, patch))) declined[id] = patch;
+    }
+    if (!r.items.length && !done.length && !confirmed.length) return;
     // Fix round 1, M7: what is added is what was shown; a trip changed since is drawn again first.
     if (sigOf(r) !== lastSig) {
       draw();
@@ -1424,7 +1435,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       for (const x of fetching.failed) adding.notAdded.push({ label: x.label, why: x.why });
     }
     draw();
-    say.textContent = all.length ? "Adding " + plural(all.length, "ticket", "tickets") + "." : "Taking " + plural(offBefore.length, "picture", "pictures") + " off.";
+    say.textContent = all.length ? "Adding " + plural(all.length, "ticket", "tickets") + "." : offBefore.length ? "Taking " + plural(offBefore.length, "picture", "pictures") + " off." : "Filling in ticket details.";
 
     // 1. Every picture made (in memory only), nothing kept or sent yet.
     const pics = []; // { it, id, pic, k }
@@ -1628,13 +1639,24 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     adding.step = "facts";
     draw();
     const missed = (id, why) => adding.notAdded.push({ label: (stopOf(id) || {}).title || (r.items.find((i) => i.stop === id) || {}).label || "A stop", why: "details not filled: " + FACTS_WHY[why] });
-    const stopIds = [...new Set(adding.items.filter((i) => !isStayPlace(i) && !i.newStop).map((i) => i.stop))];
+    const stopItems = adding.items.filter((i) => !isStayPlace(i) && !i.newStop);
+    const placedLines = placedDetailLines(rows, store.state);
+    const backfill = new Map(confirmed);
+    const stopIds = new Set([...stopItems.map((i) => i.stop), ...backfill.keys()]);
+    adding.details = 0;
     for (const id of stopIds) {
       if (dead()) break;
       const now = stopOf(id);
-      const mineHere = adding.items.filter((i) => i.stop === id);
-      const want = factsFor(mineHere, rows, now ? [now] : [{ id }])[id];
-      if (!want) continue;
+      const mineHere = stopItems.filter((i) => i.stop === id);
+      const approved = {};
+      const current = plan?.details[id];
+      for (const [key, value] of Object.entries(backfill.get(id) || {})) {
+        if (current?.[key] === value) approved[key] = value;
+      }
+      const want = factsFor(mineHere, rows, now ? [now] : [{ id }], {
+        placedLines, confirmed: { [id]: approved }, declined,
+      })[id] || {};
+      if (!Object.keys(want).length) continue;
       if (!now) {
         missed(id, "gone");
         continue;
@@ -1647,13 +1669,14 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       const noReply = new Promise((resolve) => {
         unsure = resolve;
       });
-      const token = store.updateStop(id, want, { quiet: true, onUnsure: () => unsure({ saved: false, reason: "unsure" }) });
+      const token = store.updateStop(id, want, { args: { id, patch: want, fillTicketFacts: true }, quiet: true, onUnsure: () => unsure({ saved: false, reason: "unsure" }) });
       if (!token) {
         missed(id, "gone");
         continue;
       }
       const out = await orAbort(Promise.race([store.outcome(token), noReply]));
       if (mine !== gen) return;
+      if (out && out.saved && backfill.has(id)) adding.details += 1;
       if (!out || !out.saved) {
         if (out && out.reason === "refused") adding.notAdded.push({ label: now.title || "A stop", why: "details not filled: " + (out.message || "refused") });
         else missed(id, out ? out.reason : "unsure");
@@ -1704,7 +1727,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     }
     phase = "added";
     draw();
-    say.textContent = plural(ok, "ticket", "tickets") + " added.";
+    say.textContent = adding.details && !ok ? "Ticket details added." : plural(ok, "ticket", "tickets") + " added.";
   }
 
   // Check the list now (the owner's phone, the empty sheet): a forced look,
@@ -1783,6 +1806,8 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     }
     if (!sl.m.canAdd) return;
     const k = skipsOf({ base: sl.base, picks, outs, extras: sl.extras });
+    const leftDetails = sl.m.details.filter(c => c.out).map(c => c.key);
+    if (leftDetails.length) addSkip(leftDetails);
     for (const key of k.items.concat(k.cards)) leftOut(key);
     for (const key of k.keeps) {
       const card = sl.base.cards.find((c) => c.key === key);

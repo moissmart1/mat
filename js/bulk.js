@@ -45,7 +45,7 @@
 // newStopFrom), as a lodging line offers its stay. A newStop place holds no
 // pictures yet; two files of one line share it (the same placeKey).
 
-import { LIMITS } from "./tickets.js";
+import { LIMITS, manageUrl } from "./tickets.js";
 import { minutesOf } from "./plan.js";
 
 export const REQUIRED = ["ticket_id", "start_date"];
@@ -713,40 +713,79 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
   return out;
 }
 
+// One entry per list line and placement. A second page of one person's ticket
+// is not another traveller agreeing to print a detail on the shared stop.
+export function detailLine(row, who) {
+  const traveler = low(row.traveler);
+  return {
+    who: (traveler && traveler !== "all" ? traveler : low(who)).split(/\s+/)[0],
+    id: row.ticket_id,
+    tkHow: str(row.how_to_use).replace(/[\r\n\t]+/g, " ").slice(0, 200),
+    tkManage: manageUrl(row.manage_url),
+  };
+}
+
+export function listDetails(lines, stop) {
+  const patch = {};
+  const personal = lines.filter(line => line.who);
+  const differentPeople = new Set(personal.map(line => line.who)).size > 1;
+  const differentLines = new Set(personal.map(line => line.id)).size > 1;
+  for (const field of ["tkHow", "tkManage"]) {
+    if (str(stop[field])) continue;
+    const shared = lines.find(line => !line.who && line[field]);
+    if (shared) patch[field] = shared[field];
+    else if (differentPeople && differentLines && lines.every(line => line.id)) {
+      const value = personal[0][field];
+      if (value && personal.every(line => line[field] === value)) patch[field] = value;
+    }
+  }
+  return patch;
+}
+
 // The stop facts from the list's lines, only where the stop's field is empty
 // (never overwritten): tkRef the confirmation (else the ticket_ref), tkName
 // the holder, tkSeat the seat. Fix round 1, M6: these are the stop's shared
 // fields, so they come from lines for everyone; a person's own line gives
-// only the reference, and only when every person's line on that stop has
-// the same one (a person's seat goes on their own picture).
-export function factsFor(items, rows, stops) {
+// a reference only when every person's line on that stop has
+// the same one (a person's seat goes on their own picture). Either kind of
+// line contributes to the shared-detail check above.
+export function factsFor(items, rows, stops, { placedLines = new Map(), confirmed = {}, declined = {} } = {}) {
   const byId = new Map((rows || []).map((r) => [r.ticket_id, r]));
   const out = {};
   const want = new Map(); // stop -> { all: { k: v }, refs: Set of the persons' references, persons }
-  for (const it of items) {
+  // An offer for pictures already there can be the only change on a stop.
+  for (const it of items.concat(Object.keys(confirmed).map(stop => ({ stop })))) {
     const stop = (stops || []).find((x) => x && x.id === it.stop);
     if (!stop) continue;
-    if (!want.has(it.stop)) want.set(it.stop, { stop, all: {}, refs: new Set(), persons: 0 });
+    if (!want.has(it.stop)) want.set(it.stop, { stop, all: {}, refs: new Set(), persons: 0, lines: [] });
     const w = want.get(it.stop);
     for (const id of it.rowIds || []) {
       const r = byId.get(id);
       if (!r) continue;
+      w.lines.push(detailLine(r, it.who));
       const ref = str(r.confirmation) || str(r.ticket_ref);
       if (it.who) {
         w.persons += 1;
         w.refs.add(ref);
         continue;
       }
-      for (const [k, v] of [["tkRef", ref], ["tkName", str(r.holder)], ["tkSeat", str(r.seat)]]) if (v && !w.all[k]) w.all[k] = v;
+      for (const [k, v] of [["tkRef", ref], ["tkName", str(r.holder)], ["tkSeat", str(r.seat)]]) if (v && !w.all[k]) w.all[k] = v.slice(0, LIMITS.fact);
     }
   }
   for (const [id, w] of want) {
     const patch = { ...w.all };
-    if (!patch.tkRef && w.persons && w.refs.size === 1 && [...w.refs][0]) patch.tkRef = [...w.refs][0];
+    const details = listDetails(w.lines.concat(placedLines.get(id) || []), w.stop);
+    for (const [key, value] of Object.entries(details)) {
+      // Existing pictures inform agreement. A detail only on an existing
+      // line still needs the separate confirmation in Add tickets.
+      if (declined[id]?.[key] === value) continue;
+      if (confirmed[id]?.[key] === value || w.lines.some(line => line[key] === value)) patch[key] = value;
+    }
+    if (!patch.tkRef && w.persons && w.refs.size === 1 && [...w.refs][0]) patch.tkRef = [...w.refs][0].slice(0, LIMITS.fact);
     for (const [k, v] of Object.entries(patch)) {
       if (str(w.stop[k])) continue;
       out[id] = out[id] || {};
-      out[id][k] = v.slice(0, LIMITS.fact);
+      out[id][k] = v;
     }
   }
   return out;
