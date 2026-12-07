@@ -301,3 +301,16 @@ function flightFetch_(req) {
     return null;
   }
 }
+
+// A zone's offset from UTC in minutes at an instant ("America/Toronto" in
+// December: -300); null when the zone can't be read. For the flight stops'
+// own moments (Flights.js).
+function zoneOffsetMin_(tz, ms) {
+  try {
+    var z = Utilities.formatDate(new Date(ms), tz, "Z");
+    var m = /^([+-])(\d{2})(\d{2})$/.exec(z);
+    return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : null;
+  } catch (e) {
+    return null;
+  }
+}

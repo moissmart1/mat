@@ -164,6 +164,8 @@ export function landedFor(s, nowMs, { mark } = {}) {
   if (!ready(s) || !Array.isArray(mark) || mark.includes("off")) return null;
   const zone = (s.trip && s.trip.tz) || "Asia/Tokyo";
   const arrival = list(s.days).filter((d) => d && typeof d.date === "string" && zoneOf(s.trip, d) === zone).map((d) => d.date).sort()[0];
+  // Never on a day that runs on another zone (the departure day at home), whatever a fact says (review #1).
+  if (tripNow(s, nowMs).zone !== zone) return null;
   for (const f of list(s.flights)) {
     if (!f || f.dir !== "arr" || f.status !== "landed" || f.actual !== true || typeof f.time !== "string" || !/^\d{2}:\d{2}$/.test(f.time)) continue;
     const key = str(f.stopId) + ":" + str(f.no);

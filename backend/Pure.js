@@ -2318,7 +2318,9 @@ function flDayPlus_(date, n) {
 // Haneda departures intl, Narita arrivals intl then domestic (both days),
 // Narita departures intl then domestic, Haneda arrivals and departures
 // domestic. Each: { ap, dir ("A"|"D"), dom ("I"|"D"), date }.
-function flightAsks(date) {
+// abroad: the stop's day runs on another zone than Japan's (a departure
+// abroad): then no departure from Japan is asked for, only arrivals.
+function flightAsks(date, abroad) {
   var next = flDayPlus_(date, 1);
   if (!next) return [];
   var q = function (ap, dir, dom, d) { return { ap: ap, dir: dir, dom: dom, date: d }; };
@@ -2327,7 +2329,7 @@ function flightAsks(date) {
     q("NRT", "A", "I", date), q("NRT", "A", "I", next), q("NRT", "A", "D", date), q("NRT", "A", "D", next),
     q("NRT", "D", "I", date), q("NRT", "D", "D", date),
     q("HND", "A", "D", date), q("HND", "D", "D", date),
-  ].slice(0, FL_ASKS_MAX_);
+  ].filter(function (a) { return !abroad || a.dir === "A"; }).slice(0, FL_ASKS_MAX_);
 }
 
 // The request for one ask and number: { method, url, body } (body: a string,
@@ -2344,7 +2346,7 @@ function flightRequest(ask, no) {
   var code = cellText_(no).slice(0, 2);
   return {
     method: "get",
-    url: FL_NRT_URL_ + "?locale=en&domInter=" + (ask.dom === "D" ? "D" : "I") + "&flightDepArr=" + (ask.dir === "D" ? "D" : "A") + "&date=" + ymd + "&page=0&time=00:00&size=100&keyword=" + encodeURIComponent(code),
+    url: FL_NRT_URL_ + "?locale=en&domInter=" + (ask.dom === "D" ? "D" : "I") + "&flightDepArr=" + (ask.dir === "D" ? "D" : "A") + "&date=" + ymd + "&page=" + (ask.page > 0 ? Math.floor(ask.page) : 0) + "&time=00:00&size=100&keyword=" + encodeURIComponent(code),
     body: null,
   };
 }
@@ -2364,11 +2366,17 @@ function flightTimeOf(v, day) {
   if (hm) min = Number(hm[1]) * 60 + Number(hm[2]);
   else if (/^\d{4}$/.test(t) && Number(t.slice(0, 2)) < 24 && Number(t.slice(2)) < 60) min = Number(t.slice(0, 2)) * 60 + Number(t.slice(2));
   if (min === null) return null;
+  var fill = false;
   if (!date && day !== undefined && day !== null) {
     var dd = /^(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})$/.exec(cellText_(day).trim());
-    if (dd) date = dd[1] + "-" + dd[2] + "-" + dd[3];
+    if (dd) {
+      date = dd[1] + "-" + dd[2] + "-" + dd[3];
+      fill = true;
+    }
   }
-  return { date: date, min: min };
+  // fill: the date came from a field beside the time, not the time's own
+  // (Narita gives one date for both times): then it is not trusted across midnight.
+  return fill ? { date: date, min: min, fill: true } : { date: date, min: min };
 }
 
 // "HH:MM" of a read time.
@@ -2380,7 +2388,7 @@ function flHhmm_(t) {
 // the nearer way round the clock.
 function flMinutesBetween_(a, b) {
   if (!a || !b) return null;
-  if (a.date && b.date) {
+  if (a.date && b.date && !a.fill && !b.fill) {
     var da = Date.parse(a.date + "T00:00:00Z");
     var db = Date.parse(b.date + "T00:00:00Z");
     if (isFinite(da) && isFinite(db)) return Math.round((db - da) / 60000) + b.min - a.min;
@@ -2438,11 +2446,20 @@ function flightsFromAnswer(ap, text) {
     if (!isObj_(it)) return null;
     out.push(ap === "HND" ? flHnd_(it) : flNrt_(it));
   }
+  // more: Narita has a next page; cut: Haneda counts more than it listed.
+  // Either way a number not found in it is not "none".
+  out.more = ap === "NRT" && got.flights.hasNextPage === true;
+  out.cut = ap === "HND" && typeof got.count === "number" && got.count > list.length;
   return out;
 }
 
 function flText_(v) {
   return typeof v === "string" || typeof v === "number" ? String(v).trim() : "";
+}
+
+// Haneda dates each time with its own field (date.key, date.change_date): kept as the time's own date.
+function flTrust_(t) {
+  return t ? { date: t.date, min: t.min } : t;
 }
 
 function flHnd_(it) {
@@ -2462,8 +2479,8 @@ function flHnd_(it) {
   });
   return {
     nos: nos,
-    sched: flightTimeOf(it.on_time, date.key),
-    changed: flightTimeOf(it.change_time, date.change_date || date.key),
+    sched: flTrust_(flightTimeOf(it.on_time, date.key)),
+    changed: date.change_date ? flTrust_(flightTimeOf(it.change_time, date.change_date)) : flightTimeOf(it.change_time, date.key),
     word: isObj_(it.status) ? it.status.text : it.status,
     terminal: isObj_(it.terminal) ? flText_(it.terminal.terminal) : "",
     gate: gate,
@@ -2497,9 +2514,23 @@ function flNrt_(it) {
 // { ok: false, why: "none" | "two" | "time" }. Ours = the number equals the
 // operating number or a codeshare in its list; exactly one such flight; for a
 // departure, its scheduled time within 20 min of the stop's own ("HH:MM").
-function flightMatch(flights, no, ask, stopTime) {
+// For an arrival, the scheduled landing must fall after the stop's own
+// moment (startMs: the stop's date and time on its own day's clock) and
+// within FL_ARR_MAX_MS_ of it: a daily flight's other days never match.
+// Without a stop moment, no arrival matches. Narita (#4): a number found
+// only on a CODE SHARE row -> { ok: false, why: "share", via } with the
+// operating number that row names, to be asked for in its place.
+var FL_ARR_MAX_MS_ = 22 * 60 * 60 * 1000;
+function flightMatch(flights, no, ask, stopTime, startMs) {
   var hits = (flights || []).filter(function (f) { return f && !f.share && f.nos.indexOf(no) !== -1; });
-  if (hits.length === 0) return { ok: false, why: "none" };
+  if (hits.length === 0) {
+    var shares = (flights || []).filter(function (f) { return f && f.share && f.nos.indexOf(no) !== -1; });
+    if (shares.length === 1) {
+      var others = shares[0].nos.filter(function (n) { return n !== no; });
+      if (others.length === 1) return { ok: false, why: "share", via: others[0] };
+    }
+    return { ok: false, why: shares.length > 1 ? "two" : "none" };
+  }
   if (hits.length > 1) return { ok: false, why: "two" };
   var f = hits[0];
   if (!f.sched) return { ok: false, why: "time" };
@@ -2508,6 +2539,9 @@ function flightMatch(flights, no, ask, stopTime) {
     if (!own || !TIME_RE_.test(cellText_(stopTime))) return { ok: false, why: "time" };
     var d = Math.abs(flMinutesBetween_({ date: "", min: own.min }, { date: "", min: f.sched.min }));
     if (d > FL_DEP_TIME_SLACK_MIN_) return { ok: false, why: "time" };
+  } else {
+    var landMs = flMsOf_(f.sched, ask.date);
+    if (typeof startMs !== "number" || !isFinite(startMs) || landMs === null || landMs <= startMs || landMs - startMs > FL_ARR_MAX_MS_) return { ok: false, why: "time" };
   }
   return { ok: true, flight: f };
 }
@@ -2520,19 +2554,23 @@ function flightFactsFrom(f, ask, asOfIso) {
   var sched = f.sched;
   var changed = f.changed;
   var actual = !!changed && (status === "landed" || status === "departed");
-  return {
+  var out = {
     status: status || null,
     unknown: status === null,
     sched: flHhmm_(sched),
     time: changed ? flHhmm_(changed) : null,
     actual: actual,
-    late: sched && changed ? flMinutesBetween_({ date: sched.date || ask.date, min: sched.min }, { date: changed.date || sched.date || ask.date, min: changed.min }) : null,
+    late: sched && changed ? flMinutesBetween_(sched.date ? sched : { date: "", min: sched.min }, changed.date ? changed : { date: "", min: changed.min }) : null,
     terminal: f.terminal || null,
     gate: ask.dir === "D" && f.gate ? f.gate : null,
     asOf: asOfIso,
-    schedMs: flMsOf_(sched, ask.date),
-    expMs: changed ? flMsOf_({ date: changed.date || sched.date || ask.date, min: changed.min }, ask.date) : flMsOf_(sched, ask.date),
+    schedMs: null,
+    expMs: null,
   };
+  var schedMs = flMsOf_(sched, ask.date);
+  out.schedMs = schedMs;
+  out.expMs = schedMs !== null && typeof out.late === "number" ? schedMs + out.late * 60000 : schedMs;
+  return out;
 }
 
 // Whether two facts differ in what a phone prints.
@@ -2562,13 +2600,22 @@ function flightGapMs(nowMs, expMs) {
 // The flight legs on the plan: one per (flight stop, number), for live stops
 // marked Boarding pass (tkLater "boarding") with a date.
 // stops: as stopFromRow gives them. -> [{ key, stopId, no, date, time, startMs }]
-function flightLegs(stops) {
+// zones: { "YYYY-MM-DD": { tz, off } } the zone of each trip day and its
+// offset from UTC in minutes (a day not listed: Japan's, +540). startMs is
+// the stop's own moment on its day's clock (noon when it has no time);
+// abroad: its day runs on another zone than Japan's.
+var FL_JAPAN_ZONES_ = ["Asia/Tokyo", "Japan"];
+function flightLegs(stops, zones) {
   var out = [];
   (stops || []).forEach(function (st) {
     if (!st || st.deleted || st.tkLater !== "boarding" || !/^\d{4}-\d{2}-\d{2}$/.test(cellText_(st.date))) return;
+    var z = zones && isObj_(zones[st.date]) ? zones[st.date] : null;
+    var off = z && typeof z.off === "number" && isFinite(z.off) ? z.off : 540;
+    var abroad = !!z && typeof z.tz === "string" && z.tz !== "" && FL_JAPAN_ZONES_.indexOf(z.tz) === -1;
     flightNumbers(st.title, st.detail).forEach(function (no) {
       var t = flightTimeOf(st.time) || { date: "", min: 12 * 60 };
-      out.push({ key: st.id + "|" + no, stopId: st.id, no: no, date: st.date, time: cellText_(st.time), startMs: flMsOf_({ date: st.date, min: t.min }) });
+      var base = Date.parse(st.date + "T00:00:00Z");
+      out.push({ key: st.id + "|" + no, stopId: st.id, no: no, date: st.date, time: cellText_(st.time), startMs: isFinite(base) ? base + (t.min - off) * 60000 : null, abroad: abroad });
     });
   });
   return out;
@@ -2577,8 +2624,10 @@ function flightLegs(stops) {
 // The one thing to do now, if any: { kind: "find", leg, ask, i } (the next
 // ask of a number's discovery), { kind: "look", leg, ask } (a look at a found
 // leg), or null; and due: the ms when something next could be (null: never).
-// map: FLIGHTS_MAP ({ "<no>|<date>": { ap, dir, dom, date } | "none" |
-// { i: next ask } }); state: FLIGHTS_STATE ({ key: { n, next, fin, f } });
+// map: FLIGHTS_MAP ({ "<no>|<date>": { ap, dir, dom, date, page, via } |
+// "none" | { i: next ask, page, via, cut, wait } }: page the Narita page to
+// ask, via the operating number a CODE SHARE row named, cut a list was cut
+// off on the way, wait no ask before then); state: FLIGHTS_STATE ({ key: { n, next, fin, f } });
 // rest: { HND: ms, NRT: ms } (an airport resting until then).
 function flightNext(legs, map, state, nowMs, rest) {
   var due = null;
@@ -2591,13 +2640,16 @@ function flightNext(legs, map, state, nowMs, rest) {
     var found = map[mk];
     if (found === "none") continue;
     if (!isObj_(found) || !found.ap) {
-      var at = isObj_(found) && typeof found.i === "number" ? found.i : 0;
-      var asks = flightAsks(leg.date);
+      var prog = isObj_(found) ? found : {};
+      var at = typeof prog.i === "number" ? prog.i : 0;
+      var asks = flightAsks(leg.date, leg.abroad);
       if (at >= asks.length || leg.startMs === null) continue;
       if (nowMs < leg.startMs - FL_DISCOVER_LEAD_MS_) { later(leg.startMs - FL_DISCOVER_LEAD_MS_); continue; }
       if (nowMs > leg.startMs + FL_DISCOVER_AFTER_MS_) continue;
+      if (typeof prog.wait === "number" && prog.wait > nowMs) { later(prog.wait); continue; }
       if (resting(asks[at].ap)) { later(rest[asks[at].ap]); continue; }
-      pick = { kind: "find", leg: leg, ask: asks[at], i: at };
+      var a = asks[at];
+      pick = { kind: "find", leg: leg, ask: { ap: a.ap, dir: a.dir, dom: a.dom, date: a.date, page: prog.page > 0 ? prog.page : 0 }, i: at, via: typeof prog.via === "string" ? prog.via : "" };
       continue;
     }
     var st = isObj_(state[leg.key]) ? state[leg.key] : {};
@@ -2608,11 +2660,11 @@ function flightNext(legs, map, state, nowMs, rest) {
     var when = Math.max(w.from, typeof st.next === "number" ? st.next : 0);
     if (nowMs < when) { later(when); continue; }
     if (resting(found.ap)) { later(rest[found.ap]); continue; }
-    pick = { kind: "look", leg: leg, ask: { ap: found.ap, dir: found.dir, dom: found.dom, date: found.date } };
+    pick = { kind: "look", leg: leg, ask: { ap: found.ap, dir: found.dir, dom: found.dom, date: found.date, page: found.page > 0 ? found.page : 0 }, via: typeof found.via === "string" ? found.via : "" };
   }
   return { pick: pick, due: pick ? nowMs : due };
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_ };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
 }

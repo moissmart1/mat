@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { flightFacts } from "../js/tickets.js";
 import { landedFor } from "../js/board.js";
 import { flightLines } from "../js/check.js";
-import { seedState } from "./fixtures/dec9.js";
+import { seedState, dec9State, et } from "./fixtures/dec9.js";
 
 const jp = (iso) => Date.parse(iso + ":00+09:00");
 const DEP = { id: "s1", title: "ZZ 204 to Sapporo", time: "14:00", boards: "13:20", tkLater: "boarding" };
@@ -118,4 +118,9 @@ test("trip check lines: only with flightUse (the owner's load while it is on)", 
   assert.deepEqual(flightLines({}), []);
   assert.deepEqual(flightLines({ flightUse: null }), []);
   assert.deepEqual(flightLines({ flightUse: { used: 37, cap: 150, problems: ["Haneda did not answer as expected at 14:05", 7, ""] } }), ["Flight lookups today: 37 of 150", "Haneda did not answer as expected at 14:05"]);
+});
+
+test("live trigger: never on a day on home time (the departure day), whatever a fact says", () => {
+  const s = dec9State({ flights: [{ ...LANDED, asOf: new Date(et("2037-12-09T09:00")).toISOString(), time: "22:50" }] });
+  assert.equal(landedFor(s, et("2037-12-09T09:10"), { mark: [] }), null);
 });

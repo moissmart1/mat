@@ -313,6 +313,16 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       }
     },
     deskReady_: () => !!props.TICKET_DESK_URL && !!props.TICKET_DESK_KEY,
+    // Same as Env.js: a zone's offset from UTC in minutes at an instant; null when it can't be read.
+    zoneOffsetMin_(tz, ms) {
+      try {
+        const p = {};
+        for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms))) p[x.type] = x.value;
+        return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(ms / 60000) * 60000) / 60000);
+      } catch {
+        return null;
+      }
+    },
     // Same as Env.js: only the two feeds' own addresses; null when it could not be made; never throws.
     flightFetch_(req) {
       if (!req || (req.url.indexOf(P.FL_HND_URL_) !== 0 && req.url.indexOf(P.FL_NRT_URL_) !== 0)) return null;

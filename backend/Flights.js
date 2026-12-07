@@ -23,6 +23,7 @@
 // readTable_, nowIso_, dayIn_ and bumpRev_ (Actions.js).
 
 var FLIGHT_LOCK_MS_ = 1000;
+var FL_PAGES_MAX_ = 4; // Narita pages asked past the first, at most
 
 function flightJson_(raw, empty) {
   try {
@@ -60,6 +61,22 @@ function flightDayName_(date) {
   return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[1]) - 1] + " " + Number(m[2]) : "the trip";
 }
 
+// Each trip day's zone and its offset from UTC (minutes), for the stops'
+// own moments: { "YYYY-MM-DD": { tz, off } }. A day with no zone of its own
+// runs on the trip's (Trip tz, else Japan's).
+function flightZones_() {
+  var tripTz = cellText_(tripInfo_().tz).trim() || "Asia/Tokyo";
+  var out = {};
+  readTable_("Days").forEach(function (r) {
+    var date = cellDate_(r.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    var tz = cellText_(r.tz).trim() || tripTz;
+    var off = zoneOffsetMin_(tz, Date.parse(date + "T12:00:00Z"));
+    if (typeof off === "number" && isFinite(off)) out[date] = { tz: tz, off: off };
+  });
+  return out;
+}
+
 // One look, from lookAtPlan_ (a person's check). flightOn: FLIGHT_ON as read
 // with REV. -> the new revision when a fact changed, else null. Never throws.
 function flightStep_(flightOn) {
@@ -70,7 +87,7 @@ function flightStep_(flightOn) {
     if (!isFinite(now)) return null;
     var nextAt = Number(cacheGet_("FLIGHT_NEXT"));
     if (isFinite(nextAt) && nextAt > now) return null;
-    var legs = flightLegs(readTable_("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow));
+    var legs = flightLegs(readTable_("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow), flightZones_());
     var day = dayIn_(nowIso, "Asia/Tokyo");
     var usedKey = "FLIGHT_USED_" + day;
     var p = getProps_(["FLIGHTS_MAP", "FLIGHTS_STATE", "FLIGHT_DAY_CAP", usedKey, "FLIGHT_PAUSE_HND", "FLIGHT_PAUSE_NRT"]);
@@ -89,7 +106,9 @@ function flightStep_(flightOn) {
       return null;
     }
     var pick = next.pick;
-    var req = flightRequest(pick.ask, pick.leg.no);
+    // Set before the request: a feed that hangs never holds the checks that come in meanwhile.
+    cachePut_("FLIGHT_NEXT", String(now + 60000), 120);
+    var req = flightRequest(pick.ask, pick.via || pick.leg.no);
     var res = flightFetch_(req);
     var list = res && res.code === 200 ? flightsFromAnswer(pick.ask.ap, res.text) : null;
     var got = withLock_(function () {
@@ -136,13 +155,28 @@ function flightKeep_(pick, list, nowIso, now, usedKey) {
     return { ok: true, rev: null };
   }
   setProp_("FLIGHT_FAILS_" + ap, "0");
-  var m = flightMatch(list, leg.no, pick.ask, leg.time);
+  var no = pick.via || leg.no;
+  var m = flightMatch(list, no, pick.ask, leg.time, leg.startMs);
+  var page = pick.ask.page > 0 ? pick.ask.page : 0;
   if (pick.kind === "find") {
+    var prog = isObj_(map[mk]) && !map[mk].ap ? map[mk] : {};
+    var cut = !!prog.cut || list.cut === true;
     if (m.ok) {
       var facts0 = flightFactsFrom(m.flight, pick.ask, nowIso);
       map[mk] = { ap: ap, dir: pick.ask.dir, dom: pick.ask.dom, date: pick.ask.date, expMs: facts0.expMs };
-    } else if (m.why === "none" && pick.i + 1 < flightAsks(leg.date).length) {
-      map[mk] = { i: pick.i + 1 };
+      if (page) map[mk].page = page;
+      if (pick.via) map[mk].via = pick.via;
+    } else if (m.why === "share" && !pick.via && ap === "NRT") {
+      // Booked under a codeshare number: its operating flight is asked for on the same list.
+      map[mk] = { i: pick.i, via: m.via, cut: cut };
+    } else if (m.why === "none" && list.more === true && page < FL_PAGES_MAX_) {
+      map[mk] = { i: pick.i, page: page + 1, via: pick.via || undefined, cut: cut };
+    } else if ((m.why === "none" || m.why === "time") && pick.i + 1 < flightAsks(leg.date, leg.abroad).length) {
+      // Not on this list, or only another day's flight of the same number: the next ask.
+      map[mk] = { i: pick.i + 1, cut: cut || list.more === true };
+    } else if (m.why === "none" && (cut || list.more === true)) {
+      // A list was cut off on the way: not a "none"; the asks begin again in an hour.
+      map[mk] = { i: 0, wait: now + 3600000 };
     } else {
       map[mk] = "none";
       problems = flightProblem_(problems, "No single match for one flight on " + flightDayName_(leg.date), nowIso);
@@ -153,6 +187,13 @@ function flightKeep_(pick, list, nowIso, now, usedKey) {
   }
   var st = isObj_(state[leg.key]) ? state[leg.key] : {};
   st.n = (st.n || 0) + 1;
+  if (!m.ok && m.why === "none" && (list.more === true || list.cut === true)) {
+    // Not on a list that was cut off: the facts stay as they were, asked again soon.
+    st.next = now + 10 * 60000;
+    state[leg.key] = st;
+    setProp_("FLIGHTS_STATE", JSON.stringify(state));
+    return { ok: true, rev: null };
+  }
   if (!m.ok) {
     // Found before, gone or doubled now: nothing new shown, the old facts dropped.
     var had = !!st.f;
