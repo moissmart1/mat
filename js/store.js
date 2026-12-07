@@ -118,6 +118,28 @@ const neverSent = (err) => !!(err && err.notSent);
 const fateUnknown = (err) => noReply(err) && !neverSent(err);
 // Worth trying again on the next contact.
 const transient = (err) => noReply(err) || codeOf(err) === "busy";
+
+// No signal is said only when it is sure (the owner, 2026-12-06: "No signal"
+// on good Wi-Fi, "every single time"). One request with no answer is not
+// enough: back from the background a phone's first requests often fail at
+// once while its connection wakes, and a slow reply (past API_TIMEOUT_MS) or
+// an error page from Google's side (the browser reports it as a failed
+// request) fails the same way while the trip sheet still answers. What one request that got no answer (a counted failure: on
+// screen, nothing answered since it started) says:
+//   "off": no signal now. The phone itself says it has no network (Airplane
+//          Mode: the request never left), or this was the confirming ask.
+//   "ask": ask once more (one rev) before saying so.
+export function noAnswerMeans({ notSent = false, confirming = false } = {}) {
+  return notSent || confirming ? "off" : "ask";
+}
+// The first seconds back on screen, when a failure says nothing (the
+// connection waking): the confirming ask waits until they are over.
+export const RETURN_GRACE_MS = 3000;
+// -> ms to wait before the confirming ask: 0, or what is left of the first seconds back.
+export function confirmDelay(nowMs, shownAt, graceMs = RETURN_GRACE_MS) {
+  const left = shownAt + graceMs - nowMs;
+  return Number.isFinite(left) && left > 0 ? Math.min(left, graceMs) : 0;
+}
 const refusedAsStale = (err) => codeOf(err) === "stale" || codeOf(err) === "not_found";
 
 // s cut to max letters as the backend's plannerCut_ does: at max - 1, less a
@@ -220,7 +242,12 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // network failure counts: Safari often fails the first request on a
   // connection that went stale in the background (issue 14).
   let retryFirst = false;
-  const pageShown = () => { retryFirst = true; };
+  // When the page last came back on screen (RETURN_GRACE_MS, noAnswerMeans).
+  let shownAt = -Infinity;
+  const pageShown = () => {
+    retryFirst = true;
+    shownAt = now();
+  };
   const RETURN_RETRY_MS = 1500;
   // Set once the trip was taken off this phone: nothing more is written to
   // storage or sent with the refused key until boot() starts again.
@@ -904,7 +931,41 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     });
   }
 
-  async function call(action, args, opts, { quiet = false } = {}) {
+  // A failure that is not enough on its own (noAnswerMeans "ask"): one rev,
+  // whose own failure says no signal. Shared by every failure meanwhile. Any
+  // answer since, or the page going hidden, and it is not sent. In the first
+  // seconds back on screen it waits until they are over, and nobody waits on
+  // it. Otherwise it is sent at once and resolves when it has answered (or
+  // not), so a read's caller knows before it goes on (see call()).
+  let confirmRun = null;
+  function confirmSignal() {
+    if (!state.online) return undefined;
+    if (confirmRun) return confirmRun.now ? confirmRun : undefined;
+    const delay = confirmDelay(now(), shownAt);
+    const hiddenAt = hiddenCount;
+    const contactsAt = contacts;
+    confirmRun = (async () => {
+      if (delay > 0) await wait(delay);
+      if (wiped || !state.online || contacts !== contactsAt || hiddenCount !== hiddenAt || isHidden()) return;
+      try {
+        await call("rev", {}, undefined, { confirming: true });
+      } catch {
+        // call() has said what it means
+      }
+      if (!state.online) changed();
+    })().finally(() => {
+      confirmRun = null;
+    });
+    if (delay > 0) return undefined;
+    confirmRun.now = true;
+    return track(confirmRun);
+  }
+
+  // noWait: the caller never waits on the confirming ask. A write whose
+  // sheet waits on it (op.quiet) says "Checking whether it was saved…" at
+  // once, as before, and looks itself (settleQuiet). Every other caller
+  // waits, so the next write knows whether to keep its line on the phone.
+  async function call(action, args, opts, { quiet = false, confirming = false, noWait = false } = {}) {
     if (wiped) throw refusedError();
     const wipesAt = wipes;
     const bootsAt = boots;
@@ -944,7 +1005,21 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
           await wait(BUSY_DELAY_MS);
           continue;
         }
-        if (code === "network" && !quiet && !isHidden() && hiddenCount === hiddenAt && contacts === contactsAt) state.online = false;
+        // No answer: no signal only when sure (noAnswerMeans). A quiet try
+        // (the first check back on screen) counts only when the phone itself
+        // says it has no network.
+        if (code === "network" && !isHidden() && hiddenCount === hiddenAt && contacts === contactsAt) {
+          if (noAnswerMeans({ notSent: neverSent(err), confirming }) === "off") {
+            const was = state.online;
+            state.online = false;
+            // The quiet try's caller waits before it says anything: shown now.
+            if (was && quiet) changed();
+          } else if (!quiet) {
+            const confirm = confirmSignal();
+            if (confirm && !noWait) await confirm;
+            if (wipes !== wipesAt) throw lateError();
+          }
+        }
         // A key pasted since this request went out replaced the one it was refused for.
         if (code === "bad_key" && boots !== bootsAt) throw lateError();
         if (code === "bad_key") {
@@ -1708,7 +1783,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     op.inFlight = true;
     if (isAdd(op)) saveQueue();
     try {
-      const r = await call(op.api, op.args, isAdd(op) && op.actor ? { actor: op.actor } : undefined);
+      const r = await call(op.api, op.args, isAdd(op) && op.actor ? { actor: op.actor } : undefined, { noWait: !!op.quiet });
       op.inFlight = false;
       const item = r.data[op.kind];
       op.logId = r.data.logId === undefined ? null : r.data.logId;

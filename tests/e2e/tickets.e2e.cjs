@@ -306,11 +306,12 @@ for (const size of SIZES) {
     ...base,
     async run({ page }) {
       const backend = await ticketed();
-      // Every ticket read fails as if there were no signal.
+      // Every ticket read fails as if there were no signal, and so does the
+      // check (one failed read is no signal only once a check fails too, 2026-12-06).
       let block = true;
       const real = backend.handle.bind(backend);
       backend.handle = async (body) => {
-        if (block && body.action === "ticket") throw new Error("network");
+        if (block && (body.action === "ticket" || body.action === "rev")) throw new Error("network");
         return real(body);
       };
       await ready(page, { backend });
