@@ -385,3 +385,12 @@ test("fix C2: checkPlanner counts payment rows within the header's columns only"
   w.ctx.checkPlanner();
   assert.equal(w.logged[0], "Planner: 1 payment rows, columns ok");
 });
+
+test("plannercheck reports a desk authorization refusal without forwarding its body", () => {
+  const props = { TICKET_DESK_URL: "https://script.google.com/example", TICKET_DESK_KEY: "fixture" };
+  for (const code of [401, 403]) {
+    const w = world({ props, fetch: reply(code, {}) });
+    assert.equal(w.deskPost_({ action: "plannercheck" })?.ok, false);
+    assert.equal(w.deskPost_({ action: "tickets" }), null);
+  }
+});

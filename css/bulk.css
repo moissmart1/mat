@@ -241,6 +241,8 @@
 /* A phone 320 wide: one column, the foot's two parts stacked. */
 @media (max-width:359px){
   .sl-grid{grid-template-columns:1fr}
+  #plannerReview .sl-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #plannerReview .sl-c:first-child{border-right:1px solid var(--print);border-bottom:0}
   .sl-c{border-right:0}
   .sl-c:nth-last-child(-n+2):nth-child(odd){border-bottom:1px solid var(--print)}
   .sl-c:last-child{border-bottom:0}

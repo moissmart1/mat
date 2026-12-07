@@ -260,7 +260,9 @@ function deskPost_(payload) {
   body.k = key;
   try {
     var res = UrlFetchApp.fetch(url, { method: "post", contentType: "text/plain;charset=utf-8", payload: JSON.stringify(body), muteHttpExceptions: true, followRedirects: true });
-    if (res.getResponseCode() !== 200) return null;
+    var status = res.getResponseCode();
+    if (payload.action === "plannercheck" && (status === 401 || status === 403)) return { ok: false };
+    if (status !== 200) return null;
     var got = JSON.parse(res.getContentText("UTF-8"));
     return got && typeof got === "object" ? got : null;
   } catch (e) {

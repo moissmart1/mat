@@ -269,6 +269,10 @@ function dispatch_(body, holder, pre) {
   // own key only (the claudeLink rule); never the check key, the shared key
   // or the connector (neither list names them). No lock: nothing is written
   // but the time of the last look.
+  if (action === "planDiffs") {
+    if (!ownerOnly_(holder)) return err_("bad_input", "Only the organiser on their own link can take changes from the planner.");
+    return planDiffs_(args);
+  }
   if (action === "listTickets" || action === "listTicketFile") {
     var first = peopleNames_()[0];
     if (!ownerOnly_(holder)) return err_("bad_input", MSG_.listOwnerOnly.replace("{owner}", first || "the trip’s organiser"));
@@ -2922,6 +2926,36 @@ function cancelLink_(args, holder) {
     setPersonKeys_(rawKeys);
     return ok_({ name: name, had: true }, rev_());
   });
+}
+
+// Read the nightly comparison without a trip lock or a History entry.
+function planDiffs_(args) {
+  if (args.force !== undefined && typeof args.force !== "boolean") return err_("bad_input", MSG_.badRequest);
+  if (!deskReady_()) return err_("no_desk", "The planner check desk is not set up.");
+  var stamp = nowIso_();
+  var previous = getProp_("PLAN_DIFFS_AT");
+  var age = Date.parse(stamp) - Date.parse(previous || "");
+  if (age >= 0 && age < (args.force === true ? LIST_FORCE_GAP_MS_ : 300000)) {
+    try {
+      var cached = JSON.parse(cacheGet_("PLAN_DIFFS_" + previous) || "null");
+      if (cached) return ok_(cached, rev_());
+    } catch (e) {
+      // A missing or unreadable cache may be filled on the next allowed look.
+    }
+    if (age < LIST_FORCE_GAP_MS_) return err_("too_soon", "Wait a moment before checking the planner again.");
+  }
+  setProp_("PLAN_DIFFS_AT", stamp);
+  var answer = deskPost_({ action: "plannercheck" });
+  if (!answer) return err_("desk_unreachable", "The planner check desk could not be reached.");
+  if (answer.ok === false) return err_("desk_refused", "The desk refused the planner check.");
+  var checked = planDiffsFrom(answer);
+  if (!checked) return err_("desk_invalid", "The planner check did not come through properly.");
+  try {
+    cachePut_("PLAN_DIFFS_" + stamp, JSON.stringify(checked), 300);
+  } catch (e) {
+    // A large comparison is still returned when it does not fit in the cache.
+  }
+  return ok_(checked, rev_());
 }
 
 function cachedDeskFiles_() {

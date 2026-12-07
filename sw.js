@@ -54,6 +54,8 @@ const SHELL = [
   "js/api.js",
   "js/app.js",
   "js/autoadd.js",
+  "js/plantake.js",
+  "js/views/plantake.js",
   "js/board.js",
   "js/bulk.js",
   "js/bulkbatch.js",

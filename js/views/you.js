@@ -39,6 +39,7 @@
 // fetchMode). The last row, Forget this phone (onForget), asks once more in
 // the row itself, then takes the trip, the key and the offline copy off.
 
+import { mountPlanTake } from "./plantake.js";
 import { API_URL, APP_VERSION } from "../config.js";
 import { screenNumbers } from "../diag.js";
 import { soundOn, setSound } from "../sound.js";
@@ -99,6 +100,8 @@ const MARKUP = `
   <button type="button" class="set-r" id="setSound"><span>Stamp sound</span><b id="setSoundV">On</b></button>
   <button type="button" class="set-r set-where" id="setWhere" hidden><span><span class="set-where-l"><span class="here">現在地</span>Location</span><small id="setWhereS"></small><small id="setWhereWhy" hidden></small></span><b id="setWhereV" data-w="Phone said no"></b></button>
   <button type="button" class="set-r" id="setBulk" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">一括</span>Add tickets</span><small>Many ticket files at once, yours or anyone’s on the trip</small></span><b>Open</b></button>
+  <button type="button" class="set-r" id="setPlanTake" aria-expanded="false" aria-controls="plannerReview" hidden><span>Take from the planner</span><b>Open</b></button>
+  <div id="plannerReview" class="sl" hidden></div>
   <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Papers</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
   <button type="button" class="nt" id="setListNt" hidden><span class="nt-k" aria-hidden="true">検札</span><span class="nt-t" id="setListNtT"></span><u>Check ›</u></button>
   <button type="button" class="set-r" id="setCheck" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">点検</span>Trip check</span><small id="setCheckS">What the trip is still missing, and who has opened</small></span><b id="setCheckV">Open</b></button>
@@ -182,7 +185,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {} } = {}) {
+export function mountYou(root, store, { storage = null, onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -199,6 +202,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   sheet.addEventListener("touchstart", () => {}, { passive: true });
 
   const $ = (id) => sheet.querySelector("#" + id);
+  const plannerReview = mountPlanTake($("setPlanTake"), $("plannerReview"), store, storage);
   const who = $("setWho");
   const whoH = $("setWhoH");
   const inviteRow = $("setInvite");
@@ -401,6 +405,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     drawPic(s);
     soundV.textContent = soundOn() ? "On" : "Off";
     drawTix();
+    plannerReview.update();
     bulkRow.hidden = store.state.ticketsReady !== true;
     drawListNotice();
     // The Forget row's line, unless it is asking for the second tap or forgetting.
@@ -505,6 +510,7 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
   function close(restoreFocus = true) {
     if (!opened) return;
     opened = false;
+    plannerReview.close();
     session++; // a Claude link still on its way is dropped, not copied
     tell("");
     sheet.classList.remove("is-open");
