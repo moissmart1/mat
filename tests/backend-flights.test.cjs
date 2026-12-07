@@ -21,13 +21,13 @@ const jst = (s) => Date.parse(s + "+09:00");
 function hnd(items) {
   return { code: 200, text: JSON.stringify({ count: items.length, date: "x", flightlists: items }) };
 }
-function hndItem({ nos = ["ZZ 012"], on = "14:30", change = "", text = "", term = "3", day = "20371210", gate = null } = {}) {
+function hndItem({ nos = ["ZZ 012"], on = "14:30", change = "", text = "", category = "", term = "3", day = "20371210", gate = null } = {}) {
   return {
     flightType: 2, direction: 2, area_name: "Somewhere", via_area_name: "",
     airlines: nos.map((n) => ({ airline: "Made-up Air", icon_url: "", link_url: "", flightNumber: n })),
     date: { key: day, display_date: "", change_date: day },
     on_time: on, change_time: change, terminal: { terminal: term, hm_facility_id: "" },
-    status: { color: "", text, category: "", reason: "" },
+    status: { color: "", text, category, reason: "" },
     options: gate ? [{ type: "gate", title: "Gate", items: [{ text: gate }] }] : [],
   };
 }
@@ -35,11 +35,11 @@ function hndItem({ nos = ["ZZ 012"], on = "14:30", change = "", text = "", term 
 function nrt(items) {
   return { code: 200, text: JSON.stringify({ flights: { data: items, hasPrevPage: false, hasNextPage: false } }) };
 }
-function nrtItem({ code = "QQ0300", sched = "12:50", change = "", word = "ON TIME", term = "T1", gate = "", share = [], date = "2037-12-20" } = {}) {
+function nrtItem({ code = "QQ0300", sched = "12:50", change = "", word = "ON TIME", term = "T1", gate = "", changeGate = "", share = [], date = "2037-12-20" } = {}) {
   return {
     flightCode: code, displayFlightCode: code, airline: { "2LetterCode": code.slice(0, 2), "3LetterCode": "QQQ", name: "Made-up", image: "", permalink: "" },
     domInter: "I", date, scheduledTime: sched, changeScheduledTime: change, airport: {}, terminalKey: "", displayTerminal: term,
-    gate: gate ? [{ gateNo: gate, gatePOI: "" }] : [], status: { statusCode: "1", status: word, statusColor: "", statusFrame: "" },
+    gate: gate ? [{ gateNo: gate, changeGateNo: changeGate, gatePOI: "" }] : [], status: { statusCode: "1", status: word, statusColor: "", statusFrame: "" },
     checkInCounterOrArrivalLobby: "", codeShare: share.map((n) => ({ codeShareNo: n, image: "", name: "", letterCode: n.slice(0, 2) })),
   };
 }
@@ -115,11 +115,14 @@ test("discovery asks: the brief's order, at most 12", () => {
 });
 
 test("status words: exact words only, case-blind; Baggage Available and IN TERMINAL are landed; anything else is no word", () => {
-  const want = { "On Time": "ontime", DELAYED: "delayed", Boarding: "boarding", Departed: "departed", Arriving: "arriving", Arrived: "landed", "Baggage Available": "landed", "IN TERMINAL": "landed", Canceled: "canceled", CANCELLED: "canceled" };
+  const want = { "On Time": "ontime", DELAYED: "delayed", Boarding: "boarding", Departed: "departed", Arriving: "arriving", Arrived: "landed", "Baggage Available": "landed", "IN TERMINAL": "landed", Canceled: "canceled", CANCELLED: "canceled",
+    CUSTOMS: "landed", "FINAL CALL": "boarding", "Final boarding call": "boarding", "GATE CLOSE": "boarding",
+    "CHECK IN": "", "Check-in": "", "GO TO GATE": "", "NEW TIME": "", "BY BUS": "", "CODE SHARE": "" };
   for (const [w, v] of Object.entries(want)) assert.equal(P.flightWord(w), v, w);
   assert.equal(P.flightWord(""), "");
   assert.equal(P.flightWord(undefined), "");
-  for (const w of ["Delayed a bit", "Diverted", "Gate Closed", "Scheduled", 7, {}]) assert.equal(P.flightWord(w), null, String(w));
+  for (const w of ["Delayed a bit", "Diverted", 7, {}]) assert.equal(P.flightWord(w), null, String(w));
+  for (const w of ["Scheduled", "SCHEDULED", "scheduled"]) assert.equal(P.flightWord(w), "", w + ": blank, not unknown");
 });
 
 test("times: HH:MM, HHMM and dated forms; estimate against actual; late across midnight", () => {
@@ -165,15 +168,41 @@ test("matching: operating number or codeshare, spaced or padded; none, two, or a
   assert.deepEqual(P.flightMatch(list, "ZZ12", A, "", jst("2037-12-09T12:00:00")), { ok: false, why: "time" }, "more than 22 h");
   assert.deepEqual(P.flightMatch(list, "ZZ12", A, ""), { ok: false, why: "time" }, "no stop moment");
   const D = { ap: "NRT", dir: "D", dom: "I", date: "2037-12-20" };
-  const n = P.flightsFromAnswer("NRT", nrt([nrtItem({ share: ["ZZ0077"] }), nrtItem({ code: "ZZ0077", word: "CODE SHARE" })]).text);
+  // Narita: each row is an operating flight with its codeshare numbers listed; "CODE SHARE" is only
+  // its word while it has no status yet (made-up flights shaped like the real ones).
+  const n = P.flightsFromAnswer("NRT", nrt([nrtItem({ share: ["ZZ0077", "ZZ0078"], word: "CODE SHARE" }), nrtItem({ code: "QQ0301", sched: "15:00", share: ["ZZ0079"], word: "CODE SHARE" })]).text);
+  assert.equal(n[0].share, false);
+  assert.equal(n[0].word, "", "CODE SHARE reads as blank");
   assert.equal(P.flightMatch(n, "QQ300", D, "12:50").ok, true);
   assert.equal(P.flightMatch(n, "QQ300", D, "13:05").ok, true, "15 min off: within 20");
   assert.deepEqual(P.flightMatch(n, "QQ300", D, "13:20"), { ok: false, why: "time" });
   assert.deepEqual(P.flightMatch(n, "QQ300", D, ""), { ok: false, why: "time" });
-  assert.equal(P.flightMatch(n, "ZZ77", D, "12:50").ok, true, "the codeshare row itself is never ours: one match, the operating row");
-  // Review #4: a number only on a CODE SHARE row names its operating flight, asked for in its place.
-  const only = P.flightsFromAnswer("NRT", nrt([nrtItem({ code: "ZZ0077", word: "CODE SHARE", share: ["QQ0300"] })]).text);
-  assert.deepEqual(P.flightMatch(only, "ZZ77", D, "12:50"), { ok: false, why: "share", via: "QQ300" });
+  assert.equal(P.flightMatch(n, "ZZ77", D, "12:50").flight, n[0], "a codeshare number matches its operating row");
+  assert.equal(P.flightMatch(n, "ZZ79", D, "15:00").flight, n[1]);
+  const facts = P.flightFactsFrom(P.flightMatch(n, "ZZ77", D, "12:50").flight, D, "x");
+  assert.deepEqual([facts.status, facts.unknown], [null, false], "no status yet: no word, not unknown");
+  // A changed gate (changeGateNo) wins over the gate.
+  const g = P.flightsFromAnswer("NRT", nrt([nrtItem({ gate: "12", changeGate: "15" }), nrtItem({ code: "QQ0302", gate: "21" })]).text);
+  assert.deepEqual([g[0].gate, g[1].gate], ["15", "21"]);
+});
+
+test("Haneda: Gate Closed is boarding; an unknown text falls back to the category; only both unknown is unknown", () => {
+  assert.equal(P.flightWord("Gate Closed"), "boarding");
+  const row = (text, category) => ({ ...hndItem(), status: { color: "", text, category, reason: "" } });
+  const read = (text, category) => {
+    const f = P.flightsFromAnswer("HND", hnd([row(text, category)]).text)[0];
+    const x = P.flightFactsFrom(f, { ap: "HND", dir: "A", dom: "I", date: "2037-12-10" }, "x");
+    return [x.status, x.unknown];
+  };
+  assert.deepEqual(read("Held at origin", "delayed"), ["delayed", false], "an English text not listed");
+  assert.deepEqual(read("天候調査", "delayed"), ["delayed", false], "a delay reason in Japanese");
+  assert.deepEqual(read("機材到着遅れ", "canceled"), ["canceled", false]);
+  assert.deepEqual(read("到着済み", "arrived"), ["landed", false]);
+  assert.deepEqual(read("出発済み", "departed"), ["departed", false]);
+  assert.deepEqual(read("案内中", ""), [null, false], "blank category: no word, not unknown");
+  assert.deepEqual(read("Arriving", "delayed"), ["arriving", false], "a known text wins");
+  assert.deepEqual(read("Diverted", "diverted"), [null, true], "both unknown");
+  assert.deepEqual(read("Diverted", 3), [null, true]);
 });
 
 test("malformed answers read as nothing: HTML, empty, no list, wrong types", () => {
@@ -371,7 +400,7 @@ test("a friend's phone gets the facts, not flightUse; the owner gets both", asyn
 
 test("an unknown status word: the times show, the word does not, one trip check line", async () => {
   const w = world();
-  w.book.HNDAI20371210 = hnd([hndItem({ text: "Diverted", on: "14:30", change: "15:00", day: "20371210" })]);
+  w.book.HNDAI20371210 = hnd([hndItem({ text: "Diverted", category: "diverted", on: "14:30", change: "15:00", day: "20371210" })]);
   for (let i = 0; i < 3; i++) await w.tick(1);
   const d = await w.load();
   assert.equal(d.flights[0].status, null);
@@ -453,19 +482,23 @@ test("re-review: a number no feed lists, with cut-off lists, begins again twice 
   assert.deepEqual((await w.load()).flightUse.problems, ["No single match for one flight on Dec 9"]);
 });
 
-test("review #4: a booking under a codeshare number matches through Narita's CODE SHARE row to its operating flight", async () => {
+test("Narita: a booking under a codeshare number matches the operating row that lists it, even while its word is CODE SHARE", async () => {
   const w = world({ stops: [NRT_STOP], start: jst("2037-12-18T05:00:00") });
-  w.book.NRTAD20371218 = (req) => {
-    const kw = new URL(req.url).searchParams.get("keyword");
-    return kw === "ZZ" ? nrt([nrtItem({ code: "ZZ0077", word: "CODE SHARE", share: ["QQ0300"], date: "2037-12-18" })]) : nrt([NRT_ARR({ share: ["ZZ0077"] })]);
-  };
+  // Asked by the booking's airline code, Narita lists the operating flight with the codeshare numbers on it.
+  w.book.NRTAD20371218 = () => nrt([NRT_ARR({ share: ["ZZ0077"], word: "CODE SHARE", change: "" })]);
   for (let i = 0; i < 12; i++) await w.tick(1);
   const found = JSON.parse(w.fake.props.FLIGHTS_MAP)["ZZ77|2037-12-18"];
-  assert.equal(found.via, "QQ300");
-  const keys = w.calls().filter((c) => c.method === "get").map((c) => new URL(c.url).searchParams.get("keyword"));
-  assert.ok(keys.includes("ZZ") && keys.includes("QQ"));
-  const f = (await w.load()).flights[0];
-  assert.deepEqual([f.no, f.status, f.time, f.terminal], ["ZZ77", "arriving", "11:42", "T1"]);
+  assert.equal(found.ap, "NRT");
+  assert.equal(found.via, undefined);
+  let d = await w.load();
+  assert.deepEqual([d.flights[0].no, d.flights[0].status, d.flights[0].sched, d.flights[0].terminal], ["ZZ77", null, "11:30", "T1"]);
+  assert.deepEqual(d.flightUse.problems, [], "no status yet is not an unknown word");
+  // Its status comes in later: shown.
+  w.book.NRTAD20371218 = () => nrt([NRT_ARR({ share: ["ZZ0077"], word: "ARRIVING" })]);
+  w.at.ms = jst("2037-12-18T09:00:00");
+  await w.tick(1);
+  d = await w.load();
+  assert.deepEqual([d.flights[0].status, d.flights[0].time], ["arriving", "11:42"]);
 });
 
 test("review #5: the next-due mark is set before the request, so a hanging feed can't hold the checks", async () => {
