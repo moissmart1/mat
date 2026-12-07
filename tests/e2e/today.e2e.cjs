@@ -234,12 +234,18 @@ module.exports = [
       assert.equal(await has(page, row(SKY), "is-done"), true, "Sky is faded");
       assert.equal(await has(page, row(SKY), "is-next"), false);
       assert.deepEqual(await openRows(page), [DINNER], "Dinner opens itself");
-      // Who paid? (#181 C) stood under Lunch, the last stop gone by; Sky has gone by now, so it moves there and Lunch is drawn again, without it.
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#rail .r-who")].map((b) => b.closest(".r").dataset.id)), [SKY], "Who paid? moved to Sky");
+      // Sky has a spot, so for its first hour (#188 B) it asks Lost?, not Who paid?; Lunch, the stop before, loses its Who paid? as Sky has gone by.
+      const asks = (sel) => page.evaluate((q) => [...document.querySelectorAll("#rail " + q)].map((b) => b.closest(".r").dataset.id), sel);
+      assert.deepEqual(await asks(".r-who"), [], "no Who paid? within Sky's first hour");
+      assert.deepEqual(await asks(".r-lost"), [SKY], "Lost? stays under Sky");
       assert.deepEqual((await kept()).filter((id) => id !== SKY && id !== LUNCH), [MEIJI, GLOVES], "rows that did not change are kept");
       const after = await page.evaluate(() => ({ top: document.getElementById("vDays").scrollTop, left: document.getElementById("rail").scrollLeft }));
       assert.deepEqual(after, before, "the screen did not move");
       await expectText(page, "#dayCount", /^Day 3 of 11 ?today$/);
+      // An hour after Sky's time (15:00) Who paid? takes the line, on Sky, and Lost? is gone.
+      await advance(page, backend, 30 * 60000);
+      await until(async () => (await asks(".r-who")).join() === SKY, "15:00: Who paid? on Sky");
+      assert.deepEqual(await asks(".r-lost"), [], "Lost? does not come back");
     },
   },
   {
