@@ -2411,18 +2411,22 @@ function flMsOf_(t, fallbackDate) {
 
 // The airport's status word in the app's own set, case-blind, exact words
 // only: ontime, delayed, boarding, departed, arriving, landed, canceled; ""
-// for none (a blank word); null for a word not known (shown as nothing).
+// for none (a blank word, or a known word that says nothing the app prints:
+// check-in open, go to the gate, a new time, by bus); null for a word not
+// known (shown as nothing, and one line in the owner's trip check).
 var FL_WORDS_ = {
   "on time": "ontime", "scheduled": null, "delayed": "delayed", "boarding": "boarding", "departed": "departed",
-  "arriving": "arriving", "arrived": "landed", "landed": "landed", "baggage available": "landed", "in terminal": "landed",
+  "final call": "boarding", "final boarding call": "boarding", "gate close": "boarding",
+  "arriving": "arriving", "arrived": "landed", "landed": "landed", "baggage available": "landed", "in terminal": "landed", "customs": "landed",
   "canceled": "canceled", "cancelled": "canceled",
+  "check in": "", "check-in": "", "go to gate": "", "new time": "", "by bus": "", "code share": "",
 };
 function flightWord(word) {
   if (word === undefined || word === null) return "";
   if (typeof word !== "string") return null;
   var w = word.trim().toLowerCase().replace(/\s+/g, " ");
   if (w === "") return "";
-  return Object.prototype.hasOwnProperty.call(FL_WORDS_, w) && FL_WORDS_[w] ? FL_WORDS_[w] : null;
+  return Object.prototype.hasOwnProperty.call(FL_WORDS_, w) && FL_WORDS_[w] !== null ? FL_WORDS_[w] : null;
 }
 var FL_FINAL_ = ["landed", "departed", "canceled"];
 
@@ -2497,7 +2501,11 @@ function flNrt_(it) {
     if (ck && nos.indexOf(ck) === -1) nos.push(ck);
   });
   var word = isObj_(it.status) ? it.status.status : it.status;
-  var g = Array.isArray(it.gate) ? it.gate.map(function (x) { return isObj_(x) ? flText_(x.gateNo) : ""; }).filter(Boolean)[0] || "" : "";
+  // Narita's "CODE SHARE" is the word on any flight with no status yet (the
+  // operating row itself, its codeshare numbers listed): read as blank.
+  if (typeof word === "string" && word.trim().toUpperCase() === "CODE SHARE") word = "";
+  // A changed gate first (changeGateNo), else the gate.
+  var g = Array.isArray(it.gate) ? it.gate.map(function (x) { return isObj_(x) ? flText_(x.changeGateNo) || flText_(x.gateNo) : ""; }).filter(Boolean)[0] || "" : "";
   return {
     nos: nos,
     sched: flightTimeOf(it.scheduledTime, it.date),
@@ -2505,8 +2513,8 @@ function flNrt_(it) {
     word: word,
     terminal: flText_(it.displayTerminal),
     gate: /^[A-Z0-9-]{1,6}$/i.test(g) ? g : "",
-    // A codeshare row points at the operating one: never ours.
-    share: typeof word === "string" && word.trim().toUpperCase() === "CODE SHARE",
+    // Narita's rows are the operating flights (CODE SHARE is only "no status yet"): never set aside.
+    share: false,
   };
 }
 
