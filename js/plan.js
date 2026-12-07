@@ -4,6 +4,7 @@
 // be missing or blank, because a person can type into the Sheet by hand.
 
 import { dateIn } from "./time.js";
+import { bagKind } from "./bags.js";
 import { jpyOf } from "./money.js";
 import { metres, walkMinutes, distanceText, point } from "./geo.js";
 // A cycle (tickets.js reads tripNow from here): both sides use the other only
@@ -243,9 +244,10 @@ export const looksLikeFlight = (stop) => {
 // It is the last timed stop whose time has gone (isPast), and only when it carries nothing that was paid for
 // before (ticket, booking or a ticket still to come: `held(stop)`), is not a flight, and nothing has been
 // rung up for today since it began (`rungSince(instantMs)`). stops in stopsFor order.
+const NOT_PAID = new Set(["collect", "leave"]);
 export function paidAskId(stops, minutes, nextId, { held = () => false, rungSince = () => false, tz = "Asia/Tokyo" } = {}) {
   let last = null;
-  for (const x of stops) if (!x.deleted && isPast(x, minutes, nextId) && (!last || minutesOf(x.time) >= minutesOf(last.time))) last = x;
+  for (const x of stops) if (!x.deleted && !NOT_PAID.has(bagKind(x)) && isPast(x, minutes, nextId) && (!last || minutesOf(x.time) >= minutesOf(last.time))) last = x;
   if (!last || held(last) || looksLikeFlight(last)) return null;
   return rungSince(instantOf(tz, last.date, minutesOf(last.time))) ? null : last.id;
 }
