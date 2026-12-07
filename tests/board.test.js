@@ -49,6 +49,20 @@ test("before the trip: a half-hour difference is said as one decimal", () => {
   assert.deepEqual(c.say, { l1: "Kolkata is", l2: "10.5 h ahead" });
 });
 
+test("two days out on Toronto's clock: the clocks before the trip until the eve's own midnight, though the Days clock moved at 10:00", () => {
+  const s = dec9State();
+  const pre = (c) => c && [c.first.small, c.first.big, c.second.small, c.second.big, c.say && c.say.l2];
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-07T09:00"))), ["Toronto · Mon", "09:00", "東京 Tokyo · Mon", "23:00", "14 h ahead"], "09:00, Japan still on the 7th");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-07T13:12"))), ["Toronto · Mon", "13:12", "東京 Tokyo · Tue", "03:12", "14 h ahead"], "13:12, Japan already on the eve's date");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-07T23:59"))), ["Toronto · Mon", "23:59", "東京 Tokyo · Tue", "13:59", "14 h ahead"], "a minute before the eve");
+  assert.equal(stripFor(s, et("2037-12-07T13:12")).kind, "clocks");
+  assert.equal(clocksFor(s, et("2037-12-08T00:00")), null, "the eve's own midnight");
+  assert.equal(clocksFor(s, et("2037-12-08T17:00")), null, "Dec 8 at 17:00");
+  assert.equal(clocksFor(s, et("2037-12-08T20:30")), null, "the eve's evening");
+  const tokyo = clocksFor(s, jp("2037-12-10T19:00"));
+  assert.deepEqual([tokyo.first.small, tokyo.first.big, tokyo.second.big, tokyo.say], ["東京 Tokyo · Thu", "19:00", "05:00", null], "Dec 10 in Tokyo");
+});
+
 test("no clocks: the evening before and Day 1 in Eastern time, after the trip, not ready", () => {
   assert.equal(clocksFor(dec9State(), et("2037-12-08T17:00")), null, "the eve, on Toronto's clock");
   assert.equal(clocksFor(dec9State(), et("2037-12-09T07:00")), null, "Day 1 in New York: the same offset as home");
