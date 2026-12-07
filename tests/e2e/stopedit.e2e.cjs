@@ -99,6 +99,23 @@ function hold(backend, action) {
   };
   return release;
 }
+// - holdAll: every request of `action` reaches the backend, but the replies wait for release().
+function holdAll(backend, action) {
+  const real = backend.handle;
+  let release;
+  const gate = new Promise((r) => (release = r));
+  let open = false;
+  backend.handle = async (body) => {
+    if (body.action !== action || open) return real(body);
+    const env = await real(body);
+    await gate;
+    return env;
+  };
+  return () => {
+    open = true;
+    release();
+  };
+}
 function lose(backend, action) {
   const real = backend.handle;
   backend.handle = async (body) => {
@@ -860,7 +877,9 @@ module.exports = [
       const backend = await ready(page);
       const rows = backend.fake.tables.Stops.length;
       await typeTower(page);
-      const releaseRev = hold(backend, "rev"); // before drop: each puts back the handler it found
+      // Every rev held: the check that looks whether the stop landed, and the store's one
+      // confirming ask (no reply is not no signal on its own, 2026-12-06).
+      const releaseRev = holdAll(backend, "rev"); // before drop: each puts back the handler it found
       drop(backend, "addStop");
       await page.click("#stSave");
       await expectText(page, "#stMsg", "No answer from the trip sheet yet. Checking whether it was saved…");
@@ -947,7 +966,7 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page);
       await typeTower(page);
-      const releaseRev = hold(backend, "rev");
+      const releaseRev = holdAll(backend, "rev"); // the check and the confirming ask (see above)
       drop(backend, "addStop");
       await page.click("#stSave");
       await expectText(page, "#stMsg", "No answer from the trip sheet yet. Checking whether it was saved…");

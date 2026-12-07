@@ -5,7 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createApi } from "../js/api.js";
-import { createStore } from "../js/store.js";
+import { createStore, noAnswerMeans, confirmDelay, RETURN_GRACE_MS } from "../js/store.js";
 import { balances, direct } from "../js/money.js";
 
 const require = createRequire(import.meta.url);
@@ -138,6 +138,20 @@ test("api rejects with the backend's error code, network when fetch fails, serve
     assert.equal(String(err.message).includes("sekret"), false);
     assert.equal(String(err.stack).includes("sekret"), false);
   }
+});
+
+test("api: one request can carry a shorter timeout (the confirming rev's 8 s)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal = null;
+  const never = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+  const api = createApi({ url: URL, getKey: () => "k", getActor: () => "Mika", fetchImpl: never, timeoutMs: 30000 });
+  const request = api("rev", {}, { timeoutMs: 8000 }).then(() => null, (e) => e);
+  t.mock.timers.tick(7999);
+  assert.equal(signal.aborted, false, "not before its own timeout");
+  t.mock.timers.tick(1);
+  const err = await request;
+  assert.equal(err.code, "network");
+  assert.ok(signal.aborted, "aborted at 8 s, not 30 s");
 });
 
 test("api gives up after its timeout: a request that never settles is a network failure", async (t) => {
@@ -616,10 +630,183 @@ test("the first check after coming back fails twice -> No signal; later failures
   p.store.pageShown();
   p.net.failing.add("rev");
   await p.store.checkRev();
+  // Both tries in the first seconds back: one more ask once they are over, which fails too.
+  await until(() => p.store.state.online === false);
   assert.equal(p.store.state.online, false);
+  assert.ok(p.waits.includes(RETURN_GRACE_MS), "the confirming ask waited out the first seconds back");
   p.waits.length = 0;
   await p.store.checkRev();
   assert.equal(p.waits.includes(1500), false, "only the first check after return retries");
+});
+
+// ---------- No signal only when sure (2026-12-06: "No signal" on good Wi-Fi) ----------
+
+test("noAnswerMeans: off only when the phone says it has no network, or for the confirming ask", () => {
+  assert.equal(noAnswerMeans({}), "ask");
+  assert.equal(noAnswerMeans({ notSent: false, confirming: false }), "ask");
+  assert.equal(noAnswerMeans({ notSent: true }), "off");
+  assert.equal(noAnswerMeans({ confirming: true }), "off");
+  assert.equal(noAnswerMeans({ notSent: true, confirming: true }), "off");
+});
+
+test("confirmDelay: what is left of the first 3 seconds back on screen, else 0", () => {
+  assert.equal(RETURN_GRACE_MS, 3000);
+  assert.equal(confirmDelay(1000, -Infinity), 0, "never shown again since the start: no wait");
+  assert.equal(confirmDelay(1000, 1000), 3000);
+  assert.equal(confirmDelay(2500, 1000), 1500);
+  assert.equal(confirmDelay(4000, 1000), 0);
+  assert.equal(confirmDelay(9000, 1000), 0);
+  assert.equal(confirmDelay(500, 1000), 3000, "a clock that went back never waits longer than the grace");
+});
+
+// Fails the first `n` requests for `action` like a dropped connection.
+const failFirst = (p, action, n = 1) => {
+  let left = n;
+  p.net.failing = { has: (a) => a === action && left-- > 0 };
+};
+
+test("one request with no answer while the trip sheet answers the confirming ask: never offline", async () => {
+  const p = phone({ seed: SEED, isHidden: () => false });
+  await p.store.boot();
+  const seen = [];
+  p.store.subscribe(() => seen.push(p.store.state.online));
+  failFirst(p, "load");
+  const revs = sent(p.fake, "rev");
+  const ok = await p.store.refresh();
+  assert.equal(ok, false, "the load itself did not go through");
+  assert.equal(sent(p.fake, "rev"), revs + 1, "one confirming rev");
+  assert.equal(p.store.state.online, true);
+  assert.equal(seen.includes(false), false, "never drawn as no signal");
+  assert.equal(p.waits.length, 0, "no waiting outside the first seconds back");
+});
+
+test("a write its sheet waits on, with no reply, says so at once; the confirming ask runs beside it", async () => {
+  const p = phone({ seed: SEED, isHidden: () => false });
+  await p.store.boot();
+  const release = p.net.hold("rev");
+  p.net.failing.add("addStop");
+  let unsure = false;
+  p.store.addStop({ date: "2037-12-12", title: "Shibuya Sky" }, { quiet: true, id: "stopWAIT0099", onUnsure: () => { unsure = true; } });
+  await until(() => unsure);
+  assert.equal(unsure, true, "the sheet hears it is unsure while the confirming ask is still out");
+  assert.ok(sent(p.fake, "rev") >= 1, "the confirming ask is out");
+  release();
+  await p.store.idle();
+  assert.equal(p.store.state.online, true);
+});
+
+test("a write with no reply waits for the confirming ask: the next write knows there is no signal and stays on the phone", async () => {
+  const p = phone({ seed: SEED, isHidden: () => false });
+  await p.store.boot();
+  p.net.offline = true;
+  p.store.addExpense(draft());
+  await p.store.idle();
+  assert.equal(p.store.state.online, false);
+  const adds = () => p.net.sent.filter((b) => b.action === "addExpense").length;
+  const before = adds();
+  p.store.addExpense(draft({ title: "Lunch" }));
+  await p.store.idle();
+  assert.equal(adds(), before, "the second line is kept, not sent");
+});
+
+test("a reply slower than the time-out, the confirming ask answers: never offline", async () => {
+  const p = phone({ seed: SEED, isHidden: () => false, timeoutMs: 20 });
+  await p.store.boot();
+  const release = p.net.hold("syncTodos");
+  const r = await p.store.syncTodos({ quiet: true });
+  release();
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "network");
+  assert.equal(p.store.state.online, true);
+});
+
+test("really no signal (the confirming ask fails too): offline before the caller goes on", async () => {
+  const p = phone({ seed: SEED, isHidden: () => false });
+  await p.store.boot();
+  p.net.offline = true;
+  const revs = p.net.sent.filter((b) => b.action === "rev").length;
+  await p.store.refresh();
+  assert.equal(p.store.state.online, false);
+  assert.equal(p.net.sent.filter((b) => b.action === "rev").length, revs + 1, "asked once more, then said");
+  // Once offline, a failure asks nothing more.
+  await p.store.refresh();
+  assert.equal(p.net.sent.filter((b) => b.action === "rev").length, revs + 1);
+  p.net.offline = false;
+  await p.store.checkRev();
+  assert.equal(p.store.state.online, true);
+});
+
+test("the phone says it has no network (Airplane Mode): offline at once, with no confirming ask, back on screen too", async () => {
+  const p = phone({ seed: SEED, isHidden: () => false });
+  await p.store.boot();
+  p.net.knownOffline = true;
+  const before = p.net.sent.length;
+  await p.store.refresh();
+  assert.equal(p.store.state.online, false);
+  assert.equal(p.net.sent.length, before, "nothing sent");
+  p.net.knownOffline = false;
+  await p.store.checkRev();
+  assert.equal(p.store.state.online, true);
+  // Back on screen: the first check's quiet try counts when the phone says so.
+  p.store.pageHidden();
+  p.store.pageShown();
+  p.net.knownOffline = true;
+  await p.store.checkRev();
+  assert.equal(p.store.state.online, false);
+  assert.equal(p.waits.includes(RETURN_GRACE_MS), false, "no waiting for the first seconds");
+});
+
+test("back on screen: the requests sent at once fail, the next answer comes: never offline", async () => {
+  let t = NOW;
+  const p = phone({ seed: SEED, isHidden: () => false, clock: () => t, onWait: async (ms) => { t += ms; } });
+  await p.store.boot();
+  p.store.pageHidden();
+  t += 11 * 60000;
+  p.store.pageShown();
+  const seen = [];
+  p.store.subscribe(() => seen.push(p.store.state.online));
+  // What the app sends at once back on screen: the check, and another call
+  // (the planner's payments on a real phone); both fail once, as a phone's
+  // first requests do while its connection wakes.
+  let todoFails = 1;
+  let revFails = 1;
+  p.net.failing = { has: (a) => (a === "syncTodos" && todoFails-- > 0) || (a === "rev" && revFails-- > 0) };
+  const [r] = await Promise.all([p.store.syncTodos({ quiet: true }), p.store.checkRev()]);
+  assert.equal(r.ok, false, "the other call did not go through");
+  await until(() => p.waits.includes(RETURN_GRACE_MS));
+  await new Promise((res) => setTimeout(res, 20));
+  assert.equal(p.store.state.online, true);
+  assert.equal(seen.includes(false), false, "never drawn as no signal");
+});
+
+test("back on screen, really no signal: offline once the first seconds are over", async () => {
+  let t = NOW;
+  const p = phone({ seed: SEED, isHidden: () => false, clock: () => t, onWait: async (ms) => { t += ms; } });
+  await p.store.boot();
+  p.store.pageHidden();
+  t += 5 * 60000;
+  p.store.pageShown();
+  p.net.offline = true;
+  await p.store.checkRev(); // quiet try, 1.5 s, second try: both fail
+  await until(() => p.store.state.online === false);
+  assert.equal(p.store.state.online, false);
+  assert.deepEqual(p.waits.slice(-2), [1500, RETURN_GRACE_MS - 1500], "the confirming ask waited only the rest of the first 3 seconds");
+});
+
+test("the confirming ask is not sent when the page went hidden meanwhile", async () => {
+  let hidden = false;
+  let t = NOW;
+  const p = phone({ seed: SEED, isHidden: () => hidden, clock: () => t, onWait: async (ms) => { t += ms; if (ms === RETURN_GRACE_MS) { hidden = true; p.store.pageHidden(); } } });
+  await p.store.boot();
+  p.store.pageHidden();
+  p.store.pageShown();
+  p.net.offline = true;
+  const revs = p.net.sent.filter((b) => b.action === "rev").length;
+  await p.store.refresh();
+  await until(() => p.waits.includes(RETURN_GRACE_MS));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(p.net.sent.filter((b) => b.action === "rev").length, revs, "no confirming rev once hidden");
+  assert.equal(p.store.state.online, true);
 });
 
 test("with no cache and no signal, boot keeps the key and waits (issue #85: nokey, linkKept)", async () => {
@@ -1255,7 +1442,8 @@ test("an undone add whose reply was lost is finished on the next contact: add th
   assert.equal(p.store.state.expenses.find((e) => e.id === id && !e.deleted), undefined);
   assert.equal(byId((await backend(p.fake)).expenses, id).deleted, false); // live on the backend for now
   assert.deepEqual(queueOf(p.storage).map((q) => [q.undo, q.args.expense.id]), [[true, id]]);
-  assert.equal(p.store.state.online, false);
+  // One lost reply while the trip sheet answers the confirming ask is not no signal (2026-12-06).
+  assert.equal(p.store.state.online, true);
   p.net.lose.clear();
   await p.store.checkRev();
   await p.store.idle();
@@ -1528,7 +1716,8 @@ test("A failed undo puts things back", async () => {
   assert.equal(byId(p.store.state.expenses, "seedexp004").amount, 4500);
   // A failed fetch may have left the phone: no reply, so the fate is unknown.
   assert.equal(p.store.state.notice, UNCONFIRMED);
-  assert.equal(p.store.state.online, false);
+  // Only the undo failed; the confirming ask answered: not no signal (2026-12-06).
+  assert.equal(p.store.state.online, true);
   assert.equal(byId((await backend(p.fake)).expenses, "seedexp004").amount, 4500);
 });
 
@@ -3774,7 +3963,8 @@ test("an expense edit with no reply still waits for the next contact (unchanged 
   p.store.updateExpense("seedexp004", { amount: 4500 });
   await p.store.idle();
   assert.equal(byId(p.store.state.expenses, "seedexp004").amount, 4200);
-  assert.equal(sent(p.fake, "rev") + sent(p.fake, "load"), 1, "only the boot load");
+  assert.equal(sent(p.fake, "load"), 1, "only the boot load");
+  assert.equal(sent(p.fake, "rev"), 1, "and the one confirming ask (no reply is not no signal on its own, 2026-12-06)");
 });
 
 // ---------- stop writes the stop sheet waits on (R36) ----------
@@ -5368,19 +5558,27 @@ test("a request that started before the latest answer and then fails for lack of
   p.calls[0].reject(p.net()); // the older one's failure lands late
   await older;
   assert.equal(p.store.state.online, true, "old news: the phone has signal");
-  // A request that starts after that answer and fails: no signal, as before.
+  // A request that starts after that answer and fails, and the confirming ask fails too: no signal.
   const after = p.store.loadHistory();
   p.calls[2].reject(p.net());
+  await until(() => p.calls.length === 4);
+  assert.equal(p.calls[3].action, "rev", "one confirming ask");
+  p.calls[3].reject(p.net());
   await after;
   assert.equal(p.store.state.online, false);
 });
 
-test("two requests that fail with no answer between them both count: the phone is offline", async () => {
+test("two requests that fail with no answer between them share one confirming ask; it fails too: the phone is offline", async () => {
   const p = heldPhone();
   const a = p.store.loadHistory();
   const b = p.store.historyFor("x");
   p.calls[0].reject(p.net());
   p.calls[1].reject(p.net());
+  await until(() => p.calls.length === 3);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(p.calls.length, 3, "one confirming ask for both");
+  assert.equal(p.calls[2].action, "rev");
+  p.calls[2].reject(p.net());
   await a;
   await b.catch(() => {});
   assert.equal(p.store.state.online, false);
