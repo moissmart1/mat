@@ -315,7 +315,7 @@ cases.push({
     await other.focus("#stAddrJp");
     await other.keyboard.press("Enter");
     assert.equal(await other.evaluate(() => document.activeElement.id), "stTkRef");
-    await other.focus("#stTkSeat");
+    await other.focus("#stTkManage");
     await other.keyboard.press("Enter");
     assert.equal(await other.evaluate(() => document.activeElement && document.activeElement.matches("input, textarea")), false);
   },
