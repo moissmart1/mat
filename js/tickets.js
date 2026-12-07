@@ -770,6 +770,11 @@ export function ticketKinds(list, have = null) {
   return { kind: "pages", label: mine.length + " pages", list: mine };
 }
 
+export function manageUrl(value) {
+  const url = typeof value === "string" ? value.trim() : "";
+  return url.length <= 500 && /^https:\/\/\S+$/i.test(url) ? url : "";
+}
+
 export const hasFacts = (stop) => !!stop && ["tkRef", "tkName", "tkPeople", "tkSeat"].some((k) => typeof stop[k] === "string" && stop[k].trim() !== "");
 
 // Whose a stop's ticket is, for the person on this phone (me): null when the

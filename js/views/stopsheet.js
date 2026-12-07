@@ -50,6 +50,7 @@
 import { dayHead } from "../format.js";
 import { newId } from "../time.js";
 import { pointFromLink, linkProblem } from "../geo.js";
+import { manageUrl } from "../tickets.js";
 import { mountTicketPart } from "./ticketpart.js";
 
 const NO_SIGNAL = "No signal. Stops need a connection.";
@@ -123,6 +124,7 @@ const LIMITS_TEXT = [
   ["place", 200, "Keep the place under 200 letters."],
   ["signJp", 20, "Keep the sign name under 20 letters."],
   ["nameJp", 80, "Keep the Japanese name under 80 letters."],
+  ["tkHow", 200, "Keep each ticket detail under 200 letters."],
   ["addressJp", 200, "Keep the address under 200 letters."],
 ];
 const FACT_KEYS = ["tkRef", "tkName", "tkPeople", "tkSeat"];
@@ -131,6 +133,7 @@ export function problem(v) {
   for (const [field, max, text] of LIMITS_TEXT) if (str(v[field]).trim().length > max) return { field, text };
   if (/^https?:/i.test(v.place) && !goodUrl(v.place)) return { field: "place", text: "That map link didn’t come through properly." };
   if (v.link && !goodUrl(v.link)) return { field: "link", text: "That link has to start with https://." };
+  if (v.tkManage && !manageUrl(v.tkManage)) return { field: "tkManage", text: "Use an https:// manage link of at most 500 letters." };
   for (const field of FACT_KEYS) if (str(v[field]).trim().length > 60) return { field, text: "Keep each ticket detail under 60 letters." };
   return null;
 }

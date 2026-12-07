@@ -318,7 +318,7 @@ const STOP = { id: "stopAAAA0001", date: "2037-12-12", title: " Shibuya Sky ", t
 
 test("validateStop fills the blanks and trims", () => {
   const v = P.validateStop(STOP, DATES);
-  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "", boards: "" });
+  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", tkHow: "", tkManage: "", nameJp: "", addressJp: "", tkLater: "", boards: "" });
 });
 test("validateStop refuses what it must", () => {
   const bad = (patch, message) => assert.deepEqual(P.validateStop({ ...STOP, ...patch }, DATES), { ok: false, message });
@@ -355,7 +355,7 @@ test("a stop's Japanese for a taxi driver (#95): taken trimmed, kept to the stay
   bad({ nameJp: 5 }, "That didn’t come through properly.");
   assert.equal(P.validateStop({ ...STOP, nameJp: "あ".repeat(80), addressJp: "あ".repeat(200) }, DATES).ok, true);
   // Both columns at the end of Stops, after the ticket's facts: an existing Sheet never shifts.
-  assert.deepEqual(P.TABS.Stops.slice(-8), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"]);
+  assert.deepEqual(P.TABS.Stops.slice(-10), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage"]);
   // A row round-trips both; a row from before migrate (no columns) reads them as "".
   const s = P.validateStop({ ...STOP, nameJp: "鳥花", addressJp: "架空県湖畔市1-2-3" }, DATES).value;
   const row = P.stopToRow(s);
@@ -944,4 +944,11 @@ test("#91 Todos has a who column (last, text); a formula-looking Who is neutrali
   assert.equal(P.todoFromRow({ id: "1", item: "x", who: "Aron" }).who, "Aron");
   assert.equal(P.todoFromRow({ id: "1", item: "x" }).who, "", "a Sheet not migrated yet has no who");
   assert.equal(P.todoFromRow({ id: "1", item: "x", who: null }).who, "");
+});
+
+test("ticket instructions and the HTTPS management URL have their own limits", () => {
+  const check = (patch) => P.validateStop({ ...STOP, ...patch }, DATES);
+  const url = "https://example.test/".padEnd(500, "x");
+  assert.equal(check({ tkHow: "x".repeat(200), tkManage: url }).value.tkManage, url);
+  for (const patch of [{ tkHow: "x".repeat(201) }, { tkManage: url + "x" }, { tkManage: "http://example.test" }, { tkManage: "javascript:void(0)" }]) assert.equal(check(patch).ok, false);
 });

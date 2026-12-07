@@ -57,6 +57,8 @@ const STOP_FACTS = [
   ["tkName", "Name on booking"],
   ["tkPeople", "People"],
   ["tkSeat", "Seats or time"],
+  ["tkHow", "How to use"],
+  ["tkManage", "Manage booking"],
 ];
 const STAY_FACTS = [
   ["tkRef", "Booking ref"],
@@ -114,16 +116,18 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   fhead.append(el("b", "", "控"), W.shown);
   const fields = {};
   const pair = () => el("div", "st-2");
-  const rows = [pair(), pair()];
+  const rows = [];
   FACTS.forEach(([k, label], i) => {
     const l = el("label", "st-f");
     const f = el("input");
     f.id = W.field + k[0].toUpperCase() + k.slice(1);
-    f.maxLength = LIMITS.fact;
+    f.maxLength = k === "tkManage" ? 500 : k === "tkHow" ? 200 : LIMITS.fact;
+    if (k === "tkManage") f.type = "url";
     f.autocomplete = "off";
     f.enterKeyHint = i === FACTS.length - 1 ? "done" : "next";
     l.append(el("span", "", label), f);
-    rows[i < 2 ? 0 : 1].append(l);
+    if (i % 2 === 0) rows.push(pair());
+    rows[rows.length - 1].append(l);
     fields[k] = f;
   });
   facts.append(fhead, ...rows);

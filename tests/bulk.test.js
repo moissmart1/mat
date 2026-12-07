@@ -913,3 +913,12 @@ test("key page: two people, an outbound file of 2 pages and a return file of 7 p
   assert.deepEqual(out.items.filter((i) => i.who === "B").map((i) => i.cut), ["key", "key", "key", "key"]);
   assert.equal(out.after, 8);
 });
+
+test("ticket instructions and the whole manage URL fill only empty stop fields", () => {
+  const url = "https://example.test/".padEnd(500, "a");
+  const row = { ticket_id: "T1", how_to_use: "Use\nthe gate", manage_url: url };
+  const fill = (s, r = row) => factsFor([{ stop: "s", who: "A", rowIds: ["T1"] }], [r], [{ id: "s", ...s }]);
+  assert.deepEqual(fill({}), { s: { tkHow: "Use the gate", tkManage: url } });
+  assert.deepEqual(fill({ tkHow: "Keep", tkManage: url }), {});
+  assert.deepEqual(fill({ tkHow: "Keep" }, { ...row, manage_url: url + "x" }), {});
+});

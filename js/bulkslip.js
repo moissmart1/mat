@@ -382,18 +382,27 @@ export function slipModel({ base, picks = new Map(), outs = new Set(), state = {
   const done = r.listDone || [];
   const add = (r.items || []).length + done.filter((d) => d.act === "replace" || d.act === "first" || d.act === "add").length;
   const off = done.filter((d) => d.act === "off").reduce((k, d) => k + d.card.drop.length, 0);
-  const none = !(base.items || []).length && !(base.cards || []).length;
+  const details = Object.entries(base.details || {}).map(([id, patch]) => {
+    const stop = (state.stops || []).find((s) => s.id === id);
+    const key = "details:" + id;
+    const title = [patch.tkHow && "How to use", patch.tkManage && "Manage booking"].filter(Boolean).join(" · ");
+    return { key, small: stop.title, title, aria: stop.title + ": " + title, out: outs.has(key) };
+  });
+  const taking = details.filter((c) => !c.out).length;
+  const none = !details.length && !(base.items || []).length && !(base.cards || []).length;
   // Nothing to add, but choices he tapped (a line kept, a question left out): the key saves them (fix round 2, R1).
   const tapped = skipsOf({ base, picks, outs, extras });
-  const save = !add && !off && tapped.items.length + tapped.cards.length + tapped.keeps.length > 0;
+  const save = !taking && !add && !off && tapped.items.length + tapped.cards.length + tapped.keeps.length > 0;
   const sure = cells.reduce((n, c) => n + c.tickets, 0);
-  const say = none ? "Nothing new on the list." : [sure || !questions.length ? plural(sure, "ticket", "tickets") + " ready to add" : "", questions.length ? questions.length + " to check" : ""].filter(Boolean).join(", ") + ".";
+  const say = none ? "Nothing new on the list." : [sure || (!questions.length && !details.length) ? plural(sure, "ticket", "tickets") + " ready to add" : "", questions.length ? questions.length + " to check" : "", details.length ? "Ticket details selected for " + plural(taking, "stop", "stops") : ""].filter(Boolean).join(", ") + ".";
   const ms = Date.parse(listAt);
   return {
     at: isFinite(ms) ? "read at " + clock(ms) : "",
-    cells, will, questions, check, notes, none, say,
+    cells, details, will, questions, check, notes, none, say,
     now: r.now, after: r.after, add, off,
-    open, save, button: save ? SAVE : buttonText(add, off, open), canAdd: add > 0 || off > 0 || save,
+    open, save,
+    button: taking ? (add || off ? buttonText(add, off, open) + " and update details" : "Add ticket details") : save ? SAVE : buttonText(add, off, open),
+    canAdd: taking > 0 || add > 0 || off > 0 || save,
   };
 }
 

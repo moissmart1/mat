@@ -66,7 +66,7 @@ import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
-import { ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, flightFacts, whoseOf, detailShown } from "../tickets.js";
+import { manageUrl, ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, flightFacts, whoseOf, detailShown } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -288,6 +288,24 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     return dl;
   }
 
+  function appendDetails(box, stop) {
+    if (str(stop.tkHow)) {
+      const dl = el("dl", "facts");
+      const row = el("div");
+      row.append(el("dt", "", "How to use"), el("dd", "", stop.tkHow));
+      dl.append(row);
+      box.append(dl);
+    }
+    const url = manageUrl(stop.tkManage);
+    if (url) {
+      const link = el("a", "r-map alt", "Manage booking ↗");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      box.append(link);
+    }
+  }
+
   function keptLine(kind, all) {
     const k = el("div", "kept");
     if (!kind) k.append(el("b", "", "文字"), el("span", "", "Text only, always on this phone."));
@@ -454,7 +472,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const stop = stopOf();
     const pics = picsOf();
     return JSON.stringify([
-      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
+      stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -725,6 +743,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       r.append(l, cp);
       p.append(r);
     }
+    appendDetails(p, stop);
     const add = el("button", "stub-add", "＋ Add a screenshot of it, so it’s here too");
     add.type = "button";
     add.dataset.add = "";
@@ -937,6 +956,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     fbox.dataset.facts = "";
     const f = facts(stop, b.seat);
     if (f) fbox.append(f);
+    appendDetails(fbox, stop);
     const foot = el("div", "stub-foot");
     foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "当日限り有効"));
     stub.append(...head, b.node, el("div", "stub-perf"), fbox, foot);
@@ -950,6 +970,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     swipeSeals(ov, b, again, (n) => {
       const nf = facts(stop, b.seats[n]);
       fbox.replaceChildren(...(nf ? [nf] : []));
+      appendDetails(fbox, stop);
     });
   }
 

@@ -45,7 +45,7 @@
 // newStopFrom), as a lodging line offers its stay. A newStop place holds no
 // pictures yet; two files of one line share it (the same placeKey).
 
-import { LIMITS } from "./tickets.js";
+import { LIMITS, manageUrl } from "./tickets.js";
 import { minutesOf } from "./plan.js";
 
 export const REQUIRED = ["ticket_id", "start_date"];
@@ -713,12 +713,23 @@ export function sortFiles({ files = [], rows = [], listError = null, state = {},
   return out;
 }
 
+// Both a new picture and an already placed one use the same optional list details.
+export function listDetails(row, stop) {
+  const patch = {};
+  const how = str(row.how_to_use).replace(/[\r\n\t]+/g, " ").slice(0, 200);
+  const manage = manageUrl(row.manage_url);
+  if (how && !str(stop.tkHow)) patch.tkHow = how;
+  if (manage && !str(stop.tkManage)) patch.tkManage = manage;
+  return patch;
+}
+
 // The stop facts from the list's lines, only where the stop's field is empty
 // (never overwritten): tkRef the confirmation (else the ticket_ref), tkName
 // the holder, tkSeat the seat. Fix round 1, M6: these are the stop's shared
 // fields, so they come from lines for everyone; a person's own line gives
-// only the reference, and only when every person's line on that stop has
-// the same one (a person's seat goes on their own picture).
+// a reference only when every person's line on that stop has
+// the same one (a person's seat goes on their own picture). Either kind of
+// line can supply the instructions and manage link.
 export function factsFor(items, rows, stops) {
   const byId = new Map((rows || []).map((r) => [r.ticket_id, r]));
   const out = {};
@@ -731,22 +742,23 @@ export function factsFor(items, rows, stops) {
     for (const id of it.rowIds || []) {
       const r = byId.get(id);
       if (!r) continue;
+      Object.assign(w.all, listDetails(r, { ...stop, ...w.all }));
       const ref = str(r.confirmation) || str(r.ticket_ref);
       if (it.who) {
         w.persons += 1;
         w.refs.add(ref);
         continue;
       }
-      for (const [k, v] of [["tkRef", ref], ["tkName", str(r.holder)], ["tkSeat", str(r.seat)]]) if (v && !w.all[k]) w.all[k] = v;
+      for (const [k, v] of [["tkRef", ref], ["tkName", str(r.holder)], ["tkSeat", str(r.seat)]]) if (v && !w.all[k]) w.all[k] = v.slice(0, LIMITS.fact);
     }
   }
   for (const [id, w] of want) {
     const patch = { ...w.all };
-    if (!patch.tkRef && w.persons && w.refs.size === 1 && [...w.refs][0]) patch.tkRef = [...w.refs][0];
+    if (!patch.tkRef && w.persons && w.refs.size === 1 && [...w.refs][0]) patch.tkRef = [...w.refs][0].slice(0, LIMITS.fact);
     for (const [k, v] of Object.entries(patch)) {
       if (str(w.stop[k])) continue;
       out[id] = out[id] || {};
-      out[id][k] = v.slice(0, LIMITS.fact);
+      out[id][k] = v;
     }
   }
   return out;

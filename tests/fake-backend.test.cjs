@@ -888,7 +888,7 @@ test("an older Sheet with no Stops.name_jp or address_jp: stops load with both e
   // migrate adds the two headers at the end of Stops, then the address saves.
   const m = await call("migrate", {}, AS(undefined));
   assert.deepEqual(m.data.added, ["Stops.name_jp", "Stops.address_jp"]);
-  assert.deepEqual(TABS.Stops.slice(-4, -2), ["name_jp", "address_jp"], "then tk_later (version 50) and boards (#140) after them");
+  assert.deepEqual(TABS.Stops.slice(-6, -4), ["name_jp", "address_jp"], "then tk_later (version 50) and boards (#140) after them");
   const after = await call("updateStop", { id: "stopAAAA0001", patch: { addressJp: "架空県湖畔市1-2-3" } });
   assert.equal(after.ok, true, JSON.stringify(after));
   assert.equal(after.data.stop.addressJp, "架空県湖畔市1-2-3");

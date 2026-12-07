@@ -248,3 +248,13 @@ test("key page: a line that is not a connection is never marked", () => {
   const p = listPlan({ rows: ROWS, files: FILES.map((f) => (f.h[0] === "3" ? { ...f, print: "zzzzzzzzzzz9" } : f)), state: state([tk("x3", "s-tr", "T003:ccccccccccc3", { who: "B" })]) });
   assert.ok(!p.changed[0].keyPage);
 });
+
+test("placed list pictures offer missing instructions once per live stop", () => {
+  const rows = [{ ticket_id: "T1", how_to_use: "Use the gate", manage_url: "https://example.test/manage" }];
+  const pic = { stop: "s", from: "T1:aaaaaaaaaaaa", by: "A" };
+  const state = { people: [{ name: "A" }], tickets: [pic, pic, { ...pic, stop: "other", by: "B" }],
+    stops: [{ id: "s", tkHow: "Keep" }, { id: "other" }] };
+  assert.deepEqual(listPlan({ rows, state }).details, { s: { tkManage: rows[0].manage_url } });
+  state.stops[0].deleted = true;
+  assert.deepEqual(listPlan({ rows, state }).details, {});
+});

@@ -8,7 +8,7 @@
 // storage, no clock.
 //
 // - tieOf(ticketId, print): "T007:0123456789ab" (the id's letters and digits only).
-// - listPlan({ rows, files, state, skip }) -> { fresh, changed, cancelled, quiet }:
+// - listPlan({ rows, files, state, skip }) -> { fresh, changed, cancelled, quiet, details }:
 //   fresh: the desk's files for lines with no picture on the trip yet
 //     ([{ file, tid, tie }]); changed: [{ key, tid, row, add: [{ file, tie }],
 //     drop: [ticket], stop, who, places: [{ stop|stay, who, seat }] (every place the
@@ -17,6 +17,7 @@
 //     (a line not active any more, gone from the list, or with no file, whose
 //     pictures are still on); quiet: counts of what is left alone (files not
 //     tied to a line, lines outside the trip's days and eves, left out before).
+//   details: missing instructions and manage links keyed by the live stop holding the picture.
 //   skip: Set of ties left out on this phone before, and "keep:<tie>" for
 //   pictures kept when asked.
 // - byHand(items, tickets) -> { keep, out }: the owner's rule (2026-11-19): a stop
@@ -24,7 +25,7 @@
 //   or for everyone) gets nothing from the list.
 // - noticeText(n) -> the notice's words.
 
-import { idsAtStart, placeKey, keyPageLine, legStops } from "./bulk.js";
+import { idsAtStart, listDetails, placeKey, keyPageLine, legStops } from "./bulk.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const low = (v) => str(v).toLowerCase();
@@ -132,7 +133,16 @@ export function listPlan({ rows = [], files = [], state = {}, skip = new Set() }
     if (groups.has(tid) || byTid.has(tid) || (str(r.status) && low(r.status) !== "active") || (!days.has(str(r.start_date)) && low(r.type) !== "lodging")) continue;
     quiet.noFile += 1;
   }
-  return { fresh, changed, cancelled, quiet };
+  const details = {};
+  const stops = new Map((state.stops || []).filter((s) => s && !s.deleted).map((s) => [s.id, s]));
+  for (const t of live) {
+    const stop = stops.get(t.stop);
+    const row = rowOf.get(tidOfTie(t.from));
+    if (!stop || t.stay || t.paper || !row || (str(row.status) && low(row.status) !== "active")) continue;
+    const patch = listDetails(row, { ...stop, ...details[t.stop] });
+    if (Object.keys(patch).length) details[t.stop] = { ...details[t.stop], ...patch };
+  }
+  return { fresh, changed, cancelled, quiet, details };
 }
 
 // A stop someone filled by hand: any live picture there with no tie, for the
