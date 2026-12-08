@@ -135,7 +135,8 @@ for (const who of ["Aron", null]) {
       await until(() => page.evaluate(() => document.querySelectorAll("#rail .pg .tk").length === 11), "the tickets draw");
       await thisPhone(page);
       assert.equal(await page.evaluate(() => ["ckLine", "check", "ckScrim", "ckRows"].map((id) => document.getElementById(id))).then((n) => n.every((x) => x === null)), true, "nothing of it in the page");
-      assert.equal(await page.evaluate(() => document.querySelectorAll(".ck-line, .ck:not(#bks):not(#papers)").length), 0);
+      // .ck is also the reservation pad's paper: the booking sheet, the papers sheet and a meal's slip (#meal) wear it.
+      assert.equal(await page.evaluate(() => document.querySelectorAll(".ck-line, .ck:not(#bks):not(#papers):not(#meal)").length), 0);
       assert.equal(await page.evaluate(() => /Trip check|点検/.test(document.body.innerText)), false, "no word of it");
     },
   });
