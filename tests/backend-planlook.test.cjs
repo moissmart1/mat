@@ -67,8 +67,8 @@ test("planLookStep: none without a print, keep at another revision or first, bum
   assert.equal(P.planLookStep("4:abc", 4, "def"), "bump");
 });
 
-test("the plan tabs: Trip, Days, Stops, Stays, Papers, Tickets, Todos, all real tabs", () => {
-  assert.deepEqual(P.PLAN_TABS_, ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos"]);
+test("the plan tabs: Trip, Days, Stops, Stays, Papers, Tickets, Todos, Meals, all real tabs", () => {
+  assert.deepEqual(P.PLAN_TABS_, ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos", "Meals"]);
   for (const t of P.PLAN_TABS_) assert.ok(P.TABS[t], t);
 });
 
@@ -104,6 +104,7 @@ test("every plan tab counts; money, People and the Log do not", async () => {
     Papers: (rows) => { rows.push({ id: "papermadeup1", kind: "insurance", title: "Made up" }); },
     Tickets: (rows) => { rows.push({ id: "tkmadeup0001", stop: "planstop1101", who: "Mika", chunks: 1 }); },
     Todos: (rows) => { rows.push({ id: "99", item: "Made-up item", status: "Not booked" }); },
+    Meals: (rows) => { rows.push({ date: "2037-12-12", meal: "lunch", rank: "1", name: "Made-up Soba" }); },
   };
   for (const [tab, fn] of Object.entries(edits)) {
     w.outside(tab, fn);

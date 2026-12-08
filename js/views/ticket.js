@@ -79,6 +79,9 @@
 //   whoseOf) the 券 line says whose it is (a seal and words: Yours, all of
 //   us, none for you yet) and so does Show ticket's right side; seal
 //   ({ name, url }) is your picture for your own code (url a blob: address).
+// - meals: the day's three meals (js/meals.js mealsFor), or absent/null when
+//   the day has no Meals rows; mealNow: { next, past } (mealNow). The strip
+//   .ms after .tk-perf (mealStripEl): never inside .rows, never a .r.
 // A stop with its Japanese name or address (nameJp, addressJp; #95) prints
 // it when open, under 行先 For a taxi driver, before the links: one button,
 // .dst, that opens the driver's screen (the Days view sees to the tap). A
@@ -94,6 +97,7 @@ import { sealFor } from "./nextticket.js";
 import { detailShown } from "../tickets.js";
 import { putNoBreaks } from "./driver.js";
 import { bagKind, bagName, BAG } from "../bags.js";
+import { LABEL as MEAL_LABEL, boxWords, boxLabel } from "../meals.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -648,6 +652,40 @@ function eveStrip(eve, model) {
   return d;
 }
 
+// The meal line (option B): three boxes, 朝食 昼食 夕食, between the
+// perforation and the stops. A box with picks is a button (the Days view
+// opens its slip); a meal that needs no pick, or has no row, is a div.
+// model.meals: mealsFor(...) (js/meals.js); model.mealNow: mealNow(...).
+export function mealStripEl(model) {
+  const now = model.mealNow || { next: null, past: [] };
+  const strip = el("div", "ms");
+  strip.setAttribute("role", "group");
+  strip.setAttribute("aria-label", "Meals");
+  for (const entry of model.meals) {
+    const open = !entry.status && entry.picks.length > 0;
+    const c = el(open ? "button" : "div", "ms-c");
+    if (open) c.type = "button";
+    if (entry.status) c.classList.add("is-st");
+    if (now.past.includes(entry.meal)) c.classList.add("is-past");
+    const next = now.next === entry.meal;
+    if (next) {
+      c.classList.add("is-next");
+      c.setAttribute("aria-current", "true");
+    }
+    c.dataset.meal = entry.meal;
+    const [jp, en] = MEAL_LABEL[entry.meal];
+    const label = el("small");
+    label.append(el("b", "", jp), en);
+    c.append(label);
+    const w = boxWords(entry);
+    if (w.main) c.append(el("strong", "", w.main));
+    if (w.sub) c.append(el("i", "", w.sub));
+    if (open) c.setAttribute("aria-label", boxLabel(entry, next));
+    strip.append(c);
+  }
+  return strip;
+}
+
 export function ticketEl(model) {
   const { day, number, header: h, stops, mark, tripName, state, total, toGo } = model;
   const date = day.date;
@@ -709,6 +747,7 @@ export function ticketEl(model) {
   tk.append(band(h, number));
   if (model.eve && model.eve.stops.length) tk.append(eveStrip(model.eve, model));
   tk.append(head, perf);
+  if (model.meals) tk.append(mealStripEl(model));
   // On its way: a bag sent ahead, between the send and its arrival (not on a used day).
   if (state !== "used" && model.bag) {
     for (const t of model.bag.transit) {

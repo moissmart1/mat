@@ -60,17 +60,18 @@ test("issue 16 budgets: load, the 20-second check, a write and a pull", async ()
   assert.deepEqual(pull.cost, { sheetReads: 5, peopleRows: 1, peopleNames: 0, props: 7 }, "a pull over 26 items");
 
   // Issue 94: every load reads the Papers tab once more (12, was 11).
+  // Meals: and the Meals tab once more (13).
   // Issue 96: a person's first load of all (or one whose ready answer
   // changed) writes SEEN, reading it once more inside the lock; every other
   // load costs what it did.
   const first = await measured(fake, { key: keys.Mika, action: "load", args: { ready: true } });
-  assert.deepEqual(first.cost, { sheetReads: 12, peopleRows: 1, peopleNames: 0, props: 4 }, "the owner's first load: SEEN read again under the lock");
+  assert.deepEqual(first.cost, { sheetReads: 13, peopleRows: 1, peopleNames: 0, props: 4 }, "the owner's first load: SEEN read again under the lock");
   const owner = await measured(fake, { key: keys.Mika, action: "load", args: { ready: true } });
   assert.equal(owner.env.data.ticketList, true, "the owner's busiest load");
-  assert.deepEqual(owner.cost, { sheetReads: 12, peopleRows: 1, peopleNames: 0, props: 3 }, "load as the owner");
+  assert.deepEqual(owner.cost, { sheetReads: 13, peopleRows: 1, peopleNames: 0, props: 3 }, "load as the owner");
   await measured(fake, { key: keys.Aron, action: "load", args: {} });
   const aron = await measured(fake, { key: keys.Aron, action: "load", args: {} });
-  assert.deepEqual(aron.cost, { sheetReads: 12, peopleRows: 1, peopleNames: 0, props: 3 }, "load on Aron's key");
+  assert.deepEqual(aron.cost, { sheetReads: 13, peopleRows: 1, peopleNames: 0, props: 3 }, "load on Aron's key");
   // Issue 155: a person's check looks at the plan tabs at most once a minute:
   // one print of them, the revision and the kept print read under the lock.
   const look = await measured(fake, { key: keys.Aron, action: "rev", args: {} });
@@ -80,7 +81,7 @@ test("issue 16 budgets: load, the 20-second check, a write and a pull", async ()
   assert.deepEqual(rev.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 1, props: 3 }, "the 20-second check: People's name column only");
   assert.equal(fake.calls.planPrint_, undefined, "no print within the minute");
   const shared = await measured(fake, { key: SHARED, actor: "Mika", action: "load", args: {} });
-  assert.deepEqual(shared.cost, { sheetReads: 12, peopleRows: 1, peopleNames: 0, props: 3 }, "load on the shared key");
+  assert.deepEqual(shared.cost, { sheetReads: 13, peopleRows: 1, peopleNames: 0, props: 3 }, "load on the shared key");
   const sharedRev = await measured(fake, { key: SHARED, actor: "Mika", action: "rev", args: {} });
   assert.deepEqual(sharedRev.cost, { sheetReads: 0, peopleRows: 0, peopleNames: 0, props: 3 }, "rev on the shared key reads no People, as before");
   const write = await measured(fake, { key: keys.Aron, action: "claimTodo", args: { id: "3", on: true } });

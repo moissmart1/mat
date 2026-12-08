@@ -78,3 +78,22 @@ test("#136, fix round 2 R2: a first line of words only is never listed, however 
   assert.equal(out.has("Lockbox by the gate"), false);
   assert.ok(out.has("Box 12 #"));
 });
+
+test("meals: every pick's name, Japanese name and Maps words are on the private list", () => {
+  const out = privateStrings({ people: trip.people, meals: [
+    { date: "2037-12-12", meal: "lunch", status: "", name: "Kiri Soba", nameJp: "霧そば屋本店", mapsQ: "霧そば 原宿" },
+    { date: "2037-12-12", meal: "dinner", status: "", name: "Yakitori Sumika", nameJp: "焼鳥 すみか", mapsQ: "" },
+    { date: "2037-12-14", meal: "dinner", status: "planned", name: "Crab at the made-up market", nameJp: "", mapsQ: "" },
+    { date: "2037-12-14", meal: "breakfast", status: "included", name: "Ryokan", nameJp: "", mapsQ: "" },
+  ] }, {});
+  for (const s of ["Kiri Soba", "霧そば屋本店", "霧そば 原宿", "Yakitori Sumika", "焼鳥 すみか", "Crab at the made-up market"]) assert.ok(out.has(s), s);
+  assert.equal(out.has("Ryokan"), false, "a no-pick meal's short words are not a place");
+});
+
+test("meals: add's floor leaves out a Japanese name of two or three characters (too short to scan for)", () => {
+  const out = privateStrings({ people: trip.people, meals: [{ date: "2037-12-12", meal: "lunch", name: "Kirishima", nameJp: "霧や", mapsQ: "" }, { date: "2037-12-12", meal: "dinner", name: "Sumika", nameJp: "すみか", mapsQ: "" }] }, {});
+  assert.equal(out.has("霧や"), false);
+  assert.equal(out.has("すみか"), false);
+  assert.ok(out.has("Kirishima"));
+  assert.ok(out.has("Sumika"), "a Latin name of six letters is listed");
+});

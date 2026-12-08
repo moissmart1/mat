@@ -38,3 +38,15 @@ test("noBreakRuns: a text with no numbers is one run; empty and not-text give no
   const t = "架空県湖畔市港町9-9-9 みどりビル3階";
   assert.equal(noBreakRuns(t).map((r) => r.text).join(""), t);
 });
+
+test("driverWords: a stay and a stop keep the driver's words; a meal's Show staff gives its own", async () => {
+  const { driverWords } = await import("../js/views/driver.js");
+  const plain = { to: "運転手さんへ", ask: ["ここまで", "お願いします。"], foot: "Hold the phone up to the driver." };
+  assert.deepEqual(driverWords({ mark: "宿泊", title: "Made-up Inn", nameJp: "架空旅館", addressJp: "" }), plain);
+  assert.deepEqual(driverWords(null), plain);
+  assert.deepEqual(driverWords({ to: " ", ask: [], foot: "" }), plain, "blank words fall back");
+  assert.deepEqual(driverWords({ to: "お店の方へ", ask: ["このお店を", "探しています。"], foot: "Show this to ask the way, or at the door." }), {
+    to: "お店の方へ", ask: ["このお店を", "探しています。"], foot: "Show this to ask the way, or at the door.",
+  });
+  assert.deepEqual(driverWords({ ask: ["一", "", "二", "三"] }).ask, ["一", "二"], "two lines at most");
+});

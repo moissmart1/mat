@@ -629,6 +629,11 @@ function load_(holder, pre, args) {
       return pp;
     });
   }
+  // Meals (the meal line on each day's ticket), once migrate has made the tab:
+  // only on a person's own link (the places show where the group sleeps), never
+  // the release check's key, the shared key or the connector. One read, no probe.
+  var mealRows = readTableOrNull_("Meals", ["date", "meal", "name"]);
+  if (mealRows !== null && holder && holder.kind === "person") data.meals = mealsFromRows(mealRows);
   var tickets = ticketsShown_(removed, removedStays, removedPapers);
   if (tickets !== null) data.tickets = tickets;
   // Tickets from the planner's list (auto-add): only the owner's own phone

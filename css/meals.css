@@ -1,0 +1,45 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+/* The meal line (option B): three boxes printed like a ticket's fare boxes,
+   between the perforation and the stops (js/views/ticket.js mealStripEl),
+   and a meal's slip (js/views/mealsheet.js). Printed paper and type only. */
+.ms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 14px;border-bottom:1.5px solid var(--print)}
+.ms-c{display:grid;align-content:start;gap:2px;min-width:0;min-height:76px;padding:9px 7px 9px 8px;border:0;border-left:1px solid rgba(21,18,15,.3);border-radius:0;background:none;color:var(--print);font:inherit;text-align:left}
+.ms-c:first-child{border-left:0;padding-left:0}
+.ms-c small{font-size:11.5px;font-weight:700;line-height:1.2;white-space:nowrap;padding-top:1.5px}
+.ms-c small b{border:1.5px solid var(--print);border-radius:2px;padding:0 3px 1px;font-size:11.5px;font-weight:900;margin-right:5px}
+.ms-c strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13.5px;font-weight:900;line-height:1.2;overflow-wrap:anywhere;margin-top:3px}
+.ms-c i{font-style:normal;font-size:11.5px;font-weight:500;line-height:1.25;overflow-wrap:anywhere}
+.ms-c.is-past{opacity:.45}
+.ms-c.is-st strong{font-weight:700}
+.ms-c.is-next{background:var(--print);color:var(--stock);padding-left:8px;border-left:0}
+.ms-c.is-next small b{border-color:var(--stock)}
+.ms-c.is-next + .ms-c{border-left:0}
+button.ms-c{cursor:pointer}
+button.ms-c:active{background:rgba(21,18,15,.06)}
+button.ms-c.is-next:active{background:var(--print);opacity:.88}
+.ms-c:focus-visible{outline:2px solid var(--print);outline-offset:-2px}
+.ms-c.is-next:focus-visible{outline-color:var(--stock)}
+
+/* A meal's slip: the reservation pad's paper. */
+#meal{padding:14px 16px 22px}
+.mls-h{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1.5px solid var(--print)}
+.mls-h > span{display:grid;justify-items:start;gap:1px;font-size:11px;font-weight:700}
+.mls-h > span b{border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-size:12.5px;font-weight:900}
+.mls-h strong{font-size:16.5px;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+.mls-h button{border:0;background:none;color:var(--print);font:inherit;font-size:14px;font-weight:900;min-height:44px;min-width:44px;padding:0 4px}
+.mls-pk{padding:12px 0 13px;border-bottom:1px solid rgba(21,18,15,.2)}
+.mls-pk-h{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.mls-pk-h i{font-style:normal;letter-spacing:0;text-transform:none;font-weight:500}
+.mls-top{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.mls-top.has-ph{grid-template-columns:minmax(0,1fr) 84px}
+.mls-pk strong{display:block;font-size:19px;font-weight:900;line-height:1.2;margin-top:2px;overflow-wrap:anywhere}
+.mls-pk em{display:block;font-style:normal;font-size:14.5px;font-weight:700;margin-bottom:6px;overflow-wrap:anywhere}
+.mls-ph{display:block;width:84px;height:84px;margin-top:4px;object-fit:cover;border-radius:2px;box-shadow:0 0 0 1px rgba(21,18,15,.25)}
+.mls-pk p{display:grid;grid-template-columns:3.6em minmax(0,1fr);margin:2px 0;font-size:13.5px;font-weight:500;line-height:1.35}
+.mls-pk p b{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding-top:2px}
+.mls-pk p span{overflow-wrap:anywhere}
+.mls-keys{display:flex;flex-wrap:wrap;gap:9px;margin-top:6px}
+.mls-keys .r-map{font:inherit;font-size:13.5px;font-weight:900;border:0;min-height:42px;cursor:pointer}
+.mls-keys .r-map.alt{border:1.5px solid var(--print);font-weight:700}
+.mls-cr{display:block;margin-top:6px;font-size:10.5px;font-weight:500;line-height:1.3;opacity:.75;overflow-wrap:anywhere}
+.mls-f{margin:11px 0 0;font-size:12px;font-weight:500;line-height:1.4}
