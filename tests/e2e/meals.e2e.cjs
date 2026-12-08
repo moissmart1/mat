@@ -142,7 +142,7 @@ module.exports = [
       await page.click(box(D(12), "lunch"));
       await slipUp(page);
       await page.click("#meal .mls-staff >> nth=0");
-      await until(() => page.evaluate(() => document.getElementById("driver").classList.contains("is-open")), "the card is up");
+      await atRest(page, "#driver");
       const card = await page.evaluate(() => ({
         to: document.querySelector("#driver .dc-to").textContent,
         name: document.querySelector("#driver .dc-name").textContent,
@@ -155,7 +155,7 @@ module.exports = [
       assert.deepEqual([card.to, card.name, card.ask, card.mark, card.title, card.ad], ["お店の方へ", "霧そば", "このお店を探しています。", "食", "Kiri Soba", 0]);
       assert.match(card.bot, /^Show this to ask the way, or at the door\./);
       await page.click("#driverDone");
-      await until(() => page.evaluate(() => !document.getElementById("driver").classList.contains("is-open")), "the card is down");
+      await atRest(page, "#driver", { open: false });
       assert.equal(await page.evaluate(() => document.getElementById("meal").classList.contains("is-open")), true, "the slip is still up");
       assert.equal(await page.evaluate(() => document.activeElement.className), "r-map mls-staff");
     },
