@@ -170,13 +170,15 @@ cases.push({
 
     // The Tickets tab.
     await goTickets(page);
-    await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case > .pc-stay:first-child")), "the stay is first in the case");
+    await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case > .pc-foot:last-child > .pc-stay:first-child")), "the stay is a line in the foot of the case, after the pockets");
     await expectText(page, "#vTickets .pc-stay-l", "今夜の宿 Tonight’s stay1 / 3泊");
     await expectText(page, "#vTickets .pc-stay-n", "Tsubame Stay Akebonocho");
     await expectText(page, "#vTickets .pc-stay-r", "予約番号 Booking no.55302917408621");
     await expectText(page, "#vTickets .pc-stay-b", "予約票Show bookingNight 1 of 3 ›");
     assert.equal(await page.getAttribute("#vTickets .pc-stay-b", "aria-label"), "Show booking: Tsubame Stay Akebonocho, night 1 of 3");
-    assert.ok((await rectOf(page, "#vTickets .pc-stay-b")).height >= 48);
+    assert.ok((await rectOf(page, "#vTickets .pc-stay-b")).height >= 44);
+    // Calmer tab: the booking number and the nights count are in the page but not shown on the tab (they are on the booking and the hotel card).
+    assert.deepEqual(await page.evaluate(() => [".pc-stay-r", ".pc-stay-l > span:last-child"].map((q) => getComputedStyle(document.querySelector("#vTickets " + q)).display)), ["none", "none"]);
     await shot(page, "A-2-390.png");
 
     // The booking, open.
@@ -223,8 +225,9 @@ cases.push({
 
     await goTickets(page);
     await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-stay-r b")), "the stay on the tab");
-    assert.equal(await lineRects(page, "#vTickets .pc-stay-r b"), 1, "the number is on one line on the tab");
-    assert.ok((await rectOf(page, "#vTickets .pc-stay-b")).height >= 48);
+    // Calmer tab: the number is not shown on the tab (display none); it is one line on the card and the open booking above and below.
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#vTickets .pc-stay-r")).display), "none", "the number is not on the tab");
+    assert.ok((await rectOf(page, "#vTickets .pc-stay-b")).height >= 44);
     assert.deepEqual(await noSideways(page, "#vTickets"), { doc: true, box: true, over: [] });
     await shot(page, "A-2-320.png");
 
@@ -271,7 +274,9 @@ cases.push({
     const tab = await wordsWhole(page, "#vTickets .pc-stay-n");
     assert.deepEqual(tab.split, []);
     assert.ok(tab.lines >= 2);
-    assert.ok((await rectOf(page, "#vTickets .pc-stay-n")).bottom <= (await rectOf(page, "#vTickets .pc-stay-r")).top + 0.5);
+    const nm = await rectOf(page, "#vTickets .pc-stay-n");
+    const ky = await rectOf(page, "#vTickets .pc-stay-b");
+    assert.ok(nm.right <= ky.left + 0.5 || nm.bottom <= ky.top + 0.5, "the name stands clear of the Show booking key (beside it or above it)");
     assert.deepEqual(await noSideways(page, "#vTickets"), { doc: true, box: true, over: [] });
 
     await page.click("#vTickets .pc-stay-b");
