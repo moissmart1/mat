@@ -7,10 +7,13 @@
 // (#95: 行先 on the ticket), mounted once by the app.
 //
 // mountDriver(root) -> { open(what, opener), update(what), close(restoreFocus), isOpen(), onChange(fn) }
-// - root is the phone. what = { mark, title, nameJp, addressJp }: mark is the
-//   Japanese word in the dark bar (宿泊 for a stay, 行先 for a stop), title the
-//   line beside it for the person holding the phone. open() does nothing
-//   (false) without a Japanese name or address.
+// - root is the phone. what = { mark, title, nameJp, addressJp, to?, ask?, foot? }:
+//   mark is the Japanese word in the dark bar (宿泊 for a stay, 行先 for a
+//   stop, 食 for a meal's pick), title the line beside it for the person
+//   holding the phone. to, ask (two lines) and foot are the card's other
+//   words (driverWords: by default 運転手さんへ, ここまで / お願いします。 and
+//   "Hold the phone up to the driver."; a meal's Show staff gives its own).
+//   open() does nothing (false) without a Japanese name or address.
 // - opener: what gets focus back when the screen closes (an element, or a
 //   function giving one, for a key a redraw may have replaced).
 // - update(what): redraws when its words changed; closes when what has
@@ -61,9 +64,22 @@ export function putNoBreaks(node, text) {
   return node;
 }
 
+// The card's words around the name: to whom, the ask (two lines) and the
+// foot. A stay and a stop give none and read as they always have.
+export function driverWords(what) {
+  const w = what || {};
+  const ask = Array.isArray(w.ask) ? w.ask.map(str).filter(Boolean).slice(0, 2) : [];
+  return {
+    to: str(w.to) || "運転手さんへ",
+    ask: ask.length ? ask : ["ここまで", "お願いします。"],
+    foot: str(w.foot) || "Hold the phone up to the driver.",
+  };
+}
+
 // The screen's contents: the top bar (for the person holding the phone),
 // then the Japanese for the driver.
 function driverCard(what) {
+  const words = driverWords(what);
   const top = el("div", "dc-top");
   const label = el("div");
   label.append(el("i", "", str(what.mark)), el("span", "", str(what.title)));
@@ -72,15 +88,15 @@ function driverCard(what) {
   done.id = "driverDone";
   top.append(label, done);
   const mid = el("div", "dc-mid");
-  mid.append(el("div", "dc-to", "運転手さんへ"));
+  mid.append(el("div", "dc-to", words.to));
   const jp = str(what.nameJp);
   if (jp) mid.append(putNoBreaks(el("div", "dc-name"), jp));
   const address = str(what.addressJp);
   if (address) mid.append(putNoBreaks(el("div", "dc-ad"), address));
   const ask = el("div", "dc-ask");
-  ask.append("ここまで", el("br"), "お願いします。");
+  words.ask.forEach((line, i) => (i ? ask.append(el("br"), line) : ask.append(line)));
   mid.append(ask);
-  const bot = el("div", "dc-bot", "Hold the phone up to the driver.");
+  const bot = el("div", "dc-bot", words.foot);
   return { nodes: [top, mid, bot], done, bot };
 }
 
@@ -134,6 +150,7 @@ export function mountDriver(root) {
   let lock = null; // the wake lock while one is held
   let wantLock = false;
   let foot = null;
+  let footWords = driverWords(null).foot;
   const watchers = [];
   const isOpen = () => driver.classList.contains("is-open");
   const tell = (on) => {
@@ -178,16 +195,18 @@ export function mountDriver(root) {
   // The foot says the screen stays on only while it really does.
   function sayAwake() {
     if (!foot) return;
-    const words = "Hold the phone up to the driver." + (lock && isOpen() ? " It stays on while this is open." : "");
+    const words = footWords + (lock && isOpen() ? " It stays on while this is open." : "");
     if (foot.textContent !== words) foot.textContent = words;
   }
   // Coming back on screen: the phone let go of the lock while hidden.
   document.addEventListener("visibilitychange", holdAwake);
 
   function draw(what) {
-    const next = JSON.stringify([str(what.mark), str(what.title), str(what.nameJp), str(what.addressJp)]);
+    const w = driverWords(what);
+    const next = JSON.stringify([str(what.mark), str(what.title), str(what.nameJp), str(what.addressJp), w]);
     if (next === sig) return;
     sig = next;
+    footWords = w.foot;
     const d = driverCard(what);
     foot = d.bot;
     driver.replaceChildren(...d.nodes);

@@ -87,6 +87,7 @@ import { doorPaper } from "./staycard.js";
 import { doorNow, nightsShort } from "../staywords.js";
 import { ownerOf } from "../check.js";
 import { transitFor, packFor } from "../bags.js";
+import { mealsFor, mealNow } from "../meals.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -204,10 +205,13 @@ function onlyClocks(head, fresh) {
 }
 
 // Brings the ticket on screen (`old`) in line with a freshly drawn one,
-// part by part. Returns the ticket now on screen.
+// part by part. Returns the ticket now on screen. The meal line (.ms) is
+// handled as a stay row is: replaced when it changed, added when new, gone
+// when gone, so an open stop and the scroll place are kept.
 function patchTicket(old, fresh) {
-  const a = [...old.children];
-  const b = [...fresh.children];
+  const notMeals = (n) => !n.classList.contains("ms");
+  const a = [...old.children].filter(notMeals);
+  const b = [...fresh.children].filter(notMeals);
   const sameShape = a.length === b.length && a.every((n, i) => n.className === b[i].className && n.tagName === b[i].tagName);
   if (!sameShape) {
     old.replaceWith(fresh);
@@ -225,10 +229,18 @@ function patchTicket(old, fresh) {
     else if (n.classList.contains("eve")) patchEve(n, b[i]);
     else if (n.outerHTML !== b[i].outerHTML && !onlyClocks(n, b[i])) n.replaceWith(b[i]);
   });
+  const ms = old.querySelector(":scope > .ms");
+  const nms = fresh.querySelector(":scope > .ms");
+  if (ms && nms) {
+    if (ms.outerHTML !== nms.outerHTML) ms.replaceWith(nms);
+  } else if (nms) {
+    const perf = old.querySelector(":scope > .tk-perf");
+    if (perf) perf.after(nms);
+  } else if (ms) ms.remove();
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, ready = null } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, onMeal = () => {}, ready = null } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -869,6 +881,17 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       onStampBook();
       return;
     }
+    // A meal's box: its slip. Not a stop: the open stop, the next stop and
+    // the held place stay as they are. A box with nothing to open does nothing.
+    const meal = ev.target.closest(".ms button.ms-c");
+    if (meal) {
+      const date = meal.closest(".pg").dataset.date;
+      const which = meal.dataset.meal;
+      const box = () => rail.querySelector('.pg[data-date="' + CSS.escape(date) + '"] .ms .ms-c[data-meal="' + CSS.escape(which) + '"]');
+      onMeal(date, which, () => box() || meal);
+      return;
+    }
+    if (ev.target.closest(".ms")) return;
     const stay = ev.target.closest(".tk-stay");
     if (stay) {
       onStay(stay.dataset.stay, stay);
@@ -965,9 +988,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     if (!a || !rail.contains(a)) return null;
     const r = a.closest(".r[data-id]");
     // A ticket's own buttons, found again by their day.
-    const own = ["tk-stay", "tk-add"].find((c) => a.classList.contains(c));
+    const own = ["tk-stay", "tk-add", "ms-c"].find((c) => a.classList.contains(c));
     const pg = own ? a.closest(".pg") : null;
-    return { node: a, id: r ? r.dataset.id : null, cls: a.className, on: pg ? pg.dataset.date : null, own, stay: own === "tk-stay" ? a.dataset.stay : null, inEve: !!a.closest(".eve") };
+    return { node: a, id: r ? r.dataset.id : null, cls: a.className, on: pg ? pg.dataset.date : null, own, stay: own === "tk-stay" ? a.dataset.stay : null, meal: own === "ms-c" ? a.dataset.meal : null, inEve: !!a.closest(".eve") };
   }
   function restoreFocus(spot) {
     if (!spot || document.activeElement === spot.node) return;
@@ -980,7 +1003,9 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       const pg = rail.querySelector('.pg[data-date="' + CSS.escape(spot.on) + '"]');
       // A ticket can hold two stay rows (the strip's and its own): the same one.
       if (pg && spot.stay) target = [...pg.querySelectorAll(".tk-stay")].find((x) => x.dataset.stay === spot.stay && !!x.closest(".eve") === spot.inEve);
-      if (!target && pg) target = pg.querySelector("." + spot.own);
+      // A meal's box replaced by a redraw: the same meal's box (a button, or nothing to focus).
+      if (pg && spot.meal) target = pg.querySelector('.ms button.ms-c[data-meal="' + CSS.escape(spot.meal) + '"]');
+      if (!target && pg && !spot.meal) target = pg.querySelector("." + spot.own);
     }
     if (target) target.focus({ preventScroll: true });
   }
@@ -1128,6 +1153,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         // Today's stamp is open and not yet pressed: the ticket says so.
         stampOpen: stampToday === day.date,
       };
+      // The meal line (option B): the day's three meals from the Meals tab, and
+      // which is next on today's ticket (moves twice a day at most).
+      const meals = mealsFor(s.meals, day.date);
+      if (meals) {
+        model.meals = meals;
+        model.mealNow = mealNow(state, now.minutes);
+      }
       // A day in its own zone (T1 現地時刻): its word, and the two clocks while it is today.
       const zone = zoneOf(s.trip, day);
       model.zone = zone === home ? null : { word: zoneWord(zone), clocks: state === "today" ? zoneClocks(s, nowMs, zone) : null };

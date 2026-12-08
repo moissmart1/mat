@@ -6878,3 +6878,60 @@ test("(#146) a saved trip with no checkedAt opens with the load's time; with one
   assert.deepEqual(await open({ ...kept, loadedAt: 1000, checkedAt: 5000 }), [1000, 5000]);
   assert.deepEqual(await open({ ...kept, loadedAt: 1000, checkedAt: "x" }), [1000, 1000]);
 });
+
+// ---------- meals (the meal line): read-only rows from the Meals tab ----------
+
+const MEAL_ROWS = [
+  { date: "2037-12-12", meal: "lunch", rank: "1", name: "Kiri Soba", name_jp: "霧そば", walk: "4 min from the station" },
+  { date: "2037-12-12", meal: "dinner", status: "included", time: "18:30", name: "At the inn" },
+];
+const mealPhone = (over = {}) => {
+  const fake = over.fake || createFakeBackend({ stops: [SKY], meals: MEAL_ROWS });
+  return phone({ fake, storage: over.storage || memStorage({ "mat.key": fake.personKey("Mika"), "mat.me": "Mika" }), ...(over.planKeep ? { planKeep: over.planKeep } : {}) });
+};
+
+test("meals: a load on a person's own link puts them in state; a load without the key gives []", async () => {
+  const p = mealPhone();
+  await p.store.boot();
+  assert.deepEqual(p.store.state.meals.map((m) => [m.meal, m.name]), [["lunch", "Kiri Soba"], ["dinner", "At the inn"]]);
+  // The shared key's load has no meals key (an old backend or cache the same).
+  const shared = phone({ seed: { meals: MEAL_ROWS } });
+  await shared.store.boot();
+  assert.deepEqual(shared.store.state.meals, []);
+});
+
+test("meals: a restart with no signal still has them, from localStorage and from the plan keep (#133)", async () => {
+  const p = mealPhone();
+  await p.store.boot();
+  await p.store.idle();
+  const off = mealPhone({ fake: p.fake, storage: p.storage });
+  off.net.offline = true;
+  await off.store.boot();
+  assert.equal(off.store.state.status, "ready");
+  assert.equal(off.store.state.meals.length, 2, "from localStorage");
+
+  const pk = fakePlanKeep();
+  const q = mealPhone({ planKeep: pk });
+  await q.store.boot();
+  assert.equal((await q.fake({ key: KEY, actor: "Aron", action: "updateStop", args: { id: SKY.id, patch: { time: "15:30" } } })).ok, true);
+  cacheFull(q.storage);
+  await q.store.checkRev();
+  await q.store.idle();
+  assert.notEqual(pk.text, null, "kept in IndexedDB");
+  assert.equal(JSON.parse(pk.text).data.meals.length, 2);
+  const off2 = mealPhone({ fake: q.fake, storage: q.storage, planKeep: pk });
+  off2.net.offline = true;
+  await off2.store.boot();
+  assert.equal(off2.store.state.status, "ready");
+  assert.equal(off2.store.state.meals.length, 2, "from the plan keep");
+});
+
+test("meals: Forget this phone leaves none, in state or kept", async () => {
+  const p = mealPhone();
+  await p.store.boot();
+  await p.store.idle();
+  p.store.forgot();
+  await p.store.idle();
+  assert.deepEqual(p.store.state.meals, []);
+  assert.equal(p.storage.getItem("mat.cache"), null);
+});

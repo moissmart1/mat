@@ -2,7 +2,8 @@
 // from the live trip (read with the owner's own key: only it is sent the
 // Sheet's address, #101): the keys, people's addresses, the Sheet's id, lodging
 // names, addresses (Japanese and for forms) and phones, every booking or picture link, each ticket's booking
-// reference and name on the booking, and how to get in to a self check-in stay (#136). Run it after the
+// reference and name on the booking, how to get in to a self check-in stay (#136), and the meal line's
+// places (names, Japanese names, Maps words). Run it after the
 // trip's Sheet gains new places or links:
 //
 //   npm run private
@@ -66,6 +67,17 @@ export function privateStrings(d, env = {}) {
     if (typeof s.tkName === "string" && !first.has(s.tkName.trim().toLowerCase())) add(s.tkName, 4);
   }
   for (const t of d.todos || []) add(t.link, 12);
+  // Meals (the meal line): each pick's name, its Japanese name and what Maps is
+  // searched with. A Japanese name under 4 characters (a two-character shop
+  // name) is not listed: too short to scan for without stopping releases.
+  // A meal that needs no pick has words, not a place, unless they run long
+  // (a planned dinner's place): its name only from 8 letters.
+  for (const m of d.meals || []) {
+    if (!m || typeof m !== "object") continue;
+    add(m.name, m.status ? 8 : 6);
+    add(m.nameJp, 4);
+    add(m.mapsQ, 6);
+  }
   return out;
 }
 
