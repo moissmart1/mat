@@ -169,6 +169,15 @@ module.exports = [
     },
   },
   {
+    name: "the evening before at 17:00 in Toronto: Toronto with Japan beside it, 14 h ahead, no key",
+    timezoneId: "America/Toronto",
+    async run({ page }) {
+      await ready(page, { nowMs: Date.parse("2037-12-08T17:00:00-05:00"), seed: { ...SEED, ...DEC9 } });
+      await expectStrip(page, { clocks: [["Toronto · Tue", "17:00"], ["東京 Tokyo · Wed", "07:00"]], say: ["Japan is", "14 h ahead"], key: null });
+      assert.deepEqual(await fits(page), []);
+    },
+  },
+  {
     name: "320 px with the key and a reading: the clocks and the key (needle, 1.2 km, Compass) fit, nothing is cut off",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
