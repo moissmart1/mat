@@ -204,14 +204,14 @@ cases.push({
 
     // The Tickets tab: tonight's stay, before the first foil, even with no stop ticket.
     await goTickets(page);
-    await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case > .pc-stay:first-child")), "the stay is first in the case");
+    await until(() => page.evaluate(() => !!document.querySelector("#vTickets .pc-case > .pc-foot:last-child > .pc-stay:first-child")), "the stay is a line in the foot of the case");
     await expectText(page, "#vTickets .pc-stay-l", "今夜の宿 Tonight’s stay1 / 3泊");
     await expectText(page, "#vTickets .pc-stay-n", "Tsubame-so Guest House");
     await expectText(page, "#vTickets .pc-stay-r", "予約番号 Booking no.TSB-4827-KQ");
     await expectText(page, "#vTickets .pc-stay-b", "予約票Show bookingNight 1 of 3 ›");
     assert.equal(await page.getAttribute("#vTickets .pc-stay-b", "aria-label"), "Show booking: Tsubame-so Guest House, night 1 of 3");
     await expectText(page, "#vTickets .pc-none", /^No tickets on any stop yet\./);
-    assert.ok((await page.evaluate(() => document.querySelector("#vTickets .pc-stay-b").getBoundingClientRect().height)) >= 48);
+    assert.ok((await page.evaluate(() => document.querySelector("#vTickets .pc-stay-b").getBoundingClientRect().height)) >= 44);
     await shot(page, "tab.png");
     await page.click("#vTickets .pc-stay-b");
     await until(() => tixUp(page), "the stay's Show booking holds it up");

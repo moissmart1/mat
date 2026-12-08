@@ -39,8 +39,9 @@ const FIVE = ["days", "tickets", "ring", "money", "youBtn"];
 let n = 0;
 const tid = () => "tkp" + String(++n).padStart(9, "0");
 
-function seed({ items = ITEMS, stops = true } = {}) {
+function seed({ items = ITEMS, stops = true, stay = false } = {}) {
   const s = JSON.parse(JSON.stringify(WITH_PLAN));
+  if (stay) s.stays = s.stays.map((x) => (x.id === "planstay0001" ? { ...x, tkRef: "55302917408621", tkName: "M. EXAMPLE", tkPeople: "3" } : x));
   if (stops) {
     s.stops.push({ id: TEA, date: "2037-12-12", time: "17:00", title: "Tea ceremony" });
     s.stops.push({ id: EXPRESS, date: "2037-12-13", time: "10:08", title: "Limited express to Nara", detail: "Platform 4" });
@@ -54,8 +55,8 @@ function seed({ items = ITEMS, stops = true } = {}) {
 
 // A backend with every kind of ticket, its Before list pulled five minutes ago.
 // The picture on the tea ceremony is refused when this phone asks for it, so it stays "needs signal once".
-async function caseBackend({ nowMs = NOON12, items = ITEMS, tickets = true } = {}) {
-  const backend = makeBackend(seed({ items }), { now: nowMs - 300000 });
+async function caseBackend({ nowMs = NOON12, items = ITEMS, tickets = true, stay = false } = {}) {
+  const backend = makeBackend(seed({ items, stay }), { now: nowMs - 300000 });
   const as = (action, args, actor = "Aron") => backend.fake({ key: KEY, actor, action, args });
   if (items) assert.equal((await as("syncTodos", {}, "Mika")).ok, true);
   let tea = null;
@@ -231,11 +232,12 @@ cases.push({
     assert.equal(await page.evaluate((s) => getComputedStyle(document.querySelector(s)).borderTopStyle, slot(TEA)), "dashed", "a dashed outline of a ticket");
     assert.equal(await page.evaluate((s) => !!document.querySelector(s), slot(DINNER)), false, "a booking has no slot");
     // On this phone.
-    await expectText(page, slot(EXPRESS) + " .pc-st", "券1 code · on this phone");
+    // Calmer tab: a saved ticket's slot says nothing; only a problem is spoken (needs signal, not in MAT, a reference).
+    assert.equal(await page.$(slot(EXPRESS) + " .pc-st"), null, "a saved ticket's slot has no status line");
     // A later day's date under the time; at the right, whose it is.
     await expectText(page, slot(EXPRESS) + " .pc-t", "10:08Sun 13");
     await expectText(page, slot(EXPRESS) + " .wh-col", "全All of us");
-    await expectText(page, slot(LUNCH) + " .pc-st", "券2 pages · on this phone");
+    assert.equal(await page.$(slot(LUNCH) + " .pc-st"), null, "a saved ticket's slot has no status line");
     // Earlier today: whole strength, no strike-through, with how long ago.
     const early = await page.evaluate((s) => {
       const b = document.querySelector(s);
@@ -789,5 +791,103 @@ cases.push({
     await closeStub(page);
   },
 });
+
+// Calmer tab (2026-12-08): the ticket first with Show ticket on the first screen, the stay, the Before slip and the
+// papers as plain lines in the foot, the back pocket folded and shut again on a reload.
+for (const viewport of [null, { width: 320, height: 568 }]) {
+  cases.push({
+    name: "calmer tab" + (viewport ? " at 320 × 568" : " at 390 × 844") + ": the Next foil first, Show ticket on the first screen, the stay and the slips as lines in the foot, nothing sideways",
+    ...(viewport ? { viewport } : {}),
+    async run({ page }) {
+      await ready(page, { stay: true });
+      await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
+      await goTickets(page);
+      await until(() => visible(page, "#pcSlip"), "the Before slip is there");
+      const r = await page.evaluate(() => {
+        const c = document.querySelector("#vTickets .pc-case");
+        const rect = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; };
+        const foot = document.querySelector(".pc-case > .pc-foot");
+        return {
+          firstIsNext: c.firstElementChild.classList.contains("pc-foil") && /^次 Next/.test(c.firstElementChild.textContent),
+          showBottom: rect("#pcShow").bottom,
+          footLast: c.lastElementChild === foot,
+          foot: foot ? [...foot.children].map((n) => n.id || n.className) : null,
+          stayText: document.querySelector(".pc-foot .pc-stay").textContent,
+          refShown: !!document.querySelector(".pc-foot .pc-stay-r") && getComputedStyle(document.querySelector(".pc-foot .pc-stay-r")).display !== "none",
+          tilt: ["#pcSlip", "#ppSlip"].map((q) => document.querySelector(q) && getComputedStyle(document.querySelector(q)).transform),
+          heights: [".pc-foot .pc-stay-b", "#pcSlip", "#ppSlip"].map((q) => document.querySelector(q) && Math.round(document.querySelector(q).getBoundingClientRect().height)),
+          above: !!document.querySelector("#vTickets .pc-hold"),
+        };
+      });
+      assert.equal(r.firstIsNext, true, "the first thing in the case is the Next foil");
+      assert.equal(r.above, false, "nothing stands above the case");
+      assert.ok(r.showBottom <= (viewport ? 568 : 844), "Show ticket is within the first screen: " + r.showBottom);
+      assert.equal(r.footLast, true, "the foot is the last thing in the case");
+      assert.deepEqual(r.foot, ["pc-stay", "pcSlip", "ppSlip"]);
+      assert.equal(r.refShown, false, "the booking number is not on the tab");
+      assert.match(r.stayText, /Tonight’s stay.*Asakusa hotel.*Show booking/);
+      assert.deepEqual(r.tilt, ["none", "none"], "the slips lie flat");
+      assert.ok(r.heights.every((h) => h >= 44), "every line a full tap: " + r.heights);
+      assert.deepEqual(await noSideways(page), { doc: true, view: true, over: [] });
+      await shot(page, "calm-foot" + (viewport ? "-320" : "") + ".png");
+      // The stay's key still opens the booking.
+      await page.click('.pc-foot [data-act="stay"]');
+      await stubUp(page);
+      await closeStub(page);
+    },
+  });
+}
+
+cases.push({
+  name: "calmer tab: the back pocket is folded, #pcUsed opens and shuts it and keeps focus, and it is shut again after a reload",
+  async run({ page }) {
+    await ready(page, { nowMs: Date.parse("2037-12-14T10:00:00+09:00") });
+    await goTickets(page);
+    const st = () => page.evaluate(() => ({ exp: document.getElementById("pcUsed").getAttribute("aria-expanded"), hidden: document.querySelector('[data-pocket="used"]').hidden, n: document.querySelectorAll('[data-pocket="used"] .pc-pk').length, words: document.getElementById("pcUsed").textContent, focus: document.activeElement.id, h: Math.round(document.getElementById("pcUsed").getBoundingClientRect().height) }));
+    const a = await st();
+    assert.equal(a.exp, "false");
+    assert.equal(a.hidden, true);
+    assert.ok(a.n > 0, "the pocket is in the page");
+    assert.match(a.words, /^使用済 Earlier days · \d+ usedShow ›$/);
+    assert.ok(a.h >= 44);
+    await page.focus("#pcUsed");
+    await page.keyboard.press("Enter");
+    await until(async () => (await st()).exp === "true", "the pocket opens");
+    const b = await st();
+    assert.deepEqual([b.hidden, b.focus, /Hide$/.test(b.words)], [false, "pcUsed", true]);
+    await shot(page, "calm-used-open.png");
+    await page.keyboard.press("Enter");
+    await until(async () => (await st()).exp === "false", "the pocket shuts");
+    assert.deepEqual([(await st()).hidden, (await st()).focus], [true, "pcUsed"]);
+    await page.click("#pcUsed");
+    await until(async () => (await st()).exp === "true", "the pocket opens again");
+    await page.reload();
+    await until(() => page.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the tickets draw again");
+    await goTickets(page);
+    assert.deepEqual(await page.evaluate(() => [document.getElementById("pcUsed").getAttribute("aria-expanded"), document.querySelector('[data-pocket="used"]').hidden]), ["false", true], "shut again on every load");
+  },
+});
+
+// The pictures of the calmer tab at the moments of the brief (taken only when MAT_TAB_SHOTS is set): the eve, at the gate, mid-day (then You).
+for (const [name, at] of [["eve", "2037-12-12T22:00:00+09:00"], ["gate", "2037-12-12T13:50:00+09:00"], ["mid", "2037-12-12T13:20:00+09:00"]]) {
+  cases.push({
+    name: "the calmer tab at " + name + ": the Next foil is first" + (name === "mid" ? "; the You tab" : ""),
+    async run({ page }) {
+      await ready(page, { stay: true, nowMs: Date.parse(at) });
+      await kept(page, [MEIJI, LUNCH, SKY, EXPRESS]);
+      await goTickets(page);
+      assert.equal(await page.evaluate(() => document.querySelector("#vTickets .pc-case").firstElementChild.textContent.slice(0, 6)), "次 Next");
+      await shot(page, "calm-" + name + ".png");
+      // The foot, scrolled into view.
+      await page.evaluate(() => { const v = document.getElementById("vTickets"); v.scrollTop = v.scrollHeight; window.scrollTo(0, document.body.scrollHeight); });
+      await shot(page, "calm-" + name + "-foot.png");
+      if (name !== "mid") return;
+      await page.click("#youBtn");
+      await until(() => page.evaluate(() => document.getElementById("you").classList.contains("is-open")), "You opens");
+      await atRest(page, "#you", { message: "You is up" });
+      await shot(page, "calm-you.png");
+    },
+  });
+}
 
 module.exports = cases;
