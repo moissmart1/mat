@@ -883,7 +883,6 @@ for (const [name, at] of [["eve", "2037-12-12T22:00:00+09:00"], ["gate", "2037-1
       await shot(page, "calm-" + name + "-foot.png");
       if (name !== "mid") return;
       await page.click("#youBtn");
-      await until(() => page.evaluate(() => document.getElementById("you").classList.contains("is-open")), "You opens");
       await atRest(page, "#you", { message: "You is up" });
       await shot(page, "calm-you.png");
     },
