@@ -29,6 +29,8 @@ test("mealsFor: null for a day with no rows; three entries in order; picks, stat
   assert.deepEqual([out[2].status, out[2].time, out[2].picks], ["included", "18:30", []]);
   // A non-https photo is dropped on the phone too.
   assert.equal(mealsFor([pick({ img: "http://upload.wikimedia.org/x.jpg" })], D)[1].picks[0].img, "");
+  assert.equal(mealsFor([pick({ img: "https://example.com/x.jpg" })], D)[1].picks[0].img, "", "only Wikimedia Commons photos");
+  assert.equal(mealsFor([pick({ img: "https://upload.wikimedia.org/x.jpg" })], D)[1].picks[0].img, "https://upload.wikimedia.org/x.jpg");
 });
 
 test("mealNow: only today; 10:29 breakfast, 10:30 lunch; 22:00 all past; other days nothing", () => {

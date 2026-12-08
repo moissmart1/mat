@@ -13,12 +13,12 @@ const WORDS = { included: "With the room", flight: "In flight", planned: "Planne
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 
-// One pick as the phone uses it (every field a string, img only https).
+// One pick as the phone uses it (every field a string; img only a Wikimedia Commons https address, as the backend allows).
 function pickOf(m) {
   const img = str(m.img);
   return {
     name: str(m.name), nameJp: str(m.nameJp), order: str(m.order), walk: str(m.walk), note: str(m.note),
-    score: str(m.score), mapsQ: str(m.mapsQ), img: /^https:\/\/\S+$/i.test(img) ? img : "", credit: str(m.credit),
+    score: str(m.score), mapsQ: str(m.mapsQ), img: /^https:\/\/upload\.wikimedia\.org\/\S+$/i.test(img) ? img : "", credit: str(m.credit),
   };
 }
 
