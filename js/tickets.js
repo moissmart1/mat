@@ -553,13 +553,16 @@ const nextDay = (date) => {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 };
 
-// The live pictures sorted into the order's three groups: `first` the pictures
+// The live pictures sorted into the order's groups: `first` the pictures
 // of the stay you are in (from its first night to the morning after its
 // last), `ahead` upcoming stops and stays (soonest first; a stay's at its
 // first night, 15:00) and a live paper's (issue #94: always wanted, after
 // today's stops), `past` past ones (most recent first); none whose stop,
 // stay or paper is removed or not on the plan, and none of this phone's own
-// still waiting to be sent.
+// still waiting to be sent. `mine` and `others` (hotfix, Dec 8: pictures came
+// too slowly) split first + ahead: this phone's person's own and the ones for
+// all of us (no name) first, everyone else's after; every phone still keeps
+// everyone's, so a friend's ticket can be shown if their phone dies.
 function fetchGroups(s, nowMs) {
   // Today by the Days clock (a day in its own zone is that place's).
   const today = tripNow(s, nowMs).date;
@@ -598,22 +601,37 @@ function fetchGroups(s, nowMs) {
   ahead.sort(up);
   past.sort((a, b) => (a[0] > b[0] ? -1 : a[0] < b[0] ? 1 : 0));
   const only = (g) => g.map((x) => x[1]);
-  return { first: only(first), ahead: only(ahead), past: only(past) };
+  const soon = [...only(first), ...only(ahead)];
+  const own = (t) => !nameKey(t.who) || sameName(t.who, s.me);
+  return { mine: soon.filter(own), others: soon.filter((t) => !own(t)), past: only(past) };
 }
 
-// The live pictures in the order they are fetched: the stay you are in, then
-// upcoming stops and stays, then past ones (fetchGroups).
+// The live pictures in the order they are fetched: this phone's person's and
+// all of us's still ahead (the stay you are in, then upcoming stops and
+// stays), then everyone else's still ahead, then past ones (fetchGroups).
 export function fetchOrder(s, nowMs) {
   const g = fetchGroups(s, nowMs);
-  return [...g.first, ...g.ahead, ...g.past];
+  return [...g.mine, ...g.others, ...g.past];
 }
 
-// The pictures still ahead (issue 84): the first two groups of fetchOrder, in
+// The pictures still ahead (issue 84): fetchOrder without the past ones, in
 // that order. What "every picture still ahead is on this phone" counts.
 export function aheadPictures(s, nowMs) {
   const g = fetchGroups(s, nowMs);
-  return [...g.first, ...g.ahead];
+  return [...g.mine, ...g.others];
 }
+
+// Pictures that are the same bytes (hotfix, Dec 8): fetched once, kept under
+// each id. Only when the code is sure: the same line of the planner (from),
+// person, page, kind, type, width, height and size (a connection's first page
+// on every leg), or the same place's copy distinctPictures already shows once
+// (#150). A size of 0 or none is never called the same.
+const twinKey = (t) => {
+  const size = Number(t.size);
+  if (!(size > 0)) return null;
+  if (typeof t.from === "string" && t.from) return JSON.stringify(["from", t.from, nameKey(t.who), String(t.page), t.role || "", t.mime || "", String(t.w), String(t.h), size]);
+  return sameKey(t);
+};
 
 // After a load: pictures the trip no longer has (removed, refused, on a stop
 // gone from the plan) come off this phone (minor 4). Never before migrate,
@@ -629,6 +647,10 @@ const running = new WeakMap();
 // A picture the backend refused or sent back broken is not asked for again for this long.
 export const RETRY_MS = 10 * 60 * 1000;
 const failures = new WeakMap(); // store -> Map(id -> when it failed)
+// Pictures that got no answer (a timeout, a dropped request): asked again,
+// but after the rest, in this pass and the next ones, until one comes.
+const slows = new WeakMap(); // store -> Set(id)
+export const DRY_MAX = 3;
 
 // allowed(): asked at the top of every picture, so a change of the You setting
 // stops a pass at the next one. force (Fetch now, issue 84): the back-off is
@@ -642,20 +664,37 @@ export function fetchMissing(store, keep, { now = () => Date.now(), allowed = ()
   if (!failures.has(store)) failures.set(store, new Map());
   const failed = failures.get(store);
   if (force) failed.clear();
+  if (!slows.has(store)) slows.set(store, new Set());
+  const slow = slows.get(store);
   const p = (async () => {
     await keep.ready;
     if (!keep.lasting) return;
     // A wipe (a refused key, Forget this phone) while this runs: nothing it fetched is kept.
     const at = keep.gen;
     const tried = new Set();
+    // No answer once in this pass: one more try at its end.
+    const again = new Set();
+    let asked = false;
+    // No answer this many times in a row (a dead line the store has not yet called no signal, a page in the background): the pass ends; the next one starts with others.
+    let dry = 0;
     for (;;) {
       const s = store.state;
+      // No signal (store.js call() says so only when sure, version 74): the pass ends.
       if (!allowed() || !s.ticketsReady || s.online === false || store.busy()) return;
       const t0 = now();
-      const next = fetchOrder(s, t0).find((t) => !keep.have(t.id) && !tried.has(t.id) && !(failed.has(t.id) && t0 - failed.get(t.id) < RETRY_MS));
+      const order = fetchOrder(s, t0);
+      const want = (t) => !keep.have(t.id) && !(failed.has(t.id) && t0 - failed.get(t.id) < RETRY_MS);
+      // In order; one that got no answer before waits until the rest have been asked.
+      const next =
+        order.find((t) => want(t) && !tried.has(t.id) && !slow.has(t.id)) ||
+        order.find((t) => want(t) && !tried.has(t.id)) ||
+        order.find((t) => want(t) && again.has(t.id));
       if (!next) return;
+      const retry = again.has(next.id);
+      if (retry) again.delete(next.id);
       tried.add(next.id);
-      if (onFirst && tried.size === 1) {
+      if (onFirst && !asked) {
+        asked = true;
         try {
           onFirst();
         } catch {
@@ -666,10 +705,20 @@ export function fetchMissing(store, keep, { now = () => Date.now(), allowed = ()
       try {
         got = await store.fetchTicket(next.id);
       } catch (err) {
-        if (err && err.code === "network") return;
+        if (err && err.code === "network") {
+          // No answer for this one (hotfix, Dec 8): the next one, and this
+          // one again after the rest. Never no signal by itself: store.js
+          // call() decides that, and the top of the loop stops then.
+          if (!retry) again.add(next.id);
+          slow.add(next.id);
+          if (++dry >= DRY_MAX) return;
+          continue;
+        }
+        dry = 0;
         failed.set(next.id, now()); // refused (removed meanwhile): the next one
         continue;
       }
+      dry = 0;
       const blob = got && got.id === next.id && got.mime === next.mime ? fromBase64(got.data, got.mime) : null;
       if (!blob) {
         failed.set(next.id, now());
@@ -681,6 +730,19 @@ export function fetchMissing(store, keep, { now = () => Date.now(), allowed = ()
         // or every redraw would fetch it again.
         failed.set(next.id, now());
         return;
+      }
+      slow.delete(next.id);
+      // Its twins (the same bytes under another id) are kept from this one, not fetched again.
+      const k = twinKey(next);
+      if (k === null) continue;
+      for (const t of order) {
+        if (t.id === next.id || keep.have(t.id) || twinKey(t) !== k) continue;
+        if (at !== keep.gen) return;
+        if (!(await keep.put(t.id, blob, { gen: at }))) {
+          failed.set(t.id, now());
+          return;
+        }
+        slow.delete(t.id);
       }
     }
   })().finally(() => running.delete(store));

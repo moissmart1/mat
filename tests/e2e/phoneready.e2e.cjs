@@ -333,7 +333,8 @@ module.exports = [
       assert.equal(await text(page, "#rdyVerdict"), "Not ready for no signal yet.");
       assert.deepEqual(await sheetRows(page), [
         "The trip on this phone",
-        "Tickets Thu Dec 10 · Asakusa hotel, booking Sat Dec 12 · Shibuya Sky Sun Dec 13 · Niseko lodge, booking 9 of 12 pictures on this phone",
+        // In the order they are fetched (hotfix, Dec 8): all of us's first, then Tess's Shibuya Sky code.
+        "Tickets Thu Dec 10 · Asakusa hotel, booking Sun Dec 13 · Niseko lodge, booking Sat Dec 12 · Shibuya Sky 9 of 12 pictures on this phone",
         "Here in Safari. Safari can clear a site it has not seen for a week, so open MAT now and then. The Home Screen app keeps its own copy: open it once with signal too.",
         "Ticket pictures are set to “Only when I open one”. Change it in You, Ticket pictures.",
       ]);
