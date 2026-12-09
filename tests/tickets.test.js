@@ -292,7 +292,8 @@ test("fetchMissing stops when the signal goes, and does not start without it or 
   await keep.ready;
   let n = 0;
   const { store, calls } = fakeStore({
-    tickets: [T("t1", "soon0001"), T("t2", "soon0001"), T("t3", "soon0001")],
+    // Three different pictures (not copies of one: those are fetched once).
+    tickets: [T("t1", "soon0001"), T("t2", "soon0001", { page: 2 }), T("t3", "soon0001", { page: 3 })],
     stops: STOPS,
     answer: (id) => {
       if (++n === 2) {
@@ -316,7 +317,8 @@ test("fetchMissing stops when the signal goes, and does not start without it or 
   assert.equal(calls.ids.length, 2, "busy: not tried");
   saving = false;
   await fetchMissing(store, keep, { now: () => NOW12 });
-  assert.deepEqual(calls.ids.slice(2), ["t2", "t3"]);
+  // t2 had no answer: it comes after the one not yet asked (hotfix, Dec 8).
+  assert.deepEqual(calls.ids.slice(2), ["t3", "t2"]);
 });
 
 test("fetchMissing keeps nothing whose bytes are not what its type says, and tries the rest", async () => {
@@ -406,6 +408,105 @@ test("fetchMissing onFirst: called once, just before the first request; never by
   await fetchMissing(store, keep, { now: () => NOW12 + 1000, onFirst: () => first++ });
   assert.equal(first, 1, "both backing off: nothing asked, no call");
   assert.equal(calls.ids.length, 2);
+});
+
+// ---------- hotfix Dec 8: order, no answer, copies ----------
+
+const netErr = () => {
+  const e = new Error("Couldn’t reach the trip sheet.");
+  e.code = "network";
+  return e;
+};
+
+test("hotfix Dec 8 fetchOrder: mine and all of us's still ahead first (soonest first), then everyone else's still ahead, then past; aheadPictures the same without past", () => {
+  const s = {
+    me: "Mika",
+    trip: { tz: "Asia/Tokyo" },
+    stops: STOPS,
+    stays: [{ id: "inn00001", firstNight: "2037-12-10", lastNight: "2037-12-12" }],
+    tickets: [
+      T("pastMine", "past0001", { who: "Mika" }),
+      T("lateAron", "late0001", { who: "Aron" }),
+      T("soonAron", "soon0002", { who: "Aron" }),
+      T("lateMine", "late0001", { who: "mika " }),
+      T("soonAll", "soon0001"),
+      T("soonTess", "soon0001", { who: "Tess" }),
+      T("pastAron", "past0001", { who: "Aron", page: 2 }),
+      { ...T("inn", null), stop: undefined, stay: "inn00001" },
+    ],
+  };
+  const ids = fetchOrder(s, NOW12).map((t) => t.id);
+  assert.deepEqual(ids.slice(0, 3), ["inn", "soonAll", "lateMine"], "mine and all of us first, soonest first");
+  assert.deepEqual(ids.slice(3, 6), ["soonAron", "soonTess", "lateAron"], "then the others' still ahead, soonest first: every phone keeps everyone's");
+  assert.deepEqual(new Set(ids.slice(6)), new Set(["pastAron", "pastMine"]), "past days last");
+  assert.deepEqual(aheadPictures(s, NOW12).map((t) => t.id), ids.slice(0, 6), "ready counts every picture still ahead, everyone's");
+  // No person on this phone: all of us first, then the named ones.
+  assert.deepEqual(fetchOrder({ ...s, me: null }, NOW12).map((t) => t.id).slice(0, 2), ["inn", "soonAll"]);
+});
+
+test("hotfix Dec 8 fetchMissing: a picture with no answer does not stop the pass; it is asked again after the rest, and is never a reason to go offline here", async () => {
+  const keep = createKeep({ indexedDB: fakeIndexedDB() });
+  await keep.ready;
+  let slowOnce = 2; // t4 gets no answer twice, then comes
+  const { store, calls } = fakeStore({
+    tickets: [T("t1", "past0001"), T("t2", "late0001"), T("t3", "soon0001"), T("t4", "soon0002")],
+    stops: STOPS,
+    answer: (id) => {
+      if (id === "t4" && slowOnce-- > 0) throw netErr();
+      return { id, mime: "image/png", data: pngData };
+    },
+  });
+  await fetchMissing(store, keep, { now: () => NOW12 });
+  assert.deepEqual(calls.ids, ["t4", "t3", "t2", "t1", "t4"], "the rest came, then t4 once more at the end of the pass");
+  assert.equal(store.state.online, true, "tickets.js never sets offline");
+  assert.equal(keep.have("t3") && keep.have("t2") && keep.have("t1"), true);
+  assert.equal(keep.have("t4"), false);
+  // The next pass asks for it again (no ten-minute back-off for no answer).
+  await fetchMissing(store, keep, { now: () => NOW12 + 20000 });
+  assert.deepEqual(calls.ids.slice(5), ["t4"]);
+  assert.equal(keep.have("t4"), true);
+});
+
+test("hotfix Dec 8 fetchMissing: no answer three times in a row ends the pass; the next pass starts with the ones not yet asked", async () => {
+  const keep = createKeep({ indexedDB: fakeIndexedDB() });
+  await keep.ready;
+  let dead = true;
+  const ts = ["a", "b", "c", "d", "e"].map((x, i) => T("t" + x, "late0001", { page: i + 1 }));
+  const { store, calls } = fakeStore({
+    tickets: ts,
+    stops: STOPS,
+    answer: (id) => {
+      if (dead) throw netErr();
+      return { id, mime: "image/png", data: pngData };
+    },
+  });
+  await fetchMissing(store, keep, { now: () => NOW12 });
+  assert.deepEqual(calls.ids, ["ta", "tb", "tc"]);
+  dead = false;
+  await fetchMissing(store, keep, { now: () => NOW12 + 20000 });
+  assert.deepEqual(calls.ids.slice(3), ["td", "te", "ta", "tb", "tc"], "the ones that had no answer come after the rest");
+  assert.equal(ts.every((t) => keep.have(t.id)), true);
+});
+
+test("hotfix Dec 8 fetchMissing: the same picture under two ids (a connection's first page on each leg) is fetched once and kept under both; different pages are not", async () => {
+  const keep = createKeep({ indexedDB: fakeIndexedDB() });
+  await keep.ready;
+  const { store, calls } = fakeStore({
+    tickets: [
+      T("leg1", "soon0002", { who: "Mika", from: "TID1:abcd1234" }),
+      T("leg2", "soon0001", { who: "Mika", from: "TID1:abcd1234" }),
+      T("leg2p2", "soon0001", { who: "Mika", from: "TID1:abcd1234", page: 2 }),
+      T("aron2", "soon0001", { who: "Aron", from: "TID1:abcd1234" }),
+      T("nosize", "late0001", { who: "Mika", from: "TID1:abcd1234", size: 0 }),
+      T("nosize2", "late0001", { who: "Mika", from: "TID1:abcd1234", size: 0, page: 1 }),
+    ],
+    stops: STOPS,
+    answer: (id) => ({ id, mime: "image/png", data: pngData }),
+  });
+  store.state.me = "Mika";
+  await fetchMissing(store, keep, { now: () => NOW12 });
+  assert.deepEqual(calls.ids, ["leg1", "leg2p2", "nosize", "nosize2", "aron2"]);
+  assert.equal(["leg1", "leg2", "leg2p2", "aron2", "nosize", "nosize2"].every((id) => keep.have(id)), true);
 });
 
 // ---------- what a stop's tickets look like ----------
