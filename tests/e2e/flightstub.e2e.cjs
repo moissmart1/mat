@@ -194,6 +194,8 @@ module.exports = [
     name: "#140 C: a flight's stub says E-ticket, not a boarding pass, the sentence and Day N; Boards is the big figure with departs under it",
     async run({ page }) {
       const be = await ticketed();
+      // This flight departs 14:00 and it is 13:20: check-in is still open, so tick it off to see the plain stub.
+      await page.addInitScript((id) => { try { localStorage.setItem("mat.checkin", JSON.stringify([id])); } catch {} }, SKY);
       await ready(page, { backend: be, me: "Mika" });
       await showTicket(page);
       const no = await dayNo(page);
@@ -293,6 +295,8 @@ module.exports = [
     name: "#140 C with #142 A: a flight's stub on another person's code: the band vermilion with the name, the sentence kept under it",
     async run({ page }) {
       const be = await ticketed();
+      // This flight departs 14:00 and it is 13:20: check-in is still open, so tick it off to see the plain stub.
+      await page.addInitScript((id) => { try { localStorage.setItem("mat.checkin", JSON.stringify([id])); } catch {} }, SKY);
       await ready(page, { backend: be, me: "Mika" });
       await showTicket(page);
       await pick(page, "Aron");
@@ -356,10 +360,10 @@ module.exports = [
     },
   },
   {
-    name: "#180 C: check-in is not said in the last hour before departure, for a flight not marked Boarding pass, or when the codes are only others'",
+    name: "#180 C: check-in is not said in the last 30 minutes before departure, for a flight not marked Boarding pass, or when the codes are only others'",
     async run({ page }) {
-      // Boards at 13:20, departs 14:00, now 13:20: check-in closed at 13:00.
-      const be = await ticketed({ boards: "13:20" });
+      // Boards 12:50, departs 13:40, now 13:20: check-in closed at 13:10.
+      const be = await ticketed({ boards: "12:50", time: "13:40" });
       await ready(page, { backend: be, me: "Mika" });
       await page.waitForTimeout(400);
       assert.equal(await page.evaluate(() => document.getElementById("net").hidden), true, "at boarding: nothing");
@@ -378,13 +382,13 @@ module.exports = [
     },
   },
   {
-    name: "#180 C: the window closes with the clock: 60 minutes before departure the strip goes by itself",
+    name: "#180 C: the window closes with the clock: 30 minutes before departure (an airline not in the table) the strip goes by itself",
     async run({ page }) {
-      const be = await ticketed({ boards: "14:20", time: "14:50" });
+      const be = await ticketed({ boards: "13:50", time: "14:20" });
       await ready(page, { backend: be, me: "Mika" });
       await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says it");
       await advance(page, be, 31 * 60000);
-      await until(() => page.evaluate(() => document.getElementById("net").hidden), "13:51: past 13:50 (departure less 60 minutes), the strip goes");
+      await until(() => page.evaluate(() => document.getElementById("net").hidden), "13:51: past 13:50 (departure less 30 minutes), the strip goes");
     },
   },
   {
