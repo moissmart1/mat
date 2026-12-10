@@ -482,3 +482,28 @@ test("#94: with a paper and no ticket the case is not empty; before the trip the
   assert.deepEqual([c.on, c.empty, c.next, c.toCome, c.papers.length], [false, false, null, 0, 1]);
   assert.equal(passCase(s, at("2037-12-10T00:05:00+09:00"), { have }).on, true, "on from the first day as always");
 });
+
+// The way home over the date line (Stops.tz): the connection in Eastern time stays next, never used early.
+import { stopClocks } from "../js/plan.js";
+test("the way home: the Eastern connection is next through Japan's midnight and in the window until its grace is over", () => {
+  const ET_TZ = "America/New_York";
+  const stops = stopClocks(TRIP, DAYS, [
+    stop("m", "2037-12-19", "10:00"),
+    stop("l", "2037-12-20", "15:20"),
+    stop("c", "2037-12-20", "16:45", { tz: ET_TZ }),
+    stop("h", "2037-12-20", "18:30", { tz: ET_TZ }),
+  ]);
+  const tickets = [pic("p1", "m"), pic("p2", "l", { who: "Mika" }), pic("p3", "c", { who: "Mika" })];
+  const s = state({ stops, tickets });
+  const et = (hm) => at("2037-12-20T" + hm + ":00-05:00");
+  const look = (ms) => {
+    const c = passCase(s, ms);
+    return { date: c.date, next: c.next && c.next.id, earlier: ids(c.earlier), used: ids(c.used) };
+  };
+  assert.deepEqual(look(at("2037-12-20T15:00:00+09:00")), { date: "2037-12-20", next: "l", earlier: [], used: ["m"] });
+  assert.deepEqual(look(at("2037-12-20T23:59:00+09:00")), { date: "2037-12-20", next: "c", earlier: ["l"], used: ["m"] });
+  for (const hm of ["10:00", "13:00", "14:05", "15:00", "16:35", "17:05"]) assert.deepEqual(look(et(hm)), { date: "2037-12-20", next: "c", earlier: ["l"], used: ["m"] }, hm);
+  assert.deepEqual(look(et("18:55")), { date: "2037-12-20", next: null, earlier: ["c", "l"], used: ["m"] });
+  assert.equal(passCase(s, et("16:35")).next.lead, "In 10 min");
+  assert.equal(passCase(s, et("18:55")).earlier[0].ago, 130, "16:45 to 18:55 Eastern");
+});

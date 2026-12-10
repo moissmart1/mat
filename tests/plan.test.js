@@ -731,3 +731,91 @@ test("paidAskId: a bag collected or left is not paid for; a bag sent is (cash)",
   assert.equal(paidAskId(mk("発送"), AT, "b"), "a");
   assert.equal(paidAskId(mk(""), AT, "b"), "a");
 });
+
+// ---- the way home over the date line (Stops.tz; audit 2026-12-07, tickets #1) ----
+// The last day on Japan's clock; its last three stops on Eastern time, after Japan's midnight.
+import { stopClocks, stopMin, stopInstant, stopZone, tripOver } from "../js/plan.js";
+const ET_TZ = "America/New_York";
+const HOME_DAY = [
+  { id: "h1", date: "2037-12-20", time: "12:10", title: "Leave for the airport", deleted: false },
+  { id: "h2", date: "2037-12-20", time: "15:20", title: "ZZ612", deleted: false },
+  { id: "h3", date: "2037-12-20", time: "14:05", tz: ET_TZ, title: "Land", deleted: false },
+  { id: "h4", date: "2037-12-20", time: "16:45", tz: ET_TZ, title: "ZZ2871", deleted: false },
+  { id: "h5", date: "2037-12-20", time: "18:30", tz: ET_TZ, title: "Land home", deleted: false },
+];
+const homeState = (stops = HOME_DAY) => ({ trip: TRIP, days: DAYS, eves: [], stops: stopClocks(TRIP, DAYS, stops) });
+const etAt = (hm) => at("2037-12-20T" + hm + ":00-05:00");
+
+test("stopClocks: a stop in its own zone is placed on its day's clock by its instant; every other stop is left as it is", () => {
+  const out = stopClocks(TRIP, DAYS, HOME_DAY);
+  assert.equal(out[0], HOME_DAY[0], "the same object: no zone of its own");
+  assert.equal(out[1], HOME_DAY[1]);
+  // 14:05 Eastern on Dec 20 is 04:05 on Dec 21 in Japan: 1440 + 245.
+  assert.deepEqual(out.slice(2).map((x) => x.dayMin), [1685, 1845, 1950]);
+  assert.deepEqual(out.map(stopMin), [730, 920, 1685, 1845, 1950]);
+  assert.equal(HOME_DAY[2].dayMin, undefined, "the stops given are never changed");
+  // Its own zone the same as its day's, a zone that is not real, no time, no date: no dayMin; a stale one taken off.
+  const plain = stopClocks(TRIP, DAYS, [
+    { id: "a", date: "2037-12-20", time: "10:00", tz: TZ },
+    { id: "b", date: "2037-12-20", time: "10:00", tz: "Nowhere/At_All" },
+    { id: "c", date: "2037-12-20", time: "", tz: ET_TZ },
+    { id: "d", date: "", time: "10:00", tz: ET_TZ },
+    { id: "e", date: "2037-12-20", time: "10:00", dayMin: 5 },
+  ]);
+  assert.deepEqual(plain.map((x) => x.dayMin), [undefined, undefined, undefined, undefined, undefined]);
+  assert.equal(stopMin(plain[4]), 600);
+  // On a day in its own zone (Days.tz), a stop in Japan's zone: before that day's midnight is negative.
+  const zoned = stopClocks(TRIP, [{ date: "2037-12-09", tz: ET_TZ }], [{ id: "z", date: "2037-12-09", time: "09:00", tz: TZ }]);
+  assert.equal(zoned[0].dayMin, -300, "09:00 in Japan is 19:00 the evening before in Eastern time");
+  assert.equal(stopZone(TRIP, { date: "2037-12-09", tz: ET_TZ }, { tz: "" }), ET_TZ);
+  assert.equal(stopZone(TRIP, null, { tz: ET_TZ }), ET_TZ);
+});
+
+test("stopsFor and the next stop: the Eastern stops after the flight, in the order they happen", () => {
+  const s = homeState();
+  const day = stopsFor(s.stops, "2037-12-20");
+  assert.deepEqual(day.map((x) => x.id), ["h1", "h2", "h3", "h4", "h5"]);
+  // 23:59 in Japan: the flight has gone, the landing is next, the connection not past.
+  assert.equal(nextStopId(day, 1439), "h3");
+  assert.equal(isPast(day[3], 1439, "h3"), false);
+  // On past Japan's midnight: 15:00 Eastern is 1800; the connection next, its grace to 17:15 Eastern.
+  assert.equal(nextStopId(day, 1800), "h4");
+  assert.equal(nextStopId(day, 1845 + NEXT_GRACE_MIN - 1), "h4");
+  assert.equal(nextStopId(day, 1845 + NEXT_GRACE_MIN), "h5");
+  assert.equal(nextLine(day[3], 1800), "Next, in 45 min.");
+  // A leave line prints the stop's own clock, never Japan's.
+  assert.equal(nextLine({ ...day[3], travelMin: 20 }, 1800), "Leave by 16:25, in 25 min.");
+  assert.equal(outId({ state: "today", minutes: 1800, nextId: "h4", stops: day }), "h4");
+});
+
+test("daySpan and tripNow: the last day holds past Japan's midnight until 30 minutes after its last Eastern stop", () => {
+  const s = homeState();
+  const begins = at("2037-12-20T00:00:00+09:00");
+  assert.deepEqual(daySpan(s, "2037-12-20"), { begins, ends: etAt("19:00") });
+  // A trip with no such stop: no span on a day in the trip's zone, as before.
+  assert.equal(daySpan({ trip: TRIP, days: DAYS, stops: [] }, "2037-12-20"), null);
+  assert.equal(daySpan(homeState(HOME_DAY.slice(0, 2)), "2037-12-20"), null);
+  const now = (ms) => tripNow(s, ms);
+  assert.deepEqual(now(at("2037-12-20T06:00:00+09:00")), { date: "2037-12-20", minutes: 360, zone: TZ, local: false });
+  assert.deepEqual(now(at("2037-12-20T23:59:00+09:00")), { date: "2037-12-20", minutes: 1439, zone: TZ, local: false });
+  assert.deepEqual(now(etAt("10:00")), { date: "2037-12-20", minutes: 1440, zone: TZ, local: false }, "Japan's midnight");
+  assert.deepEqual(now(etAt("17:05")), { date: "2037-12-20", minutes: 1865, zone: TZ, local: false });
+  assert.deepEqual(now(etAt("18:55")), { date: "2037-12-20", minutes: 1975, zone: TZ, local: false });
+  assert.deepEqual(now(etAt("19:00")), { date: "2037-12-21", minutes: 540, zone: TZ, local: false }, "then Japan's own day");
+  assert.equal(tripOver(s, etAt("18:55")), false);
+  assert.equal(tripOver(s, etAt("19:00")), true);
+  // Never into the next row's day: with a Dec 21 row the day ends at Japan's midnight, as before.
+  const more = { ...s, days: DAYS.concat([{ date: "2037-12-21" }]) };
+  assert.equal(daySpan(more, "2037-12-20"), null);
+  assert.equal(tripNow(more, etAt("13:00")).date, "2037-12-21");
+});
+
+test("stubUsed and stopInstant: an Eastern stop is used two hours after its own time, not Japan's", () => {
+  const s = homeState();
+  const conn = s.stops.find((x) => x.id === "h4");
+  assert.equal(stopInstant(s, conn), etAt("16:45"));
+  assert.equal(stubUsed(s, conn, etAt("18:44")), false);
+  assert.equal(stubUsed(s, conn, etAt("18:45")), true);
+  assert.equal(stubUsed(s, conn, at("2037-12-20T18:45:00+09:00")), false, "18:45 in Japan, 04:45 Eastern: long before");
+  assert.equal(ticketStays(s, "h4", etAt("16:30")), true);
+});

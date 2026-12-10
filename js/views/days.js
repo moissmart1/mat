@@ -71,7 +71,7 @@
 // redraw.
 
 import { keyJp } from "../keyjp.js";
-import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId, paidAskId, oneAsk, minutesOf } from "../plan.js";
+import { openDayIndex, dayState, daysToGo, tripNow, zoneOf, zoneWord, zoneClocks, eveBefore, stopsFor, nextStopId, header, dayTotalYen, stayShownFor, hereLine, nearStops, nightOf, NIGHT_ENDS_MIN, outId, paidAskId, oneAsk, minutesOf, stopMin } from "../plan.js";
 import { issuer, dayShort, dayHead } from "../format.js";
 import { ticketEl } from "./ticket.js";
 import { meetText, hasSpot, spotWords } from "../meet.js";
@@ -1218,7 +1218,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
           held: (st) => !!(model.tix && model.tix[st.id]) || !!st.tkLater,
           rungSince: (ms) => live.some((x) => Date.parse(x.addedAt) > ms),
         });
-        const one = oneAsk({ out: model.out, paid, sinceMin: paid ? now.minutes - minutesOf((dayStops.find((x) => x.id === paid) || {}).time) : 0 });
+        const one = oneAsk({ out: model.out, paid, sinceMin: paid ? now.minutes - stopMin(dayStops.find((x) => x.id === paid) || {}) : 0 });
         if (one.paid) model.paidAsk = one.paid;
         if (!one.out && model.out) { model.out = null; model.outSpot = ""; }
       }

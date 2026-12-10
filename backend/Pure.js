@@ -9,7 +9,7 @@ var TABS = {
   // big line of its row in All days (blank: the app picks). All three typed in
   // the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
-  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage"],
+  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
   // self_checkin, entry (issue 136): "yes" for a self check-in stay, and how
   // to get in (the door code first). The entry is private: never in History's
@@ -678,6 +678,10 @@ function stopFromRow(o) {
     tkLater: tkLaterOf_(cellText_(o.tk_later).trim().toLowerCase()) || "",
     // When a flight boards (#140), read as the time column is.
     boards: cellTime_(o.boards),
+    // A stop in its own time zone (typed in the Sheet only, read as Days.tz is:
+    // "America/New_York"; blank: its day's zone). Its time and boarding time are
+    // that zone's clock: the leg home after the date line (js/plan.js stopClocks).
+    tz: dayZone_(o.tz),
   };
 }
 

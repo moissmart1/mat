@@ -113,6 +113,10 @@ const rowsOf = (s) => list(s && s.eves).concat(list(s && s.days)).filter((d) => 
 // the same zone; otherwise NEXT_GRACE_MIN after its last timed stop, never
 // before Japan's midnight ending that date (exactly then with no timed stop),
 // never after its own next midnight.
+// A day in the trip's zone has a span only when a stop in its own zone
+// (Stops.tz, stopClocks) holds it past its midnight (the way home over the
+// date line): from its midnight to NEXT_GRACE_MIN after its last timed stop,
+// never into the next row's day. Without such a stop: null, as before.
 export function daySpan(s, date) {
   const trip = s && s.trip;
   const home = homeOf(trip);
@@ -120,18 +124,22 @@ export function daySpan(s, date) {
   const row = rows.find((d) => d.date === date);
   if (!row) return null;
   const zone = zoneOf(trip, row);
-  if (zone === home) return null;
   const next = dayAfter(date);
   const begins = instantOf(zone, date, 0);
   const own = instantOf(zone, next, 0);
   const after = rows.find((d) => d.date === next);
-  if (after && zoneOf(trip, after) === zone) return { begins, ends: own };
   let last = null;
   for (const x of list(s.stops)) {
     if (!x || x.date !== date || x.deleted) continue;
-    const m = minutesOf(x.time);
+    const m = stopMin(x);
     if (m !== null && (last === null || m > last)) last = m;
   }
+  if (zone === home) {
+    const held = last === null ? own : begins + (last + NEXT_GRACE_MIN) * 60000;
+    const ends = Math.min(held, after ? instantOf(zoneOf(trip, after), next, 0) : Infinity);
+    return ends > own ? { begins, ends } : null;
+  }
+  if (after && zoneOf(trip, after) === zone) return { begins, ends: own };
   const japan = instantOf(home, next, 0);
   const held = last === null ? japan : Math.max(japan, instantOf(zone, date, last) + NEXT_GRACE_MIN * 60000);
   return { begins, ends: Math.min(own, held) };
@@ -152,6 +160,17 @@ export function tripNow(s, nowMs) {
       return { ...nowIn(zone, nowMs), zone, local: true };
     }
   }
+  // A day in the trip's zone held past its midnight by a stop in its own
+  // zone (daySpan): still that day, its minutes counted on past 1440, the
+  // scale its stops' dayMin is on (stopClocks).
+  for (const date of heldDates(s)) {
+    const row = rowsOf(s).find((d) => d.date === date);
+    if (!row || zoneOf(trip, row) !== home) continue;
+    const span = daySpan(s, date);
+    if (span && nowMs >= instantOf(home, dayAfter(date), 0) && nowMs >= span.begins && nowMs < span.ends) {
+      return { date, minutes: Math.floor((nowMs - span.begins) / 60000), zone: home, local: false };
+    }
+  }
   if (zoned.length) {
     const japan = dateIn(home, nowMs);
     const row = zoned.find((d) => d.date === japan);
@@ -164,6 +183,63 @@ export function tripNow(s, nowMs) {
   return { ...nowIn(home, nowMs), zone: home, local: false };
 }
 
+// ---- a stop that keeps its own clock (Stops.tz) ----
+// A stop may name its own zone (Stops.tz, typed in the Sheet): its time (and
+// its boarding time) is that zone's clock. The way home crosses the date line:
+// the last day runs on Japan's clock, but its landing and connection are on
+// Eastern time, after Japan's midnight has passed. Such a stop is placed on
+// its day's clock by its instant (dayMin: minutes from its day's midnight in
+// the day's zone; past 1440 after that midnight), and every rule that orders
+// stops or holds them against now reads stopMin. A trip with no such stop
+// reads exactly as before.
+
+// The zone a stop's time is in: its own (Stops.tz) when it names a real zone, else its day's.
+export function stopZone(trip, row, stop) {
+  const own = stop && typeof stop.tz === "string" ? stop.tz.trim() : "";
+  return own && realZone(own) ? own : zoneOf(trip, row);
+}
+
+// The stops, each timed stop in a zone of its own other than its day's given
+// dayMin (a copy); every other stop as it is (a stale dayMin taken off).
+// rows: the Days rows, the eves too. js/store.js runs it on every change.
+export function stopClocks(trip, rows, stops) {
+  const all = list(rows);
+  return list(stops).map((x) => {
+    if (!x || typeof x !== "object") return x;
+    const m = minutesOf(x.time);
+    const row = typeof x.date === "string" && DATE_RE.test(x.date) ? all.find((d) => d && d.date === x.date) || null : undefined;
+    const day = row === undefined ? null : zoneOf(trip, row);
+    const own = row === undefined ? null : stopZone(trip, row, x);
+    if (m === null || own === day) {
+      if (!("dayMin" in x)) return x;
+      const plain = { ...x };
+      delete plain.dayMin;
+      return plain;
+    }
+    return { ...x, dayMin: Math.round((instantOf(own, x.date, m) - instantOf(day, x.date, 0)) / 60000) };
+  });
+}
+
+// A stop's minutes on its day's clock: its dayMin when it keeps its own clock, else its time; null with no time.
+export const stopMin = (stop) => (stop && typeof stop.dayMin === "number" && Number.isFinite(stop.dayMin) ? stop.dayMin : minutesOf(stop && stop.time));
+
+// The ms instant of a stop's time (its own zone's clock, else its day's), or null with no time or date.
+export function stopInstant(s, stop) {
+  const m = stopMin(stop);
+  if (m === null || !stop || typeof stop.date !== "string" || !DATE_RE.test(stop.date)) return null;
+  const row = rowsOf(s).find((d) => d.date === stop.date) || null;
+  return instantOf(zoneOf(s && s.trip, row), stop.date, m);
+}
+
+// The dates a stop in its own zone may hold past their midnight.
+const heldDates = (s) => [...new Set(list(s && s.stops).filter((x) => x && !x.deleted && typeof x.dayMin === "number" && x.dayMin + NEXT_GRACE_MIN > 1440).map((x) => x.date))];
+
+// A stop's time on its own clock, from minutes on its day's clock (stopMin's scale).
+const ownClock = (stop, n) => {
+  const shift = (stopMin(stop) ?? 0) - (minutesOf(stop && stop.time) ?? 0);
+  return clock(shift ? (((n - shift) % 1440) + 1440) % 1440 : n);
+};
+
 // The trip is over (#99): the Days clock's date (tripNow) is after the last
 // day on the plan. No days on the plan: never.
 export function tripOver(s, nowMs) {
@@ -173,8 +249,8 @@ export function tripOver(s, nowMs) {
 
 export function stopsFor(stops, date) {
   const mine = stops.filter((s) => s.date === date && !s.deleted);
-  const timed = mine.filter((s) => minutesOf(s.time) !== null).sort((a, b) => minutesOf(a.time) - minutesOf(b.time));
-  return timed.concat(mine.filter((s) => minutesOf(s.time) === null));
+  const timed = mine.filter((s) => stopMin(s) !== null).sort((a, b) => stopMin(a) - stopMin(b));
+  return timed.concat(mine.filter((s) => stopMin(s) === null));
 }
 
 // A stop that has started stays the day's next stop for this long (R38).
@@ -192,12 +268,12 @@ const travelOf = (stop) => {
 // time, or until it is time to leave for the following timed stop, whichever
 // comes first. `dayStops` in stopsFor order.
 export function nextStopId(dayStops, minutes) {
-  const timed = dayStops.filter((x) => minutesOf(x.time) !== null);
+  const timed = dayStops.filter((x) => stopMin(x) !== null);
   const s = timed.find((x, i) => {
-    const m = minutesOf(x.time);
+    const m = stopMin(x);
     if (m > minutes) return true;
     const after = timed[i + 1];
-    const leave = after ? minutesOf(after.time) - travelOf(after) : Infinity;
+    const leave = after ? stopMin(after) - travelOf(after) : Infinity;
     return minutes < Math.min(m + NEXT_GRACE_MIN, leave);
   });
   return s ? s.id : null;
@@ -205,7 +281,7 @@ export function nextStopId(dayStops, minutes) {
 
 // A timed stop whose time has gone, unless it is still the next stop (R38).
 export function isPast(stop, minutes, nextId = null) {
-  const m = minutesOf(stop.time);
+  const m = stopMin(stop);
   return m !== null && m < minutes && stop.id !== nextId;
 }
 
@@ -221,12 +297,12 @@ export const OUT_UNDER_WAY_MIN = 180;
 export function outId(model) {
   const m = model || {};
   if (m.state !== "today" || typeof m.minutes !== "number") return null;
-  const timed = list(m.stops).filter((x) => x && !x.deleted && typeof x.id === "string" && minutesOf(x.time) !== null);
+  const timed = list(m.stops).filter((x) => x && !x.deleted && typeof x.id === "string" && stopMin(x) !== null);
   const next = m.nextId ? timed.find((x) => x.id === m.nextId) : null;
-  if (next && minutesOf(next.time) - m.minutes <= OUT_AHEAD_MIN) return next.id;
+  if (next && stopMin(next) - m.minutes <= OUT_AHEAD_MIN) return next.id;
   const gone = timed.filter((x) => isPast(x, m.minutes, m.nextId));
   const last = gone[gone.length - 1];
-  return last && m.minutes - minutesOf(last.time) < OUT_UNDER_WAY_MIN ? last.id : null;
+  return last && m.minutes - stopMin(last) < OUT_UNDER_WAY_MIN ? last.id : null;
 }
 export const outNow = (stop, model) => !!stop && typeof stop.id === "string" && outId(model) === stop.id;
 
@@ -247,9 +323,9 @@ export const looksLikeFlight = (stop) => {
 const NOT_PAID = new Set(["collect", "leave"]);
 export function paidAskId(stops, minutes, nextId, { held = () => false, rungSince = () => false, tz = "Asia/Tokyo" } = {}) {
   let last = null;
-  for (const x of stops) if (!x.deleted && !NOT_PAID.has(bagKind(x)) && isPast(x, minutes, nextId) && (!last || minutesOf(x.time) >= minutesOf(last.time))) last = x;
+  for (const x of stops) if (!x.deleted && !NOT_PAID.has(bagKind(x)) && isPast(x, minutes, nextId) && (!last || stopMin(x) >= stopMin(last))) last = x;
   if (!last || held(last) || looksLikeFlight(last)) return null;
-  return rungSince(instantOf(tz, last.date, minutesOf(last.time))) ? null : last.id;
+  return rungSince(instantOf(tz, last.date, stopMin(last))) ? null : last.id;
 }
 
 // One ask per row (#188 B): when the stop the group is out for (Lost?) is also
@@ -271,7 +347,7 @@ export const KEEP_TICKET_MIN = 60;
 export function ticketStays(s, stopId, nowMs) {
   const stops = list(s && s.stops);
   const stop = stops.find((x) => x && x.id === stopId && !x.deleted);
-  const m = stop ? minutesOf(stop.time) : null;
+  const m = stop ? stopMin(stop) : null;
   if (m === null) return false;
   const now = tripNow(s, nowMs);
   if (stop.date !== now.date) return false;
@@ -305,14 +381,14 @@ export function tidyLine(line) {
 }
 
 export function nextLine(stop, minutes) {
-  const at = minutesOf(stop.time);
+  const at = stopMin(stop);
   if (at === null) return "";
   // Started and still next (R38): no countdown.
   if (minutes >= at) return "Now.";
   const travel = travelOf(stop);
   if (travel > 0) {
     const leave = Math.max(0, at - travel);
-    return minutes >= leave ? "Leave now." : "Leave by " + clock(leave) + ", in " + span(leave - minutes) + ".";
+    return minutes >= leave ? "Leave now." : "Leave by " + ownClock(stop, leave) + ", in " + span(leave - minutes) + ".";
   }
   return "Next, in " + span(at - minutes) + ".";
 }
@@ -357,14 +433,14 @@ export const PLACE_M = 15000;
 // `here`: a usable position (js/where.js current()), or null.
 // -> { dist: "1.2 km · 20 min on foot", lead, late }
 export function hereLine(stop, minutes, here) {
-  const at = minutesOf(stop && stop.time);
+  const at = stop ? stopMin(stop) : null;
   if (at === null || !here || minutes >= at) return null;
   const m = metres(here, stop);
   if (!Number.isFinite(m) || m > NEAR_M) return null;
   const walk = walkMinutes(m);
   const spare = at - walk - minutes;
   const dist = distanceText(m) + " · " + walk + " min on foot";
-  if (spare > 5) return { dist, lead: "Leave by " + clock(at - walk) + ", in " + span(spare) + ".", late: false };
+  if (spare > 5) return { dist, lead: "Leave by " + ownClock(stop, at - walk) + ", in " + span(spare) + ".", late: false };
   if (spare > 0) return { dist, lead: "Leave now. " + spare + " min to spare.", late: false };
   if (spare === 0) return { dist, lead: "Leave now.", late: false };
   return { dist, lead: "About " + span(-spare) + " late. Leave now.", late: true };
@@ -563,8 +639,8 @@ const notMain = (title) => NOT_MAIN_RE.test(title) || ROUTE_RE.test(title) || CO
 // so a ticketed train never beats a sight.
 export function mainStop(stops, tickets) {
   const left = list(stops).filter((s) => s && !s.deleted && str(s.title) && !notMain(s.title));
-  const timed = left.filter((s) => minutesOf(s.time) !== null).sort((a, b) => minutesOf(a.time) - minutesOf(b.time));
-  const ordered = timed.concat(left.filter((s) => minutesOf(s.time) === null));
+  const timed = left.filter((s) => stopMin(s) !== null).sort((a, b) => stopMin(a) - stopMin(b));
+  const ordered = timed.concat(left.filter((s) => stopMin(s) === null));
   const all = () => true;
   return ordered.find((s) => s.fixed === true || ticketMark(s, tickets, all)) || timed[0] || ordered[0] || null;
 }
@@ -609,8 +685,7 @@ export const STUB_USED_AFTER_MIN = 120;
 export function stubUsed(s, stop, nowMs) {
   const date = stop && typeof stop.date === "string" && DATE_RE.test(stop.date) ? stop.date : "";
   if (!date) return false;
-  const mins = minutesOf(stop.time);
-  if (mins === null) return date < tripNow(s, nowMs).date;
-  const row = rowsOf(s).find((d) => d.date === date) || null;
-  return nowMs - instantOf(zoneOf(s && s.trip, row), date, mins) >= STUB_USED_AFTER_MIN * 60000;
+  const at = stopInstant(s, stop);
+  if (at === null) return date < tripNow(s, nowMs).date;
+  return nowMs - at >= STUB_USED_AFTER_MIN * 60000;
 }
