@@ -27,11 +27,11 @@ const as = (backend, action, args, actor = "Mika") => backend.fake({ key: KEY, a
 
 // A backend where Shibuya Sky's slot is a made-up flight (or a plain ticket),
 // with per-person codes for `who`.
-async function ticketed({ who = ["Mika", "Aron", "Tess"], flight = true, boards = "13:20", rename = null } = {}) {
+async function ticketed({ who = ["Mika", "Aron", "Tess"], flight = true, boards = "13:20", time = null, rename = null } = {}) {
   const backend = makeBackend(WITH_PLAN, { now: NOON12 });
   if (rename) backend.fake.primitives.updateWhere_("People", "name", rename[0], { name: rename[1] });
   const patch = flight
-    ? { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkPeople: "3 adults", tkLater: "boarding", boards }
+    ? { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkPeople: "3 adults", tkLater: "boarding", boards, ...(time ? { time } : {}) }
     : { tkRef: "TEST-3001", tkName: "MIKA", tkPeople: "3 adults" };
   const r0 = await as(backend, "updateStop", { id: SKY, patch });
   assert.equal(r0.ok, true, r0.message);
@@ -43,9 +43,9 @@ async function ticketed({ who = ["Mika", "Aron", "Tess"], flight = true, boards 
 }
 
 // A flight whose boarding pass is still to come (tkLater boarding), with no picture yet.
-async function comingFlight({ boards = "13:20" } = {}) {
+async function comingFlight({ boards = "13:20", time = null } = {}) {
   const backend = makeBackend(WITH_PLAN, { now: NOON12 });
-  const r = await as(backend, "updateStop", { id: SKY, patch: { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkLater: "boarding", boards } });
+  const r = await as(backend, "updateStop", { id: SKY, patch: { title: "Kumo Air 204 to Sapporo", detail: "Haneda T1 → New Chitose", tkRef: "KA7Q2M", tkName: "EXAMPLE/MIKA", tkLater: "boarding", boards, ...(time ? { time } : {}) } });
   assert.equal(r.ok, true, r.message);
   return backend;
 }
@@ -318,8 +318,8 @@ module.exports = [
   {
     name: "#180 C: while check-in is open the strip at the top says so on every tab, a tap opens the stub, whose row says it with a Checked in key; the key ticks this phone only; the stub is then as before",
     async run({ page }) {
-      // Boards 15:30: it is 13:20, so check-in has been open since 15:30 the day before.
-      const be = await ticketed({ boards: "15:30" });
+      // Boards 15:30, departs 16:30: it is 13:20, so check-in has been open since 15:30 the day before and closes at 15:30.
+      const be = await ticketed({ boards: "15:30", time: "16:30" });
       await ready(page, { backend: be, me: "Mika" });
       // The pictures are saved first (the saving line has the strip until they are all here), then check-in is said.
       await until(() => page.evaluate(() => { const n = document.getElementById("net"); return !n.hidden && n.classList.contains("is-amber") && /Check-in is open/.test(n.textContent); }), "the amber strip says check-in is open");
@@ -356,9 +356,9 @@ module.exports = [
     },
   },
   {
-    name: "#180 C: check-in is not said at boarding, for a flight not marked Boarding pass, or when the codes are only others'",
+    name: "#180 C: check-in is not said in the last hour before departure, for a flight not marked Boarding pass, or when the codes are only others'",
     async run({ page }) {
-      // Boards at 13:20, now 13:20: boarding, so it is over.
+      // Boards at 13:20, departs 14:00, now 13:20: check-in closed at 13:00.
       const be = await ticketed({ boards: "13:20" });
       await ready(page, { backend: be, me: "Mika" });
       await page.waitForTimeout(400);
@@ -378,19 +378,19 @@ module.exports = [
     },
   },
   {
-    name: "#180 C: the window closes with the clock: at boarding the strip goes by itself",
+    name: "#180 C: the window closes with the clock: 60 minutes before departure the strip goes by itself",
     async run({ page }) {
-      const be = await ticketed({ boards: "13:50" });
+      const be = await ticketed({ boards: "14:20", time: "14:50" });
       await ready(page, { backend: be, me: "Mika" });
       await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says it");
       await advance(page, be, 31 * 60000);
-      await until(() => page.evaluate(() => document.getElementById("net").hidden), "13:51: boarded, the strip goes");
+      await until(() => page.evaluate(() => document.getElementById("net").hidden), "13:51: past 13:50 (departure less 60 minutes), the strip goes");
     },
   },
   {
     name: "#180 C: a flight marked Boarding pass with no picture yet: the strip says it, its stub (the still-to-come paper) has the same row",
     async run({ page }) {
-      const be = await comingFlight({ boards: "15:30" });
+      const be = await comingFlight({ boards: "15:30", time: "16:30" });
       await ready(page, { backend: be, me: "Mika" });
       await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says check-in is open");
       await page.click("#netWords");
@@ -404,7 +404,7 @@ module.exports = [
     name: "#180 C at 320: the strip is one line with the flight's title cut short; the stub's row fits",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
-      const be = await ticketed({ boards: "15:30" });
+      const be = await ticketed({ boards: "15:30", time: "16:30" });
       await ready(page, { backend: be, me: "Mika" });
       await until(() => page.evaluate(() => /Check-in is open/.test(document.getElementById("net").textContent)), "the strip says check-in is open");
       const r = await page.evaluate(() => {

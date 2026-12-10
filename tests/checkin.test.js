@@ -9,18 +9,29 @@ const H = 3600000;
 const flight = (more = {}) => ({ id: "f1", date: "2037-12-13", time: "10:40", boards: "10:10", title: "Kumo Air 204 to Sapporo", tkLater: "boarding", ...more });
 const state = (more = {}) => ({ status: "ready", me: "Tess", people: [{ name: "Mika" }, { name: "Aron" }, { name: "Tess" }], trip: { start: "2037-12-10", tz: "Asia/Tokyo" }, days: [{ date: "2037-12-13" }], stops: [flight()], tickets: [], ...more });
 
-test("the window is 24 hours before boarding up to boarding, in the day's own zone", () => {
+test("the window is 24 hours before boarding up to 60 minutes before departure, in the day's own zone", () => {
+  const DEP = at("2037-12-13T10:40:00+09:00");
   const w = checkinWindow(flight(), state());
-  assert.deepEqual(w, { from: BOARDS - 24 * H, to: BOARDS });
+  assert.deepEqual(w, { from: BOARDS - 24 * H, to: DEP - H });
   assert.equal(checkinOpen(flight(), state(), BOARDS - 24 * H - 1), false);
   assert.equal(checkinOpen(flight(), state(), BOARDS - 24 * H), true);
-  assert.equal(checkinOpen(flight(), state(), BOARDS - 1), true);
-  assert.equal(checkinOpen(flight(), state(), BOARDS), false, "at boarding it is over");
-  // Without Boards the departure stands in for it.
-  assert.equal(checkinWindow(flight({ boards: "" }), state()).to, at("2037-12-13T10:40:00+09:00"));
+  assert.equal(checkinOpen(flight(), state(), DEP - 61 * 60000), true, "61 minutes before departure: open");
+  assert.equal(checkinOpen(flight(), state(), DEP - 60 * 60000), false, "60 minutes before: closed");
+  assert.equal(checkinOpen(flight(), state(), DEP - 59 * 60000), false, "59 minutes before: closed");
+  assert.equal(checkinOpen(flight(), state(), BOARDS), false, "at boarding it is long over");
+  // Without Boards the departure alone: closes 60 minutes before it.
+  const noBoards = checkinWindow(flight({ boards: "" }), state());
+  assert.deepEqual(noBoards, { from: DEP - 24 * H, to: DEP - H });
+  // Only Boards (no departure time): boarding is taken as 30 minutes before departure, so end = boards - 30 min.
+  assert.equal(checkinWindow(flight({ time: "" }), state()).to, BOARDS - 30 * 60000);
+  assert.equal(checkinOpen(flight({ time: "" }), state(), BOARDS - 31 * 60000), true);
+  assert.equal(checkinOpen(flight({ time: "" }), state(), BOARDS - 29 * 60000), false);
   // A flight out of Toronto counts in Toronto time.
   const s = state({ days: [{ date: "2037-12-13", tz: "America/Toronto" }] });
-  assert.equal(checkinWindow(flight({ time: "08:00", boards: "07:30" }), s).to, at("2037-12-13T07:30:00-05:00"));
+  const TDEP = at("2037-12-13T08:00:00-05:00");
+  assert.equal(checkinWindow(flight({ time: "08:00", boards: "07:30" }), s).to, TDEP - H);
+  assert.equal(checkinOpen(flight({ time: "08:00", boards: "07:30" }), s, TDEP - 61 * 60000), true);
+  assert.equal(checkinOpen(flight({ time: "08:00", boards: "07:30" }), s, TDEP - 59 * 60000), false);
 });
 
 test("not a flight unless marked Boarding pass; a flight with no time: its own day and the day before", () => {
@@ -43,6 +54,7 @@ test("checked in: the phone's tick closes it", () => {
 test("openFlights: this person's, soonest first; a flight with no picture yet counts; one with codes only for others does not", () => {
   const pic = (who, id) => ({ id, stop: "f1", who, page: 1, mime: "image/png" });
   const now = BOARDS - 2 * H;
+  assert.deepEqual(openFlights(state(), BOARDS - 30 * 60000), [], "inside the last hour: not offered");
   assert.deepEqual(openFlights(state(), now).map((x) => x.id), ["f1"], "still to come: everyone's");
   assert.deepEqual(openFlights(state({ tickets: [pic("Tess", "a"), pic("Mika", "b")] }), now).map((x) => x.id), ["f1"], "yours");
   assert.deepEqual(openFlights(state({ tickets: [pic("Mika", "b")] }), now), [], "only Mika's code");
@@ -83,12 +95,12 @@ test("createCheckin keeps the ticks in storage, tells listeners, and drops board
   assert.deepEqual(readDone(null), []);
 });
 
-// A flight in its own zone (Stops.tz): check-in opens 24 hours before its own clock's time.
+// A flight in its own zone (Stops.tz): check-in opens 24 hours before its own clock's time and closes 60 minutes before it.
 import { stopClocks as clocksForCheckin } from "../js/plan.js";
 test("check-in for a flight in its own zone counts on that zone's clock", () => {
   const trip = { start: "2037-12-10", end: "2037-12-20", tz: "Asia/Tokyo" };
   const s = { trip, days: [{ date: "2037-12-20" }], eves: [] };
   const [f] = clocksForCheckin(trip, s.days, [{ id: "f", date: "2037-12-20", time: "16:45", tz: "America/New_York", tkLater: "boarding", title: "ZZ2871" }]);
   const to = Date.parse("2037-12-20T16:45:00-05:00");
-  assert.deepEqual(checkinWindow(f, { ...s, stops: [f] }), { from: to - 24 * 3600000, to });
+  assert.deepEqual(checkinWindow(f, { ...s, stops: [f] }), { from: to - 24 * 3600000, to: to - 3600000 });
 });
