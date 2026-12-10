@@ -205,7 +205,10 @@ module.exports = [
       await until(() => visible(page, "#setPapers"), "You shows the Papers row");
       await expectText(page, "#setPapers", "書類Papersinsurance, eSIM, rail passOpen");
       const ids = await page.$$eval("#you .set-r", (els) => els.map((e) => e.id));
-      assert.equal(ids.indexOf("setPapers"), ids.indexOf("setBulk") + 1, "next to Add tickets");
+      // Papers sits in the add group under Add tickets; the owner's Take from the planner (#157) may sit between them.
+      const between = ids.slice(ids.indexOf("setBulk") + 1, ids.indexOf("setPapers"));
+      assert.ok(ids.indexOf("setBulk") >= 0 && ids.indexOf("setPapers") > ids.indexOf("setBulk"), "Papers comes after Add tickets");
+      assert.deepEqual(between.filter((id) => id !== "setPlanTake"), [], "nothing but Take from the planner between Add tickets and Papers");
       await page.click("#setPapers");
       await atRest(page, "#papers", { message: "the papers sheet opens from You" });
       await page.click("#papersAdd");
