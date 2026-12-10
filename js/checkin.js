@@ -3,9 +3,23 @@
 // of the phone say so. Pure but for createCheckin's storage: no DOM, no clock of its own (callers pass the instant).
 //
 // A flight is a stop with tkLater "boarding" (js/tickets.js isFlightStub: nothing is guessed from the title).
-// Check-in is said to be open from 24 hours before boarding (stop.boards, else stop.time) until boarding, in the
-// day's own zone, so a flight out of Toronto counts in Toronto time. 24 hours is the common case; the words say
-// "is open", never when it closes. A flight with no time at all: its own day and the day before.
+// Check-in is said to be open from 24 hours before boarding (stop.boards, else stop.time) until the airline's own
+// online check-in close, in the day's own zone, so a flight out of Toronto counts in Toronto time. The close is
+// minutes before the flight departs (stop.time), per airline, by the carrier code in the title ("NH1181", "GK 104",
+// "UA804"); CLOSE_MIN below. A line saying "closed" when it is not would cost trust, so every number is the airline's
+// own and an airline we do not know gets the later of the common closes (DEFAULT_CLOSE_MIN). When the only time is
+// stop.boards, departure is taken as boards + 30 minutes. The words say "is open", never when it closes.
+// A flight with no time at all: its own day and the day before.
+// Sources (read 2026-12-10):
+//   ANA (NH), Japan domestic: 20 minutes before departure (international 60). "Japan Domestic Flights 20 minutes before
+//     departure" https://www.ana.co.jp/en/jp/guide/boarding-procedures/checkin/online-checkin/
+//   Jetstar Japan (GK), Japan domestic: "online check-in opens 48 hours before your scheduled flight departs and closes
+//     35 minutes before your scheduled flight departs" https://www.jetstar.com/jp/en/help/can-i-check-in-online
+//     (GK international: two hours; this trip has none.)
+//   United (UA), flights marked international: "Check in at least 60 minutes before departure"; domestic: 30 minutes
+//     without bags, 45 with. Haneda and Dulles have no special limit. https://www.united.com/en/us/fly/travel/airport/airport-process.html
+//     UA3453 (Dulles to Toronto) is operated by Republic as United Express and is international: 60.
+//     A United title or detail saying "domestic" uses 30 (the later close); anything else is taken as international.
 // "Checked in" is only this phone's own tick (mat.checkin, a list of stop ids, no backend, works with no signal).
 //
 // checkinWindow(stop, s) -> { from, to } in ms, or null (not a flight)
@@ -20,6 +34,27 @@ import { whoseOf, isBooking } from "./tickets.js";
 
 export const CHECKIN_KEY = "mat.checkin";
 export const CHECKIN_MS = 24 * 3600000;
+export const BOARDS_BEFORE_DEPARTURE_MS = 30 * 60000;
+// Minutes before departure at which each airline's online check-in closes: { dom, intl }.
+export const CLOSE_MIN = { NH: { dom: 20, intl: 60 }, GK: { dom: 35, intl: 120 }, UA: { dom: 30, intl: 60 } };
+// NH and GK flights on this trip are Japan domestic, so they use dom; UA uses intl unless marked domestic.
+const UA_DOMESTIC_RE = /\bdomestic\b/i;
+export const DEFAULT_CLOSE_MIN = 30;
+
+// The two-letter carrier code in the title: "NH1181 Toyama to New Chitose", "Jetstar GK 104", "UA804".
+export function carrierOf(stop) {
+  const t = stop && typeof stop.title === "string" ? stop.title : "";
+  const m = /(?:^|[^A-Za-z0-9])([A-Z][A-Z0-9]|[0-9][A-Z])\s?\d{1,4}(?!\d)/.exec(t);
+  return m ? m[1] : "";
+}
+
+// Minutes before departure at which this flight's check-in closes.
+export function closeMinutes(stop) {
+  const c = CLOSE_MIN[carrierOf(stop)];
+  if (!c) return DEFAULT_CLOSE_MIN;
+  if (carrierOf(stop) === "UA") return UA_DOMESTIC_RE.test((stop.title || "") + " " + (stop.detail || "")) ? c.dom : c.intl;
+  return c.dom;
+}
 export const WORDS = { jp: "搭乗手続", open: "Online check-in is open", how: "Do it in the airline app. Your boarding pass comes there.", strip: "Check-in is open", app: "airline app" };
 
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -30,11 +65,14 @@ export function checkinWindow(stop, s) {
   const day = list(s && s.days).concat(list(s && s.eves)).find((d) => d && d.date === stop.date);
   // A flight in its own zone (Stops.tz): its times are that zone's clock.
   const tz = stopZone(s && s.trip ? s.trip : {}, day, stop);
-  let m = minutesOf(stop.boards);
-  if (m === null) m = minutesOf(stop.time);
+  const dep = minutesOf(stop.time);
+  const brd = minutesOf(stop.boards);
+  const m = brd !== null ? brd : dep;
   if (m !== null) {
-    const to = instantOf(tz, stop.date, m);
-    return { from: to - CHECKIN_MS, to };
+    const anchor = instantOf(tz, stop.date, m);
+    const depAt = dep !== null ? instantOf(tz, stop.date, dep) : anchor + BOARDS_BEFORE_DEPARTURE_MS;
+    const to = depAt - closeMinutes(stop) * 60000;
+    return { from: anchor - CHECKIN_MS, to };
   }
   return { from: instantOf(tz, dayBefore(stop.date), 0), to: instantOf(tz, stop.date, 24 * 60) };
 }
