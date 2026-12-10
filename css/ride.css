@@ -1,0 +1,107 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+/* The ride card (js/views/ridecard.js, look A of the ride-card mock-up, the
+   owner's pick of 2026-12-11): a reserved-seat ticket in type on the app's
+   blue stock. Sizes, weights and spacing are the mock-up's. Vermilion only
+   for the gate frame and the minutes to change. No new motion. Scoped
+   under .rd (css/money.css already has a .stub). Also the ride's window in
+   the Tickets tab (.pc-tk.is-ride). */
+
+.rd{position:relative;max-width:480px;margin:0 auto;border-radius:5px;overflow:hidden;color:var(--print);font-family:var(--f);font-weight:700;
+  background:var(--grain), var(--stock) var(--mat-pattern);box-shadow:0 30px 50px -18px #000}
+.rd i{font-style:normal}
+.rd-band{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:38px;padding:5px 12px;background:var(--print);color:var(--stock);font-size:14px;font-weight:900}
+.rd-band i{font-weight:700;font-size:12.5px;margin-left:6px}
+.rd-band>span:last-child{font-size:12.5px;white-space:nowrap}
+.rd-lab{font-size:11.5px;font-weight:900;letter-spacing:.06em;line-height:1.2}
+.rd-lab i{font-weight:700;letter-spacing:.02em;margin-left:5px;opacity:.75}
+.rd-pad{padding:11px 14px 12px}
+.rd-perf{border:0;border-top:2px dashed rgba(21,18,15,.4);margin:0}
+.rd-small{font-size:12.5px;font-weight:700;line-height:1.3;margin-top:6px;overflow-wrap:anywhere}
+
+/* 2. the route */
+.rd-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:12px 14px 10px}
+.rd-route.is-one{grid-template-columns:minmax(0,1fr)}
+.rd-st{min-width:0}
+.rd-st b{display:block;font-size:40px;font-weight:900;line-height:1;letter-spacing:.04em;overflow-wrap:anywhere}
+.rd-st span{display:block;font-size:13px;font-weight:900;margin-top:3px;overflow-wrap:anywhere}
+.rd-st u{display:block;text-decoration:none;font-size:22px;font-weight:900;font-variant-numeric:tabular-nums;margin-top:2px}
+.rd-st u i{font-size:12px;margin-left:3px}
+.rd-st.is-to{text-align:right}
+.rd-arrow{width:44px;height:14px;position:relative}
+.rd-arrow::before{content:"";position:absolute;left:0;right:10px;top:5px;height:4px;background:var(--print)}
+.rd-arrow::after{content:"";position:absolute;right:0;top:0;border-left:13px solid var(--print);border-top:7px solid transparent;border-bottom:7px solid transparent}
+
+/* 3. the board box */
+.rd-board{margin:0 14px;background:var(--print);color:#fff;padding:7px 11px 9px;border-radius:2px}
+.rd-board .rd-lab{color:var(--stock)}
+.rd-board b{display:block;font-size:27px;font-weight:900;line-height:1.15;letter-spacing:.03em;margin-top:2px;overflow-wrap:anywhere}
+.rd-board span{display:block;font-size:13px;font-weight:700;margin-top:1px}
+.rd-band+.rd-board{margin-top:12px}
+
+/* 4. the cells */
+.rd-cells{display:grid;grid-template-columns:1fr .8fr 1.5fr;margin:10px 14px 0;border:2px solid var(--print);border-radius:2px}
+.rd-cells[data-n="2"]{grid-template-columns:1fr 1fr}
+.rd-cells[data-n="1"]{grid-template-columns:1fr}
+.rd-cells>div{padding:5px 8px 6px;min-width:0}
+.rd-cells>div+div{border-left:2px solid var(--print)}
+.rd-cells b{display:block;font-size:44px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums;margin-top:3px;overflow-wrap:anywhere}
+.rd-cells .is-board b{font-size:26px;margin-top:5px}
+.rd-cells .is-board small{display:block;font-size:12px;font-weight:900;margin-top:2px}
+.rd-cells .is-me{background:var(--print);color:var(--stock)}
+.rd-cells .is-me b{color:#fff}
+.rd-cells .is-ours b{font-size:24px;line-height:1.15;margin-top:5px}
+.rd-mid{padding-top:8px}
+
+/* 5. the others line */
+.rd-others{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;font-size:19px;font-weight:900;font-variant-numeric:tabular-nums}
+.rd-others i{font-size:13px;margin-left:5px}
+.rd-others .rd-w{margin-left:auto;font-size:12.5px}
+.rd-ours{font-size:14px;font-weight:900;overflow-wrap:anywhere}
+
+/* 6. the gate frame, and the chips */
+.rd-gate{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;border:2.5px solid var(--shu);color:var(--shu);padding:7px 10px 8px;border-radius:2px}
+.rd-others+.rd-gate,.rd-ours+.rd-gate,.rd-others+.rd-chips,.rd-ours+.rd-chips{margin-top:10px}
+.rd-gate b{font-size:20px;font-weight:900;line-height:1.05;white-space:nowrap}
+.rd-gate span{font-size:13px;font-weight:900;line-height:1.25;color:var(--print)}
+.rd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.rd-mid>.rd-chips:first-child{margin-top:0}
+.rd-chips b{border:2px solid var(--print);border-radius:2px;padding:1px 6px 2px;font-size:12.5px;line-height:1.4;font-weight:900;white-space:nowrap}
+.rd-chips b.no{border-style:dashed;text-decoration:line-through;text-decoration-thickness:2px}
+.rd-chips b.inv{background:var(--print);color:var(--stock)}
+
+/* 7. get off */
+.rd-off{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.rd-off b{font-size:30px;font-weight:900;line-height:1.05;letter-spacing:.03em;overflow-wrap:anywhere}
+.rd-off b i{font-size:16px;margin-left:8px;letter-spacing:0}
+.rd-off u,.rd-ch u{text-decoration:none;font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+
+/* 8. the change coupon: a button the width of the card */
+.rd-chg{display:block;width:100%;min-height:44px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rd-ch-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.rd-min{background:var(--shu);color:#fff;font-size:13px;font-weight:900;padding:1px 8px 2px;border-radius:2px;white-space:nowrap}
+.rd-ch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:4px}
+.rd-ch b{font-size:30px;font-weight:900;line-height:1.05;letter-spacing:.03em;overflow-wrap:anywhere}
+.rd-ch b small{display:block;font-size:17px;letter-spacing:0;margin-bottom:3px}
+.rd-ch b i{font-size:16px;margin-left:8px;letter-spacing:0}
+
+/* 9. the foot */
+.rd-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 14px 12px;border-top:1px solid rgba(21,18,15,.17);font-size:12.5px;font-weight:900}
+.rd-email{min-height:44px;padding:0 2px;border:0;background:none;color:inherit;font:inherit;font-weight:900;text-decoration:none;border-bottom:1.5px dotted currentColor;border-radius:0;height:auto}
+
+@media (max-width:350px){
+  .rd-st b{font-size:34px}
+  .rd-cells b{font-size:38px}
+}
+
+/* ---------- the ride in the Tickets tab's window (.wtk of the mock-up) ---------- */
+.pc-tk.is-ride .pc-rd-t{display:block;font-size:23px;font-weight:900;line-height:1.12;letter-spacing:.02em;overflow-wrap:anywhere}
+.pc-tk.is-ride .pc-rd-l{display:block;font-size:14px;font-weight:900;margin-top:6px;font-variant-numeric:tabular-nums}
+.pc-tk.is-ride .pc-rd-s{display:block;font-size:12.5px;font-weight:700;line-height:1.3;margin-top:3px}
+.pc-rd-seat{display:block;width:84px;border:2px solid var(--print);background:var(--print);color:var(--stock);border-radius:2px;text-align:center;padding:6px 0 8px;line-height:1}
+.pc-rd-seat small{display:block;font-size:11px;font-weight:900}
+.pc-rd-seat b{display:block;font-size:32px;font-weight:900;color:#fff;margin-top:4px}
+.pc-rd-seat.is-many b{font-size:18px;line-height:1.15}
+
+/* The booking email enlarged over the card (the stub's zoom layer): the picture the width of the screen. */
+#tix .zoom.is-ride .stub-code{width:100%;padding:0}
+#tix .zoom.is-ride .stub-code img{height:auto}

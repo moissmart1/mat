@@ -9,7 +9,7 @@ var TABS = {
   // big line of its row in All days (blank: the app picks). All three typed in
   // the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
-  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz"],
+  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz", "ride"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
   // self_checkin, entry (issue 136): "yes" for a self check-in stay, and how
   // to get in (the door code first). The entry is private: never in History's
@@ -418,9 +418,12 @@ function validateStop(input, dayDates) {
   // When a flight boards (#140): "HH:MM" or "", typed beside "Boarding pass".
   var boards = input.boards === undefined || input.boards === null ? "" : input.boards;
   if (typeof boards !== "string" || (boards !== "" && !TIME_RE_.test(boards))) return fail_("Use a boarding time like 09:20.");
+  // A train's or bus's ride card line (js/ride.js; 2026-12-11): typed in the Sheet, kept as text.
+  var ride = optText_(input.ride, 400, "Keep the ride line under 400 letters.");
+  if (!ride.ok) return ride;
   return {
     ok: true,
-    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, tkHow: facts.tkHow, tkManage: facts.tkManage, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards },
+    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, tkHow: facts.tkHow, tkManage: facts.tkManage, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards, ride: ride.value },
   };
 }
 
@@ -682,6 +685,8 @@ function stopFromRow(o) {
     // "America/New_York"; blank: its day's zone). Its time and boarding time are
     // that zone's clock: the leg home after the date line (js/plan.js stopClocks).
     tz: dayZone_(o.tz),
+    // The ride card's line (js/ride.js), as typed; at most 400 letters read.
+    ride: cellText_(o.ride).slice(0, 400),
   };
 }
 
@@ -891,6 +896,7 @@ function stopToRow(s) {
   put_(o, "address_jp", s.addressJp);
   put_(o, "tk_later", s.tkLater);
   put_(o, "boards", s.boards);
+  put_(o, "ride", s.ride);
   return o;
 }
 
@@ -1456,7 +1462,7 @@ function expenseDiff_(before, after) {
   return "changed " + after.title + (changed.length ? ": " + changed.join(", ") : "");
 }
 
-var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["tkHow", "ticket"], ["tkManage", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"]];
+var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["tkHow", "ticket"], ["tkManage", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"], ["ride", "ride line"]];
 
 function stopDiff_(before, after) {
   if (before.title !== after.title) return "renamed " + before.title + " to " + after.title;

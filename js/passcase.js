@@ -47,7 +47,9 @@
 //   Never in toCome, todayLeft or the badge; never next or used.
 // Each ticket: { id, date, time, title, detail, seat, day, line, colour,
 //   status: { kind: "have" | "needs" | "later", label, ref }, first, lead,
-//   whose, ago, later, ref, name }
+//   whose, ago, later, ref, name, ride }
+// - ride: a ticket's ride card (js/ride.js rideCard) when its stop has a ride
+//   line, else null. It changes no order, pocket or count.
 // - later: "boarding" | "pickup" | "later" for a ticket still to come, else "".
 // - ref, name: the stop's booking reference and the name it is under.
 // - booking: a ticket still to come that also has a booking to show (its
@@ -68,6 +70,7 @@
 
 import { tripNow, stopsFor, nextStopId, isPast, minutesOf, stopMin, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN, tidyLine } from "./plan.js";
 import { ticketMark, stayMark, detailShown, whoseOf, openOrder, sameName, lineSeatFor, paperPictures, paperMark, paperWhose } from "./tickets.js";
+import { rideCard } from "./ride.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -188,6 +191,8 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           name: str(stop.tkName),
           booking: !!later && !!mark.bk,
           ago: earlier && stopMin(stop) !== null ? Math.max(0, now.minutes + (date === now.date ? 0 : 1440) - stopMin(stop)) : null,
+          // A train or bus with a ride line (js/ride.js): its card, drawn in type; else null.
+          ride: later ? null : rideCard(stop, dayStops, me, people),
         },
       });
     }

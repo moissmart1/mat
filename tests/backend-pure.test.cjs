@@ -318,7 +318,7 @@ const STOP = { id: "stopAAAA0001", date: "2037-12-12", title: " Shibuya Sky ", t
 
 test("validateStop fills the blanks and trims", () => {
   const v = P.validateStop(STOP, DATES);
-  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", tkHow: "", tkManage: "", nameJp: "", addressJp: "", tkLater: "", boards: "" });
+  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", tkHow: "", tkManage: "", nameJp: "", addressJp: "", tkLater: "", boards: "", ride: "" });
 });
 test("validateStop refuses what it must", () => {
   const bad = (patch, message) => assert.deepEqual(P.validateStop({ ...STOP, ...patch }, DATES), { ok: false, message });
@@ -355,7 +355,7 @@ test("a stop's Japanese for a taxi driver (#95): taken trimmed, kept to the stay
   bad({ nameJp: 5 }, "That didn’t come through properly.");
   assert.equal(P.validateStop({ ...STOP, nameJp: "あ".repeat(80), addressJp: "あ".repeat(200) }, DATES).ok, true);
   // Both columns at the end of Stops, after the ticket's facts: an existing Sheet never shifts.
-  assert.deepEqual(P.TABS.Stops.slice(-11), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz"]);
+  assert.deepEqual(P.TABS.Stops.slice(-12), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz", "ride"]);
   // A row round-trips both; a row from before migrate (no columns) reads them as "".
   const s = P.validateStop({ ...STOP, nameJp: "鳥花", addressJp: "架空県湖畔市1-2-3" }, DATES).value;
   const row = P.stopToRow(s);
@@ -955,7 +955,7 @@ test("ticket instructions and the HTTPS management URL have their own limits", (
 });
 
 test("Stops.tz (the way home over the date line): read as Days.tz is, typed in the Sheet only, never written by an action", () => {
-  assert.equal(P.TABS.Stops[P.TABS.Stops.length - 1], "tz", "the last column of Stops");
+  assert.deepEqual(P.TABS.Stops.slice(-2), ["tz", "ride"], "at the end of Stops, with only the ride line (2026-12-11) after it");
   const tz = (v) => P.stopFromRow({ id: "h1", date: "2037-12-20", time: "16:45", title: "x", tz: v }).tz;
   assert.equal(tz("America/New_York"), "America/New_York");
   assert.equal(tz(" America/New_York "), "America/New_York");
@@ -963,4 +963,20 @@ test("Stops.tz (the way home over the date line): read as Days.tz is, typed in t
   const s = P.stopFromRow({ id: "h1", date: "2037-12-20", time: "16:45", title: "x", tz: "America/New_York" });
   assert.equal("tz" in P.stopToRow(s), false, "stopToRow leaves tz out");
   assert.equal("tz" in P.validateStop({ id: "stopAAAA0001", date: "2037-12-12", title: "x", time: "16:45", tz: "America/New_York" }, ["2037-12-12"]).value, false, "an action never takes a zone");
+});
+
+// The ride card's line (js/ride.js, 2026-12-11): typed in the Sheet, at most 400 letters.
+test("a stop's ride line round-trips, is kept to 400 letters and is refused beyond", () => {
+  const line = "board=ひかり 123 博多; track=24; car=7; seats=10A, 10B";
+  const v = P.validateStop({ ...STOP, ride: line }, DATES);
+  assert.equal(v.value.ride, line);
+  const row = P.stopToRow(v.value);
+  assert.equal(row.ride, line);
+  assert.equal(P.stopFromRow({ ...row, ride: line }).ride, line);
+  assert.equal(P.stopFromRow({ id: "x" }).ride, "", "a row from before migrate reads no ride");
+  assert.equal(P.stopFromRow({ id: "x", ride: "r".repeat(450) }).ride.length, 400, "a longer cell typed in the Sheet is read to 400");
+  assert.equal(P.validateStop({ ...STOP, ride: "r".repeat(400) }, DATES).ok, true);
+  assert.deepEqual(P.validateStop({ ...STOP, ride: "r".repeat(401) }, DATES), { ok: false, message: "Keep the ride line under 400 letters." });
+  assert.deepEqual(P.validateStop({ ...STOP, ride: 5 }, DATES), { ok: false, message: "That didn’t come through properly." });
+  assert.equal(P.TABS.Stops[P.TABS.Stops.length - 1], "ride", "at the end of Stops: an existing Sheet never shifts");
 });

@@ -61,6 +61,13 @@
 // layer, nothing behind it), for the booking sheet's pages. Back, Escape or a
 // tap close it and give focus back to the opener. pictureSlot, fetchPictures,
 // missNode and staffLines are shared with the booking sheet.
+//
+// A ride (2026-12-11, look A): a stop with a ride line (js/ride.js rideCard;
+// never a flight) is drawn as its ride card (js/views/ridecard.js) in place of
+// the head, the pictures, the seals and the facts, with or without a picture.
+// Its foot's 予約メール Booking email enlarges the stop's first picture (this
+// phone's own first, openOrder) over the card; Back returns to the card. Its
+// change coupon opens the next ride's card. The screen is kept on, as for a ticket.
 
 import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
@@ -70,6 +77,8 @@ import { manageUrl, ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictu
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
+import { rideCard } from "../ride.js";
+import { rideFace } from "./ridecard.js";
 
 const NUMBER_WORD = { 2: "TWO", 3: "THREE", 4: "FOUR", 5: "FIVE", 6: "SIX" };
 
@@ -346,6 +355,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   }
 
   function zoomOut() {
+    rideZoom = null;
     const z = host.querySelector(".zoom");
     if (!z) return false;
     z.remove();
@@ -365,6 +375,24 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     z.append(back, big);
     host.append(z);
     back.focus({ preventScroll: true });
+  }
+
+  // A ride's booking email, enlarged over its card: the picture from the
+  // keep, or the missing-picture words (fetched now with signal). Kept up
+  // across a redraw (the picture arriving) by its id.
+  let rideZoom = null;
+  function zoomPic(pic, focus = true) {
+    const old = host.querySelector(".zoom");
+    if (old) old.remove();
+    rideZoom = pic.id;
+    const z = el("div", "zoom is-ride");
+    z.setAttribute("role", "dialog");
+    z.setAttribute("aria-label", "Booking email");
+    const back = el("button", "zoom-x", "Back");
+    back.type = "button";
+    z.append(back, slot(pic));
+    host.append(z);
+    if (focus) back.focus({ preventScroll: true });
   }
 
   // ---- drawing ----
@@ -475,6 +503,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const pics = picsOf();
     return JSON.stringify([
       stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
+      stop && rideOf(stop, pics),
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -908,6 +937,39 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     swipeSeals(ov, b, again);
   }
 
+  // A stop's ride card (js/ride.js), or null: never a flight's.
+  function rideOf(stop, pics) {
+    if (isFlightStub(stop, pics)) return null;
+    const s = store.state;
+    return rideCard(stop, s.stops || [], s.me, (s.people || []).map((p) => (p && typeof p.name === "string" ? p.name : "")).filter(Boolean));
+  }
+
+  // A ride, taken out: its card, drawn in type; no tear (no new motion).
+  function paintRide(stop, card, pics) {
+    sig = signature();
+    forget();
+    const ov = el("div", "ov oa");
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Ticket: " + (card.en || card.board));
+    const face = rideFace(card, { tkSeat: str(stop.tkSeat), email: pics.length ? { count: pics.length } : null });
+    const wl = el("span", "oa-x", "Screen stays on while the ticket is up.");
+    wl.hidden = !locked;
+    ov.append(topLine(stop), face, wl);
+    const zoomed = rideZoom;
+    host.replaceChildren(ov);
+    groupKey = null;
+    const pic = zoomed ? pics.find((t) => t.id === zoomed) : null;
+    if (pic) zoomPic(pic, false);
+    else rideZoom = null;
+  }
+  // Its booking email: this phone's own picture first (openOrder).
+  function rideEmail() {
+    const s = store.state;
+    const first = openOrder(picsOf(), s.me, (s.people || []).map((p) => (p && p.name) || ""), keep.have)[0];
+    if (first) zoomPic(first);
+  }
+
   // Draws the stub. again: a redraw of the one up (no tear, the page in view kept).
   function paint(again = false) {
     nums = pictureNumbers(store.state.tickets, keep.have);
@@ -928,10 +990,16 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     // Ticket pictures only: a stop with none (a booking) is the booking sheet's;
     // one whose real ticket is still to come says where it is (paintLater).
     const pics = picsOf();
+    const card = rideOf(stop, pics);
     if (!pics.length) {
       const mark = ticketMark(stop, s.tickets, keep.have);
       if (mark && mark.later && ELSE[mark.later]) paintLater(stop, mark.later, again);
+      else if (card) paintRide(stop, card, pics);
       else close(false);
+      return;
+    }
+    if (card) {
+      paintRide(stop, card, pics);
       return;
     }
     sig = signature();
@@ -1027,6 +1095,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     stopId = null;
     mode = "stop";
     sig = "";
+    rideZoom = null;
     const back = opener;
     opener = null;
     if (restoreFocus && back && back.isConnected) back.focus({ preventScroll: true });
@@ -1075,6 +1144,17 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       copyRef(cp);
       return;
     }
+    // A ride's change coupon: the next ride's own card, in the same stub.
+    const ro = ev.target.closest("[data-ride-open]");
+    if (ro) {
+      const from = opener;
+      open(ro.dataset.rideOpen, from);
+      return;
+    }
+    if (ev.target.closest("[data-ride-email]")) {
+      rideEmail();
+      return;
+    }
     if (ev.target.closest("[data-edit-paper]")) {
       const id = stopId;
       close(false);
@@ -1092,8 +1172,8 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       zoomIn(z);
       return;
     }
-    // The dark around the stub.
-    if (!ev.target.closest(".tstub")) close();
+    // The dark around the stub (or the ride card).
+    if (!ev.target.closest(".tstub, .rd")) close();
   });
   host.addEventListener("keydown", (ev) => {
     if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".stub-code.can-zoom")) {

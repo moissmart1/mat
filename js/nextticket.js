@@ -35,6 +35,10 @@
 //   18:00"), since the warning stands in the label's place; else "".
 // - aria: the button's label, whose in words, then the warning.
 // - colour, ink: the day's line colour and the ink on it (the band).
+// - A ride (js/ride.js, the ticket's ride): title is the board's words and
+//   "from → to"; line is the day (another day) then the card's line
+//   ("Sat Dec 12 · 08:11 · Track 23 · Car 3 · 16A"), or today the card's line,
+//   or the leave line followed by the track, car and seat.
 
 import { passCase } from "./passcase.js";
 import { dayHead } from "./format.js";
@@ -81,12 +85,18 @@ export function slotModel(s, nowMs, { have = () => false, here = null } = {}) {
   const whose = t.whose || { kind: "all", seat: t.seat, holders: [], count: 0 };
   const kind = LABELS[whose.kind] ? whose.kind : "all";
   const today = t.date === c.date;
-  const title = t.title || "Ticket";
+  // A ride (js/ride.js): the board's own words and its line, in place of the title and the seat.
+  const r = t.ride;
+  const route = r && (r.from.en || r.from.jp) && (r.to.en || r.to.jp) ? " · " + (r.from.en || r.from.jp) + " → " + (r.to.en || r.to.jp) : "";
+  const title = r ? r.board + route : t.title || "Ticket";
   const seat = kind === "none" ? NONE_YET : whose.seat;
 
   let line;
   let when;
-  if (!today) {
+  if (r) {
+    when = !today ? join([dayHead(t.date, []).en, t.time], " ") : lead || t.time || "today";
+    line = !today ? join([dayHead(t.date, []).en, r.line], " · ") : lead ? join([lead, r.rest], " · ") : r.line || "Today";
+  } else if (!today) {
     when = join([dayHead(t.date, []).en, t.time], " ");
     line = join([dayHead(t.date, []).en, t.time, seat], " · ");
   } else if (lead) {
@@ -104,7 +114,8 @@ export function slotModel(s, nowMs, { have = () => false, here = null } = {}) {
     warn = { id: skipped.id, title: wt, when: wwhen, text: "No code for you at " + wt + " · " + wwhen };
   }
   const lineWhose = warn ? WHOSE_WORD[kind] || "" : "";
-  const aria = ARIA[kind] + join([title, when, kind === "none" ? "no code for you yet" : whose.seat], ", ") +
+  const said = r ? [r.track && "track " + r.track, r.car && "car " + r.car, r.seat.mode === "mine" ? "your seat " + r.seat.mine : r.seat.all.length ? "seats " + r.seat.all.join(", ") : ""] : [kind === "none" ? "no code for you yet" : whose.seat];
+  const aria = ARIA[kind] + join([r ? r.en || r.board : title, when, ...said], ", ") +
     (skipped ? ". No code for you at " + warn.title + ", " + (skipped.date === c.date ? "today" + (skipped.time ? " " + skipped.time : "") : join([dayHead(skipped.date, []).en, skipped.time], " ")) : "");
 
   return {
