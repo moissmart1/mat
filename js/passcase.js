@@ -66,7 +66,7 @@
 //   mark } (nightOf), else null. It changes nothing else: a stay's pictures
 //   are never in the window, a pocket or a count.
 
-import { tripNow, stopsFor, nextStopId, isPast, minutesOf, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN, tidyLine } from "./plan.js";
+import { tripNow, stopsFor, nextStopId, isPast, minutesOf, stopMin, nextLine, hereLine, header, stayShownFor, nightOf, dayBefore, NIGHT_ENDS_MIN, tidyLine } from "./plan.js";
 import { ticketMark, stayMark, detailShown, whoseOf, openOrder, sameName, lineSeatFor, paperPictures, paperMark, paperWhose } from "./tickets.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -187,7 +187,7 @@ export function passCase(s, nowMs, { have = () => false, here = null } = {}) {
           ref: str(stop.tkRef),
           name: str(stop.tkName),
           booking: !!later && !!mark.bk,
-          ago: earlier && minutesOf(stop.time) !== null ? Math.max(0, now.minutes + (date === now.date ? 0 : 1440) - minutesOf(stop.time)) : null,
+          ago: earlier && stopMin(stop) !== null ? Math.max(0, now.minutes + (date === now.date ? 0 : 1440) - stopMin(stop)) : null,
         },
       });
     }

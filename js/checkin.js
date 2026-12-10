@@ -15,7 +15,7 @@
 // stripWords(stop) -> the strip's words: "Check-in is open · Kumo Air 204 · airline app"
 // readDone(storage), createCheckin(storage, store, now) -> { open(stop), mark(id), has(id), flights(), subscribe(fn) }
 
-import { zoneOf, instantOf, minutesOf, dayBefore } from "./plan.js";
+import { stopZone, instantOf, minutesOf, dayBefore } from "./plan.js";
 import { whoseOf, isBooking } from "./tickets.js";
 
 export const CHECKIN_KEY = "mat.checkin";
@@ -28,7 +28,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function checkinWindow(stop, s) {
   if (!stop || stop.deleted || stop.tkLater !== "boarding" || typeof stop.date !== "string" || !DATE_RE.test(stop.date)) return null;
   const day = list(s && s.days).concat(list(s && s.eves)).find((d) => d && d.date === stop.date);
-  const tz = zoneOf(s && s.trip ? s.trip : {}, day);
+  // A flight in its own zone (Stops.tz): its times are that zone's clock.
+  const tz = stopZone(s && s.trip ? s.trip : {}, day, stop);
   let m = minutesOf(stop.boards);
   if (m === null) m = minutesOf(stop.time);
   if (m !== null) {

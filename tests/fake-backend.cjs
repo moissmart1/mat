@@ -637,6 +637,8 @@ function seedWorld(P, prim, tables, props, seed, now) {
       const at = now();
       const row = toRow(given);
       row.deleted_at = given.deleted ? at : "";
+      // A stop's own zone (Stops.tz) is typed in the Sheet only: no action writes it, so the seed puts it in the cell.
+      if (kind === "stop" && typeof given.tz === "string") row.tz = given.tz;
       prim.appendObj_(tab, row);
       const saved = fromRow(lastRow(tab));
       const live = { ...saved, deleted: false };

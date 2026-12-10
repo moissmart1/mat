@@ -19,7 +19,7 @@
 // among the day stamps, from 1.
 
 import { stateOf, usableDefs } from "./stampbook.js";
-import { tripNow, minutesOf, instantOf, zoneOf, arrivalStay, dayBefore } from "./plan.js";
+import { tripNow, stopInstant, arrivalStay, dayBefore } from "./plan.js";
 import { slotModel } from "./nextticket.js";
 import { passCase } from "./passcase.js";
 
@@ -79,16 +79,14 @@ export const ARRIVE_FROM_MIN = 12 * 60;
 export const ARRIVE_UNTIL_MIN = 5 * 60;
 
 const rowOn = (s, date) => list(s.eves).concat(list(s.days)).find((d) => d && d.date === date) || null;
-const timeOf = (s, date, time) => {
-  const mins = minutesOf(time);
-  return mins === null ? null : instantOf(zoneOf(s.trip, rowOn(s, date)), date, mins);
-};
+// A stop's instant (its own zone's clock, else its day's: plan.js stopInstant), by its id.
+const timeOf = (s, id) => stopInstant(s, list(s.stops).find((x) => x && x.id === id) || null);
 
 function ticketBefore(s, nowMs, have) {
   const m = slotModel(s, nowMs, { have });
   const stop = m ? list(s.stops).find((x) => x && x.id === m.id) : null;
   if (!stop) return false;
-  const at = timeOf(s, stop.date, stop.time);
+  const at = timeOf(s, stop.id);
   if (at === null) return typeof stop.date === "string" && stop.date <= tripNow(s, nowMs).date;
   return at - nowMs <= POP_BEFORE_MS;
 }
@@ -100,7 +98,7 @@ function ticketAfter(s, nowMs, have) {
   const c = passCase(s, nowMs, { have });
   return [c.next, ...c.today, ...c.earlier, ...c.used].some((t) => {
     if (!t || t.later || (t.whose && t.whose.kind === "none")) return false;
-    const at = timeOf(s, t.date, t.time);
+    const at = timeOf(s, t.id);
     return at !== null && nowMs >= at && nowMs - at < POP_AFTER_MS;
   });
 }

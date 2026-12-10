@@ -82,3 +82,13 @@ test("createCheckin keeps the ticks in storage, tells listeners, and drops board
   assert.deepEqual(readDone({ getItem: () => "not json" }), []);
   assert.deepEqual(readDone(null), []);
 });
+
+// A flight in its own zone (Stops.tz): check-in opens 24 hours before its own clock's time.
+import { stopClocks as clocksForCheckin } from "../js/plan.js";
+test("check-in for a flight in its own zone counts on that zone's clock", () => {
+  const trip = { start: "2037-12-10", end: "2037-12-20", tz: "Asia/Tokyo" };
+  const s = { trip, days: [{ date: "2037-12-20" }], eves: [] };
+  const [f] = clocksForCheckin(trip, s.days, [{ id: "f", date: "2037-12-20", time: "16:45", tz: "America/New_York", tkLater: "boarding", title: "ZZ2871" }]);
+  const to = Date.parse("2037-12-20T16:45:00-05:00");
+  assert.deepEqual(checkinWindow(f, { ...s, stops: [f] }), { from: to - 24 * 3600000, to });
+});

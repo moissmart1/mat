@@ -44,6 +44,7 @@ import { untickOutcome } from "./todos.js";
 import { LOST as TICKET_LOST } from "./tickets.js";
 import { clearTrip } from "./forget.js";
 import { stampedText } from "./format.js";
+import { stopClocks } from "./plan.js";
 
 const BUSY_RETRIES = 3;
 const BUSY_DELAY_MS = 400;
@@ -448,6 +449,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // numbers the days ever sees it. The kept base and the cache are as loaded.
     state.eves = state.days.filter((d) => d && d.kind === "eve");
     state.days = state.days.filter((d) => !(d && d.kind === "eve"));
+    // A stop in its own zone (Stops.tz) is placed on its day's clock (js/plan.js stopClocks).
+    state.stops = stopClocks(state.trip, state.eves.concat(state.days), state.stops);
     state.me = myName && state.people.some((p) => p.name === myName) ? myName : null;
   }
 
