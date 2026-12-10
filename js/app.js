@@ -30,6 +30,7 @@ import { mountStampPop } from "./views/stamppop.js";
 import { mountPassCase } from "./views/passcase.js";
 import { mountPapers } from "./views/papers.js";
 import { mountPaperSheet } from "./views/papersheet.js";
+import { mountMealSheet } from "./views/mealsheet.js";
 import { mountNextTicket } from "./views/nextticket.js";
 import { arrivalFor, landedFor } from "./board.js";
 import { punchDue, dayList, dayBefore } from "./punch.js";
@@ -564,7 +565,7 @@ function start() {
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
   // tried again at the next open.
   // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
-  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
+  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, mealSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
@@ -626,9 +627,24 @@ function start() {
     onEdit: (id) => paperSheet.edit(id),
     onAdd: () => paperSheet.add(),
   });
+  // A meal's slip (the meal line): a box with picks on the day's ticket opens
+  // it; Show staff holds up the driver's card with the shop's words over it,
+  // and closing that comes back to the slip.
+  const mealSheet = mountMealSheet(phone, store, {
+    onStaff: (pick, back) => driver.open({
+      mark: "食",
+      title: pick.name || pick.nameJp,
+      nameJp: pick.nameJp,
+      addressJp: "",
+      to: "お店の方へ",
+      ask: ["このお店を", "探しています。"],
+      foot: "Show this to ask the way, or at the door.",
+    }, back),
+  });
   const closeDaySheets = () => {
     compass.close(false);
     driver.close(false);
+    mealSheet.close(false);
     stub.close(false);
     paperSheet.close(false);
     papers.close(false);
@@ -685,7 +701,7 @@ function start() {
       if (x.typing()) kept = true;
       else x.close(false);
     }
-    for (const x of [bookingSheet, compass, stayCard, driver, papers, history, book, ready, tripCheck]) x.close(false);
+    for (const x of [bookingSheet, mealSheet, compass, stayCard, driver, papers, history, book, ready, tripCheck]) x.close(false);
     return kept;
   };
   // Then the screen a fresh load opens on (the tabs' opening rule without the
@@ -1155,7 +1171,7 @@ function start() {
       stopSheet.edit(id, hint);
     },
     // A stop being added or changed is being looked at: the rail stays put.
-    held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen() || bookingSheet.isOpen(),
+    held: () => stopSheet.isOpen() || staySheet.isOpen() || stub.isOpen() || bookingSheet.isOpen() || mealSheet.isOpen(),
     tickets: {
       mark: (stop, s) => tixMark(stop, s),
       stayMark: (stay, s) => (s.ticketsReady ? stayMark(stay, s.tickets, keep.have) : null),
@@ -1170,6 +1186,11 @@ function start() {
     // The booking slip: the booking sheet (it closes the others itself).
     onBooking: (id, button) => bookingSheet.open(id, button),
     onDriver: (id, button) => openStopDriver(id, button),
+    // A meal's box: its slip (the other sheets over Days close first).
+    onMeal: (date, meal, opener) => {
+      closeForDays();
+      mealSheet.open(date, meal, opener);
+    },
   });
   // The arrival board (effect 3B, js/views/arrival.js): at an open, the first time in Japan. Its words are
   // js/board.js arrivalFor; the once-only mark is "clock" in the list in mat.arrived ("off" there: never).

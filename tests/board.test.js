@@ -49,10 +49,37 @@ test("before the trip: a half-hour difference is said as one decimal", () => {
   assert.deepEqual(c.say, { l1: "Kolkata is", l2: "10.5 h ahead" });
 });
 
-test("no clocks: the evening before and Day 1 in Eastern time, after the trip, not ready", () => {
-  assert.equal(clocksFor(dec9State(), et("2037-12-08T17:00")), null, "the eve, on Toronto's clock");
-  assert.equal(clocksFor(dec9State(), et("2037-12-09T07:00")), null, "Day 1 in New York: the same offset as home");
-  assert.notEqual(clocksFor(dec9State(), et("2037-12-09T12:50")), null, "Day 2 on Japan's clock");
+test("home's offset: before the trip, the evening before and Day 1 in Eastern time all show Toronto with Japan beside it; the trip's own days show here first", () => {
+  const s = dec9State();
+  const pre = (c) => c && [c.first.small, c.first.big, c.second.small, c.second.big, c.say && c.say.l1 + " " + c.say.l2];
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-07T09:00"))), ["Toronto · Mon", "09:00", "東京 Tokyo · Mon", "23:00", "Japan is 14 h ahead"], "Dec 7 09:00, Japan still on the 7th");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-07T13:00"))), ["Toronto · Mon", "13:00", "東京 Tokyo · Tue", "03:00", "Japan is 14 h ahead"], "Dec 7 13:00, the Days clock already on the eve's zone");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-08T00:30"))), ["Toronto · Tue", "00:30", "東京 Tokyo · Tue", "14:30", "Japan is 14 h ahead"], "Dec 8 00:30, the eve begun");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-08T17:00"))), ["Toronto · Tue", "17:00", "東京 Tokyo · Wed", "07:00", "Japan is 14 h ahead"], "Dec 8 17:00");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-08T20:00"))), ["Toronto · Tue", "20:00", "東京 Tokyo · Wed", "10:00", "Japan is 14 h ahead"], "the eve's bus evening");
+  assert.deepEqual(pre(clocksFor(s, et("2037-12-09T07:00"))), ["Toronto · Wed", "07:00", "東京 Tokyo · Wed", "21:00", "Japan is 14 h ahead"], "Day 1, the travel day in New York");
+  // The line takes the key's room: no hotel key on a home-offset trip day.
+  const day1 = stripFor(dec9State({ stays: [{ ...STAY, firstNight: "2037-12-09", lastNight: "2037-12-09" }] }), et("2037-12-09T07:00"));
+  assert.deepEqual([day1.kind, day1.say.l1, day1.key], ["clocks", "Japan is", null]);
+  const japan = clocksFor(s, et("2037-12-09T12:50"));
+  assert.deepEqual([japan.first.small.startsWith("東京 Tokyo"), japan.second.home, japan.say], [true, true, null], "Day 2 on Japan's clock: here first");
+  const tokyo = clocksFor(s, jp("2037-12-10T19:00"));
+  assert.deepEqual([tokyo.first.small, tokyo.first.big, tokyo.second.big, tokyo.say], ["東京 Tokyo · Thu", "19:00", "05:00", null], "Dec 10 in Tokyo");
+});
+
+test("Dec 20 in Eastern time after the return: the over message once Japan's last day is past; a return day kept on Eastern time shows Japan beside home", () => {
+  assert.equal(clocksFor(dec9State(), et("2037-12-20T20:00")), null);
+  assert.equal(stripFor(dec9State(), et("2037-12-20T20:00")).kind, "over");
+  const back = dec9State({ days: dec9State().days.map((d) => (d.date === "2037-12-20" ? { ...d, tz: "America/New_York" } : d)) });
+  // With no timed stop the day holds until Japan's midnight ending it (js/plan.js daySpan): 10:00 in Toronto.
+  const c = clocksFor(back, et("2037-12-20T08:00"));
+  assert.deepEqual([c.first.small, c.first.big, c.second.small, c.second.big, c.say.l2], ["Toronto · Sun", "08:00", "東京 Tokyo · Sun", "22:00", "14 h ahead"]);
+});
+
+test("no clocks: a destination on home's own offset, after the trip, not ready", () => {
+  const near = seedState({ trip: { ...seedState().trip, tz: "America/New_York" } });
+  assert.equal(clocksFor(near, Date.parse("2037-11-21T19:00:00-05:00")), null, "before a trip to New York");
+  assert.equal(clocksFor(near, Date.parse("2037-12-12T08:20:00-05:00")), null, "on a trip to New York");
   assert.equal(clocksFor(seedState(), jp("2037-12-21T10:00")), null, "the day after the last day");
   assert.notEqual(clocksFor(seedState(), jp("2037-12-20T23:59")), null, "the last day itself");
   assert.equal(clocksFor(seedState({ status: "loading" }), jp("2037-12-12T08:20")), null);
@@ -97,7 +124,8 @@ test("the strip on a trip day with a hotel tonight: both clocks and the key, no 
   assert.deepEqual([noStay.key, noStay.say], [null, null], "no stay: the two clocks alone");
   const before = stripFor(seedState(), to("2037-11-21T19:00"), { owed: NONE });
   assert.deepEqual([before.key, before.say], [null, { l1: "Japan is", l2: "14 h ahead" }], "before the trip: as it was");
-  assert.equal(stripFor(dec9State(), et("2037-12-09T07:00"), { owed: NONE }), null, "Day 1 in Eastern: nothing");
+  const day1 = stripFor(dec9State(), et("2037-12-09T07:00"), { owed: NONE });
+  assert.deepEqual([day1.kind, day1.key, day1.say], ["clocks", null, { l1: "Japan is", l2: "14 h ahead" }], "Day 1 in Eastern: Toronto with Japan beside it");
   assert.equal(stripFor(seedState({ status: "loading" }), jp("2037-12-12T08:20"), { owed: NONE }), null);
 });
 

@@ -12,8 +12,11 @@
 //   second is home; no line beside them (the owner, 2026-11-30: the key takes its room).
 // - before the trip: first is home, second the trip's zone; say "Japan is"
 //   "14 h ahead" (half hours "9.5 h").
-// - null: not ready, no trip, the trip over, or here at home's offset (the
-//   evening before and Day 1 in Eastern time).
+// - a day on home's offset during the trip (the evening before, Day 1 in
+//   Eastern time): as before the trip, home first, the destination beside it
+//   and the line, no key. The destination: the zone most trip days run on.
+// - null: not ready, no trip, the trip over, or the destination itself on
+//   home's offset.
 // hotelKey(state, nowMs, { here, pinOf }) -> null | { id, far, aria }
 //   tonight's stay on a trip day (the compass's own rule, js/compass.js
 //   tonightStay), as the compass lists stays (not deleted, named). far: how
@@ -74,22 +77,36 @@ function clockOf(zone, ms, home) {
 const ready = (s) => !!(s && s.status === "ready" && s.trip && s.trip.start);
 const onTrip = (s, nowMs, now) => daysToGo({ ...s.trip, tz: s.trip.tz || "Asia/Tokyo" }, nowMs, now.date) <= 0;
 
+// The trip's destination: the zone most of its days run on (a day on its own clock aside), else the trip's.
+function destOf(s) {
+  const count = new Map();
+  for (const d of list(s.days)) if (d && typeof d.date === "string") count.set(zoneOf(s.trip, d), (count.get(zoneOf(s.trip, d)) || 0) + 1);
+  let best = s.trip.tz || "Asia/Tokyo";
+  let most = 0;
+  for (const [zone, n] of count) if (n > most) [best, most] = [zone, n];
+  return best;
+}
+
 export function clocksFor(s, nowMs) {
   if (!ready(s) || tripOver(s, nowMs)) return null;
   const now = tripNow(s, nowMs);
   const home = wallOf(HOME_TZ, nowMs);
-  if (wallOf(now.zone, nowMs).offset === home.offset) return null;
-  if (!onTrip(s, nowMs, now)) {
-    const zone = s.trip.tz || "Asia/Tokyo";
-    const a = clockOf(HOME_TZ, nowMs, true);
-    const b = clockOf(zone, nowMs, false);
-    const ahead = (b.w.offset - home.offset) / 60;
-    const say = { l1: (zone === "Asia/Tokyo" ? "Japan" : cityOf(zone)) + " is", l2: Math.abs(ahead) + " h " + (ahead < 0 ? "behind" : "ahead") };
-    return { first: a.clock, second: b.clock, say, aria: a.aria + " " + b.aria + " " + say.l1 + " " + say.l2 + "." };
+  // On the trip, away from home's offset: here first, home second.
+  if (wallOf(now.zone, nowMs).offset !== home.offset && onTrip(s, nowMs, now)) {
+    const a = clockOf(now.zone, nowMs, false);
+    const b = clockOf(HOME_TZ, nowMs, true);
+    return { first: a.clock, second: b.clock, say: null, aria: a.aria + " " + b.aria };
   }
-  const a = clockOf(now.zone, nowMs, false);
-  const b = clockOf(HOME_TZ, nowMs, true);
-  return { first: a.clock, second: b.clock, say: null, aria: a.aria + " " + b.aria };
+  // Before the trip, and any day on home's offset (the evening before, Day 1 in Eastern time, a
+  // return day at home): home first, the destination beside it, how far ahead it is. Nothing only
+  // when the destination itself is on home's offset (no other clock to show).
+  const zone = destOf(s);
+  const a = clockOf(HOME_TZ, nowMs, true);
+  const b = clockOf(zone, nowMs, false);
+  if (b.w.offset === home.offset) return null;
+  const ahead = (b.w.offset - home.offset) / 60;
+  const say = { l1: (zone === "Asia/Tokyo" ? "Japan" : cityOf(zone)) + " is", l2: Math.abs(ahead) + " h " + (ahead < 0 ? "behind" : "ahead") };
+  return { first: a.clock, second: b.clock, say, aria: a.aria + " " + b.aria + " " + say.l1 + " " + say.l2 + "." };
 }
 
 export function hotelKey(s, nowMs, { here = null, pinOf = () => null } = {}) {
@@ -131,7 +148,8 @@ export function stripFor(s, nowMs, { here = null, pinOf, owed = () => null } = {
   if (over) return over;
   const c = clocksFor(s, nowMs);
   if (!c) return null;
-  return { kind: "clocks", first: c.first, second: c.second, say: c.say, key: hotelKey(s, nowMs, { here, pinOf }), aria: c.aria };
+  // The line beside the clocks takes the key's room (a home-offset day on the trip has both).
+  return { kind: "clocks", first: c.first, second: c.second, say: c.say, key: c.say ? null : hotelKey(s, nowMs, { here, pinOf }), aria: c.aria };
 }
 
 export function arrivalFor(s, nowMs, { phoneOffsetMin, mark } = {}) {

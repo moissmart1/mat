@@ -14,7 +14,7 @@
 // text, so the view can underline it with text nodes and a <mark> element;
 // markup is never built from a stop's text.
 
-import { stopsFor, tripNow, minutesOf, header, eveBefore } from "./plan.js";
+import { stopsFor, tripNow, minutesOf, stopMin, header, eveBefore } from "./plan.js";
 
 export const MAX_HITS = 30;
 
@@ -79,7 +79,7 @@ export function findStops(state, query, nowMs) {
         }
       }
       if (!inTitle && !inPlace && !jp) continue;
-      const m = minutesOf(stop.time);
+      const m = stopMin(stop);
       const used = date < now.date || (date === now.date && m !== null && m < now.minutes);
       const lead = label;
       let sub = lead;

@@ -79,6 +79,9 @@
 //   whoseOf) the 券 line says whose it is (a seal and words: Yours, all of
 //   us, none for you yet) and so does Show ticket's right side; seal
 //   ({ name, url }) is your picture for your own code (url a blob: address).
+// - meals: the day's three meals (js/meals.js mealsFor), or absent/null when
+//   the day has no Meals rows; mealNow: { next, past } (mealNow). The strip
+//   .ms after .tk-perf (mealStripEl): never inside .rows, never a .r.
 // A stop with its Japanese name or address (nameJp, addressJp; #95) prints
 // it when open, under 行先 For a taxi driver, before the links: one button,
 // .dst, that opens the driver's screen (the Days view sees to the tap). A
@@ -93,6 +96,8 @@ import { nightsShort, nightsLong } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
 import { detailShown } from "../tickets.js";
 import { putNoBreaks } from "./driver.js";
+import { bagKind, bagName, BAG } from "../bags.js";
+import { LABEL as MEAL_LABEL, boxWords, boxLabel } from "../meals.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -410,7 +415,9 @@ function row(stop, model) {
   body.setAttribute("role", "button");
   body.tabIndex = 0;
   body.setAttribute("aria-expanded", "false");
-  const title = str(stop.title);
+  const bag = bagKind(stop);
+  if (bag) r.classList.add("is-bag");
+  const title = bag ? bagName(stop) : str(stop.title);
   const near = model.near && model.near[stop.id] ? model.near[stop.id] : null;
   if (title || next) {
     const n = el("div", "r-n");
@@ -418,6 +425,12 @@ function row(stop, model) {
     else if (near && near.near) n.append(el("span", "tag near", "近い"));
     if (title) n.append(title);
     body.append(n);
+  }
+  // A bag line: its mark and English straight under the name (発送 Bags out), nothing drawn.
+  if (bag) {
+    const bx = el("div", "r-fx bag");
+    bx.append(el("b", "", BAG[bag].jp), " ", el("span", "", BAG[bag].en));
+    body.append(bx);
   }
   // A time that cannot slip: 指定 beside the English, under the name.
   if (stop.fixed === true) {
@@ -453,7 +466,7 @@ function row(stop, model) {
     ask.append(jp, words);
     body.append(ask);
   }
-  r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", str(stop.signJp)));
+  r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", bag ? "" : str(stop.signJp)));
   // Q4 C: Location is not on and can be asked: the next stop says so right under its leave-by line.
   if (next && model.ask && !here) r.append(hereOff());
   // Lost? (#152 C): its own button in the middle column, never inside .r-b (a role=button).
@@ -639,6 +652,40 @@ function eveStrip(eve, model) {
   return d;
 }
 
+// The meal line (option B): three boxes, 朝食 昼食 夕食, between the
+// perforation and the stops. A box with picks is a button (the Days view
+// opens its slip); a meal that needs no pick, or has no row, is a div.
+// model.meals: mealsFor(...) (js/meals.js); model.mealNow: mealNow(...).
+export function mealStripEl(model) {
+  const now = model.mealNow || { next: null, past: [] };
+  const strip = el("div", "ms");
+  strip.setAttribute("role", "group");
+  strip.setAttribute("aria-label", "Meals");
+  for (const entry of model.meals) {
+    const open = !entry.status && entry.picks.length > 0;
+    const c = el(open ? "button" : "div", "ms-c");
+    if (open) c.type = "button";
+    if (entry.status) c.classList.add("is-st");
+    if (now.past.includes(entry.meal)) c.classList.add("is-past");
+    const next = now.next === entry.meal;
+    if (next) {
+      c.classList.add("is-next");
+      c.setAttribute("aria-current", "true");
+    }
+    c.dataset.meal = entry.meal;
+    const [jp, en] = MEAL_LABEL[entry.meal];
+    const label = el("small");
+    label.append(el("b", "", jp), en);
+    c.append(label);
+    const w = boxWords(entry);
+    if (w.main) c.append(el("strong", "", w.main));
+    if (w.sub) c.append(el("i", "", w.sub));
+    if (open) c.setAttribute("aria-label", boxLabel(entry, next));
+    strip.append(c);
+  }
+  return strip;
+}
+
 export function ticketEl(model) {
   const { day, number, header: h, stops, mark, tripName, state, total, toGo } = model;
   const date = day.date;
@@ -677,6 +724,20 @@ export function ticketEl(model) {
   if (stops.length) rows.append(...stops.map((stop) => row(stop, model)));
   else rows.append(el("div", "r-none", "Nothing planned yet."));
 
+  // Pack tonight: the bag that goes in the morning (a send tomorrow before noon), on a day not yet used.
+  if (state !== "used" && model.bag) {
+    for (const p of model.bag.pack) {
+      const pr = el("div", "r is-bag is-pack");
+      const pb = el("div", "r-b");
+      const px = el("div", "r-fx bag");
+      const what = str(p.what);
+      px.append(el("b", "", "荷造"), " ", el("span", "", (what ? what + " goes tomorrow" : "Bags go tomorrow") + (p.time ? ", " + p.time : "")));
+      pb.append(el("div", "r-n", "Pack tonight"), px, el("div", "r-s", (p.back ? "It is back on " + dayHead(p.back).en + ". " : "") + "Keep an overnight bag with you."));
+      pr.append(el("div", "r-t", "今夜"), pb, el("div", "r-j"));
+      rows.append(pr);
+    }
+  }
+
   const foot = el("div", "tk-foot");
   foot.append(el("span", "", issueLine(date, number, mark)), el("span", "", "Good for this day only"));
 
@@ -685,7 +746,19 @@ export function ticketEl(model) {
   if (state === "used") perf.append(el("span", "punch"));
   tk.append(band(h, number));
   if (model.eve && model.eve.stops.length) tk.append(eveStrip(model.eve, model));
-  tk.append(head, perf, rows);
+  tk.append(head, perf);
+  if (model.meals) tk.append(mealStripEl(model));
+  // On its way: a bag sent ahead, between the send and its arrival (not on a used day).
+  if (state !== "used" && model.bag) {
+    for (const t of model.bag.transit) {
+      const line = el("div", "tk-bagline");
+      const sp = el("span", "");
+      sp.append("On its way: " + str(t.what) + ". ", el("strong", "", (t.where ? t.where + ", " : "") + dayHead(t.date).en + "."));
+      line.append(el("b", "", "輸送中"), sp);
+      tk.append(line);
+    }
+  }
+  tk.append(rows);
   // A stay typed into the Sheet by hand with no id cannot be opened: no row.
   const stay = model.stay;
   // ＋ Add a stop: after the day's stops, before the night's stay.

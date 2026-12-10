@@ -729,7 +729,14 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
 
   // Exact amounts that no longer add up: open the panel on what is left to assign.
   function showGap() {
-    if (draft.mode === "exact" && toUnits(draft.amt, draft.cur) > 0 && !splitOf(draft).ok) uneven.open();
+    if (draft.mode === "exact" && toUnits(draft.amt, draft.cur) > 0 && !splitOf(draft).ok) unevenUp();
+  }
+
+  // One sheet at a time: the uneven panel opens with the reasoning folded
+  // (render() redraws the whose-turn line), and the reasoning closes the panel.
+  function unevenUp() {
+    whyOpen = false;
+    uneven.open();
   }
 
   // The line as the backend takes it. A US$ draft goes as C$ at today's US
@@ -926,7 +933,10 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   $("dupNo").addEventListener("click", () => dupAnswer(false));
   $("xTurn").addEventListener("click", () => {
     whyOpen = !whyOpen;
-    drawTurn();
+    if (whyOpen && uneven.isOpen()) {
+      uneven.close();
+      render();
+    } else drawTurn();
   });
   $("xWhy").addEventListener("click", (ev) => {
     if (!ev.target.closest("#xWhyX")) return;
@@ -1042,7 +1052,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
 
   function openUneven() {
     if (!draft.mode) draft.mode = "parts";
-    uneven.open();
+    unevenUp();
     render();
   }
   unevenBtn.addEventListener("click", openUneven);

@@ -9,7 +9,7 @@ var TABS = {
   // big line of its row in All days (blank: the app picks). All three typed in
   // the Sheet only: no action writes them.
   Days: ["date", "city", "title", "line_jp", "line_en", "line_colour", "from_jp", "from_en", "to_jp", "to_en", "lat", "lng", "tz", "kind", "main"],
-  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"],
+  Stops: ["id", "date", "time", "title", "detail", "getting_there", "travel_min", "fixed", "place", "sign_jp", "booked", "link", "photo", "note", "deleted_at", "lat", "lng", "tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz"],
   // address_en, phone (issue 88): the stay as a visitor writes it on a form, and its phone.
   // self_checkin, entry (issue 136): "yes" for a self check-in stay, and how
   // to get in (the door code first). The entry is private: never in History's
@@ -34,6 +34,11 @@ var TABS = {
   // Papers for the whole trip (issue #94): insurance, an eSIM, a rail pass, a
   // passport copy. Their pictures are Tickets rows with paper set.
   Papers: ["id", "kind", "title", "note", "added_by", "added_at", "deleted_at"],
+  // Meals (the meal line on each day's ticket): one row per pick (rank 1 or
+  // 2), or one row for a meal that needs no pick (status: included, flight,
+  // planned). Typed into the Sheet only and read-only in the app: no action
+  // writes it. img, credit: an optional Commons photo of a pick and its credit.
+  Meals: ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit"],
 };
 
 var KINDS = ["food", "transport", "stay", "activity", "shopping"];
@@ -45,6 +50,8 @@ var LOG_NUMBER_COLUMNS_ = ["id", "undoes", "undone_by"];
 var BOOLEAN_COLUMNS_ = ["simplify", "fixed", "booked"];
 
 function isTextColumn(tab, header) {
+  // Meals is all text: its "order" is what to order, not People's number.
+  if (tab === "Meals") return true;
   if (NUMBER_COLUMNS_.indexOf(header) !== -1 || BOOLEAN_COLUMNS_.indexOf(header) !== -1) return false;
   if (tab === "Log" && LOG_NUMBER_COLUMNS_.indexOf(header) !== -1) return false;
   return true;
@@ -393,9 +400,12 @@ function validateStop(input, dayDates) {
   if (!at.ok) return at;
   var facts = {};
   for (var i = 0; i < TICKET_FACTS_.length; i++) {
-    var fact = optText_(input[TICKET_FACTS_[i]], TICKET_LIMITS.fact, "Keep each ticket detail under " + TICKET_LIMITS.fact + " letters.");
+    var key = TICKET_FACTS_[i];
+    var max = key === "tkHow" ? 200 : key === "tkManage" ? 500 : TICKET_LIMITS.fact;
+    var fact = optText_(input[key], max, "Keep each ticket detail under " + max + " letters.");
+    if (key === "tkManage" && fact.ok && fact.value && !safeHttpsUrl(fact.value)) return fail_("The manage link has to start with https://.");
     if (!fact.ok) return fact;
-    facts[TICKET_FACTS_[i]] = fact.value;
+    facts[key] = fact.value;
   }
   // For a taxi driver (#95): the stay's own words and limits.
   var nameJp = optText_(input.nameJp, 80, "Keep the Japanese name under 80 letters.");
@@ -410,7 +420,7 @@ function validateStop(input, dayDates) {
   if (typeof boards !== "string" || (boards !== "" && !TIME_RE_.test(boards))) return fail_("Use a boarding time like 09:20.");
   return {
     ok: true,
-    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards },
+    value: { id: input.id, date: input.date, time: time, title: title, detail: detail.value, gettingThere: there.value, travelMin: travel, fixed: fixed.value, place: place.value, signJp: sign.value, booked: booked.value, link: link.value, photo: photo.value, note: note.value, lat: at.value.lat, lng: at.value.lng, tkRef: facts.tkRef, tkName: facts.tkName, tkPeople: facts.tkPeople, tkSeat: facts.tkSeat, tkHow: facts.tkHow, tkManage: facts.tkManage, nameJp: nameJp.value, addressJp: addressJp.value, tkLater: later, boards: boards },
   };
 }
 
@@ -660,12 +670,18 @@ function stopFromRow(o) {
     tkName: cellText_(o.tk_name),
     tkPeople: cellText_(o.tk_people),
     tkSeat: cellText_(o.tk_seat),
+    tkHow: cellText_(o.tk_how).slice(0, 200),
+    tkManage: safeHttpsUrl(cellText_(o.tk_manage)),
     nameJp: cellText_(o.name_jp),
     addressJp: cellText_(o.address_jp),
     // Typed in the Sheet too: trimmed and in any case, only the four values read; anything else is "".
     tkLater: tkLaterOf_(cellText_(o.tk_later).trim().toLowerCase()) || "",
     // When a flight boards (#140), read as the time column is.
     boards: cellTime_(o.boards),
+    // A stop in its own time zone (typed in the Sheet only, read as Days.tz is:
+    // "America/New_York"; blank: its day's zone). Its time and boarding time are
+    // that zone's clock: the leg home after the date line (js/plan.js stopClocks).
+    tz: dayZone_(o.tz),
   };
 }
 
@@ -708,6 +724,74 @@ function paperFromRow(o) {
     addedAt: cellStamp_(o.added_at),
     deleted: cellSet_(o.deleted_at),
   };
+}
+
+// ---- meals (the meal line on each day's ticket) ----
+
+var MEAL_KINDS_ = ["breakfast", "lunch", "dinner"];
+var MEAL_STATUSES_ = ["included", "flight", "planned"];
+var MEAL_MAX_ = 160;
+var MEALS_MAX_ = 150;
+// A pick's photo: only a Commons picture (the food guide's), never any other host.
+var MEAL_IMG_RE_ = /^https:\/\/upload\.wikimedia\.org\/\S+$/;
+
+function mealText_(v, max) { return cellText_(v).trim().slice(0, max); }
+
+// One Meals row -> { date, meal, rank, status, time, name, nameJp, order,
+// walk, note, score, mapsQ, img, credit }, or null when its date is not a day
+// or its meal is not one of the three.
+function mealFromRow(o) {
+  var date = cellDate_(o.date).trim();
+  var meal = cellText_(o.meal).trim().toLowerCase();
+  if (!DAY_RE_.test(date) || MEAL_KINDS_.indexOf(meal) === -1) return null;
+  var rank = cellText_(o.rank).trim();
+  var status = cellText_(o.status).trim().toLowerCase();
+  var img = cellText_(o.img).trim();
+  return {
+    date: date,
+    meal: meal,
+    rank: rank === "2" ? 2 : 1,
+    status: MEAL_STATUSES_.indexOf(status) !== -1 ? status : "",
+    time: cellTime_(o.time),
+    name: mealText_(o.name, MEAL_MAX_),
+    nameJp: mealText_(o.name_jp, 60),
+    order: mealText_(o.order, MEAL_MAX_),
+    walk: mealText_(o.walk, MEAL_MAX_),
+    note: mealText_(o.note, MEAL_MAX_),
+    score: mealText_(o.score, MEAL_MAX_),
+    mapsQ: mealText_(o.maps_q, 120),
+    img: img.length <= 500 && MEAL_IMG_RE_.test(img) ? img : "",
+    credit: mealText_(o.credit, MEAL_MAX_),
+  };
+}
+
+// The Meals rows as the phones get them: by date, meal (breakfast, lunch,
+// dinner) and rank; at most two picks a meal, and a meal with a status row
+// only that row; at most MEALS_MAX_ in all.
+function mealsFromRows(rows) {
+  var list = (rows || []).map(function (r, i) { var m = mealFromRow(r); return m ? { m: m, i: i } : null; })
+    .filter(function (x) { return x !== null; });
+  list.sort(function (a, b) {
+    if (a.m.date !== b.m.date) return a.m.date < b.m.date ? -1 : 1;
+    var k = MEAL_KINDS_.indexOf(a.m.meal) - MEAL_KINDS_.indexOf(b.m.meal);
+    if (k) return k;
+    return a.m.rank - b.m.rank || a.i - b.i;
+  });
+  var statusOf = {};
+  list.forEach(function (x) { var key = x.m.date + " " + x.m.meal; if (x.m.status && !statusOf[key]) statusOf[key] = x; });
+  var count = {};
+  var out = [];
+  for (var j = 0; j < list.length && out.length < MEALS_MAX_; j++) {
+    var x = list[j];
+    var key = x.m.date + " " + x.m.meal;
+    if (statusOf[key]) {
+      if (statusOf[key] === x) out.push(x.m);
+      continue;
+    }
+    count[key] = (count[key] || 0) + 1;
+    if (count[key] <= 2) out.push(x.m);
+  }
+  return out;
 }
 
 function dayFromRow(o) {
@@ -801,6 +885,8 @@ function stopToRow(s) {
   put_(o, "tk_name", s.tkName);
   put_(o, "tk_people", s.tkPeople);
   put_(o, "tk_seat", s.tkSeat);
+  put_(o, "tk_how", s.tkHow);
+  put_(o, "tk_manage", s.tkManage);
   put_(o, "name_jp", s.nameJp);
   put_(o, "address_jp", s.addressJp);
   put_(o, "tk_later", s.tkLater);
@@ -919,7 +1005,7 @@ var KEY_HASH_RE_ = /^[0-9a-f]{64}$/;
 // them, and both move the revision), People (pictures: large, and changed in
 // the app), the Log, the stamps or TicketData (a picture's data: large; its
 // Tickets row changes with it).
-var PLAN_TABS_ = ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos"];
+var PLAN_TABS_ = ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos", "Meals"];
 // At most one look a minute, whatever the number of phones asking; when the
 // revision moved since the print was kept (a save in the app, the
 // connector, a hand edit), the next check looks at once, at most once every
@@ -1370,7 +1456,7 @@ function expenseDiff_(before, after) {
   return "changed " + after.title + (changed.length ? ": " + changed.join(", ") : "");
 }
 
-var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"]];
+var STOP_FIELD_LABELS_ = [["detail", "detail"], ["gettingThere", "directions"], ["travelMin", "travel time"], ["fixed", "fixed time"], ["place", "place"], ["signJp", "sign name"], ["booked", "booked"], ["link", "link"], ["photo", "photo"], ["note", "note"], ["lat", "map"], ["lng", "map"], ["tkRef", "ticket"], ["tkName", "ticket"], ["tkPeople", "ticket"], ["tkSeat", "ticket"], ["tkHow", "ticket"], ["tkManage", "ticket"], ["nameJp", "Japanese name"], ["addressJp", "Japanese address"], ["tkLater", "ticket to come"], ["boards", "boarding time"]];
 
 function stopDiff_(before, after) {
   if (before.title !== after.title) return "renamed " + before.title + " to " + after.title;
@@ -2012,7 +2098,7 @@ function changeLogRow(rows, fields) {
 // picture is kept in chunks of at most `chunk` characters, one Sheet cell
 // each (a cell holds at most 50,000). Each fact is text up to `fact` letters.
 var TICKET_LIMITS = { maxSide: 1500, maxChars: 450000, perStop: 8, perTrip: 120, chunk: 45000, fact: 60 };
-var TICKET_FACTS_ = ["tkRef", "tkName", "tkPeople", "tkSeat"];
+var TICKET_FACTS_ = ["tkRef", "tkName", "tkPeople", "tkSeat", "tkHow", "tkManage"];
 var STAY_FACTS_ = ["tkRef", "tkName", "tkPeople", "tkRoom"];
 var TICKET_MIMES_ = { "image/jpeg": [0xff, 0xd8, 0xff], "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] };
 var B64_RE_ = /^[A-Za-z0-9+\/]+={0,2}$/;
@@ -2144,8 +2230,8 @@ function ticketFromRow(o) {
 // owner looks, adds what is new through addTicket (js/autoadd.js).
 
 // The columns of the list the phone uses (matching and the stop's facts); the
-// rest (file links, notes, booking links) never leave the backend.
-var LIST_COLS_ = ["ticket_id", "start_date", "start_time", "end_date", "end_time", "type", "title", "provider", "confirmation", "traveler", "ticket_ref", "seat", "holder", "status"];
+// rest (file links and notes) never leave the backend.
+var LIST_COLS_ = ["ticket_id", "start_date", "start_time", "end_date", "end_time", "type", "title", "provider", "confirmation", "traveler", "ticket_ref", "seat", "holder", "status", "how_to_use", "manage_url"];
 var LIST_MAX_ROWS_ = 300;
 var LIST_CELL_MAX_ = 200;
 
@@ -2206,6 +2292,10 @@ function listRowsFrom(rows, year) {
     LIST_COLS_.forEach(function (c) {
       var at = head.indexOf(c);
       var v = at === -1 ? "" : r[at];
+      if (c === "manage_url") {
+        o[c] = safeHttpsUrl(v);
+        return;
+      }
       var text = c === "start_date" || c === "end_date" ? listDay(v, year) : c === "start_time" || c === "end_time" ? listTime(v) : plannerText_(v).replace(/[\r\n\t]+/g, " ");
       o[c] = text.slice(0, LIST_CELL_MAX_);
     });
@@ -2720,5 +2810,5 @@ function flightNext(legs, map, state, nowMs, rest) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
 }

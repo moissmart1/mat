@@ -101,8 +101,8 @@ async function day0700(page) {
   await expectText(page, "#dayCount", /^Day 1 of 12 ?today$/);
   assert.equal(await count(page, "#pager .sq"), 12);
   await until(async () => (await inView(page)) === "2037-12-09", "Day 1 is in view");
-  // Eastern time is home's offset: no strip (#98 C). The ticket says what is next.
-  assert.equal(await board(page), null);
+  // Eastern time is home's offset: the strip shows Toronto with Japan beside it, as before the trip. The ticket says what is next.
+  await until(async () => JSON.stringify(await board(page)) === JSON.stringify([["Toronto · Wed", "07:00"], ["東京 Tokyo · Wed", "21:00"]]), "the strip: Toronto, then Tokyo");
   assert.equal(await text(page, row(SHUTTLE) + " .r-lv"), "Leave by 07:25, in 25 min.");
   assert.deepEqual(await clocks(page, D1), ["07:00", "21:00水 Wed"]);
   assert.equal(await text(page, D1 + " .zc small"), "現地Eastern");
@@ -149,7 +149,7 @@ const cases = [
       await ready(page, et("2037-12-09T11:45"), { backend: await ticketedTwelve(et("2037-12-09T11:45")) });
       await expectText(page, "#dayCount", /^Day 1 of 12 ?today$/);
       await until(async () => (await inView(page)) === "2037-12-09", "Day 1 is in view");
-      assert.equal(await board(page), null, "Eastern time: no strip");
+      await until(async () => JSON.stringify(await board(page)) === JSON.stringify([["Toronto · Wed", "11:45"], ["東京 Tokyo · Thu", "01:45"]]), "Eastern time: Toronto, then Tokyo");
       assert.deepEqual(await clocks(page, D1), ["11:45", "01:45木 Thu"]);
       assert.equal(await has(page, row(FLIGHT1), "is-done"), true);
       assert.equal(await has(page, row(FLIGHT2), "is-next"), true);
@@ -212,9 +212,9 @@ const cases = [
       assert.equal(await has(page, row(TRAIN), "is-open"), true, "the eve's next stop is open");
       assert.equal(await has(page, row(INN), "is-done"), false);
       assert.equal(await has(page, row(SHUTTLE), "is-next"), false, "Day 1's rows wait for Day 1");
-      // No strip that evening: Toronto's clock is home's.
+      // That evening the strip shows Toronto with Japan beside it.
       await until(() => page.evaluate(() => document.getElementById("rdy").dataset.kind === "ready"), "the pictures are on this phone");
-      assert.equal(await board(page), null, "no strip");
+      await until(async () => JSON.stringify(await board(page)) === JSON.stringify([["Toronto · Tue", "17:00"], ["東京 Tokyo · Wed", "07:00"]]), "the eve: Toronto, then Tokyo");
       const k = await keys(page);
       assert.ok(k.includes("tickets") && !k.includes("before"), "the Tickets key takes Before's place: " + k.join(","));
       await shot(page, "eve-1700.png", { top: true });

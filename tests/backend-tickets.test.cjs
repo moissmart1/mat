@@ -399,7 +399,7 @@ test("Sheets.js: appendObjs_ writes one block, columnValues_ and cellsAt_ read i
   const ctx = vm.createContext({ SpreadsheetApp: { getActiveSpreadsheet: () => ss } });
   for (const f of ["Pure.js", "Sheets.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "backend", f), "utf8"), ctx, { filename: f });
   const added = Array.from(ctx.ensureColumns_());
-  assert.deepEqual(added, [...["tk_ref", "tk_name", "tk_people", "tk_seat", "tk_later"].map((h) => "Stops." + h), ...P.TABS.Tickets.map((h) => "Tickets." + h), ...P.TABS.TicketData.map((h) => "TicketData." + h)]);
+  assert.deepEqual(added, [...["tk_ref", "tk_name", "tk_people", "tk_seat", "tk_later", "tk_how", "tk_manage"].map((h) => "Stops." + h), ...P.TABS.Tickets.map((h) => "Tickets." + h), ...P.TABS.TicketData.map((h) => "TicketData." + h)]);
   assert.deepEqual(Array.from(ctx.ensureColumns_()), []);
   assert.deepEqual(sheets.get("TicketData").grid[0], ["ticket", "n", "data"]);
 
@@ -436,7 +436,7 @@ test("under a personal key the picture is the key's person's, whatever actor the
 
 test("the check key may not add, remove, undo or read a picture; its load has no booking ref or name", async () => {
   const call = trip();
-  await call("updateStop", { id: SKY, patch: { tkRef: "REF-0009", tkName: "MIKA", tkPeople: "3", tkSeat: "Car 7" } });
+  await call("updateStop", { id: SKY, patch: { tkRef: "REF-0009", tkName: "MIKA", tkHow: "Use the gate", tkManage: "https://example.test/manage", tkPeople: "3", tkSeat: "Car 7" } });
   const t = (await add(call)).data.ticket;
   const check = (action, args) => call.fake({ key: call.fake.CHECK_KEY, action, args });
   for (const [action, args] of [["addTicket", { ticket: pic() }], ["removeTicket", { id: t.id }], ["ticket", { id: t.id }], ["undo", { logId: 1 }]]) {
@@ -448,8 +448,10 @@ test("the check key may not add, remove, undo or read a picture; its load has no
   assert.equal(call.fake.tables.Tickets[0].gone, "");
   const sky = (await check("load", {})).data.stops.find((s) => s.id === SKY);
   assert.deepEqual([sky.tkRef, sky.tkName, sky.tkPeople, sky.tkSeat], ["", "", "3", "Car 7"]);
-  // A person's load has them.
+  assert.deepEqual([sky.tkHow, sky.tkManage], ["", ""]);
+  // A person’s load has them.
   const mine = (await call.fake({ key: call.fake.personKey("Mika"), action: "load", args: {} })).data.stops.find((s) => s.id === SKY);
+  assert.deepEqual([mine.tkHow, mine.tkManage], ["Use the gate", "https://example.test/manage"]);
   assert.deepEqual([mine.tkRef, mine.tkName], ["REF-0009", "MIKA"]);
 });
 
@@ -979,4 +981,23 @@ test("#94 fix 1: an old phone (no papers flag) is not offered, and cannot run, t
   const now = (await call("history", { papers: true })).data.entries;
   assert.equal(now.find((e) => e.kind === "paper").canUndo, true);
   assert.equal((await call("undo", { logId: now.find((e) => e.kind === "paper").id, papers: true })).ok, true);
+});
+
+test("writes wait for each ticket detail column and migrate adds both", async () => {
+  const old = trip({ missingColumns: ["Stops.tk_how", "Stops.tk_manage"] });
+  for (const patch of [{ tkHow: "Use the gate" }, { tkManage: "https://example.test/manage" }]) {
+    assert.equal((await old("updateStop", { id: SKY, patch })).error, "needs_migrate");
+  }
+  assert.deepEqual((await old("migrate")).data.added, ["Stops.tk_how", "Stops.tk_manage"]);
+});
+
+test("a stale list confirmation fills only fields still empty at the backend", async () => {
+  const call = trip();
+  await call("updateStop", { id: SKY, patch: { tkHow: "Keep this" } });
+  const r = await call("updateStop", { id: SKY, fillTicketFacts: true, patch: { tkHow: "List text", tkManage: "https://example.test/manage" } });
+  assert.equal(r.data.stop.tkHow, "Keep this");
+  assert.equal(r.data.stop.tkManage, "https://example.test/manage");
+  assert.equal((await call("undo", { logId: r.data.logId })).ok, true);
+  const stop = (await call("load")).data.stops.find((s) => s.id === SKY);
+  assert.deepEqual([stop.tkHow, stop.tkManage], ["Keep this", ""]);
 });

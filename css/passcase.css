@@ -13,20 +13,15 @@
 .pc-h i{white-space:nowrap}
 .pc-come{flex:none;color:var(--dim);font-weight:700;font-size:13px;white-space:nowrap}
 
-/* ---------- the reservation slip, tucked behind the top of the case ---------- */
-.pc-hold{position:relative;padding:0 0 4px}
-.pc-slip{position:relative;z-index:0;display:flex;align-items:baseline;gap:8px;width:calc(100% - 58px);min-height:44px;margin:4px 30px -10px 28px;padding:7px 12px 18px;
-  border:0;border-top:3px double var(--ai);border-radius:2px 2px 0 0;background:var(--grain),#F4F1E8;color:var(--ai);text-align:left;
-  transform:rotate(-1.4deg);box-shadow:inset 0 -1px 0 rgba(255,255,255,.4),0 4px 8px rgba(0,0,0,.4);transition:transform .12s ease-out}
-.pc-slip:active{transform:rotate(-1.4deg) translateY(1.5px)}
-.pc-slip b{font-size:15px;font-weight:900;letter-spacing:.2em;white-space:nowrap}
-.pc-slip span{min-width:0;color:var(--print);font-size:13.5px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pc-slip u{margin-left:auto;color:var(--print);font-size:13.5px;font-weight:900;text-decoration:none;border-bottom:1.5px dotted var(--print);white-space:nowrap}
-.pc-slip:focus-visible{outline-offset:3px}
-
-/* 書類 (issue #94, the owner's pick B): the papers for the whole trip, a second slip tilted the other way. */
-.pc-slip.pp-tab{transform:rotate(1.1deg);margin-left:34px;margin-right:24px}
-.pc-slip.pp-tab:active{transform:rotate(1.1deg) translateY(1.5px)}
+/* ---------- the foot of the case: tonight's stay, still to book and papers, plain lines ---------- */
+.pc-foot{position:relative;margin:2px 4px 0;padding-top:6px;border-top:1.5px dashed rgba(201,166,107,.32)}
+.pc-foot .pc-slip{display:flex;align-items:baseline;gap:8px;width:100%;min-height:46px;margin:0;padding:12px 2px;border:0;border-bottom:1px dotted rgba(201,166,107,.3);border-radius:0;
+  background:none;color:var(--text);text-align:left;transform:none;box-shadow:none}
+.pc-foot .pc-slip:last-child{border-bottom:0}
+.pc-foot .pc-slip b{color:var(--foil);font-size:15px;font-weight:900;letter-spacing:.2em;white-space:nowrap}
+.pc-foot .pc-slip span{min-width:0;color:var(--text);font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-foot .pc-slip u{margin-left:auto;color:var(--foil);font-size:13.5px;font-weight:900;text-decoration:none;border-bottom:1.5px dotted var(--foil);white-space:nowrap}
+.pc-foot .pc-slip:focus-visible{outline-offset:2px}
 
 /* ---------- the case ---------- */
 .pc-case{position:relative;z-index:1;margin:0 12px;padding:12px 11px 14px;border-radius:16px;
@@ -34,6 +29,9 @@
   box-shadow:inset 0 1px 0 rgba(255,230,200,.12), inset 0 -2px 0 rgba(0,0,0,.5), 0 18px 30px -12px #000}
 /* The stitching round the edge. */
 .pc-case::before{content:"";position:absolute;inset:5px;border:1.5px dashed rgba(201,166,107,.32);border-radius:12px;pointer-events:none}
+/* The folded back pocket: the used foil line is a key, 44 px tall. */
+.pc-foil.pc-fold{width:calc(100% - 8px);min-height:44px;padding:0;border:0;background:none;align-items:center;text-align:left;font-family:inherit}
+.pc-foil.pc-fold:focus-visible{outline-offset:2px}
 /* The gold foil lines: 次 Next, 明日から Later days, 使用済 Used. */
 .pc-foil{position:relative;display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 4px 6px;color:var(--foil);font-size:12.5px;font-weight:900;letter-spacing:.04em;
   text-shadow:0 -1px 0 rgba(0,0,0,.6), 0 1px 0 rgba(255,220,160,.12)}
@@ -154,8 +152,8 @@
   .wh-name b.wh-none{font-size:12.5px}
   .wh-name-s{font-size:12px}
   .pc-case{margin:0 8px;padding:12px 8px 14px}
-  .pc-slip{margin-left:22px;margin-right:22px;width:calc(100% - 44px)}
-  .pc-slip.pp-tab{margin-left:26px;margin-right:18px}
+  .pc-foot .pc-slip{gap:6px}
+  .pc-foot .pc-slip b{letter-spacing:.12em}
   .pc-title{font-size:21px}
   .pc-side,.pc-th{width:72px}
   .pc-th{height:72px}
@@ -165,7 +163,7 @@
   .pc-show span{font-size:16px}
   .pc-pk{grid-template-columns:minmax(40px,auto) minmax(0,1fr) auto;padding-left:12px;gap:6px}
 }
-@media (prefers-reduced-motion: reduce){ .pc-tk,.pc-show,.pc-slip{transition:none} }
+@media (prefers-reduced-motion: reduce){ .pc-tk,.pc-show{transition:none} }
 
 /* ---------- 書類入れ Papers (issue #94, look B): a sheet of the reservation pad, the papers as ledger rows ---------- */
 #papers .ck-sec .ck-jp,#papers .ck-sec em{white-space:nowrap}

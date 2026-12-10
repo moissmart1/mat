@@ -318,7 +318,7 @@ const STOP = { id: "stopAAAA0001", date: "2037-12-12", title: " Shibuya Sky ", t
 
 test("validateStop fills the blanks and trims", () => {
   const v = P.validateStop(STOP, DATES);
-  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", nameJp: "", addressJp: "", tkLater: "", boards: "" });
+  assert.deepEqual(v.value, { id: "stopAAAA0001", date: "2037-12-12", time: "14:00", title: "Shibuya Sky", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkSeat: "", tkHow: "", tkManage: "", nameJp: "", addressJp: "", tkLater: "", boards: "" });
 });
 test("validateStop refuses what it must", () => {
   const bad = (patch, message) => assert.deepEqual(P.validateStop({ ...STOP, ...patch }, DATES), { ok: false, message });
@@ -355,12 +355,12 @@ test("a stop's Japanese for a taxi driver (#95): taken trimmed, kept to the stay
   bad({ nameJp: 5 }, "That didn’t come through properly.");
   assert.equal(P.validateStop({ ...STOP, nameJp: "あ".repeat(80), addressJp: "あ".repeat(200) }, DATES).ok, true);
   // Both columns at the end of Stops, after the ticket's facts: an existing Sheet never shifts.
-  assert.deepEqual(P.TABS.Stops.slice(-8), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards"]);
+  assert.deepEqual(P.TABS.Stops.slice(-11), ["tk_ref", "tk_name", "tk_people", "tk_seat", "name_jp", "address_jp", "tk_later", "boards", "tk_how", "tk_manage", "tz"]);
   // A row round-trips both; a row from before migrate (no columns) reads them as "".
   const s = P.validateStop({ ...STOP, nameJp: "鳥花", addressJp: "架空県湖畔市1-2-3" }, DATES).value;
   const row = P.stopToRow(s);
   assert.deepEqual([row.name_jp, row.address_jp], ["鳥花", "架空県湖畔市1-2-3"]);
-  assert.deepEqual(P.stopFromRow(row), { ...s, deleted: false });
+  assert.deepEqual(P.stopFromRow(row), { ...s, deleted: false, tz: "" });
   const old = P.stopFromRow({ id: "h1", date: "2037-12-12", title: "x" });
   assert.deepEqual([old.nameJp, old.addressJp], ["", ""]);
 });
@@ -371,7 +371,8 @@ test("a stop with no time is allowed, and a pasted Maps link is a place", () => 
 test("stop rows round-trip, and a hand-typed row reads safely", () => {
   const s = { ...P.validateStop({ ...STOP, travelMin: 30, fixed: true, signJp: "渋谷" }, DATES).value };
   const back = P.stopFromRow(P.stopToRow(s));
-  assert.deepEqual(back, { ...s, deleted: false });
+  // tz (a stop in its own zone) is typed in the Sheet only: never written, read back blank.
+  assert.deepEqual(back, { ...s, deleted: false, tz: "" });
   assert.equal("deleted_at" in P.stopToRow(s), false);
   const hand = P.stopFromRow({ id: "h1", date: new Date(Date.UTC(2037, 11, 12)), time: "9:5", title: 7, travel_min: "abc", fixed: "TRUE", link: "javascript:x", photo: "ftp://x", deleted_at: "2037-12-01T00:00:00Z" });
   assert.deepEqual([hand.time, hand.title, hand.travelMin, hand.fixed, hand.link, hand.photo, hand.deleted], ["", "7", 0, true, "", "", true]);
@@ -944,4 +945,22 @@ test("#91 Todos has a who column (last, text); a formula-looking Who is neutrali
   assert.equal(P.todoFromRow({ id: "1", item: "x", who: "Aron" }).who, "Aron");
   assert.equal(P.todoFromRow({ id: "1", item: "x" }).who, "", "a Sheet not migrated yet has no who");
   assert.equal(P.todoFromRow({ id: "1", item: "x", who: null }).who, "");
+});
+
+test("ticket instructions and the HTTPS management URL have their own limits", () => {
+  const check = (patch) => P.validateStop({ ...STOP, ...patch }, DATES);
+  const url = "https://example.test/".padEnd(500, "x");
+  assert.equal(check({ tkHow: "x".repeat(200), tkManage: url }).value.tkManage, url);
+  for (const patch of [{ tkHow: "x".repeat(201) }, { tkManage: url + "x" }, { tkManage: "http://example.test" }, { tkManage: "javascript:void(0)" }]) assert.equal(check(patch).ok, false);
+});
+
+test("Stops.tz (the way home over the date line): read as Days.tz is, typed in the Sheet only, never written by an action", () => {
+  assert.equal(P.TABS.Stops[P.TABS.Stops.length - 1], "tz", "the last column of Stops");
+  const tz = (v) => P.stopFromRow({ id: "h1", date: "2037-12-20", time: "16:45", title: "x", tz: v }).tz;
+  assert.equal(tz("America/New_York"), "America/New_York");
+  assert.equal(tz(" America/New_York "), "America/New_York");
+  for (const bad of ["", undefined, null, "ET", "EST", "America", "America/New York", "=IMPORTXML(1)", 5]) assert.equal(tz(bad), "", String(bad));
+  const s = P.stopFromRow({ id: "h1", date: "2037-12-20", time: "16:45", title: "x", tz: "America/New_York" });
+  assert.equal("tz" in P.stopToRow(s), false, "stopToRow leaves tz out");
+  assert.equal("tz" in P.validateStop({ id: "stopAAAA0001", date: "2037-12-12", title: "x", time: "16:45", tz: "America/New_York" }, ["2037-12-12"]).value, false, "an action never takes a zone");
 });

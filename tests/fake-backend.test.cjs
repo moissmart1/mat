@@ -888,7 +888,7 @@ test("an older Sheet with no Stops.name_jp or address_jp: stops load with both e
   // migrate adds the two headers at the end of Stops, then the address saves.
   const m = await call("migrate", {}, AS(undefined));
   assert.deepEqual(m.data.added, ["Stops.name_jp", "Stops.address_jp"]);
-  assert.deepEqual(TABS.Stops.slice(-4, -2), ["name_jp", "address_jp"], "then tk_later (version 50) and boards (#140) after them");
+  assert.deepEqual(TABS.Stops.slice(-7, -5), ["name_jp", "address_jp"], "then tk_later (version 50), boards (#140), tk_how, tk_manage and tz after them");
   const after = await call("updateStop", { id: "stopAAAA0001", patch: { addressJp: "架空県湖畔市1-2-3" } });
   assert.equal(after.ok, true, JSON.stringify(after));
   assert.equal(after.data.stop.addressJp, "架空県湖畔市1-2-3");
@@ -2105,4 +2105,20 @@ test("#119 fix round 1: undo of the edit that gave a line its rate blanks it; un
   cad.fake.tables.Expenses[0].rate = "";
   const toCad = await cad("updateExpense", { id: "exp0000003", patch: { currency: "CAD", amount: 27 } });
   assert.deepEqual([toCad.data.expense.currency, toCad.data.expense.rate], ["CAD", 111]);
+});
+
+test("Stops.tz: a stop in its own zone loads with it; an edit from the app leaves the cell as typed; an older Sheet loads with none and migrate adds the column", async () => {
+  const call = client({ stops: [{ id: "stopAAAA0001", date: "2037-12-20", title: "Connection", time: "16:45" }] });
+  const row = call.fake.tables.Stops[0];
+  row.tz = "America/New_York"; // typed into the Sheet by hand
+  assert.equal((await call("load")).data.stops[0].tz, "America/New_York");
+  const e = await call("updateStop", { id: "stopAAAA0001", patch: { note: "Gate on the screen" } });
+  assert.equal(e.ok, true, JSON.stringify(e));
+  assert.equal(row.tz, "America/New_York", "the edit leaves the zone as typed");
+  assert.equal((await call("load")).data.stops[0].tz, "America/New_York");
+
+  const old = client({ stops: [{ id: "stopAAAA0001", date: "2037-12-20", title: "Connection", time: "16:45" }], missingColumns: ["Stops.tz"] });
+  assert.equal((await old("load")).data.stops[0].tz, "");
+  assert.equal((await old("updateStop", { id: "stopAAAA0001", patch: { note: "x" } })).ok, true, "a stop still saves before migrate");
+  assert.deepEqual((await old("migrate", {}, AS(undefined))).data.added, ["Stops.tz"]);
 });

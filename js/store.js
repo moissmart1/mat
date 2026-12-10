@@ -44,6 +44,7 @@ import { untickOutcome } from "./todos.js";
 import { LOST as TICKET_LOST } from "./tickets.js";
 import { clearTrip } from "./forget.js";
 import { stampedText } from "./format.js";
+import { stopClocks } from "./plan.js";
 
 const BUSY_RETRIES = 3;
 const BUSY_DELAY_MS = 400;
@@ -63,7 +64,7 @@ const TODO_PULLS = 4;
 
 // How often an open phone asks for the planner's payments on its own.
 const PAY_AUTO_MS = 10 * 60 * 1000;
-const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse"];
+const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse", "meals"];
 // Every kind of item the store keeps, the field it is found by and the flag
 // that marks it gone. Stays and day headers only ever change here through an
 // undo from History (their writes come in later tasks). A todo is an item
@@ -95,7 +96,7 @@ const STAMP_DROPPED = "That stamp’s day has closed.";
 const STAMP_CHECK_MS = 5000;
 
 // A stop as the backend gives it back, before the fields are filled in.
-const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", nameJp: "", addressJp: "" };
+const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkHow: "", tkManage: "", nameJp: "", addressJp: "" };
 // The same for a stay (bulk add's "Add the stay").
 const STAY_BLANK = { name: "", nameJp: "", addressJp: "", firstNight: "", lastNight: "", note: "", place: "", link: "", photo: "", lat: "", lng: "", tkRef: "", tkName: "", tkPeople: "", tkRoom: "", addressEn: "", phone: "", selfCheckin: false, entry: "" };
 // The same for a paper (issue #94).
@@ -308,6 +309,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // papers: the papers for the whole trip (issue #94); papersReady: the
     // backend sends them (migrate has made the Papers tab).
     papers: [], papersReady: false,
+    // meals: the meal line's rows (the Meals tab, read-only), [] when the load had none.
+    meals: [],
     // roll: the owner's roll call (issue 96): [{ name, opened, ready, said, linkDay }]
     // when the load had one (the trip's first person, on their own link), else null.
     roll: null,
@@ -383,6 +386,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     state.links = state.links === true;
     // Live flight status (backend/Flights.js): a list from a backend that has it on, else none.
     if (!Array.isArray(state.flights)) state.flights = [];
+    // Meals: an old backend, a cache from before, the shared key or the check key send none.
+    if (!Array.isArray(state.meals)) state.meals = [];
     if (!state.flightUse || typeof state.flightUse !== "object") state.flightUse = null;
     // A cache or a backend from before the book has neither list.
     if (!Array.isArray(state.stampDefs)) state.stampDefs = [];
@@ -444,6 +449,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // numbers the days ever sees it. The kept base and the cache are as loaded.
     state.eves = state.days.filter((d) => d && d.kind === "eve");
     state.days = state.days.filter((d) => !(d && d.kind === "eve"));
+    // A stop in its own zone (Stops.tz) is placed on its day's clock (js/plan.js stopClocks).
+    state.stops = stopClocks(state.trip, state.eves.concat(state.days), state.stops);
     state.me = myName && state.people.some((p) => p.name === myName) ? myName : null;
   }
 
