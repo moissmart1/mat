@@ -288,6 +288,35 @@ function linksStatus() {
   if (staleBroken.length && !names.length) Logger.log("Unreadable entry: " + staleBroken.join(", ") + ". The People tab lists nobody.");
   else if (staleBroken.length) Logger.log("Not on the trip any more, unreadable entry: " + staleBroken.join(", ") + ". Run issueLinks to remove it.");
   Logger.log(getProp_("TRIP_KEY") ? "The shared link still works." : "The shared link is retired.");
+  var home = Object.keys(viewerKeys_()).length;
+  Logger.log(home === 0 ? "No at-home links." : home === 1 ? "1 at-home link (homeLinksStatus lists it)." : home + " at-home links (homeLinksStatus lists them).");
+}
+
+// The look-only links (issue 103), for when the owner's phone is not at
+// hand: names and the day each was made. Never a key or a hash.
+function homeLinksStatus() {
+  var viewers = viewerKeys_();
+  var names = Object.keys(viewers);
+  if (!names.length) {
+    Logger.log("No at-home links.");
+    return;
+  }
+  names.forEach(function (name) { Logger.log(name + ": at-home link (made " + dayOf_(viewers[name].at) + ")."); });
+}
+
+// Cancels every look-only link at once: each stops working on its next request.
+function cancelHomeLinks() {
+  var names = [];
+  var r = withLock_(function () {
+    names = Object.keys(viewerKeys_());
+    setViewerKeys_({});
+    return { ok: true };
+  });
+  if (!r || r.ok !== true) {
+    Logger.log("The app is busy saving. Run cancelHomeLinks again in a moment.");
+    return;
+  }
+  Logger.log(names.length ? "At-home links cancelled: " + names.join(", ") + "." : "There were no at-home links.");
 }
 
 // Deletes the shared key, only once everyone has a personal link and has

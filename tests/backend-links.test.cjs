@@ -212,7 +212,7 @@ test("links: who has one, its mark and day, whether it was opened; nothing in fu
       { name: "Aron", self: false, mark: w.mark("Aron"), at: "2037-12-01T09:00:00.000Z", opened: "2037-12-01" },
       { name: "Tess", self: false, mark: "", at: "", opened: "" },
     ],
-    left: [], room: 12,
+    left: [], room: 12, home: [], homeRoom: 4,
   });
   assert.equal(HEX64.test(JSON.stringify(r)), false);
 });

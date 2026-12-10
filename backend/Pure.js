@@ -1277,6 +1277,54 @@ function keyHolder(given, givenHash, shared, people, checkHash) {
   return null;
 }
 
+// ---- look-only links (issue 103) ----
+// A viewer (someone at home) holds a link that sees Days and nothing else.
+// VIEWER_KEYS keeps only each key's SHA-256, as PERSON_KEYS does.
+
+// The viewer whose stored hash is givenHash, or null. Every entry is
+// compared, the same way whatever matches (no early exit), as keyHolder does.
+function viewerOf(givenHash, viewers) {
+  if (typeof givenHash !== "string" || !KEY_HASH_RE_.test(givenHash)) return null;
+  var found = null;
+  var names = Object.keys(viewers || {});
+  for (var i = 0; i < names.length; i++) {
+    var hit = sameKey(givenHash, viewers[names[i]].hash);
+    if (hit && found === null) found = names[i];
+  }
+  return found;
+}
+
+// A name a look-only link can be kept under: its own trim, 1 to 24
+// characters, no control character or line break, not "__proto__", and
+// nobody's on the trip (compared in lower case), so a viewer is never taken
+// for a person anywhere a name is shown or checked.
+function viewerNameOk(name, peopleNames) {
+  if (typeof name !== "string" || name !== name.trim() || name.length < 1 || name.length > 24 || name === "__proto__") return false;
+  for (var i = 0; i < name.length; i++) {
+    var c = name.charCodeAt(i);
+    // Control characters (C0, DEL, C1) and the line and paragraph separators.
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return false;
+  }
+  var low = name.toLowerCase();
+  return !(peopleNames || []).some(function (n) { return typeof n === "string" && n.toLowerCase() === low; });
+}
+
+// What a viewer's load carries, by allowlist: each starts from nothing (or
+// from a blank row, so every key is there) and copies only what is named
+// here. A column added later stays blank for a viewer until it is listed.
+// (detail and title are words js/meet.js already pastes into a chat; note
+// and gettingThere are where a code gets typed by hand, so they stay out.)
+var VIEWER_TRIP_KEYS_ = ["name", "start", "end", "tz"];
+var VIEWER_STOP_KEYS_ = ["id", "date", "time", "title", "detail", "place", "signJp", "fixed", "booked", "photo", "lat", "lng", "travelMin", "boards", "tz"];
+var VIEWER_STAY_KEYS_ = ["id", "name", "firstNight", "lastNight"];
+function viewerCopy_(out, from, keys) {
+  keys.forEach(function (k) { if (from && Object.prototype.hasOwnProperty.call(from, k)) out[k] = from[k]; });
+  return out;
+}
+function viewerTrip(trip) { return viewerCopy_({}, trip, VIEWER_TRIP_KEYS_); }
+function viewerStop(stop) { return viewerCopy_(stopFromRow({}), stop, VIEWER_STOP_KEYS_); }
+function viewerStay(stay) { return viewerCopy_(stayFromRow({}), stay, VIEWER_STAY_KEYS_); }
+
 // Text for the owner's log with anything secret blanked: each of `secrets`
 // (keys, tokens, ids of 5 characters or more) wherever it appears, and any
 // run of 20 or more letters, digits, - or _ (the shape of a key, a token or
@@ -2777,5 +2825,5 @@ function flightNext(legs, map, state, nowMs, rest) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
 }

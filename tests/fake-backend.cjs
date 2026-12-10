@@ -568,6 +568,15 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     world.setPersonKeys_(keys);
     return key;
   };
+  // Test-only (issue 103): gives `name` a look-only link, written through
+  // setViewerKeys_ as the owner's phone would; VIEWER_KEYS holds only its hash.
+  fake.viewerKey = (name) => {
+    const key = crypto.randomBytes(32).toString("hex");
+    const keys = world.viewerKeys_();
+    keys[name] = { hash: sha256(key), at: now() };
+    world.setViewerKeys_(keys);
+    return key;
+  };
   fake.CHECK_KEY = CHECK_KEY;
   fake.planner = planner;
   fake.desk = desk;

@@ -31,17 +31,8 @@ function personKeys_() {
 //   can't be read is left alone (and setLink_ then refuses every change);
 // - the person's SEEN goes, so "opened" means opened on the link they have.
 function setPersonKeys_(keys) {
-  var now = nowIso_();
   var text = JSON.stringify(keys);
-  var old = personKeysFrom(getProp_(PERSON_KEYS_PROP_));
-  var next = personKeysFrom(text);
-  var hashIn = function (all, name) { return Object.prototype.hasOwnProperty.call(all, name) ? all[name].hash : ""; };
-  var changed = Object.keys(old).concat(Object.keys(next)).filter(function (name, i, all) {
-    return all.indexOf(name) === i && hashIn(old, name) !== hashIn(next, name);
-  });
-  var gone = changed.map(function (name) { return hashIn(old, name); }).filter(function (hash) { return hash !== ""; });
-  var raw = getProp_(LINK_SPENT_PROP_);
-  if (gone.length && linkSpentFrom(raw) !== null) setProp_(LINK_SPENT_PROP_, JSON.stringify(linkSpentWith(raw, gone, now)));
+  var changed = spendChanged_(personKeysFrom(getProp_(PERSON_KEYS_PROP_)), personKeysFrom(text));
   var seen = seenFrom(getProp_("SEEN"));
   var drop = changed.filter(function (name) { return Object.prototype.hasOwnProperty.call(seen, name); });
   if (drop.length) {
@@ -51,8 +42,50 @@ function setPersonKeys_(keys) {
   setProp_(PERSON_KEYS_PROP_, text);
 }
 
+// The names whose hash differs between `old` and `next` (both as
+// personKeysFrom reads them); the mark of every hash that changes or goes is
+// added to LINK_SPENT first, so a late request can never bring it back (a
+// list that can't be read is left alone, and every setter then refuses).
+function spendChanged_(old, next) {
+  var hashIn = function (all, name) { return Object.prototype.hasOwnProperty.call(all, name) ? all[name].hash : ""; };
+  var changed = Object.keys(old).concat(Object.keys(next)).filter(function (name, i, all) {
+    return all.indexOf(name) === i && hashIn(old, name) !== hashIn(next, name);
+  });
+  var gone = changed.map(function (name) { return hashIn(old, name); }).filter(function (hash) { return hash !== ""; });
+  var raw = getProp_(LINK_SPENT_PROP_);
+  if (gone.length && linkSpentFrom(raw) !== null) setProp_(LINK_SPENT_PROP_, JSON.stringify(linkSpentWith(raw, gone, nowIso_())));
+  return changed;
+}
+
+// ---- look-only links (issue 103) ----
+// VIEWER_KEYS: { "<name>": { hash, at } }, the shape of PERSON_KEYS, hashes
+// only (the owner's phone makes the key). A viewer is not a person: never in
+// People, SEEN, the roll call or a split.
+var VIEWER_KEYS_PROP_ = "VIEWER_KEYS";
+var VIEWERS_MAX_ = 4;
+
+// VIEWER_KEYS as personKeysFrom reads it. Never throws: a property that
+// can't be read is no viewers at all, so a broken VIEWER_KEYS never keeps a
+// friend out (holderOf_ reads it only for a key that matched nobody else).
+function viewerKeys_() {
+  try {
+    return personKeysFrom(getProp_(VIEWER_KEYS_PROP_));
+  } catch (e) {
+    return {};
+  }
+}
+
+// Writes VIEWER_KEYS, under the script lock. As setPersonKeys_, a hash taken
+// off goes into LINK_SPENT first. SEEN is never touched: a viewer has none.
+function setViewerKeys_(keys) {
+  var text = JSON.stringify(keys);
+  spendChanged_(viewerKeys_(), personKeysFrom(text));
+  setProp_(VIEWER_KEYS_PROP_, text);
+}
+
 // The holder of a key: { kind: "person", name } | { kind: "check" } |
-// { kind: "shared" } | null (refused: bad_key). The shared key is read from
+// { kind: "shared" } | { kind: "viewer", name, mark } (a look-only link,
+// issue 103) | null (refused: bad_key). The shared key is read from
 // Script Properties on every request, never from the script cache (fix
 // round 1), so deleting TRIP_KEY, by hand or by retireSharedLink, takes
 // effect on the next request. Throws when PERSON_KEYS can't be read.
@@ -66,9 +99,17 @@ function holderOf_(key) {
   var shared = getProp_("TRIP_KEY");
   var raw = getProp_(PERSON_KEYS_PROP_);
   if (!personKeysReadable(raw)) throw new Error("PERSON_KEYS is not readable");
-  var holder = keyHolder(key, sha256Hex_(key), shared, personKeysFrom(raw), check);
+  var hash = sha256Hex_(key);
+  var holder = keyHolder(key, hash, shared, personKeysFrom(raw), check);
+  // A look-only link (issue 103): asked only when nobody else's key matched,
+  // so a friend's request costs no extra read; before the damaged-entry
+  // throw, so a person's broken entry never keeps a viewer out.
+  if (!holder) {
+    var viewer = viewerOf(hash, viewerKeys_());
+    if (viewer !== null) return { kind: "viewer", name: viewer, mark: hash.slice(0, 12) };
+  }
   if (!holder && personKeysDamaged(raw)) throw new Error("PERSON_KEYS has an unusable entry");
   // Which link of theirs this is, for what is written about it later (noteSeen_, issue 92).
-  if (holder && holder.kind === "person") holder.mark = sha256Hex_(key).slice(0, 12);
+  if (holder && holder.kind === "person") holder.mark = hash.slice(0, 12);
   return holder;
 }
