@@ -299,7 +299,7 @@ function dispatch_(body, holder, pre) {
     case "setPerson": write = setPerson_; break;
     case "addStop": write = addStop_; break;
     case "updateStop": write = updateStop_; break;
-    case "deleteStop": write = function (a, c) { return setPlanDeleted_("stop", a, c, true); }; break;
+    case "deleteStop": write = deleteStop_; break;
     case "restoreStop": write = function (a, c) { return setPlanDeleted_("stop", a, c, false); }; break;
     case "saveStay": write = saveStay_; break;
     case "deleteStay": write = function (a, c) { return setPlanDeleted_("stay", a, c, true); }; break;
@@ -1238,6 +1238,27 @@ function addStop_(args, ctx) {
   return addPlanItem_("stop", v.value, ctx);
 }
 
+// Take from the planner (#157) sends was { date, time, title } with an edit or
+// a removal: checked here, under the trip lock, so a stop changed from another
+// phone after this one looked is refused, not overwritten.
+var STOP_CHANGED_MSG_ = "This stop changed since the check. Check again.";
+
+function deleteStop_(args, ctx) {
+  if (args.was !== undefined) {
+    var id = idArg_(args);
+    if (!id) return err_("bad_input", MSG_.badId);
+    var row = findPlanRow_(planKind_("stop"), id);
+    if (!row) return err_("not_found", planKind_("stop").missing);
+    var cur = planKind_("stop").fromRow(row);
+    if (!cur.deleted) {
+      var was = stopWasOk(args.was, cur, null);
+      if (was === null) return err_("bad_input", MSG_.badRequest);
+      if (!was) return err_("stale", STOP_CHANGED_MSG_);
+    }
+  }
+  return setPlanDeleted_("stop", args, ctx, true);
+}
+
 function updateStop_(args, ctx) {
   var plan = planKind_("stop");
   var id = idArg_(args);
@@ -1253,6 +1274,9 @@ function updateStop_(args, ctx) {
   if (!row) return err_("not_found", plan.missing);
   var cur = plan.fromRow(row);
   if (cur.deleted) return err_("bad_input", MSG_.editDeleted);
+  var was = stopWasOk(args.was, cur, patch);
+  if (was === null) return err_("bad_input", MSG_.badRequest);
+  if (!was) return err_("stale", STOP_CHANGED_MSG_);
 
   // Validate the whole stop as it would be, not the patch alone.
   var merged = planFields_(plan, cur);

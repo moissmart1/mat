@@ -386,11 +386,15 @@ test("fix C2: checkPlanner counts payment rows within the header's columns only"
   assert.equal(w.logged[0], "Planner: 1 payment rows, columns ok");
 });
 
-test("plannercheck reports a desk authorization refusal without forwarding its body", () => {
+// The desk answers a wrong key with 200 { ok: false }, never 401/403: any other
+// status is the desk not reached, for the planner check as for tickets (#157 minor 4).
+test("plannercheck treats every non-200 as no answer, like the ticket actions", () => {
   const props = { TICKET_DESK_URL: "https://script.google.com/example", TICKET_DESK_KEY: "fixture" };
-  for (const code of [401, 403]) {
-    const w = world({ props, fetch: reply(code, {}) });
-    assert.equal(w.deskPost_({ action: "plannercheck" })?.ok, false);
+  for (const code of [401, 403, 500]) {
+    const w = world({ props, fetch: reply(code, { ok: false }) });
+    assert.equal(w.deskPost_({ action: "plannercheck" }), null);
     assert.equal(w.deskPost_({ action: "tickets" }), null);
   }
+  const refused = world({ props, fetch: reply(200, { ok: false }) });
+  assert.deepEqual({ ...refused.deskPost_({ action: "plannercheck" }) }, { ok: false });
 });

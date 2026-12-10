@@ -1,5 +1,5 @@
 import { dayHead } from "../format.js";
-import { diffKey, proposal } from "../plantake.js";
+import { diffKey, moreLine, proposal } from "../plantake.js";
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -94,7 +94,11 @@ export function mountPlanTake(entry, panel, store, storage) {
         message = p.reason || "Changed since the check.";
         return;
       }
-      const opts = { quiet: true, onUnsure() {
+      // was: the stop as this phone saw it; the backend checks it under its
+      // lock, so a change from another phone in between is refused (#157 minor 3).
+      const args = p.action === "deleteStop" ? { id: p.id, was: p.was }
+        : p.action === "updateStop" ? { id: p.id, patch: p.patch, was: p.was } : null;
+      const opts = { quiet: true, ...(args ? { args } : {}), onUnsure() {
         if (mine === session) { message = "Waiting to confirm the change."; draw(); }
       } };
       message = "Saving…";
@@ -172,12 +176,14 @@ export function mountPlanTake(entry, panel, store, storage) {
           seen.add(key);
           rows.push(row(day.date, diff, key));
         }
-        if (!rows.length) continue;
+        const more = moreLine(day.more);
+        if (!rows.length && !more) continue;
         const h = dayHead(day.date, store.state.days);
         const heading = el("h3", "sl-hd");
         heading.append(el("b", "", h.en), el("span", "", day.eve ? "前夜 · " + h.jp : h.jp));
         nodes.push(heading, ...rows);
-        count += rows.length;
+        if (more) nodes.push(el("p", "sl-key", more));
+        count += rows.length + (more ? 1 : 0);
       }
       if (!count) nodes.push(el("p", "sl-key", "No differences to show."));
       if (report.leftOut.length) nodes.push(el("p", "sl-key", "Left out of the check: " + report.leftOut.join(", ")));
