@@ -199,6 +199,15 @@ test("private-extra: what the load has is kept; an item with no match in the loa
   assert.equal(out.has("FROM-FILE-1"), false);
 });
 
+test("private-extra: Before items' booking links with no id are added and listed; a link under 12 letters is not; the gap goes", () => {
+  const extra = { sheetId: MADE_UP_ID, people: [], todos: [{ link: "https://booking.example.test/made-up/stay?in=2037-12-12" }, { link: "https://x.t" }] };
+  const { data, gaps } = mergeExtra(checkLoad(), extra);
+  const out = privateStrings(data, {});
+  assert.ok(out.has("https://booking.example.test/made-up/stay?in=2037-12-12"));
+  assert.equal(out.has("https://x.t"), false);
+  assert.equal(gaps.includes("Before items' booking links"), false);
+});
+
 test("private-extra: the Sheet's address from the owner's load is kept over the file's id", () => {
   const load = { ...checkLoad(), sheetUrl: "https://example.test/spreadsheets/d/" + "b".repeat(30) + "/edit" };
   const { data } = mergeExtra(load, { sheetId: MADE_UP_ID, people: [] });

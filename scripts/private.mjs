@@ -27,6 +27,10 @@
 //     "todos":  [{ "id": "...", "link": "..." }]
 //   }
 //
+// todos: the Before items' booking links (Todos.link, from the planner's Book
+// Now list; booking sites, never a person's MAT link). The id may be left out:
+// an item with no id is simply added, which is all the list needs.
+//
 // An item fills only what the load left blank (stops, stays and todos match
 // by id, people by name); one with no match is added. A field the check key
 // blanks that the file carries for no item is named after the list is built
