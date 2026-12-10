@@ -2905,6 +2905,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     syncTodos, tickTodo, claimTodo,
     pressStamp,
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile,
+    planDiffs: async (force = false) => (await call("planDiffs", { force })).data,
     // opts as for change(): bulk add's list mode waits on each (quiet, onUnsure).
     removeTicket: (id, opts) => takeBackLive("ticket", id) || change("ticket", id, "remove", "removeTicket", { gone: true }, opts || {}),
     // A picture on a stop marked a booking page ("booking") or a ticket (""):
@@ -2932,7 +2933,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     updatePaper: (id, patch, opts) => change("paper", id, "edit", "updatePaper", patch, opts || {}),
     removePaper: (id, opts) => change("paper", id, "delete", "removePaper", { deleted: true }, opts || {}),
     outcome,
-    deleteStop: (id) => change("stop", id, "delete", "deleteStop", { deleted: true }),
+    deleteStop: (id, opts) => change("stop", id, "delete", "deleteStop", { deleted: true }, opts),
     restoreStop: (id) => change("stop", id, "restore", "restoreStop", { deleted: false }),
     retry, discard, unsaved: (id) => !!unsavedAdd(id), outbox, busy, undo, undoEntry, loadHistory, historyFor,
   };

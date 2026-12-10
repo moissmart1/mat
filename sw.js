@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "5cb95203ea";
+const SW_VERSION = "89ab671a86";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -55,6 +55,8 @@ const SHELL = [
   "js/api.js",
   "js/app.js",
   "js/autoadd.js",
+  "js/plantake.js",
+  "js/views/plantake.js",
   "js/board.js",
   "js/bulk.js",
   "js/bulkbatch.js",

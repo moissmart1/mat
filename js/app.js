@@ -749,6 +749,7 @@ function start() {
     }
   });
   const you = mountYou(phone, store, {
+    storage: raw,
     demo: clock,
     where,
     getKey: () => storage.getItem("mat.key"),

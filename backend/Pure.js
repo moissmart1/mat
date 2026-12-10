@@ -2312,6 +2312,60 @@ var DESK_PRINT_RE_ = /^[0-9a-f]{12}$/;
 // The most a ticket file from the desk may be (the desk refuses bigger ones).
 var DESK_FILE_MAX_ = 4000000;
 
+function planDiffFrom_(d) {
+  if (!isObj_(d)) return null;
+  var text = function (s) { return typeof s === "string" ? s.trim().slice(0, 120) : null; };
+  var timed = function (s) { return typeof s === "string" && TIME_RE_.test(s); };
+  var title = text(d.title), app = text(d.app), planner = text(d.planner);
+  switch (d.kind) {
+    case "time":
+      return title && timed(d.app) && timed(d.planner) ? { kind: d.kind, title: title, app: d.app, planner: d.planner } : null;
+    case "renamed":
+      return timed(d.time) && app && planner ? { kind: d.kind, time: d.time, app: app, planner: planner } : null;
+    case "planner":
+    case "app":
+      return title && (d.time === "" || timed(d.time)) ? { kind: d.kind, time: d.time, title: title } : null;
+    case "stay":
+      return app !== null && planner !== null ? { kind: d.kind, app: app, planner: planner } : null;
+    case "noday":
+      return typeof d.appStops === "number" && isFinite(d.appStops) && d.appStops >= 0 && Math.floor(d.appStops) === d.appStops ? { kind: d.kind, appStops: d.appStops } : null;
+    default:
+      return null;
+  }
+}
+
+// A stop write's optional was { date, time, title }: the stop as the phone saw
+// it when it offered the change (Take from the planner, #157). true: no was,
+// the stop still is that, or it already is that with patch laid over it (a
+// retry of a write that landed); false: it changed since; null: not that shape.
+function stopWasOk(was, cur, patch) {
+  if (was === undefined) return true;
+  if (!isObj_(was) || ["date", "time", "title"].some(function (k) { return typeof was[k] !== "string"; })) return null;
+  var text = function (v) { return v === null || v === undefined ? "" : String(v); };
+  var same = function (want) { return ["date", "time", "title"].every(function (k) { return text(cur[k]) === want[k]; }); };
+  if (same(was)) return true;
+  if (!isObj_(patch)) return false;
+  var after = { date: was.date, time: was.time, title: was.title };
+  Object.keys(after).forEach(function (k) { if (typeof patch[k] === "string") after[k] = patch[k]; });
+  return same(after);
+}
+
+// The most differences a day shows; more is how many past them the desk found
+// (the phone says "and N more", as the nightly email does).
+var PLAN_DIFFS_PER_DAY_ = 12;
+
+// Only the bounded, checked shape of the desk answer crosses into the app.
+function planDiffsFrom(answer) {
+  if (!isObj_(answer) || answer.ok !== true || !Array.isArray(answer.days) || !Array.isArray(answer.leftOut)) return null;
+  var days = [];
+  answer.days.slice(0, 60).forEach(function (day) {
+    if (!isObj_(day) || !validDay_(day.date) || typeof day.eve !== "boolean" || !Array.isArray(day.diffs)) return;
+    days.push({ date: day.date, eve: day.eve, diffs: day.diffs.slice(0, PLAN_DIFFS_PER_DAY_).map(planDiffFrom_).filter(Boolean),
+      more: Math.max(0, day.diffs.length - PLAN_DIFFS_PER_DAY_) });
+  });
+  return { days: days, leftOut: answer.leftOut.slice(0, 60).filter(validDay_) };
+}
+
 // The desk's answer to "tickets", checked: [{ h, name, mime, size, print, at }]
 // (at most 200, names cut to 120 letters), or null when it is not that shape.
 function deskFilesFrom(answer) {
@@ -2777,5 +2831,5 @@ function flightNext(legs, map, state, nowMs, rest) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
 }

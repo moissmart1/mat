@@ -148,7 +148,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   // The stand-in geocoder (Env.js geocode_): answer(query, region) -> { lat, lng } | null, or throws.
   const geocoder = { answer: () => null };
   // The ticket shelf (Env.js deskPost_): answer(payload) stands in for the desk's web app.
-  const desk = { answer: () => null, calls: [] };
+  const desk = { answer: (body) => body.action === "plannercheck" && seed ? seed.plannerCheck || null : null, calls: [] };
   // The airports' flight feeds (Env.js flightFetch_): answer(req) -> { code, text } | null, or throws
   // (made-up answers only); calls lists each request ({ method, url, body }). Default: no answer.
   const flightFeed = { answer: () => null, calls: [] };
