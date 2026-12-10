@@ -153,7 +153,7 @@ cases.push({
     await openSheet(page);
     assert.equal(await page.evaluate(() => document.activeElement.id), "lkDone");
     assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("links-open")), true);
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#links .lk-row")].map((r) => r.dataset.name)), ["Mika", "Aron", "Tess"]);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#links .lk-rows:not(.lk-home) .lk-row")].map((r) => r.dataset.name)), ["Mika", "Aron", "Tess"]);
     assert.deepEqual(await buttons(page, "Mika"), []);
     assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
     assert.deepEqual(await buttons(page, "Tess"), ["New link", "Cancel"]);
