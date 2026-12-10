@@ -55,6 +55,14 @@ export function privateStrings(d, env = {}) {
   const add = (s, min = 6) => {
     if (typeof s === "string" && s.trim().length >= min) out.add(s.trim());
   };
+  // A booking link that is only a site's front page ("https://www.united.com/")
+  // says nothing private, and would stop any release that cites that site.
+  const addLink = (s) => {
+    if (typeof s !== "string") return;
+    const t = s.trim();
+    if (/^https?:\/\/[^/?#]+\/?$/i.test(t)) return;
+    add(t, 12);
+  };
   for (const k of KEY_NAMES) add(env[k]);
   for (const m of String(d.sheetUrl || "").matchAll(/[A-Za-z0-9_-]{25,}/g)) add(m[0]);
   // The trip's own first names are in the public code: a name on a booking
@@ -71,7 +79,7 @@ export function privateStrings(d, env = {}) {
     // For forms (#88): the address in Latin letters and the phone.
     add(s.addressEn, 8);
     add(s.phone, 6);
-    add(s.link, 12);
+    addLink(s.link);
     add(s.photo, 20);
     // The booking on a stay: its reference, the name on it and the room (same rules as a stop's).
     add(s.tkRef, 4);
@@ -93,13 +101,13 @@ export function privateStrings(d, env = {}) {
     }
   }
   for (const s of d.stops || []) {
-    add(s.link, 12);
+    addLink(s.link);
     add(s.photo, 20);
     // The ticket's booking reference and the name on the booking (tickets, fix round 1, I4).
     add(s.tkRef, 4);
     if (typeof s.tkName === "string" && !first.has(s.tkName.trim().toLowerCase())) add(s.tkName, 4);
   }
-  for (const t of d.todos || []) add(t.link, 12);
+  for (const t of d.todos || []) addLink(t.link);
   // Meals (the meal line): each pick's name, its Japanese name and what Maps is
   // searched with. A Japanese name under 4 characters (a two-character shop
   // name) is not listed: too short to scan for without stopping releases.

@@ -288,3 +288,14 @@ test("private-extra: CHECK_BLANKED covers every field the backend's load blanks 
     assert.ok(CHECK_BLANKED[section][field], section + "." + field);
   }
 });
+
+test("a booking link that is only a site's front page is not private; a deeper one is", () => {
+  const out = [...privateStrings({ todos: [
+    { id: "t1", link: "https://www.example-air.com/" },
+    { id: "t2", link: "https://www.example-air.com" },
+    { id: "t3", link: "https://www.example-air.com/manage?pnr=ZZ9QX7" },
+  ] }, {})];
+  assert.ok(!out.includes("https://www.example-air.com/"));
+  assert.ok(!out.includes("https://www.example-air.com"));
+  assert.ok(out.includes("https://www.example-air.com/manage?pnr=ZZ9QX7"));
+});
