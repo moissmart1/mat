@@ -122,6 +122,18 @@ export function freshText(ms) {
   return "Up to date " + clock(ms);
 }
 
+// The words for everyone on a trip of n people (issue 103): "both", "all
+// three" ... "all six", else "everyone". And, for one of them, the rest:
+// "the other one" ... "the other five", else "the others".
+const COUNT_WORDS = ["", "one", "two", "three", "four", "five", "six"];
+export function allOf(n) {
+  if (n === 2) return "both";
+  return Number.isInteger(n) && n >= 3 && n <= 6 ? "all " + COUNT_WORDS[n] : "everyone";
+}
+export function theOthers(n) {
+  return Number.isInteger(n) && n >= 2 && n <= 6 ? "the other " + COUNT_WORDS[n - 1] : "the others";
+}
+
 // Who a change came through, after its sentence: " (through Claude)", " (from the planner)" or "".
 export function viaText(via) {
   return via === "claude" ? " (through Claude)" : via === "planner" ? " (from the planner)" : "";

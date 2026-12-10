@@ -126,7 +126,10 @@ test("copyText noField: no field of the page ever holds the text", async () => {
 test("js/views/links.js and linkkey.js: no storage, no address, no history, no console, no field, no link, no innerHTML but the fixed markup", () => {
   for (const f of ["js/views/links.js", "js/linkkey.js"]) {
     const src = fs.readFileSync(path.join(ROOT, f), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
-    for (const bad of [/localStorage|sessionStorage|indexedDB|caches\./, /history\.(push|replace)State/, /console\./, /Math\.random/, /createElement\("(a|input|textarea)"/, /el\("(a|input|textarea)"/, /\.href\s*=/, /<a |<input|<textarea/, /["'`]mat\./]) assert.equal(bad.test(src), false, f + " " + bad);
+    for (const bad of [/localStorage|sessionStorage|indexedDB|caches\./, /history\.(push|replace)State/, /console\./, /Math\.random/, /createElement\("(a|input|textarea)"/, /el\("(a|textarea)"/, /\.href\s*=/, /<a |<input|<textarea/, /["'`]mat\./]) assert.equal(bad.test(src), false, f + " " + bad);
+    // One field only (issue 103): the at-home person's name, filled from the name typed, never from a key.
+    assert.equal((src.match(/el\("input"/g) || []).length, f.endsWith("links.js") ? 1 : 0, f + " fields");
+    assert.deepEqual(src.match(/\.value\s*=[^=].*/g) || [], f.endsWith("links.js") ? [".value = typed;"] : [], f + " field values");
     assert.equal((src.match(/innerHTML/g) || []).length, f.endsWith("links.js") ? 1 : 0, f);
     assert.equal(/location\.(hash|search|href|assign|replace)/.test(src), false, f);
   }

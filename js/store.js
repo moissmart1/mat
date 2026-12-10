@@ -203,6 +203,10 @@ function isData(d) {
   return !!d && typeof d === "object" && Array.isArray(d.expenses) && Array.isArray(d.payments) && Array.isArray(d.people);
 }
 
+// A look-only link (issue 103): what a write would have said, and the notice when such a
+// link is opened on a phone that already has its own (it is not taken).
+const VIEW_ONLY = "This is a look-only link. It can’t change anything.";
+const ADDRESS_KEY_LOOK_ONLY = "That is a look-only link. This phone stays on its own link.";
 // A key that came in the address and the trip refused (the phone keeps its own).
 const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the link it already had.";
 // An address key that could not be checked (no answer, or the trip sheet
@@ -335,6 +339,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // personal: this phone opened its own person's link (load said so); me is then theirs.
     // cleared: the trip was taken off this phone after its key was refused ({ kept: own unsent lines kept }).
     personal: false, cleared: null, queueStorageFailed: false,
+    // viewer: this phone is on a look-only link (issue 103): Days only, it sends nothing but load and rev.
+    viewer: false,
     // held: { n, who } while unsent lines by someone other than the key's person are kept here, never sent (wave C2 fix round 1).
     held: null,
     // heldText: what the bar was last told of them, as it stands: corrected, or null, once they are sent (#92 review R1).
@@ -381,6 +387,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
 
   function derive() {
     if (base) for (const k of DATA_KEYS) state[k] = base[k];
+    // A look-only link (issue 103): from the load, and from the saved trip until the next one answers.
+    state.viewer = !!base && base.viewer === true;
     // Only an array is a roll call: an old backend, a friend's load or a saved trip from before has none.
     if (!Array.isArray(state.roll)) state.roll = null;
     state.links = state.links === true;
@@ -981,6 +989,9 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // waits, so the next write knows whether to keep its line on the phone.
   async function call(action, args, opts, { quiet = false, confirming = false, noWait = false } = {}) {
     if (wiped) throw refusedError();
+    // A look-only link (issue 103) sends load and rev and nothing else: the phone's own backstop
+    // (the screens never offer a write, and the backend refuses one anyway).
+    if (state.viewer && action !== "load" && action !== "rev") throw viewOnlyError();
     const wipesAt = wipes;
     const bootsAt = boots;
     const hiddenAt = hiddenCount;
@@ -1065,6 +1076,14 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     return err;
   }
 
+  // Never sent: the phone is on a look-only link (issue 103).
+  function viewOnlyError() {
+    const err = new Error(VIEW_ONLY);
+    err.code = "bad_input";
+    err.notSent = true;
+    return err;
+  }
+
   // Who an entry of mat.queue was made by (null when it does not say).
   function queuedBy(q) {
     if (!q || typeof q !== "object") return null;
@@ -1133,7 +1152,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     for (const k of DATA_KEYS) state[k] = Array.isArray(state[k]) ? [] : null;
     Object.assign(state, {
       eves: [],
-      rev: null, me: null, personal: false, sheetUrl: "", plannerLinked: false, todosPulledAt: "", paymentsPulledAt: "", roll: null, links: false,
+      rev: null, me: null, personal: false, viewer: false, sheetUrl: "", plannerLinked: false, todosPulledAt: "", paymentsPulledAt: "", roll: null, links: false,
       paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 },
       loadedAt: null, checkedAt: null, lastChange: null, notice: null, setAside: [], noRate: [],
       history: { entries: [], more: false, loading: false, error: null, firstPageError: null },
@@ -1246,6 +1265,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   }
   // What a load sends: the answer when there is one, nothing otherwise.
   function readyArgs() {
+    if (state.viewer) return {}; // a look-only link says nothing about this phone (issue 103)
     const a = readyNow();
     return a === null ? {} : { ready: a };
   }
@@ -1575,8 +1595,15 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       state.notice = code === "bad_key" ? ADDRESS_KEY_REFUSED : code === "network" ? ADDRESS_KEY_UNCHECKED_SIGNAL : ADDRESS_KEY_UNCHECKED;
       return;
     }
+    // A look-only link (issue 103) never replaces a phone's own link: the owner testing it
+    // stays himself. Only a phone already on a look-only link takes it (its replacement).
+    const looks = !!(r && r.data && r.data.viewer === true);
+    if (looks && !state.viewer) {
+      if (bootAt === boots && !wiped) state.notice = ADDRESS_KEY_LOOK_ONLY;
+      return;
+    }
     const personal = !!(r && r.data && r.data.personal === true);
-    if (!personal || wiped) return;
+    if (!(personal || looks) || wiped) return;
     // A link pasted since this boot began replaced the key: the address key
     // never overwrites it, and its trip is not opened (round 3 review, I1).
     if (bootAt !== boots) return;
@@ -2153,6 +2180,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
 
   // One picture's data, { id, mime, data }, straight from the backend (a read, never queued).
   async function fetchTicket(id) {
+    if (state.viewer) return null; // issue 103: a look-only link has no ticket pictures
     const r = await call("ticket", { id });
     return r.data;
   }
@@ -2163,10 +2191,12 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // { handle, name, mime, data }. Rejects as call does (a refused key takes
   // the trip off the phone as for any request).
   async function listTickets({ force = false } = {}) {
+    if (state.viewer) return null; // issue 103
     const r = await call("listTickets", { force: force === true });
     return r.data;
   }
   async function listTicketFile(handle) {
+    if (state.viewer) return null; // issue 103
     const r = await call("listTicketFile", { handle });
     return r.data;
   }
@@ -2592,6 +2622,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // with it, or rejects with the call's error (.code "network" for no
   // signal). Kept nowhere: not in state, storage or the cache.
   async function claudeToken() {
+    if (state.viewer) throw viewOnlyError(); // issue 103
     const r = await call("claudeLink", {});
     const token = r && r.data ? r.data.token : null;
     if (typeof token === "string" && token) return token;
@@ -2605,6 +2636,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // sees a key: only its SHA-256 (hash) and the mark of the link it replaces
   // (was). Each rejects as call does.
   async function linksList() {
+    if (state.viewer) return null; // issue 103
     return (await call("links", {})).data;
   }
   async function setLink(name, hash, was) {
@@ -2612,6 +2644,13 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   }
   async function cancelLink(name, was) {
     return (await call("cancelLink", { name, was })).data;
+  }
+  // The at-home look-only links (issue 103), the same way: only the hash and the mark go out.
+  async function setViewer(name, hash, was) {
+    return (await call("setViewer", { name, hash, was })).data;
+  }
+  async function cancelViewer(name, was) {
+    return (await call("cancelViewer", { name, was })).data;
   }
 
   // ---- payments from the planner sheet ----
@@ -2621,6 +2660,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // says what came in; resolves with the counts, or null when it did not
   // go through (the notice says why).
   async function syncPayments() {
+    if (state.viewer) return null; // issue 103: a look-only link asks for nothing
     let r;
     try {
       r = await call("syncPayments", {});
@@ -2645,7 +2685,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   let autoBusy = false;
   let autoAt = -Infinity;
   async function autoPayments() {
-    if (autoBusy || state.status !== "ready" || state.plannerLinked !== true) return null;
+    if (state.viewer || autoBusy || state.status !== "ready" || state.plannerLinked !== true) return null;
     const t = now();
     const last = Date.parse(state.paymentsPulledAt || "");
     if (t - autoAt < PAY_AUTO_MS) return null;
@@ -2691,6 +2731,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // failure is said the usual way. An unfinished pull keeps the last fetched
   // time.
   async function syncTodos({ force = false, quiet = false } = {}) {
+    if (state.viewer) return { ok: false, code: "bad_input", message: VIEW_ONLY }; // issue 103
     let r = null;
     let more = false;
     // What the backend answered: into base (an unfinished pull keeps the last
@@ -2754,6 +2795,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // even when a newer load has since replaced state.history (null when an
   // older page was asked for and there is none).
   async function loadHistory({ older = false } = {}) {
+    if (state.viewer) return null; // issue 103: a look-only link reads no history
     const h = state.history;
     if (older && (!h.more || !h.entries.length)) return null;
     const seq = older ? historySeq : ++historySeq;
@@ -2788,6 +2830,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   }
 
   async function historyFor(ref) {
+    if (state.viewer) return []; // issue 103
     try {
       const r = await call("history", { ref, papers: true });
       return r.data.entries;
@@ -2843,8 +2886,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // ---- small settings ----
 
   function setMe(name) {
-    // A phone on its own link is that person: no choice (security).
-    if (state.personal) return;
+    // A phone on its own link is that person: no choice (security). A look-only link is nobody (issue 103).
+    if (state.personal || state.viewer) return;
     myName = name;
     setItem("mat.me", name);
     changed();
@@ -2901,7 +2944,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       return () => subs.delete(fn);
     },
     boot, refresh, checkRev, flush, idle, queueChanged, storageEvent, readyTick,
-    setMe, setPerson, markSeen, pageHidden, pageShown, forgot, unsentCount, notify, clearNotice, claudeToken, linksList, setLink, cancelLink, syncPayments, autoPayments,
+    setMe, setPerson, markSeen, pageHidden, pageShown, forgot, unsentCount, notify, clearNotice, claudeToken, linksList, setLink, cancelLink, setViewer, cancelViewer, syncPayments, autoPayments,
     syncTodos, tickTodo, claimTodo,
     pressStamp,
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile,

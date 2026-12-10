@@ -6,6 +6,7 @@ import { API_URL } from "./config.js";
 import { createApi } from "./api.js";
 import { createStore } from "./store.js";
 import { createClock } from "./clock.js";
+import { freshText } from "./format.js";
 import { defaultRingDay, tripDay } from "./time.js";
 import { mountDays } from "./views/days.js";
 import { mountMoney } from "./views/money.js";
@@ -176,6 +177,9 @@ function mountTabs(store, storage) {
   };
   const keptTab = TABS.includes(read("mat.tab")) ? read("mat.tab") : null;
   const keptDay = read("mat.tabDay");
+  // A look-only link (issue 103) has Days and nothing else: whatever is asked, Days shows,
+  // nothing is remembered, and there is no Money pane beside it on a computer.
+  const viewer = () => store.state.viewer === true;
   let tab = null;
   let settled = false; // the opening screen has been decided with the trip known
   const shownHooks = []; // called with the tab's name each time a tab is shown
@@ -189,10 +193,15 @@ function mountTabs(store, storage) {
   const inPane = (t) => t === "before" || t === "tickets";
   // On Tickets, the Before pad can be up as a sheet over it (setSheet).
   let sheet = false;
-  const shows = (name, t) => (sheet && t === "tickets" && name === "before") || (wide ? name === "money" || name === (inPane(t) ? t : "days") : name === t);
+  const wideNow = () => wide && !viewer();
+  const shows = (name, t) => (sheet && t === "tickets" && name === "before") || (wideNow() ? name === "money" || name === (inPane(t) ? t : "days") : name === t);
 
   const sheetHooks = []; // called with true or false each time the Before sheet comes or goes
   function showTab(t, remember = true) {
+    if (viewer()) {
+      t = "days";
+      remember = false;
+    }
     const changed = t !== tab;
     tab = t;
     // Leaving Tickets takes the Before sheet down with it.
@@ -204,7 +213,7 @@ function mountTabs(store, storage) {
       const on = b.dataset.tab === t;
       b.classList.toggle("is-active", on);
       // WIDE hides the Days and Money keys (the panes are both there): only Before or Tickets can be the current key.
-      if (on && !(wide && !inPane(b.dataset.tab))) b.setAttribute("aria-current", "page");
+      if (on && !(wideNow() && !inPane(b.dataset.tab))) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     }
     for (const [name, view] of Object.entries(views)) {
@@ -236,6 +245,7 @@ function mountTabs(store, storage) {
   // tripOver, the strip's own rule), while something is left to settle, Money
   // (#99), whatever was kept.
   function opening(trip) {
+    if (viewer()) return "days";
     if (trip && trip.start) {
       const at = Date.now();
       const today = tripDay({ ...trip, tz: trip.tz || "Asia/Tokyo" }, at, tripNow(store.state, at).date);
@@ -258,6 +268,15 @@ function mountTabs(store, storage) {
   showTab(opening(null), false);
   settle(store.state);
   store.subscribe(settle);
+  // A look-only link known (from the saved trip or the first load): Days, whatever was showing.
+  let wasViewer = viewer();
+  store.subscribe(() => {
+    const now = viewer();
+    if (now !== wasViewer) {
+      wasViewer = now;
+      if (tab) showTab(now ? "days" : tab, false);
+    }
+  });
   // Crossing into or out of WIDE lays the views out again; nothing else changes.
   onWide((w) => {
     wide = w;
@@ -266,6 +285,8 @@ function mountTabs(store, storage) {
   nav.addEventListener("click", (ev) => {
     const b = ev.target.closest("button[data-tab]");
     if (!b) return;
+    // A look-only link: no key but Days does anything (CSS hides them; this is the guard behind it).
+    if (viewer() && b.dataset.tab !== "days") return;
     settled = true;
     // WIDE: Before takes the Days pane and the Days key brings back the tab it
     // was opened from (Money's pane never went away), so a narrower window
@@ -394,12 +415,16 @@ function start() {
     getReady: () => readyAnswer(ready ? ready.model() : null),
   });
 
+  // A look-only link (issue 103): Days only, nothing comes up by itself, nothing is fetched, no handler acts.
+  const viewer = () => store.state.viewer === true;
+
   // Every fetching pass goes through here, so the line "This phone" (issue 84,
   // js/views/ready.js) knows when one starts and when it settles. A call
   // while one runs joins it (js/tickets.js) and tells nobody.
   let ready = null;
   let retryForced = false; // Fetch now met the store saving: once more when it is idle
   function pass(opts, forced = false) {
+    if (viewer()) return Promise.resolve(); // no ticket pictures on a look-only link
     if (isFetching(store) || !ready) return fetchMissing(store, keep, opts);
     // The line hears of a pass only once it sends a request (fix round I2): a
     // store check every 20 s whose pictures are all backing off asks nothing,
@@ -454,6 +479,22 @@ function start() {
   const tabs = mountTabs(store, raw);
 
   const phone = document.getElementById("phone");
+  // #phone carries is-viewer while on a look-only link (from the saved trip on, before the first load answers).
+  // Its line at the foot (look A) says when the plan was last up to date, or No signal; not announced.
+  const vwLine = document.getElementById("vwLine");
+  const vwFresh = document.getElementById("vwFresh");
+  const markViewer = () => {
+    const on = viewer();
+    phone.classList.toggle("is-viewer", on);
+    if (!on || !vwFresh) return;
+    const s = store.state;
+    const words = s.online === false ? "No signal" : typeof s.checkedAt === "number" ? freshText(s.checkedAt) : "";
+    if (vwFresh.textContent !== words) vwFresh.textContent = words;
+    const label = "Look-only link" + (words ? ". " + words : "");
+    if (vwLine.getAttribute("aria-label") !== label) vwLine.setAttribute("aria-label", label);
+  };
+  store.subscribe(markViewer);
+  markViewer();
   // Is this phone ready for no signal (issue 84): its sheet, and what the
   // strip at the top says (js/views/ready.js).
   ready = readyView = mountReady(phone, store, {
@@ -567,6 +608,7 @@ function start() {
   // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
   const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, mealSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
+    if (viewer()) return true; // a look-only link: no stamp ever comes up (issue 103)
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
     if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return true;
     const s = store.state;
@@ -884,6 +926,7 @@ function start() {
     },
   });
   const ring = (day, title = "") => {
+    if (viewer()) return; // issue 103: nothing is rung up on a look-only link
     if (!(store.state.trip && store.state.trip.start)) return;
     line.close(false);
     history.close(false);
@@ -1020,7 +1063,7 @@ function start() {
   sheetDone.addEventListener("click", () => closeBeforeSheet());
   beforeScrim.addEventListener("click", () => closeBeforeSheet());
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !ev.isComposing && tabs.sheet()) closeBeforeSheet();
+    if (ev.key === "Escape" && !ev.isComposing && !viewer() && tabs.sheet()) closeBeforeSheet();
   });
 
   // The Tickets tab: the pass case (js/views/passcase.js).
@@ -1120,26 +1163,30 @@ function start() {
     const st = liveStop(driverStop);
     driver.update(st ? stopWhat(st) : null);
   });
+  // A look-only link (issue 103): every callback but All days does nothing (the keys are not drawn; this is the guard behind).
   const days = mountDays(document.getElementById("vDays"), store, {
     clock,
     where,
     storage: raw,
-    ready: { slip: () => ready.slip(), subscribe: (fn) => ready.subscribe(fn) },
+    ready: { slip: () => (viewer() ? null : ready.slip()), subscribe: (fn) => ready.subscribe(fn) },
     // Who paid? under the stop that has just passed (#181 C): the register on that stop's day, its name as the title.
     onPaid: (id) => {
+      if (viewer()) return;
       const st = store.state.stops.find((x) => x && x.id === id && !x.deleted);
       if (st) ring(st.date, typeof st.title === "string" ? st.title : "");
     },
     // The strip's hotel key: the compass on tonight's stay (focus goes back to the key).
-    onHotel: () => openCompass(),
+    onHotel: () => (viewer() ? undefined : openCompass()),
     // The strip's 全日程 終了 while something is left to settle (#99): not kept as the person's choice.
-    onMoney: () => tabs.showTab("money", false),
+    onMoney: () => (viewer() ? undefined : tabs.showTab("money", false)),
     onStay: (id, row) => {
+      if (viewer()) return;
       closeForDays();
       stayCard.open(id, row);
     },
     // The door's Show to driver (#183 L2 C): the stay's Japanese on the driver's screen; Done gives focus back to the key.
     onDoorDriver: (id, key) => {
+      if (viewer()) return;
       const stay = (store.state.stays || []).find((x) => x && x.id === id && !x.deleted);
       if (!stay) return;
       closeForDays();
@@ -1147,6 +1194,7 @@ function start() {
     },
     // The door's Type it in: Edit stay, scrolled to Getting in.
     onDoorEdit: (id) => {
+      if (viewer()) return;
       closeForDays();
       staySheet.open(id, { to: "entry" });
     },
@@ -1157,15 +1205,18 @@ function start() {
       setTimeout(() => tip("findStop", document.getElementById("allDaysFind"), "below", document.getElementById("allDays")), 450);
     },
     onStampBook: () => {
+      if (viewer()) return;
       closeForDays();
       book.open();
     },
     onAddStop: (date) => {
+      if (viewer()) return;
       closeForDays();
       stopSheet.add(date);
     },
     // hint { at: "ticket" }: opened at the Ticket part (a real ticket still to come).
     onStop: (id, hint) => {
+      if (viewer()) return;
       closeForDays();
       stopSheet.edit(id, hint);
     },
@@ -1179,14 +1230,16 @@ function start() {
     },
     // Show ticket: the stub, for a stop's ticket pictures only (it closes itself on a stop with none).
     onTicket: (id, button) => {
+      if (viewer()) return;
       closeForDays();
       stub.open(id, button);
     },
     // The booking slip: the booking sheet (it closes the others itself).
-    onBooking: (id, button) => bookingSheet.open(id, button),
-    onDriver: (id, button) => openStopDriver(id, button),
+    onBooking: (id, button) => (viewer() ? undefined : bookingSheet.open(id, button)),
+    onDriver: (id, button) => (viewer() ? undefined : openStopDriver(id, button)),
     // A meal's box: its slip (the other sheets over Days close first).
     onMeal: (date, meal, opener) => {
+      if (viewer()) return;
       closeForDays();
       mealSheet.open(date, meal, opener);
     },
@@ -1217,6 +1270,7 @@ function start() {
   // True when the board took this open (it plays, it waits for the stamp, or Reduce Motion wrote its mark).
   const arrival = () => {
     const s = store.state;
+    if (viewer()) return false; // issue 103: no arrival board on a look-only link
     if (s.status !== "ready" || tabs.tab() !== "days" || clock.demoDay() || sheetOpen() || days.arrival.isPlaying()) return false;
     let marks = arrivedMarks();
     // The live trigger first (flight status): a landing the airport reported. The phone-clock board having
@@ -1268,6 +1322,7 @@ function start() {
   let punchTimer = 0;
   const tryPunch = () => {
     punchTimer = 0;
+    if (viewer()) return; // issue 103: no new-day punch on a look-only link
     const s = store.state;
     let mark;
     try {
@@ -1375,8 +1430,10 @@ function start() {
   mountToTop(phone, tabs);
   const net = mountNet(phone, store, {
     // Check-in open for a flight of this person's: the strip says so on every tab; a tap opens its stub (#180 C).
-    flights: () => checkin.flights(),
+    // A look-only link (issue 103): the strip says No signal and nothing else (no saving, ready or check-in line).
+    flights: () => (viewer() ? [] : checkin.flights()),
     onFlight: (id, button) => {
+      if (viewer()) return;
       closeForDays();
       stub.open(id, button);
     },
@@ -1384,11 +1441,11 @@ function start() {
     // Days has its own notice of the first saving (#184 B): the strip leaves it there.
     hideSaving: () => !!ready.slip() && document.getElementById("vDays").classList.contains("is-active"),
     ready: {
-      model: () => ready.model(),
+      model: () => (viewer() ? null : ready.model()),
       subscribe: (fn) => ready.subscribe(fn),
-      decided: () => ready.decided(),
-      onFetch: () => fetchNow(),
-      onOpen: (from) => ready.open(from),
+      decided: () => viewer() || ready.decided(),
+      onFetch: () => (viewer() ? undefined : fetchNow()),
+      onOpen: (from) => (viewer() ? undefined : ready.open(from)),
     },
   });
   checkin.subscribe(() => net.update());
@@ -1407,7 +1464,7 @@ function start() {
   // Tests that are not about them switch them off (MAT_TEST_NOTIPS, beside the fake backend only).
   const tipsOff = typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOTIPS === true;
   const tips = mountTips(phone, { storage: raw, busy: (id) => sheetOpen(id === "findStop" ? allDays : null) });
-  const tip = (id, anchor, side, host) => tipsOff || tips.offer(id, anchor, { side, host });
+  const tip = (id, anchor, side, host) => tipsOff || viewer() || tips.offer(id, anchor, { side, host });
   // A tag never arrives mid-scroll or mid-touch: it waits for the page to have been still a moment.
   let lastMove = 0;
   const moved = () => (lastMove = Date.now());
@@ -1514,6 +1571,7 @@ function start() {
   }
 
   document.getElementById("ring").addEventListener("click", () => {
+    if (viewer()) return; // issue 103: the key is not shown; this is the guard behind it
     if (store.state.trip && store.state.trip.start) {
       const at = Date.now();
       ring(defaultRingDay(store.state.trip, at, tripNow(store.state, at).date));
@@ -1523,6 +1581,7 @@ function start() {
   // fake backend is in the page, never in the real app.
   if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready };
   document.getElementById("youBtn").addEventListener("click", () => {
+    if (viewer()) return; // issue 103
     register.close();
     line.close(false);
     history.close(false);
@@ -1553,6 +1612,7 @@ function start() {
   // And, on the owner's phone, at the planner's ticket list (auto-add), at most every 10 minutes.
   const look = () => {
     check();
+    if (viewer()) return; // a look-only link only asks whether the plan changed (issue 103)
     readyTick();
     store.autoPayments();
     bulk.maybeCheckList();

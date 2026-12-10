@@ -44,7 +44,7 @@ import { screenNumbers } from "../diag.js";
 import { soundOn, setSound } from "../sound.js";
 import { fetchMode, setFetchMode } from "../tickets.js";
 import { youRow } from "../ready.js";
-import { clock, dayHead, dayShort, localDay, freshText, historySentence, ownerName } from "../format.js";
+import { clock, dayHead, dayShort, localDay, freshText, historySentence, ownerName, theOthers } from "../format.js";
 import { HOW_LINES, standalone } from "./first.js";
 import { copyText } from "../clip.js";
 import { heldLine } from "../store.js";
@@ -114,7 +114,7 @@ const MARKUP = `
   <div class="how" id="setHowLines" hidden></div>
   <button type="button" class="set-r" id="setTips"><span>Show the tips again<small>The small paper tags that point things out</small></span><b id="setTipsV">Show</b></button>
   <button type="button" class="set-r" id="setInstall" aria-expanded="false"><span>Add to Home Screen<small>Opens like an app, full screen</small><span class="set-steps" id="setInstallHow" hidden><span>1. Tap Share, then Add to Home Screen.</span><span>2. If it asks for your trip link, paste: it’s already copied.</span></span></span><b>Set up</b></button>
-  <button type="button" class="set-r" id="setInvite"><span>Invite link<small>For the other two. Keep it between&nbsp;you.</small></span><b id="setInviteV" aria-live="polite" data-w="Not copied">Copy</b></button>
+  <button type="button" class="set-r" id="setInvite"><span>Invite link<small>For the others. Keep it between&nbsp;you.</small></span><b id="setInviteV" aria-live="polite" data-w="Not copied">Copy</b></button>
   <button type="button" class="set-r" id="setClaude"><span>Claude link<small>Lets your Claude add stops and expenses. Keep it to yourself.</small></span><b id="setClaudeV" aria-live="polite" data-w="Not copied">Copy</b></button>
   <button type="button" class="set-r" id="setPlanner" hidden><span>Planner payments<small>Brings in what’s been paid from the planner sheet</small></span><b id="setPlannerV" aria-live="polite" data-w="Needs a look">Fetch</b></button>
   <div class="set-pp" id="setPlannerP" hidden></div>
@@ -414,6 +414,10 @@ export function mountYou(root, store, { onHistory = () => {}, onBulk = () => {},
     // Your own link is yours: no invite row. The Claude link, Planner
     // payments and the Google Sheet: the owner only (issue 101).
     inviteRow.hidden = s.personal === true;
+    // Who the invite is for follows the number of people (issue 103: "the other two" for three).
+    const inviteS = inviteRow.querySelector("small");
+    const forWhom = "For " + theOthers(s.people.length) + ". Keep it between you.";
+    if (inviteS && inviteS.textContent !== forWhom) inviteS.textContent = forWhom;
     const toPaste = "Copies a short note to paste to " + ownerName(s.people) + " or Claude";
     if (reportS.textContent !== toPaste) reportS.textContent = toPaste;
     const first = s.people.length ? s.people[0].name : null;

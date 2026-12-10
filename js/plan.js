@@ -581,6 +581,18 @@ export function mapsUrl(stop) {
   return "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=" + encodeURIComponent(dest);
 }
 
+// A look-only link's map key (issue 103): the place on a map, never
+// directions from the phone. A place that is a link as it is; else the saved
+// pin; else the place or title as text; else "" (no key).
+export function viewMapsUrl(stop) {
+  const link = safeHref(stop.place);
+  if (link) return link;
+  const pin = point(stop);
+  if (pin) return "https://www.google.com/maps/search/?api=1&query=" + pin.lat + "," + pin.lng;
+  const q = str(stop.place) || str(stop.title);
+  return q ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) : "";
+}
+
 export function stayMapsUrl(stay) {
   const link = safeHref(stay.place);
   if (link) return link;

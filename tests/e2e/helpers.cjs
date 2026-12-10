@@ -98,11 +98,16 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 // - pop: false (the default) keeps the stamp that comes up on open (stamp zero, each day's stamp)
 //   from coming up (MAT_TEST_NOPOP, read by js/app.js only beside the fake backend);
 //   true turns it on, for the cases that are about it.
-async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, shell = true, pop = false, tips = false } = {}) {
+// - viewer: a name: the phone opens on that name's look-only link (issue 103, viewerKey below), no mat.me.
+async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, viewer = null, shell = true, pop = false, tips = false } = {}) {
   const be = backend || makeBackend(seed, { now: nowMs });
   if (own) {
     key = ownKey(be, own);
     me = own;
+  }
+  if (viewer) {
+    key = viewerKey(be, viewer);
+    me = null;
   }
 
   const log = steps.logOf(page);
@@ -195,6 +200,13 @@ function ownKey(backend, name) {
   backend.ownKeys = backend.ownKeys || {};
   if (!backend.ownKeys[name]) backend.ownKeys[name] = backend.fake.personKey(name);
   return backend.ownKeys[name];
+}
+
+// `name`'s look-only link on this backend (issue 103; made once, as the owner's phone would).
+function viewerKey(backend, name) {
+  backend.viewerKeys = backend.viewerKeys || {};
+  if (!backend.viewerKeys[name]) backend.viewerKeys[name] = backend.fake.viewerKey(name);
+  return backend.viewerKeys[name];
 }
 
 // Moves the page's clock (running any timers due) and the backend's clock
@@ -303,4 +315,4 @@ function visible(page, selector) {
   }, selector);
 }
 
-module.exports = { PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, advance, until, atRest, railOn, text, expectText, visible };
+module.exports = { PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, until, atRest, railOn, text, expectText, visible };

@@ -2,9 +2,10 @@
 // The Ticket part of a stop's Edit sheet (js/views/stopsheet.js), under its
 // other fields, as the tickets mock-up's three attach steps: the pictures
 // already on the stop (each with Remove), Add pictures or a PDF (the phone's
-// own picker), each picked picture as a thumbnail with who it is for (All
-// three / M / A / T: one file is for all three, as many files as people are
-// theirs in trip order, one tap changes it) and, for a person, their seat;
+// own picker), each picked picture as a thumbnail with who it is for (the
+// whole group, js/format.js allOf: "All three" for three, "Both" for two, /
+// M / A / T: one file is for everyone, as many files as people are theirs in
+// trip order, one tap changes it) and, for a person, their seat;
 // then the four facts shown with the ticket.
 // A ticket or a booking (version 50, 1A): on a stop, each picked file and
 // each picture already on it has a second pill row, 切符 Ticket (the default)
@@ -43,6 +44,7 @@
 import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking, pictureNumbers, byPageThenId } from "../tickets.js";
 import { newId } from "../time.js";
 import { fillSeal } from "../picture.js";
+import { allOf } from "../format.js";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -225,7 +227,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     const many = !!num && num.of > 1;
     if (t.who) return t.who + "’s code" + (many ? ", " + num.n + " of " + num.of : "");
     if (many) return "Page " + num.n + " of " + num.of;
-    return liveOn(placeOf(t)).length > 1 ? "Page " + t.page : "For all three";
+    return liveOn(placeOf(t)).length > 1 ? "Page " + t.page : "For " + allOf(people().length);
   }
 
   // The pictures already on the stop, each with Remove (at once, Undo on the bar).
@@ -264,8 +266,9 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   function forRow(p) {
     const fr = el("div", "file-for");
     fr.append("For ");
-    const opts = [["", "All three"], ...people().map((name) => [name, null])];
-    if (people().length !== 3) opts[0][1] = "Everyone";
+    // Both, All three, ... or Everyone: as many as are on the trip (issue 103).
+    const all = allOf(people().length);
+    const opts = [["", all.charAt(0).toUpperCase() + all.slice(1)], ...people().map((name) => [name, null])];
     for (const [v, label] of opts) {
       const b = el("button", p.who === v ? "is-on" : "", label || "");
       if (!label) {
