@@ -178,11 +178,14 @@ test("private-extra: the file fills what the check key's load blanked, and the l
     stops: [{ id: "s1", tkRef: "TEST-9001", tkName: "MADE UP BOOKER" }],
     stays: [{ id: "y1", tkRef: "STAY-7788", tkName: "A. EXAMPLE", entry: "Gate 918273 then left" }],
     todos: [{ id: "t1", link: "https://example.test/made-up-booking" }],
+    meals: [{ name: "Made Up Soba House", nameJp: "架空そば本店", mapsQ: "架空そば 駅前", status: "" }],
   };
   const load = checkLoad();
-  const { data, gaps } = mergeExtra(load, extra);
+  const { data, gaps, missing, uncovered } = mergeExtra(load, extra);
   assert.equal(load.people[0].etransfer, "", "the load is not changed");
   assert.deepEqual(gaps, []);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(uncovered, []);
   const out = privateStrings(data, {});
   for (const s of [MADE_UP_ID, "mika@example.test", "https://example.test/made-up-photo-of-mika", "TEST-9001", "MADE UP BOOKER", "STAY-7788", "A. EXAMPLE", "Gate 918273 then left", "918273", "https://example.test/made-up-booking", "https://example.test/made-up-stop-link", "Example Inn Made Up", "Room 9 made up"]) assert.ok(out.has(s), s);
   assert.equal(data.people.length, 2, "people match by name, any case: none added");
@@ -197,6 +200,59 @@ test("private-extra: what the load has is kept; an item with no match in the loa
   assert.ok(out.has("GONE-STAY-42"));
   assert.ok(out.has("tess@example.test"));
   assert.equal(out.has("FROM-FILE-1"), false);
+});
+
+test("private-extra: the check key's load has no meals: with none in the file either, meals is missing (the build stops); with them, the list holds them", () => {
+  const without = mergeExtra(checkLoad(), { sheetId: MADE_UP_ID, people: [] });
+  assert.deepEqual(without.missing, ["meals"]);
+  assert.ok(without.gaps.includes("meals' names"));
+  const withMeals = mergeExtra(checkLoad(), { sheetId: MADE_UP_ID, people: [], meals: [
+    { name: "Kiri Made-Up Ramen", nameJp: "霧らーめん架空店", mapsQ: "霧らーめん 架空", status: "" },
+    { name: "Ryokan", nameJp: "", mapsQ: "", status: "included" },
+    { name: "Planned crab dinner made up", status: "planned" },
+  ] });
+  assert.deepEqual(withMeals.missing, []);
+  const out = privateStrings(withMeals.data, {});
+  for (const s of ["Kiri Made-Up Ramen", "霧らーめん架空店", "霧らーめん 架空", "Planned crab dinner made up"]) assert.ok(out.has(s), s);
+  assert.equal(out.has("Ryokan"), false, "a no-pick meal keeps the 8-letter floor");
+});
+
+test("meals: a meal on a flight has the app's own words, never a place: its name is not listed, however long", () => {
+  const out = privateStrings({ people: [], meals: [{ date: "2037-12-20", meal: "lunch", status: "flight", name: "On the made-up plane", nameJp: "", mapsQ: "" }] }, {});
+  assert.equal(out.has("On the made-up plane"), false);
+});
+
+test("private-extra: a section in neither the load nor the file is missing; one in the load is not", () => {
+  const load = checkLoad();
+  delete load.todos;
+  delete load.stays;
+  assert.deepEqual(mergeExtra(load, { sheetId: MADE_UP_ID, people: [], meals: [] }).missing, ["stays", "todos"]);
+  assert.deepEqual(mergeExtra(load, { sheetId: MADE_UP_ID, people: [], meals: [], stays: [], todos: [] }).missing, []);
+  assert.deepEqual(mergeExtra({ ...checkLoad(), meals: [] }, { sheetId: MADE_UP_ID, people: [] }).missing, [], "an owner load with meals needs none in the file");
+});
+
+test("private-extra: each stay and each booked stop of the load that the file does not name is listed as uncovered", () => {
+  const load = {
+    people: [],
+    stops: [
+      { id: "s1", booked: true },
+      { id: "s2", booked: false, tkPeople: "Mika, Aron" },
+      { id: "s3", booked: false, tkSeat: "Car 9 seat 9A" },
+      { id: "s4", booked: false },
+      { id: "s5", booked: true, deleted: true },
+    ],
+    stays: [{ id: "y1" }, { id: "y2" }, { id: "y3", deleted: true }],
+    todos: [],
+    meals: [],
+  };
+  const { uncovered } = mergeExtra(load, { sheetId: MADE_UP_ID, people: [], stops: [{ id: "s2", tkRef: "" }], stays: [{ id: "y2", tkRef: "MADE-UP-1" }] });
+  assert.deepEqual(uncovered.sort(), ["booked stop s1", "booked stop s3", "stay y1"]);
+});
+
+test("private-extra: the backend sends meals only to a person's own link (so the check key's load has none)", () => {
+  const src = readFileSync(new URL("../backend/Actions.js", import.meta.url), "utf8");
+  assert.match(src, /holder\.kind === "person"\) data\.meals = /);
+  assert.ok(CHECK_BLANKED.meals.name && CHECK_BLANKED.meals.nameJp && CHECK_BLANKED.meals.mapsQ);
 });
 
 test("private-extra: Before items' booking links with no id are added and listed; a link under 12 letters is not; the gap goes", () => {

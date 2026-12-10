@@ -24,18 +24,24 @@
 //     "people": [{ "name": "...", "etransfer": "...", "photo": "..." }],  required
 //     "stops":  [{ "id": "...", "tkRef": "...", "tkName": "..." }],
 //     "stays":  [{ "id": "...", "tkRef": "...", "tkName": "...", "tkRoom": "...", "entry": "..." }],
-//     "todos":  [{ "id": "...", "link": "..." }]
+//     "todos":  [{ "id": "...", "link": "..." }],
+//     "meals":  [{ "name": "...", "nameJp": "...", "mapsQ": "...", "status": "" }]
 //   }
 //
 // todos: the Before items' booking links (Todos.link, from the planner's Book
 // Now list; booking sites, never a person's MAT link). The id may be left out:
 // an item with no id is simply added, which is all the list needs.
+// meals: the Meals tab's name, name_jp, maps_q and status (the check key's
+// load has no meals at all; status keeps add's longer floor for a no-pick meal).
 //
 // An item fills only what the load left blank (stops, stays and todos match
-// by id, people by name); one with no match is added. A field the check key
-// blanks that the file carries for no item is named after the list is built
-// ("the list has no ..."), never left out quietly. When the file is there it
-// is merged under the owner's key too.
+// by id, people by name); one with no match is added. Under the check key a
+// section (people, stops, stays, todos, meals) in neither the load nor the
+// file stops the build. A field the check key blanks that the file carries for
+// no item is named after the list is built ("the list has no ..."), and so is
+// each stay and each booked stop (booked, or with people or a seat on its
+// ticket) whose id the file does not name; never left out quietly. When the
+// file is there it is merged under the owner's key too.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -98,10 +104,12 @@ export function privateStrings(d, env = {}) {
   // searched with. A Japanese name under 4 characters (a two-character shop
   // name) is not listed: too short to scan for without stopping releases.
   // A meal that needs no pick has words, not a place, unless they run long
-  // (a planned dinner's place): its name only from 8 letters.
+  // (a planned dinner's place): its name only from 8 letters. A meal on a
+  // flight is never a place: its words ("In flight") are the app's own and
+  // would stop every release.
   for (const m of d.meals || []) {
     if (!m || typeof m !== "object") continue;
-    add(m.name, m.status ? 8 : 6);
+    if (m.status !== "flight") add(m.name, m.status ? 8 : 6);
     add(m.nameJp, 4);
     add(m.mapsQ, 6);
   }
@@ -129,7 +137,13 @@ export const CHECK_BLANKED = {
   stops: { tkRef: "stops' booking references", tkName: "stops' names on bookings" },
   stays: { tkRef: "stays' booking references", tkName: "stays' names on bookings", entry: "stays' entry (how to get in)" },
   todos: { link: "Before items' booking links" },
+  // The check key's load has no meals at all (load_ sends them to a person's own link only).
+  meals: { name: "meals' names", nameJp: "meals' Japanese names", mapsQ: "meals' Maps words" },
 };
+
+// The sections the list is made from: one that is in neither the load nor
+// the file stops the build (it would leave a whole kind out of the scan).
+export const NEEDED_SECTIONS = ["people", "stops", "stays", "todos", "meals"];
 
 // The fields the file may fill in, by section (anything else in it is ignored).
 const EXTRA_FIELDS = {
@@ -137,6 +151,7 @@ const EXTRA_FIELDS = {
   stops: ["tkRef", "tkName", "link", "photo"],
   stays: ["tkRef", "tkName", "tkRoom", "entry", "addressEn", "phone"],
   todos: ["link"],
+  meals: ["name", "nameJp", "mapsQ", "status"],
 };
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
@@ -148,7 +163,7 @@ export function readExtra(file, fs = { existsSync, statSync, readFileSync }) {
   if (!fs.existsSync(file)) {
     return {
       absent: true,
-      problem: "private: " + file + " is missing. Without the owner’s own key (MAT_OWNER_KEY) the check key’s load has no Sheet address, e-Transfer addresses, booking references or names on bookings: write them to that file (mode 600) in the shape at the top of scripts/private.mjs. sheetId and people are required; stops, stays and todos as known.",
+      problem: "private: " + file + " is missing. Without the owner’s own key (MAT_OWNER_KEY) the check key’s load has no Sheet address, e-Transfer addresses, booking references or names on bookings: write them to that file (mode 600) in the shape at the top of scripts/private.mjs. sheetId and people are required; stops, stays, todos and meals as known (meals is needed: the check key’s load has none).",
     };
   }
   const mode = fs.statSync(file).mode & 0o777;
@@ -170,11 +185,26 @@ export function readExtra(file, fs = { existsSync, statSync, readFileSync }) {
   return { extra };
 }
 
+// A stop that holds a booking, as the check key's load still shows it: marked
+// booked, or with who is on the ticket or a seat (those are not blanked).
+const bookedStop = (st) => isObj(st) && !st.deleted && (st.booked === true || (typeof st.tkPeople === "string" && st.tkPeople.trim() !== "") || (typeof st.tkSeat === "string" && st.tkSeat.trim() !== ""));
+
 // The load's data with the file's fields filled in where the load left them
-// blank (an item with no match in the load is added), and the words for what
-// the check key blanks that the file carries for no item (gaps). Items match
-// by id, people by name (any case). Pure: data is not changed.
+// blank (an item with no match in the load is added), and:
+//   gaps:      the words for what the check key blanks that the file carries
+//              for no item;
+//   missing:   the sections in neither the load nor the file (NEEDED_SECTIONS);
+//   uncovered: each stay, and each booked stop, of the load whose id the file
+//              does not name ("stay <id>", "booked stop <id>").
+// Items match by id, people by name (any case). Pure: data is not changed.
 export function mergeExtra(data, extra) {
+  const missing = NEEDED_SECTIONS.filter((k) => !Array.isArray((data || {})[k]) && !Array.isArray(extra[k]));
+  const named = (k) => new Set((Array.isArray(extra[k]) ? extra[k] : []).map((o) => String(o.id || "").trim()).filter(Boolean));
+  const stayIds = named("stays");
+  const stopIds = named("stops");
+  const uncovered = [];
+  for (const sy of (data && Array.isArray(data.stays) ? data.stays : [])) if (isObj(sy) && !sy.deleted && sy.id && !stayIds.has(String(sy.id).trim())) uncovered.push("stay " + sy.id);
+  for (const st of (data && Array.isArray(data.stops) ? data.stops : [])) if (bookedStop(st) && st.id && !stopIds.has(String(st.id).trim())) uncovered.push("booked stop " + st.id);
   const d = JSON.parse(JSON.stringify(data || {}));
   if (!d.sheetUrl && typeof extra.sheetId === "string") d.sheetUrl = extra.sheetId.trim();
   const keyOf = (k, o) => (k === "people" ? String(o.name || "").trim().toLowerCase() : String(o.id || "").trim());
@@ -200,7 +230,7 @@ export function mergeExtra(data, extra) {
     const items = Array.isArray(extra[k]) ? extra[k] : [];
     for (const [f, words] of Object.entries(fields)) if (!items.some((o) => Object.prototype.hasOwnProperty.call(o, f))) gaps.push(words);
   }
-  return { data: d, gaps };
+  return { data: d, gaps, missing, uncovered };
 }
 
 async function main() {
@@ -216,6 +246,7 @@ async function main() {
   // private file to fall back on, so its refusal is what is said.
   let data = null;
   let gaps = [];
+  let uncovered = [];
   const owner = env.MAT_OWNER_KEY || (read.absent ? ownerKey(env) : "");
   if (owner) {
     const res = await call(apiUrl, owner, "load");
@@ -243,7 +274,12 @@ async function main() {
       console.error("private: the live trip did not answer the check key (" + ((res && res.error) || "no trip in the answer") + ")");
       process.exit(1);
     }
-    ({ data, gaps } = mergeExtra(res.data, read.extra));
+    let missing;
+    ({ data, gaps, missing, uncovered } = mergeExtra(res.data, read.extra));
+    if (missing.length) {
+      console.error("private: the check key’s load has no " + missing.join(", ") + " and " + EXTRA_NAME + " carries none, so the list would leave that whole kind out. Add " + missing.join(", ") + " to the file (shape at the top of scripts/private.mjs) and run it again.");
+      process.exit(1);
+    }
   } else if (read.extra) {
     data = mergeExtra(data, read.extra).data;
   }
@@ -254,6 +290,7 @@ async function main() {
   chmodSync(file, 0o600);
   console.log("private: kept " + out.size + " strings in " + file);
   for (const g of gaps) console.log("private: the list has no " + g + " (" + EXTRA_NAME + " carries none)");
+  for (const u of uncovered) console.log("private: " + EXTRA_NAME + " does not name " + u + ": its booking reference and name on the booking may be missing from the list");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
