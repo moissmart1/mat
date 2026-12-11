@@ -114,7 +114,12 @@ module.exports = [
     timeout: 45000,
     async run({ page, newPhone }) {
       await phone(page, { be: await backend({ desk: false }), deskKey: false });
-      await centred(page, "trip day, desk off", ["days", "tickets", "ring", "money", "youBtn"]);
+      await centred(page, "trip day, no desk", ["days", "tickets", "ring", "money", "youBtn"]);
+      const off = await newPhone();
+      await phone(off, { be: await backend({ off: true }), deskKey: false });
+      assert.equal(await off.evaluate(() => globalThis.__matTest.store.state.trip.photoDesk), "off");
+      await centred(off, "trip day, desk switched off", ["days", "tickets", "ring", "money", "youBtn"]);
+      assert.equal(await shows(off, "#youTag"), false, "no 設定 You tag with the desk off");
       const other = await newPhone();
       await phone(other, { be: await backend() });
       await centred(other, "trip day, desk on", ["days", "tickets", "ring", "money", "photosBtn"]);
@@ -170,8 +175,13 @@ module.exports = [
       await page.click("#photosBtn");
       await atRest(page, "#photoDesk");
       await until(() => page.evaluate(() => !!document.querySelector('#photoDesk .pd-row[data-n="1"]')), "the frames draw");
+      const lamps = () => page.evaluate(() => [...document.querySelectorAll("#nav button.is-active")].map((b) => b.dataset.tab || b.id));
+      assert.deepEqual(await lamps(), ["photosBtn"], "while the desk is up its key's lamp is lit, as a tab's");
+      assert.equal(await page.evaluate(() => document.getElementById("photosBtn").getAttribute("aria-expanded")), "true");
       await page.click("#pdDone");
       await atRest(page, "#photoDesk", { open: false });
+      assert.deepEqual(await lamps(), ["days"], "put away, the tab showing has its lamp back");
+      assert.equal(await page.evaluate(() => document.getElementById("photosBtn").getAttribute("aria-expanded")), "false");
       assert.equal(await focusId(page), "photosBtn", "Close gives focus back to Photos");
       await page.keyboard.press("Enter");
       await atRest(page, "#photoDesk");
@@ -233,10 +243,12 @@ module.exports = [
     },
   },
   {
-    name: "the desk goes off while it is open: the panel says so, Photos leaves, You is back in the bar, the tags go, and Close gives focus to Days",
+    name: "the desk goes off after the load said on: opened, the panel says so, Photos leaves, You is back in the bar, the tags go, and Close gives focus to Days",
     async run({ page }) {
-      await phone(page, { be: await backend({ off: true }) });
+      const be = await backend();
+      await phone(page, { be });
       assert.equal(await shows(page, "#youTag"), true);
+      be.fake.props.PHOTO_DESK = "off"; // switched off by hand; this phone's last load said on
       await page.click("#photosBtn");
       await atRest(page, "#photoDesk");
       await until(() => page.evaluate(() => (document.querySelector("#pdDays .pd-empty") || {}).textContent === "The frames aren’t in yet."), "it says the frames aren't in");
@@ -249,6 +261,31 @@ module.exports = [
       assert.equal(await focusId(page), "days", "focus to the Days key");
       await page.click('#nav [data-tab="money"]');
       assert.equal(await shows(page, "#youHist"), false, "no key beside History");
+    },
+  },
+  {
+    name: "no word from load (a backend before the flag): the bar as it was, though the desk itself could be opened; the word kept with the saved trip holds with no signal",
+    async run({ page, newPhone }) {
+      const old = await backend();
+      const handle = old.handle;
+      old.handle = async (body) => {
+        const r = await handle(body);
+        if (body && body.action === "load" && r && r.data && r.data.trip) delete r.data.trip.photoDesk;
+        return r;
+      };
+      await phone(page, { be: old, deskKey: false });
+      await until(() => page.evaluate(() => !!globalThis.__matTest.photoDesk() && globalThis.__matTest.photoDesk().reachable()), "the desk is there for this phone", 10000);
+      assert.deepEqual((await measure(page)).keys, ["days", "tickets", "ring", "money", "youBtn"]);
+      assert.equal(await shows(page, "#youTag"), false);
+      // A phone whose last load said on opens with no signal: Photos is still in You's place.
+      const other = await newPhone();
+      const be = await backend();
+      await phone(other, { be });
+      be.failWith = "network";
+      await other.reload();
+      await until(() => other.evaluate(() => document.querySelectorAll("#rail .tk").length > 0), "the saved trip draws");
+      await until(() => measure(other).then((m) => m.keys.join() === "days,tickets,ring,money,photosBtn"), "Photos in You's place with no signal");
+      assert.equal(await shows(other, "#youTag"), true);
     },
   },
   {

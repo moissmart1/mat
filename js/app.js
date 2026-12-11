@@ -1048,10 +1048,15 @@ function start() {
   const beforeBtn = document.getElementById("beforeBtn");
   const photosBtn = document.getElementById("photosBtn");
   const youBtn = document.getElementById("youBtn");
-  // Tests that are not about the Photos key keep the bar as it was (MAT_TEST_NOPHOTOSKEY,
-  // tests/e2e/helpers.cjs open(), beside the fake backend only): the desk itself still runs.
-  const photosKeyOff = typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPHOTOSKEY === true;
-  const photosKeyOn = () => !photosKeyOff && !viewer() && photoView.available();
+  // The Photos key: only when the last load said the desk is on for this person (trip.photoDesk,
+  // backend deskShown_; kept with the saved trip, so it holds with no signal), never on a look-only
+  // link, and not once this visit's own answer has said off or no frames (photos.js reachable).
+  // Before any load has said "on": the bar as it was, You in it.
+  const photosKeyOn = () => {
+    const t = store.state.trip;
+    if (viewer() || !t || t.photoDesk !== "on") return false;
+    return !photoDesk || photoDesk.reachable();
+  };
   const beforeN = document.getElementById("beforeN");
   const ticketsBtn = document.getElementById("ticketsBtn");
   const ticketsN = document.getElementById("ticketsN");
@@ -1218,8 +1223,35 @@ function start() {
     },
   });
   layBar(); // the handle exists now: the slip's count and the badge catch up
-  // The Photos key follows the desk (made, let go, switched off, frames known or not).
+  // The Photos key follows the load's word and the desk (made, let go, switched off, frames known or not).
   photoView.subscribe(() => layBar());
+  let keyWas = photosKeyOn();
+  store.subscribe(() => {
+    const now = photosKeyOn();
+    if (now === keyWas) return;
+    keyWas = now;
+    layBar();
+  });
+  // While the desk's panel is up, its key's lamp is lit as a tab's is (the tab's key unlit);
+  // put away, the tab showing has it back.
+  let deskLit = false;
+  new MutationObserver(() => {
+    const on = phone.classList.contains("pd-open");
+    if (on === deskLit) return;
+    deskLit = on;
+    if (on) {
+      for (const b of document.querySelectorAll("#nav button[data-tab]")) {
+        b.classList.remove("is-active");
+        b.removeAttribute("aria-current");
+      }
+      photosBtn.classList.add("is-active");
+      photosBtn.setAttribute("aria-expanded", "true");
+    } else {
+      photosBtn.classList.remove("is-active");
+      photosBtn.setAttribute("aria-expanded", "false");
+      tabs.showTab(tabs.tab(), false);
+    }
+  }).observe(phone, { attributes: true, attributeFilter: ["class"] });
   photosBtn.addEventListener("click", () => {
     if (viewer() || photosBtn.hidden) return;
     openPhotoDesk(photosBtn);

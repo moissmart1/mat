@@ -55,6 +55,15 @@ test("the 設定 You tags show only in the phone's bar while Photos is in it", (
   assert.match(phoneBar(money), /\.phone\.has-photos #youHist:not\(\[hidden\]\)\{display:inline-flex\}/);
 });
 
+test("the Photos key needs the load's word: trip.photoDesk \"on\", never a look-only link; no test-only way round it", () => {
+  const at = app.indexOf("const photosKeyOn = () => {");
+  assert.ok(at !== -1);
+  const body = app.slice(at, app.indexOf("\n  };", at));
+  assert.match(body, /if \(viewer\(\) \|\| !t \|\| t\.photoDesk !== "on"\) return false;/);
+  assert.doesNotMatch(app, /NOPHOTOSKEY/);
+  assert.doesNotMatch(read("tests/e2e/helpers.cjs"), /NOPHOTOSKEY|photosKey/);
+});
+
 test("nothing gives focus to the You key by name: every way back goes through youKey()", () => {
   // The one place left that names it: its own click listener.
   const named = [...app.matchAll(/getElementById\("youBtn"\)/g)].length;

@@ -188,20 +188,23 @@ module.exports = [
     },
   },
   {
-    name: "the switch off: the Photos key shows until the desk is opened; opened, it says the frames aren't in, the key goes and You is back in the bar",
+    name: "the switch off: load says so, so no Photos key, no 設定 You tag and You in the bar; the hook opened by hand says the frames aren't in",
     async run({ page }) {
       const be = deskBackend({ off: true });
       await ready(page, be);
       await page.evaluate(() => globalThis.__matTest.store.idle());
       assert.equal(sent(be, "photos").length, 0, "nothing asked before it is opened");
-      await until(() => page.evaluate(() => !document.getElementById("photosBtn").hidden), "the Photos key is in the bar");
-      await page.click("#photosBtn");
+      assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.trip.photoDesk), "off", "load says off");
+      assert.equal(await page.evaluate(() => document.getElementById("photosBtn").hidden), true, "no Photos key");
+      assert.equal(await page.evaluate(() => document.getElementById("youBtn").getClientRects().length > 0), true, "You is in the bar");
+      assert.equal(await page.evaluate(() => document.getElementById("youTag").getClientRects().length), 0, "no 設定 You tag");
+      await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
       await atRest(page, "#photoDesk");
       await until(() => sent(be, "photos").length === 1, "opening asks once");
       await until(() => page.evaluate(() => document.querySelector("#pdDays .pd-empty") && document.querySelector("#pdDays .pd-empty").textContent === "The frames aren’t in yet."), "it says the frames aren't in");
       assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk().reachable()), false);
       assert.equal(await page.evaluate(() => document.getElementById("photosBtn").hidden), true);
-      assert.equal(await page.evaluate(() => document.getElementById("youBtn").getClientRects().length > 0), true, "You is back in the bar");
+      assert.equal(await page.evaluate(() => document.getElementById("youBtn").getClientRects().length > 0), true, "You is still in the bar");
     },
   },
   {

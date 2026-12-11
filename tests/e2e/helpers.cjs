@@ -99,12 +99,7 @@ function makeBackend(seed, { clock, now = Date.now() } = {}) {
 //   from coming up (MAT_TEST_NOPOP, read by js/app.js only beside the fake backend);
 //   true turns it on, for the cases that are about it.
 // - viewer: a name: the phone opens on that name's look-only link (issue 103, viewerKey below), no mat.me.
-// - photosKey: whether the bottom bar may put the Photos key in You's place (look A, Mo 2026-12-11).
-//   By default it may only on a backend made with the Photo Desk (seed.photoDesk, its books made),
-//   so a case on any other backend meets the bar as it was, You in it; otherwise the phone, which
-//   asks for the frames only once the desk is opened, would show the key on every own link.
-//   false sets MAT_TEST_NOPHOTOSKEY (read by js/app.js only beside the fake backend); the desk itself still runs.
-async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, viewer = null, shell = true, pop = false, tips = false, photosKey } = {}) {
+async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1", nowMs = NOON12, storage = {}, backend, hash = "", tab = "money", own = null, viewer = null, shell = true, pop = false, tips = false } = {}) {
   const be = backend || makeBackend(seed, { now: nowMs });
   if (own) {
     key = ownKey(be, own);
@@ -123,8 +118,6 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
   // so no other case meets it; stamppop.e2e.cjs passes pop: true.
   if (!pop) await step("init", () => page.addInitScript(() => (globalThis.MAT_TEST_NOPOP = true)));
   if (!tips) await step("init", () => page.addInitScript(() => (globalThis.MAT_TEST_NOTIPS = true)));
-  const keyOn = photosKey === undefined ? be.fake.photoBooks().length > 0 : photosKey === true;
-  if (!keyOn) await step("init", () => page.addInitScript(() => (globalThis.MAT_TEST_NOPHOTOSKEY = true)));
   await step("exposeFunction", () => page.exposeFunction("__matBridge", async (body) => {
     try {
       return { env: await be.handle(body) };
