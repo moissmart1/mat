@@ -113,7 +113,8 @@ module.exports = [
       backend.fake.world.newLinkForPerson2();
       await refusedAMinuteAgo(page);
       const fresh = /#k=([0-9a-f]{64})$/.exec(backend.fake.logged.find((l) => l.startsWith("Aron’s link")))[1];
-      await store(page, () => globalThis.__matTest.store.flush());
+      // A doubted refusal sends no line (2026-12-10): the phone's check is what is refused.
+      await store(page, () => globalThis.__matTest.store.checkRev());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
       assert.equal(await text(page, "#gate p"), "That trip link didn’t work. Ask for the current one. The trip was taken off this phone. Your unsent line is kept: it goes out once you open your new link.");
       assert.deepEqual(await matKeys(page), ["mat.how", "mat.queue"]);

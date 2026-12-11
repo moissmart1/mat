@@ -272,6 +272,9 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // When the first doubted refusal of heldKey came (now()'s ms; KEY_DOUBTED),
   // or null: none since the last answer.
   let keyDoubtAt = null;
+  // mat.keyDoubt holds keyDoubtAt (its write took): gone from there, another
+  // tab's answer ended the doubt, and this copy's own time is dropped too.
+  let doubtKept = false;
   // Another tab took the key off this storage and this one signed out with it (keyMoved): a key stored there since starts it again.
   let signedOutThere = false;
   // The held lines last said on the bar ("n|who"), so they are said once
@@ -1004,6 +1007,10 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // A look-only link (issue 103) sends load and rev and nothing else: the phone's own backstop
     // (the screens never offer a write, and the backend refuses one anyway).
     if (state.viewer && action !== "load" && action !== "rev") throw viewOnlyError();
+    // While a refusal is doubted (KEY_DOUBTED) only load and rev go out, to
+    // ask again: nothing is written under a key that may be refused. Lines
+    // stay queued on the phone; anything else is told why, and was never sent.
+    if (action !== "load" && action !== "rev" && doubtStart() !== null) throw doubtedError();
     const wipesAt = wipes;
     const bootsAt = boots;
     const hiddenAt = hiddenCount;
@@ -1031,10 +1038,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         state.online = true;
         contacts += 1;
         // The key opened something again: a doubted refusal was not one.
-        if (keyDoubtAt !== null || getItem(KEY_DOUBT) !== null) {
-          keyDoubtAt = null;
-          removeItem(KEY_DOUBT);
-        }
+        if (keyDoubtAt !== null || getItem(KEY_DOUBT) !== null) endDoubt();
         if (!wasOnline) signalBack(action);
         // Contact after a write that got no reply: show what the backend has.
         // (refresh and checkRev see to it themselves.)
@@ -1069,6 +1073,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         if (code === "bad_key" && doubtRefusal()) throw doubtedError();
         if (code === "bad_key") {
           keyDoubtAt = null;
+          doubtKept = false;
           state.status = "nokey";
           state.keyRefused = true; // a key was tried and the trip said no
           takeTripOff();
@@ -1103,23 +1108,42 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // refusal starts the minute, says so on the bar and asks again once it is
   // over; any refusal within the minute is doubted too; one at least a
   // minute after the first is believed. Any answer meanwhile ends the doubt (call()).
-  // When the first came is read from mat.keyDoubt (so a reload, or another
-  // tab, does not start the minute again), else from memory (storage that
-  // could not keep it).
   function doubtRefusal() {
     if (wiped || base === null || heldKey === null || state.viewer) return false;
     const t = now();
-    const kept = getItem(KEY_DOUBT);
-    if (typeof kept === "string" && /^\d+$/.test(kept)) keyDoubtAt = Number(kept);
+    const start = doubtStart();
     // A clock put back since the first one: the minute starts again.
-    if (keyDoubtAt === null || t < keyDoubtAt) {
+    if (start === null || t < start) {
       keyDoubtAt = t;
-      setItem(KEY_DOUBT, String(t));
+      doubtKept = setItem(KEY_DOUBT, String(t));
       state.notice = KEY_DOUBTED;
       askAgainLater(t);
       return true;
     }
-    return t - keyDoubtAt < KEY_DOUBT_MS;
+    return t - start < KEY_DOUBT_MS;
+  }
+
+  // When the doubted refusal now open came (ms), or null: none. Read afresh
+  // from mat.keyDoubt each time (a reload or another tab must not start the
+  // minute again, and another tab's answer ends it); from memory only when
+  // storage could not keep it.
+  function doubtStart() {
+    const kept = getItem(KEY_DOUBT);
+    if (typeof kept === "string" && /^\d+$/.test(kept)) {
+      keyDoubtAt = Number(kept);
+      doubtKept = true;
+    } else if (doubtKept) {
+      keyDoubtAt = null;
+      doubtKept = false;
+    }
+    return keyDoubtAt;
+  }
+
+  // The key opened something (an answer, or an address key taken): no doubt left.
+  function endDoubt() {
+    keyDoubtAt = null;
+    doubtKept = false;
+    removeItem(KEY_DOUBT);
   }
 
   // One check KEY_DOUBT_MS after a doubted refusal, so the phone hears
@@ -1130,18 +1154,21 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     Promise.resolve()
       .then(() => wait(KEY_DOUBT_MS))
       .then(() => {
-        if (wiped || boots !== bootAt || keyDoubtAt !== at) return;
+        if (wiped || boots !== bootAt || doubtStart() !== at) return;
         track(checkRev());
       })
       .catch(() => {});
   }
 
   // A doubted refusal, as its callers take it: a transient fault ("server":
-  // a line is kept and tried again, the saved trip stays), with the bar's words.
+  // a line is kept and tried again, the saved trip stays), with the bar's
+  // words. Nothing was saved (refused, or never sent): notSent, so nothing
+  // is taken as possibly landed.
   function doubtedError() {
     const err = new Error(KEY_DOUBTED);
     err.code = "server";
     err.doubted = true;
+    err.notSent = true;
     return err;
   }
 
@@ -1168,6 +1195,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     if (wiped && keep) return;
     heldKey = null;
     keyDoubtAt = null;
+    doubtKept = false;
     const queue = keep ? memoryQueue || getJson("mat.queue") : null;
     queueKeys = new Set();
     // With nobody known (an earlier refusal already took mat.me off), the
@@ -1691,6 +1719,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     takeIdentity(r.data);
     setItem("mat.key", candidate);
     heldKey = candidate; // this tab now holds the new key (wave A re-review R1)
+    // The new key opened the trip: a refusal doubted under the old one is over.
+    endDoubt();
     // A new link: what the backend last took from this phone was said under the old one.
     removeItem("mat.readySaid");
     readySaidHere = null;
@@ -1731,7 +1761,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     state.cleared = null;
     const key = getItem("mat.key");
     heldKey = key || null;
-    keyDoubtAt = null; // a doubt from before a reload is in mat.keyDoubt (doubtRefusal)
+    keyDoubtAt = null; // a doubt from before a reload is in mat.keyDoubt (doubtStart)
+    doubtKept = false;
     myName = getItem("mat.me");
     const seen = Number(getItem("mat.seen"));
     state.seenAt = getItem("mat.seen") !== null && isFinite(seen) ? seen : null;
@@ -1999,6 +2030,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // What a write that did not go through says. A write with no reply is
   // rolled back for now, and the next contact reloads to show the truth.
   function failNotice(err) {
+    if (err && err.doubted) return KEY_DOUBTED;
     if (neverSent(err)) return NOT_SAVED;
     if (noReply(err)) {
       wantReload();
@@ -2499,7 +2531,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
           return;
         }
         if (fateUnknown(err)) wantReload();
-        state.notice = fateUnknown(err) ? UNCONFIRMED : refusedWords(err);
+        state.notice = err && err.doubted ? KEY_DOUBTED : fateUnknown(err) ? UNCONFIRMED : refusedWords(err);
         await afterOverpaid(err);
       }
       changed();
@@ -2644,6 +2676,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // Sends queued lines, then finishes undos left open. One pass at a time.
   function flush() {
     if (flushing) return flushing;
+    // A refusal doubted (KEY_DOUBTED): the lines wait on the phone until it is settled.
+    if (doubtStart() !== null) return Promise.resolve();
     if (dropStalePresses()) changed();
     flushing = (async () => {
       for (const op of ops.slice()) {
@@ -2736,7 +2770,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     try {
       r = await call("syncPayments", {});
     } catch (err) {
-      state.notice = neverSent(err) ? NO_SIGNAL : failNotice(err);
+      state.notice = neverSent(err) && !err.doubted ? NO_SIGNAL : failNotice(err);
       changed();
       return null;
     }
@@ -2830,7 +2864,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     } catch (err) {
       // A later call failed: what the earlier ones brought in still counts.
       if (r) keep(r);
-      if (!quiet) state.notice = neverSent(err) ? NO_SIGNAL : failNotice(err);
+      if (!quiet) state.notice = neverSent(err) && !err.doubted ? NO_SIGNAL : failNotice(err);
       changed();
       return { ok: false, code: codeOf(err), message: (err && err.message) || "" };
     }

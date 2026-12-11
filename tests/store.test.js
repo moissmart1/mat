@@ -5249,7 +5249,7 @@ test("a key that never opened the trip here (no saved trip: pasted, or fresh fro
   assert.equal(q.storage.getItem("mat.keyDoubt"), null);
 });
 
-test("a doubted refusal never sends a waiting line, and Forget this phone still takes everything at once", async () => {
+test("while a refusal is doubted nothing is written: waiting lines, a flush (the online event), new lines and edits stay on the phone, only load and rev ask; the bar keeps saying why; Forget still takes everything at once", async () => {
   const p = phone();
   await p.store.boot();
   p.net.offline = true;
@@ -5259,12 +5259,64 @@ test("a doubted refusal never sends a waiting line, and Forget this phone still 
   p.net.offline = false;
   p.net.override = BAD_KEY;
   await p.store.checkRev();
-  await p.store.flush();
   await p.store.idle();
-  assert.equal(p.fake.tables.Expenses.some((e) => e.title === "Waiting"), false);
+  const from = p.net.sent.length;
+  await p.store.flush(); // what the online event does
+  p.store.addExpense(draft({ title: "Typed in the minute" }));
+  const edited = p.store.setPerson("Mika", { etransfer: "mika.new@example.test" });
+  await edited;
+  await p.store.idle();
+  await p.store.refresh();
+  await p.store.idle();
+  const asked = p.net.sent.slice(from).map((b) => b.action);
+  assert.deepEqual(asked.filter((a) => a !== "load" && a !== "rev"), [], "no write left the phone: " + asked.join(","));
+  assert.ok(asked.includes("load"), "the phone still asks");
+  assert.equal(p.store.state.notice, KEY_DOUBTED, "the edit's failure keeps the doubt notice");
+  assert.deepEqual(queueOf(p.storage).map((q) => q.expense.title).sort(), ["Typed in the minute", "Waiting"]);
+  assert.equal(p.store.state.status, "ready");
+  // The trip answers again: the doubt ends and the waiting lines go out.
+  p.net.override = null;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(p.storage.getItem("mat.keyDoubt"), null);
+  assert.deepEqual(p.fake.tables.Expenses.filter((e) => e.title === "Waiting" || e.title === "Typed in the minute").length, 2);
   p.store.forgot();
   assert.deepEqual([p.store.state.status, p.store.state.keyRefused, p.store.state.cleared], ["nokey", false, null]);
   assert.deepEqual([...p.storage.map.keys()], []);
+});
+
+test("a doubted refusal ends when an address key is taken (the new key opened the trip)", async () => {
+  const fake = createFakeBackend(SEED);
+  const mine = fake.personKey("Mika");
+  const p = phone({ fake, storage: memStorage({ "mat.key": KEY, "mat.me": "Mika" }) });
+  await p.store.boot();
+  // The old key refused; the address key's own load answers, the load after it does not.
+  p.net.override = (b) => (b.key === KEY ? BAD_KEY() : b.key === mine && !(b.args && b.args.peek) ? { ok: false, error: "server", message: "x" } : null);
+  await p.store.checkRev();
+  assert.equal(p.storage.getItem("mat.keyDoubt"), String(NOW));
+  await p.store.boot({ candidate: mine });
+  await p.store.idle();
+  assert.equal(p.storage.getItem("mat.key"), mine);
+  assert.equal(p.storage.getItem("mat.keyDoubt"), null, "taken: no doubt left over from the old key");
+});
+
+test("two tabs: an answer in one ends the doubt for the other, so a refusal there much later is a first one again", async () => {
+  const at = { ms: NOW };
+  const storage = memStorage({ "mat.key": KEY, "mat.me": "Mika" });
+  // Tab A's own ask a minute on is not due yet (its wait never ends here).
+  const a = phone({ storage, clock: () => at.ms, onWait: (ms) => (ms === KEY_DOUBT_MS ? new Promise(() => {}) : undefined) });
+  await a.store.boot();
+  const b = phone({ fake: a.fake, storage, clock: () => at.ms });
+  await b.store.boot();
+  a.net.override = BAD_KEY;
+  await a.store.checkRev();
+  assert.equal(storage.getItem("mat.keyDoubt"), String(NOW));
+  await b.store.checkRev(); // tab B is answered
+  assert.equal(storage.getItem("mat.keyDoubt"), null);
+  at.ms += 2 * KEY_DOUBT_MS;
+  await a.store.checkRev();
+  await a.store.idle();
+  assert.deepEqual([a.store.state.status, a.store.state.keyRefused, a.store.state.notice], ["ready", false, KEY_DOUBTED], "a first refusal, not the second");
 });
 
 // ---------- security fix round 1: a key in the address, refusals in a row, late replies ----------
