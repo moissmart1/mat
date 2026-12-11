@@ -89,6 +89,9 @@ function setViewerKeys_(keys) {
 // Script Properties on every request, never from the script cache (fix
 // round 1), so deleting TRIP_KEY, by hand or by retireSharedLink, takes
 // effect on the next request. Throws when PERSON_KEYS can't be read.
+// Also throws (2026-12-10) when the key matches nobody and PERSON_KEYS lists
+// nobody although links were issued (personKeysLost: SHARED_RETIRED, or no
+// TRIP_KEY): a property read back empty must not refuse every friend.
 // Also throws (wave C1) when the key matches nobody while one entry of
 // PERSON_KEYS is unusable (personKeysDamaged): it may be that person's own
 // key, and bad_key would clear their phone. Mending the entry
@@ -109,6 +112,9 @@ function holderOf_(key) {
     if (viewer !== null) return { kind: "viewer", name: viewer, mark: hash.slice(0, 12) };
   }
   if (!holder && personKeysDamaged(raw)) throw new Error("PERSON_KEYS has an unusable entry");
+  // PERSON_KEYS lists nobody once links were issued (2026-12-10): a read that
+  // came back empty, not a refusal; bad_key would clear every friend's phone.
+  if (!holder && personKeysLost(raw, shared, getProp_("SHARED_RETIRED"))) throw new Error("PERSON_KEYS reads empty after links were issued");
   // Which link of theirs this is, for what is written about it later (noteSeen_, issue 92).
   if (holder && holder.kind === "person") holder.mark = hash.slice(0, 12);
   return holder;

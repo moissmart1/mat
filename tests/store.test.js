@@ -5,7 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createApi } from "../js/api.js";
-import { createStore, noAnswerMeans, confirmDelay, RETURN_GRACE_MS } from "../js/store.js";
+import { createStore, noAnswerMeans, confirmDelay, RETURN_GRACE_MS, KEY_DOUBT_MS, KEY_DOUBTED } from "../js/store.js";
 import { balances, direct } from "../js/money.js";
 
 const require = createRequire(import.meta.url);
@@ -33,6 +33,11 @@ function memStorage(init = {}) {
     get length() { return map.size; },
   };
 }
+
+// A refusal of a key that opened the trip on this phone is believed only when
+// it comes a minute or more after the first (KEY_DOUBTED, 2026-12-10). Cases
+// about what a believed refusal does start from a first one a minute ago.
+const firstRefusedAgo = (storage, at = NOW) => storage.setItem("mat.keyDoubt", String(at - KEY_DOUBT_MS));
 
 // One phone: a store on its own (or a shared) storage, talking to a fake
 // backend through createApi with a controllable network.
@@ -1393,6 +1398,7 @@ test("a refused key in one tab, cleared key by key with mat.queue first: the oth
   const { c, one, two, a, b } = await twoTabsEachWithALine();
   one.net.offline = false;
   one.net.override = () => ({ ok: false, error: "bad_key", message: "That link no longer works." });
+  firstRefusedAgo(c.a);
   await one.store.checkRev();
   await one.store.idle();
   assert.deepEqual(one.store.state.cleared, { kept: 2 });
@@ -3135,6 +3141,7 @@ test("issue #126 review: a refused key takes the out-of-date mark with the trip"
   await p.store.checkRev();
   assert.notEqual(p.storage.getItem("mat.cacheStale"), null);
   p.net.override = () => ({ ok: false, error: "bad_key", message: "test" });
+  firstRefusedAgo(p.storage);
   await p.store.checkRev();
   assert.equal(p.store.state.keyRefused, true);
   assert.equal(p.store.state.cacheStorageFailed, false);
@@ -3341,6 +3348,7 @@ test("issue #133: a refused key and Forget delete the IndexedDB plan with the ma
     const before = pk.wipes.length;
     if (how === "refused") {
       p.net.override = () => ({ ok: false, error: "bad_key", message: "test" });
+      firstRefusedAgo(p.storage);
       await p.store.checkRev();
       assert.equal(p.store.state.keyRefused, true);
     } else p.store.forgot();
@@ -5058,6 +5066,7 @@ test("a refused key takes the trip off the phone, keeps only this person's own u
   // The owner replaces Aron's link; the phone comes back.
   fake.world.newLinkForPerson2();
   p.net.offline = false;
+  firstRefusedAgo(storage);
   await p.store.checkRev();
   await p.store.idle();
   const s = p.store.state;
@@ -5089,6 +5098,7 @@ test("an old phone's queued line, after its key was replaced, goes out on the ne
   fake.world.newLinkForPerson2();
   const fresh = /#k=([0-9a-f]{64})$/.exec(fake.logged.find((l) => l.startsWith("Aron’s link")))[1];
   p.net.offline = false;
+  firstRefusedAgo(storage);
   await p.store.checkRev();
   await p.store.idle();
   assert.equal(p.store.state.status, "nokey");
@@ -5139,6 +5149,174 @@ test("a wrong key on an empty phone says nothing was taken off", async () => {
   const p = phone({ storage: memStorage({ "mat.key": "wrong-key-123" }) });
   await p.store.boot();
   assert.deepEqual([p.store.state.status, p.store.state.keyRefused, p.store.state.cleared], ["nokey", true, null]);
+});
+
+// ---------- 2026-12-10: one refusal never signs out a phone whose key opened the trip ----------
+
+const BAD_KEY = () => ({ ok: false, error: "bad_key", message: "test" });
+
+test("a key that opened the trip here: the first refusal keeps the saved trip and its waiting line, says so, and asks again a minute on; only one a minute after the first takes it off", async () => {
+  const at = { ms: NOW };
+  const p = phone({ clock: () => at.ms });
+  await p.store.boot();
+  p.net.offline = true;
+  await p.store.checkRev();
+  p.store.addExpense(draft({ title: "Kept" }));
+  await p.store.idle();
+  p.net.offline = false;
+  p.net.override = BAD_KEY;
+  await p.store.checkRev();
+  await p.store.idle();
+  const s = p.store.state;
+  assert.deepEqual([s.status, s.keyRefused, s.cleared, s.notice], ["ready", false, null, KEY_DOUBTED]);
+  assert.equal(s.notice, "The trip didn’t recognise this phone just now; trying again.");
+  assert.ok(s.expenses.length > 0, "the trip stays drawn");
+  assert.ok(p.storage.getItem("mat.cache"), "the saved trip stays");
+  assert.equal(p.storage.getItem("mat.key"), KEY);
+  assert.equal(p.storage.getItem("mat.keyDoubt"), String(NOW));
+  assert.deepEqual(queueOf(p.storage).map((q) => q.expense.title), ["Kept"]);
+  await until(() => p.waits.includes(KEY_DOUBT_MS));
+  assert.ok(p.waits.includes(KEY_DOUBT_MS), "it asks again a minute on");
+  // Within the minute: a load, a check and a write are refused too, and the trip stays.
+  at.ms += KEY_DOUBT_MS - 1;
+  await p.store.refresh();
+  await p.store.checkRev();
+  await p.store.flush();
+  await p.store.idle();
+  assert.deepEqual([p.store.state.status, p.store.state.keyRefused], ["ready", false]);
+  assert.equal(p.storage.getItem("mat.keyDoubt"), String(NOW), "the minute runs from the first refusal");
+  assert.deepEqual(queueOf(p.storage).map((q) => q.expense.title), ["Kept"]);
+  // A minute after the first: believed, as before (the person's own line is kept).
+  at.ms += 1;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.deepEqual([p.store.state.status, p.store.state.keyRefused, p.store.state.cleared], ["nokey", true, { kept: 1 }]);
+  assert.equal(p.storage.getItem("mat.cache"), null);
+  assert.equal(p.storage.getItem("mat.key"), null);
+  assert.equal(p.storage.getItem("mat.keyDoubt"), null);
+  assert.deepEqual(queueOf(p.storage).map((q) => q.expense.title), ["Kept"]);
+});
+
+test("a doubted refusal: a reload within the minute keeps the minute; any answer ends the doubt, and a later refusal starts a fresh minute", async () => {
+  const at = { ms: NOW };
+  const p = phone({ clock: () => at.ms });
+  await p.store.boot();
+  p.net.override = BAD_KEY;
+  await p.store.checkRev();
+  assert.equal(p.store.state.status, "ready");
+  // Reopened half a minute later, still refused: the saved trip opens and stays.
+  at.ms += 30000;
+  const q = phone({ fake: p.fake, storage: p.storage, clock: () => at.ms });
+  q.net.override = BAD_KEY;
+  await q.store.boot();
+  await q.store.idle();
+  assert.deepEqual([q.store.state.status, q.store.state.keyRefused], ["ready", false]);
+  assert.ok(q.store.state.people.length > 0, "the saved trip is drawn");
+  // A minute after the first (not after the reload): taken off.
+  at.ms += 30000;
+  await q.store.checkRev();
+  assert.deepEqual([q.store.state.status, q.store.state.keyRefused], ["nokey", true]);
+  // An answer in between ends the doubt.
+  const r = phone({ clock: () => at.ms });
+  await r.store.boot();
+  r.net.override = BAD_KEY;
+  await r.store.checkRev();
+  assert.equal(r.storage.getItem("mat.keyDoubt"), String(at.ms));
+  r.net.override = null;
+  await r.store.checkRev();
+  assert.equal(r.storage.getItem("mat.keyDoubt"), null, "the key opened something: no doubt left");
+  at.ms += 5 * KEY_DOUBT_MS;
+  r.net.override = BAD_KEY;
+  await r.store.checkRev();
+  assert.deepEqual([r.store.state.status, r.store.state.keyRefused, r.store.state.notice], ["ready", false, KEY_DOUBTED], "a first refusal again, not the second");
+});
+
+test("a key that never opened the trip here (no saved trip: pasted, or fresh from the address) is still refused at once", async () => {
+  // A key stored with nothing saved yet, as a pasted link or the address leaves it.
+  const p = phone({ storage: memStorage({ "mat.key": "a-pasted-key-123" }) });
+  p.net.override = BAD_KEY;
+  await p.store.boot();
+  assert.deepEqual([p.store.state.status, p.store.state.keyRefused], ["nokey", true]);
+  assert.equal(p.storage.getItem("mat.key"), null);
+  assert.equal(p.storage.getItem("mat.keyDoubt"), null);
+  // An address key on a phone with its own trip: refused once, dropped at once, the phone stays (as before).
+  const q = phone();
+  await q.store.boot();
+  await q.store.boot({ candidate: "made-up-key-123" });
+  await q.store.idle();
+  assert.equal(q.store.state.notice, "That link didn’t work. This phone stays on the link it already had.");
+  assert.equal(q.storage.getItem("mat.key"), KEY);
+  assert.equal(q.storage.getItem("mat.keyDoubt"), null);
+});
+
+test("while a refusal is doubted nothing is written: waiting lines, a flush (the online event), new lines and edits stay on the phone, only load and rev ask; the bar keeps saying why; Forget still takes everything at once", async () => {
+  const p = phone();
+  await p.store.boot();
+  p.net.offline = true;
+  await p.store.checkRev();
+  p.store.addExpense(draft({ title: "Waiting" }));
+  await p.store.idle();
+  p.net.offline = false;
+  p.net.override = BAD_KEY;
+  await p.store.checkRev();
+  await p.store.idle();
+  const from = p.net.sent.length;
+  await p.store.flush(); // what the online event does
+  p.store.addExpense(draft({ title: "Typed in the minute" }));
+  const edited = p.store.setPerson("Mika", { etransfer: "mika.new@example.test" });
+  await edited;
+  await p.store.idle();
+  await p.store.refresh();
+  await p.store.idle();
+  const asked = p.net.sent.slice(from).map((b) => b.action);
+  assert.deepEqual(asked.filter((a) => a !== "load" && a !== "rev"), [], "no write left the phone: " + asked.join(","));
+  assert.ok(asked.includes("load"), "the phone still asks");
+  assert.equal(p.store.state.notice, KEY_DOUBTED, "the edit's failure keeps the doubt notice");
+  assert.deepEqual(queueOf(p.storage).map((q) => q.expense.title).sort(), ["Typed in the minute", "Waiting"]);
+  assert.equal(p.store.state.status, "ready");
+  // The trip answers again: the doubt ends and the waiting lines go out.
+  p.net.override = null;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(p.storage.getItem("mat.keyDoubt"), null);
+  assert.deepEqual(p.fake.tables.Expenses.filter((e) => e.title === "Waiting" || e.title === "Typed in the minute").length, 2);
+  p.store.forgot();
+  assert.deepEqual([p.store.state.status, p.store.state.keyRefused, p.store.state.cleared], ["nokey", false, null]);
+  assert.deepEqual([...p.storage.map.keys()], []);
+});
+
+test("a doubted refusal ends when an address key is taken (the new key opened the trip)", async () => {
+  const fake = createFakeBackend(SEED);
+  const mine = fake.personKey("Mika");
+  const p = phone({ fake, storage: memStorage({ "mat.key": KEY, "mat.me": "Mika" }) });
+  await p.store.boot();
+  // The old key refused; the address key's own load answers, the load after it does not.
+  p.net.override = (b) => (b.key === KEY ? BAD_KEY() : b.key === mine && !(b.args && b.args.peek) ? { ok: false, error: "server", message: "x" } : null);
+  await p.store.checkRev();
+  assert.equal(p.storage.getItem("mat.keyDoubt"), String(NOW));
+  await p.store.boot({ candidate: mine });
+  await p.store.idle();
+  assert.equal(p.storage.getItem("mat.key"), mine);
+  assert.equal(p.storage.getItem("mat.keyDoubt"), null, "taken: no doubt left over from the old key");
+});
+
+test("two tabs: an answer in one ends the doubt for the other, so a refusal there much later is a first one again", async () => {
+  const at = { ms: NOW };
+  const storage = memStorage({ "mat.key": KEY, "mat.me": "Mika" });
+  // Tab A's own ask a minute on is not due yet (its wait never ends here).
+  const a = phone({ storage, clock: () => at.ms, onWait: (ms) => (ms === KEY_DOUBT_MS ? new Promise(() => {}) : undefined) });
+  await a.store.boot();
+  const b = phone({ fake: a.fake, storage, clock: () => at.ms });
+  await b.store.boot();
+  a.net.override = BAD_KEY;
+  await a.store.checkRev();
+  assert.equal(storage.getItem("mat.keyDoubt"), String(NOW));
+  await b.store.checkRev(); // tab B is answered
+  assert.equal(storage.getItem("mat.keyDoubt"), null);
+  at.ms += 2 * KEY_DOUBT_MS;
+  await a.store.checkRev();
+  await a.store.idle();
+  assert.deepEqual([a.store.state.status, a.store.state.keyRefused, a.store.state.notice], ["ready", false, KEY_DOUBTED], "a first refusal, not the second");
 });
 
 // ---------- security fix round 1: a key in the address, refusals in a row, late replies ----------
@@ -5230,6 +5408,7 @@ test("C2: the unsent line a refusal kept survives a second refusal (and any numb
   for (const n of ["Mika", "Aron", "Tess"]) fake.personKey(n);
   retireShared(fake);
   p.net.offline = false;
+  firstRefusedAgo(storage);
   await p.store.checkRev();
   assert.deepEqual(p.store.state.cleared, { kept: 1 });
   for (let i = 0; i < 3; i++) {
@@ -5251,6 +5430,7 @@ test("I1: a reply already on its way when the trip is taken off is dropped, neve
   const loading = p.store.refresh();
   await until(() => p.net.sent.filter((b) => b.action === "load").length === 2);
   fake.world.cancelLinkForPerson2();
+  firstRefusedAgo(p.storage);
   await p.store.checkRev(); // a quicker rev is refused: the trip comes off
   assert.equal(p.store.state.status, "nokey");
   release();
@@ -5343,6 +5523,7 @@ for (const failure of ["memory-only", "queue write", "wipe write"]) {
     rejectQueue ||= failure === "wipe write";
     fake.world.newLinkForPerson2();
     p.net.offline = false;
+    firstRefusedAgo(storage);
     await p.store.checkRev();
     await p.store.idle();
     await p.store.checkRev();
@@ -5790,6 +5971,7 @@ test("readySaid is set only after the load answered ok; Forget and a refused key
   assert.equal(q.storage.getItem("mat.readySaid"), "1");
   assert.equal(Array.isArray(q.store.state.roll), true);
   q.net.override = () => ({ ok: false, error: "bad_key", message: "test" });
+  firstRefusedAgo(q.storage);
   await q.store.checkRev();
   assert.equal(q.store.state.keyRefused, true);
   assert.equal(q.store.state.roll, null);
@@ -6185,6 +6367,7 @@ test("a refused key in tab 1 that kept lines: tab 2 ends on the plain signed-out
   const { c, one, two, a, b } = await twoTabsEachWithALine();
   one.net.offline = false;
   one.net.override = () => ({ ok: false, error: "bad_key", message: "That link no longer works." });
+  firstRefusedAgo(c.a);
   await one.store.checkRev();
   await one.store.idle();
   c.deliver("b", two.store);
@@ -6305,6 +6488,7 @@ test("C2 fix round 1, I1: a refused phone's kept line is held under the next per
   const storage = memStorage({ "mat.key": fake.personKey("Aron") });
   const p = await offlineLines(fake, storage, "Aron", ["Aron line"]);
   fake.world.newLinkForPerson2(); // Aron's link is replaced: this phone is refused
+  firstRefusedAgo(storage);
   await p.store.checkRev();
   await p.store.idle();
   assert.deepEqual(p.store.state.cleared, { kept: 1 });
@@ -6459,6 +6643,7 @@ test("C2 V-5: a refusal that drops an unsent ticket picture says so, with the co
   await p.store.idle();
   fake.world.newLinkForPerson2();
   p.net.knownOffline = false;
+  firstRefusedAgo(storage);
   await p.store.checkRev();
   await p.store.idle();
   assert.deepEqual(p.store.state.cleared, { kept: 1, pictures: 2 });
@@ -6567,6 +6752,7 @@ test("C2 fix round 2 (re-review m1): a refusal keeps another person's held lines
   p.net.offline = false;
   assert.deepEqual(p.store.state.held, { n: 1, who: "Aron" });
   fake.personKey("Tess"); // Tess's link replaced: this phone is refused
+  firstRefusedAgo(storage);
   await p.store.checkRev();
   await p.store.idle();
   assert.deepEqual(p.store.state.cleared, { kept: 1 }, "the screen speaks of the person's own line");

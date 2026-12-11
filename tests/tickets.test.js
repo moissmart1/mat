@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures, pictureNumbers, byPageThenId } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
-import { createStore } from "../js/store.js";
+import { createStore, KEY_DOUBT_MS } from "../js/store.js";
 import { changeText } from "../js/format.js";
 
 const require = createRequire(import.meta.url);
@@ -1153,6 +1153,8 @@ test("store: a refused key takes every waiting picture out of mat.queue, and kee
   assert.equal(q0.length, 2);
   p.fake.props.TRIP_KEY = "another-key";
   p.net.offline = false;
+  // A refusal is believed a minute after the first (KEY_DOUBTED): the first came a minute ago.
+  p.storage.setItem("mat.keyDoubt", String(NOW12 - KEY_DOUBT_MS));
   await p.store.checkRev();
   assert.equal(p.store.state.status, "nokey");
   const q = JSON.parse(p.storage.getItem("mat.queue") || "[]");

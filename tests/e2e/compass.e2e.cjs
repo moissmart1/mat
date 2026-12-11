@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { WITH_PLAN, open, atRest, expectText, until, advance } = require("./helpers.cjs");
+const { WITH_PLAN, open, atRest, expectText, until, advance, refusedAMinuteAgo } = require("./helpers.cjs");
 
 async function setup(page, { choice = "unset", orientation = "granted", keys = {}, ...options } = {}) {
   await page.addInitScript(answer => {
@@ -201,6 +201,7 @@ for (const reason of ["Forget", "refused link"]) cases.push({
     if (reason === "Forget") await page.evaluate(() => window.__matTest.store.forgot());
     else {
       backend.failWith = "bad_key";
+      await refusedAMinuteAgo(page);
       await page.evaluate(() => window.__matTest.store.checkRev());
     }
     assert.deepEqual(await page.evaluate(() => [gps.clears, Object.keys(localStorage).some(k => k.startsWith("mat.pin."))]), [[0, 1], false]);

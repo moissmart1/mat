@@ -209,6 +209,14 @@ function viewerKey(backend, name) {
   return backend.viewerKeys[name];
 }
 
+// The first refusal of a key that opened the trip on this phone is doubted
+// for a minute (2026-12-10, KEY_DOUBTED in js/store.js); a case about what a
+// believed refusal does starts from a first one a minute ago, on the page's
+// clock, so the next refusal is believed at once.
+async function refusedAMinuteAgo(page) {
+  await page.evaluate(() => localStorage.setItem("mat.keyDoubt", String(Date.now() - 60000)));
+}
+
 // Moves the page's clock (running any timers due) and the backend's clock
 // forward together by `ms`.
 async function advance(page, backend, ms) {
@@ -315,4 +323,4 @@ function visible(page, selector) {
   }, selector);
 }
 
-module.exports = { PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, until, atRest, railOn, text, expectText, visible };
+module.exports = { PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };
