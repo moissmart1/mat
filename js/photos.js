@@ -271,7 +271,7 @@ export function createPhotoDesk({
     return started && !stopped && !off && !viewer() && index.frames.length > 0;
   }
 
-  // Whether a way in (the You row, the bar key to come) is shown: the frames
+  // Whether the way in (the Photos key in the bottom bar) is shown: the frames
   // are known, or this visit hasn't asked yet (opening the desk asks). Once
   // this visit's answer says off or no frames, it hides until the next visit.
   function reachable() {

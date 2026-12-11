@@ -22,6 +22,16 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .bar-all::after{content:"▾";font-size:9px;color:var(--dim)}
 /* On a 320 px phone there is no room for the English: the Japanese alone. */
 @media (max-width:350px){ .bar-all::before{content:"全日程"} }
+/* 設定 You (look A, Mo 2026-12-11): the same boxed tag, at the right end of the squares' line, only while
+   the Photos key stands in You's place in the phone's bar (css/money.css, the same queries). */
+.bar-you{position:relative;flex:none;display:none;align-items:center;gap:4px;height:22px;margin-left:auto;padding:0 6px 1px;border:1.5px solid var(--dim);border-radius:2px;
+  background:none;color:var(--text);font-size:12px;font-weight:900;white-space:nowrap}
+.bar-you::before{content:"設定";font-weight:500;opacity:.62}
+/* Its hit area, 44 px tall, reaches down (onto the clock panel's edge, not a control) rather than up: above it is the stamp button's own 44 px. */
+.bar-you::after{content:"";position:absolute;inset:-4px -8px -18px}
+@media (orientation:portrait) and (max-width:999px), (orientation:portrait) and (max-height:520px), (min-height:521px) and (max-width:999px){
+  .phone.has-photos .bar-you{display:inline-flex}
+}
 .pager{display:flex;flex:none}
 .sq{width:17px;height:30px;border:0;background:none;padding:0;display:grid;place-items:center}
 .sq::before{content:"";width:10px;height:10px;border:1.5px solid var(--dim);border-radius:1px;transition:transform .2s ease-out,background .2s,border-color .2s,box-shadow .2s}

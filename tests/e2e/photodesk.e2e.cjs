@@ -137,14 +137,15 @@ module.exports = [
     },
   },
   {
-    name: "the shared link: no Photo Desk row, no photo database, and the backend refuses addPhoto",
+    name: "the shared link: no Photos key (You stays in the bar), no photo database, and the backend refuses addPhoto",
     async run({ page }) {
       const be = deskBackend();
       await open(page, { backend: be, tab: "days" });
       await page.clock.resume();
       await page.evaluate(() => globalThis.__matTest.store.idle());
       assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk()), null);
-      assert.equal(await page.evaluate(() => document.getElementById("setPhotos").hidden), true);
+      assert.equal(await page.evaluate(() => document.getElementById("photosBtn").hidden), true);
+      assert.equal(await page.evaluate(() => document.getElementById("youBtn").getClientRects().length > 0), true, "You is in the bar");
       const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
       assert.ok(!dbs.includes("mat-photos"), JSON.stringify(dbs));
       const r = await page.evaluate(() => globalThis.MAT_FAKE_API({ key: "test-key", actor: "Mika", action: "addPhoto", args: { photo: { id: "sharedtry01", frame: 1, w: 10, h: 10, data: "/9j/AAAA", thumb: "/9j/AAAA" } } }));
@@ -153,7 +154,7 @@ module.exports = [
     },
   },
   {
-    name: "a look-only link: no desk, no You row, no photo database, the hook does nothing, and the backend refuses addPhoto",
+    name: "a look-only link: no desk, no Photos key, no photo database, the hook does nothing, and the backend refuses addPhoto",
     async run({ page }) {
       const be = deskBackend();
       await open(page, { backend: be, viewer: "Nana", tab: "days" });
@@ -161,7 +162,7 @@ module.exports = [
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.status === "ready" && globalThis.__matTest.store.state.viewer === true), "the look-only trip opens", 10000);
       await page.evaluate(() => globalThis.__matTest.store.idle());
       assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk()), null);
-      assert.equal(await page.evaluate(() => { const r = document.getElementById("setPhotos"); return !r || r.hidden || !r.offsetParent; }), true);
+      assert.equal(await page.evaluate(() => { const r = document.getElementById("photosBtn"); return r.hidden && !r.getClientRects().length && !document.getElementById("nav").classList.contains("has-photos"); }), true);
       await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
       assert.equal(await page.evaluate(() => document.getElementById("photoDesk").classList.contains("is-open")), false);
       const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
@@ -187,18 +188,20 @@ module.exports = [
     },
   },
   {
-    name: "the switch off: the You row shows until the desk is opened; opened, it says the frames aren't in and the row goes",
+    name: "the switch off: the Photos key shows until the desk is opened; opened, it says the frames aren't in, the key goes and You is back in the bar",
     async run({ page }) {
       const be = deskBackend({ off: true });
       await ready(page, be);
       await page.evaluate(() => globalThis.__matTest.store.idle());
       assert.equal(sent(be, "photos").length, 0, "nothing asked before it is opened");
-      await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
+      await until(() => page.evaluate(() => !document.getElementById("photosBtn").hidden), "the Photos key is in the bar");
+      await page.click("#photosBtn");
       await atRest(page, "#photoDesk");
       await until(() => sent(be, "photos").length === 1, "opening asks once");
       await until(() => page.evaluate(() => document.querySelector("#pdDays .pd-empty") && document.querySelector("#pdDays .pd-empty").textContent === "The frames aren’t in yet."), "it says the frames aren't in");
       assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk().reachable()), false);
-      assert.equal(await page.evaluate(() => document.getElementById("setPhotos").hidden), true);
+      assert.equal(await page.evaluate(() => document.getElementById("photosBtn").hidden), true);
+      assert.equal(await page.evaluate(() => document.getElementById("youBtn").getClientRects().length > 0), true, "You is back in the bar");
     },
   },
   {

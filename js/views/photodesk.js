@@ -7,13 +7,14 @@
 // and a strip of shots, yours first. Tap a shot to look at it, save it to
 // this phone, or (your own) remove it.
 //
-// mountPhotoDesk(root, store, { getDesk, now, storage }) -> { open(opener),
+// mountPhotoDesk(root, store, { getDesk, now, storage, focusBack }) -> { open(opener),
 // close(restoreFocus), isOpen(), available(), subscribe(fn) }
 // - getDesk(): the desk (js/photos.js createPhotoDesk) or null: a look-only
 //   link, a shared link, no trip. Nothing is drawn or fetched without one,
 //   and available() is false while the desk is off, not yet known or has no frames.
-// - It is a standalone panel: js/app.js opens it from You and, later, from a
-//   key in the bottom bar (openPhotoDesk there).
+// - It is a standalone panel: js/app.js opens it from its key in the bottom
+//   bar (openPhotoDesk there). focusBack(): Close found the key it was opened
+//   from gone (hidden), so focus goes where js/app.js says.
 // - Thumbs are asked only while the panel is open, for the days on screen.
 //   A full picture only when one is opened.
 // - Every frame line, name and message goes in with textContent.
@@ -64,7 +65,7 @@ const MARKUP = `
 </div>
 <input type="file" accept="image/*" multiple id="pdFile" tabindex="-1" aria-hidden="true" hidden>`;
 
-export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => Date.now(), storage = null } = {}) {
+export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => Date.now(), storage = null, focusBack = () => {} } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "pdScrim";
   scrim.hidden = true;
@@ -549,7 +550,11 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     scrim.hidden = true;
     root.classList.remove("pd-open");
     if (panel.contains(document.activeElement)) document.activeElement.blur();
-    if (restoreFocus === true && opener && opener.isConnected && !opener.hidden) opener.focus({ preventScroll: true });
+    if (restoreFocus === true) {
+      // The key it came from may have gone meanwhile (the bar's Photos key, when the desk said off): focusBack() then.
+      if (opener && opener.isConnected && !opener.hidden && opener.getClientRects().length) opener.focus({ preventScroll: true });
+      else if (opener) focusBack();
+    }
     opener = null;
   }
 
@@ -577,19 +582,10 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       follow();
       if (opened) render();
     },
-    // Hears when the desk comes, goes or changes (for its way in: You, and the bar key to come).
+    // Hears when the desk comes, goes or changes (for its way in, the Photos key in the bar).
     subscribe(fn) {
       subs.add(fn);
       return () => subs.delete(fn);
-    },
-    // What a way in shows at its right: "3 of 36"; "Open" before this visit has
-    // asked (nothing is asked until the desk opens); "" while it can't be opened.
-    count() {
-      const d = desk();
-      if (!d || !d.reachable()) return "";
-      if (!d.available()) return "Open";
-      const m = d.model();
-      return framesFilled(m.frames, m.photos) + " of " + m.frames.length;
     },
   };
 }

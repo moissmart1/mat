@@ -656,7 +656,7 @@ function start() {
       // or You at the address field when it is the owner's own.
       if (to.type === "money" || to.type === "you-mail") {
         tabs.showTab("money", false);
-        if (to.type === "you-mail") you.open({ to: "mail" });
+        if (to.type === "you-mail") openYou(null, { to: "mail" });
         return;
       }
       tabs.showTab("days", false);
@@ -665,7 +665,7 @@ function start() {
       else if (to.type === "stay") stayCard.open(to.id);
       else if (to.type === "day") days.goDay(Math.max(0, (store.state.days || []).findIndex((d) => d && d.date === to.date)), false);
       // No arrival papers (#139): the Papers sheet, where the QR goes.
-      else if (to.type === "papers") papers.open(document.getElementById("youBtn"));
+      else if (to.type === "papers") papers.open(youKey());
     },
   });
   // The friends' links (issue 92): its sheet, opened from You, on the owner's phone only (js/views/links.js).
@@ -676,13 +676,13 @@ function start() {
   });
   // The stamp book, a panel like History, opened from the Days bar or today's ticket.
   const book = mountStampBook(phone, store, { where });
-  // The Photo Desk (写真部): a panel like the stamp book, opened from You and,
-  // once its place in the bottom bar is settled, from a key there.
-  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw });
-  // The way in. You has a row; a key in the bottom bar (its place is being designed) is wired
-  // with these three: openPhotoDesk(button) opens the panel (Close gives focus back to the
-  // button), photoView.available() says whether the key should be there, and
-  // photoView.subscribe(fn) hears when that may have changed.
+  // The Photo Desk (写真部): a panel like the stamp book, opened from its key in the
+  // bottom bar (写真部 Photos, in You's place: look A, Mo 2026-12-11).
+  // Closed after the key it came from went (the desk said off while it was open): focus to the Days key.
+  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw, focusBack: () => focusAway() });
+  // The way in, the key in the bottom bar (layBar): openPhotoDesk(button) opens the panel
+  // (Close gives focus back to the button), photoView.available() says whether the key is
+  // there, and photoView.subscribe(fn) hears when that may have changed.
   const openPhotoDesk = (from) => {
     if (viewer()) return; // a look-only link has no desk (issue 103)
     closeForDays();
@@ -882,6 +882,8 @@ function start() {
   });
   const you = mountYou(phone, store, {
     storage: raw,
+    // Done gives focus back to the way in that is on screen (the bar's You key, or the 設定 You tag).
+    youKey: () => youKey(),
     demo: clock,
     where,
     getKey: () => storage.getItem("mat.key"),
@@ -913,25 +915,19 @@ function start() {
     onPhone: () => {
       you.close(false);
       // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
-      ready.open(document.getElementById("youBtn"));
+      ready.open(youKey());
     },
     onCheck: () => {
       you.close(false);
       // Done gives focus back to the You key (the row it came from is in a sheet that has closed).
-      tripCheck.open(document.getElementById("youBtn"));
+      tripCheck.open(youKey());
     },
     onLinks: () => {
       you.close(false);
-      links.open(document.getElementById("youBtn"));
+      links.open(youKey());
     },
     // 一括 Add tickets: its own sheet, where You stands (the Money pane on a computer).
     // On the owner's phone it opens straight on the list's slip (bulk C).
-    // The Photo Desk: its row is there while the desk is open for this phone.
-    photoDesk: photoView,
-    onPhotoDesk: () => {
-      you.close(false);
-      openPhotoDesk(document.getElementById("youBtn"));
-    },
     onBulk: () => {
       you.close(false);
       bulk.openStart();
@@ -940,7 +936,7 @@ function start() {
     // Done gives focus back to the You key.
     onPapers: () => {
       you.close(false);
-      papers.open(document.getElementById("youBtn"));
+      papers.open(youKey());
     },
     // The notice "4 new tickets from the list": the same sheet, opened on the list's review.
     onListCheck: () => {
@@ -1003,7 +999,7 @@ function start() {
       days.goDay(Math.max(0, (store.state.days || []).findIndex((d) => d && d.date === date)));
     },
     onClose: (restoreFocus) => {
-      const b = document.getElementById("youBtn");
+      const b = youKey();
       if (restoreFocus && b) b.focus({ preventScroll: true });
     },
     // What the list's look found: the notice in You (the owner's phone only).
@@ -1050,6 +1046,12 @@ function start() {
   // the first day its place is the Tickets key (the pass case), and the items
   // still open are a slip on the Tickets tab that shows the pad as a sheet.
   const beforeBtn = document.getElementById("beforeBtn");
+  const photosBtn = document.getElementById("photosBtn");
+  const youBtn = document.getElementById("youBtn");
+  // Tests that are not about the Photos key keep the bar as it was (MAT_TEST_NOPHOTOSKEY,
+  // tests/e2e/helpers.cjs open(), beside the fake backend only): the desk itself still runs.
+  const photosKeyOff = typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPHOTOSKEY === true;
+  const photosKeyOn = () => !photosKeyOff && !viewer() && photoView.available();
   const beforeN = document.getElementById("beforeN");
   const ticketsBtn = document.getElementById("ticketsBtn");
   const ticketsN = document.getElementById("ticketsN");
@@ -1066,14 +1068,38 @@ function start() {
     const to = daysBtn && daysBtn.getClientRects().length ? daysBtn : keys.find((k) => k.getClientRects().length);
     if (to) to.focus({ preventScroll: true });
   };
+  // The way back to You that is on screen now, for a sheet opened from You to give focus back
+  // to: the key You was opened from, else the You key in the bar, else (Photos in its place)
+  // the 設定 You tag of the screen showing, else the Days key.
+  let youFrom = null; // the key You was last opened from (openYou)
+  const usableKey = (b) => !!b && b.isConnected && !b.hidden && b.getClientRects().length > 0 && !b.closest("[inert]");
+  function youKey() {
+    if (usableKey(youFrom)) return youFrom;
+    for (const id of ["youBtn", "youTag", "youHist"]) {
+      const b = document.getElementById(id);
+      if (usableKey(b)) return b;
+    }
+    const daysBtn = document.querySelector('#nav button[data-tab="days"]');
+    return usableKey(daysBtn) ? daysBtn : [...document.querySelectorAll("#nav button")].find(usableKey) || null;
+  }
   // Lays the bar out from both: Before (before the trip) or Tickets (from its first day) in the second place.
   function layBar() {
     const tripOn = caseState.on;
     const showBefore = listState.show && !tripOn;
     const open = listState.open;
-    const hadFocus = (!showBefore && document.activeElement === beforeBtn) || (!tripOn && document.activeElement === ticketsBtn);
+    const deskOn = photosKeyOn();
+    const youHadFocus = deskOn && document.activeElement === youBtn;
+    const hadFocus = (!showBefore && document.activeElement === beforeBtn) || (!tripOn && document.activeElement === ticketsBtn) || (!deskOn && document.activeElement === photosBtn);
     beforeBtn.hidden = !showBefore;
     ticketsBtn.hidden = !tripOn;
+    // The Photo Desk's key (look A, Mo 2026-12-11): in You's place while the desk can be opened
+    // (css/money.css hides You then, in the phone's bar only). Off, on a look-only link, or not
+    // yet started: the bar as it was, You in it.
+    photosBtn.hidden = !deskOn;
+    document.getElementById("nav").classList.toggle("has-photos", deskOn);
+    phone.classList.toggle("has-photos", deskOn);
+    // The You key had focus and went: the key in its place takes it (in the rail You stays).
+    if (youHadFocus && !youBtn.getClientRects().length) photosBtn.focus({ preventScroll: true });
     // Five keys: Ring up is the middle one (before Money). Four: it is last. The DOM order is the visual and focus order.
     const five = showBefore || tripOn;
     const ringBtn = document.getElementById("ring");
@@ -1192,6 +1218,12 @@ function start() {
     },
   });
   layBar(); // the handle exists now: the slip's count and the badge catch up
+  // The Photos key follows the desk (made, let go, switched off, frames known or not).
+  photoView.subscribe(() => layBar());
+  photosBtn.addEventListener("click", () => {
+    if (viewer() || photosBtn.hidden) return;
+    openPhotoDesk(photosBtn);
+  });
   // Showing the tab folds the done group and fetches quietly if the list is an hour old.
   tabs.onShown((t) => {
     if (t === "before") todos.shown();
@@ -1263,6 +1295,7 @@ function start() {
   // A look-only link (issue 103): every callback but All days does nothing (the keys are not drawn; this is the guard behind).
   const days = mountDays(document.getElementById("vDays"), store, {
     clock,
+    onYou: (from) => openYou(from),
     where,
     storage: raw,
     ready: { slip: () => (viewer() ? null : ready.slip()), subscribe: (fn) => ready.subscribe(fn) },
@@ -1525,14 +1558,8 @@ function start() {
       history.open();
     },
     // Owed money with no e-Transfer address (#166): You, at the address field.
-    onAddress: () => {
-      register.close();
-      line.close(false);
-      history.close(false);
-      closeDaySheets();
-      bulk.close(false);
-      you.open({ to: "mail" });
-    },
+    onAddress: () => openYou(null, { to: "mail" }),
+    onYou: (from) => openYou(from),
   });
   // Your next ticket in the slot above the bar, on Days (js/views/nextticket.js):
   // the same stub the pass case and the stop open.
@@ -1649,10 +1676,31 @@ function start() {
     }
   });
   ready.subscribe(noSignalNow);
+  // You has moved (look A of the bar, Mo 2026-12-11): the first time this phone's bar has the
+  // Photos key in You's place, a tag beside the 設定 You tag on Days. Tapping either way into You ends it.
+  let youMovedTimer = 0;
+  const youMovedSoon = () => {
+    if (youMovedTimer || !phone.classList.contains("has-photos")) return;
+    youMovedTimer = setTimeout(() => {
+      youMovedTimer = 0;
+      if (!still(1000)) return youMovedSoon();
+      const t = document.getElementById("youTag");
+      if (phone.classList.contains("has-photos") && tabs.tab() === "days" && t && t.getClientRects().length) tip("youMoved", t, "below");
+    }, 1200);
+  };
+  photoView.subscribe(youMovedSoon);
+  store.subscribe(youMovedSoon);
+  // Days opens on the next stop, with its head scrolled away: the tag waits until the 設定 You tag is in view.
+  if (typeof IntersectionObserver === "function") {
+    new IntersectionObserver((seen) => {
+      if (seen.some((e) => e.isIntersecting)) youMovedSoon();
+    }, { threshold: 1 }).observe(document.getElementById("youTag"));
+  }
   tabs.onShown(() => {
     net.update();
     squaresSoon();
     findItemSoon();
+    youMovedSoon();
   });
   phone.addEventListener("click", (ev) => {
     if (ev.target.closest("#pager .sq, #dayCount")) tips.used("squares");
@@ -1699,15 +1747,22 @@ function start() {
   // Click-through tests reach the register and the store here; only when the
   // fake backend is in the page, never in the real app.
   if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk };
-  document.getElementById("youBtn").addEventListener("click", () => {
+  // You (設定): the You key in the bar, or, while the Photos key stands in its place in the
+  // phone's bar (look A, Mo 2026-12-11), the 設定 You tag at the head of Days or the key beside
+  // History on Money. from: the key tapped (focus goes back to it), or null (a line elsewhere).
+  function openYou(from = null, opts = undefined) {
     if (viewer()) return; // issue 103
+    youFrom = from;
     register.close();
     line.close(false);
     history.close(false);
     closeDaySheets();
     bulk.close(false);
-    you.open();
-  });
+    // Found it: the tag saying You has moved is not needed any more.
+    if (from && from.id !== "youBtn") tips.used("youMoved");
+    you.open(opts);
+  }
+  document.getElementById("youBtn").addEventListener("click", (ev) => openYou(ev.currentTarget));
 
   // Staying in step with the other phones: ask whether anything changed
   // every 20 seconds while the app is on screen, at once when it comes back
