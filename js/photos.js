@@ -1,0 +1,669 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+// The Photo Desk (写真部) without its screen: the limits, shrinking a photo
+// on the phone, the frame model, and the upload queue.
+//
+// - LIMITS: the backend's own (backend/Pure.js PHOTO_LIMITS; a test holds
+//   them equal).
+// - shrinkPhoto(file, deps) -> { w, h, data, thumb } or null: drawn the right
+//   way up on a white ground, at most 1080 wide and 1350 tall (what Instagram
+//   posts; never larger than it was), JPEG at 0.82, 0.74, 0.66, 0.58, then
+//   the sides times 0.85 and the qualities again, until the base64 is at most
+//   LIMITS.maxChars; the thumb at most 320 on its longer side, 0.6 then 0.45.
+//   null when it never fits or will not decode. Re-encoding drops the
+//   camera's own data (place, time, device): nothing of it reaches the books.
+// - The frame model (deskDates, dayOrder, frameSpan, shotsOn, roomOn,
+//   framesFilled, two): pure, for the view.
+// - createPhotoDesk({ api, keep, getMe, isViewer, isOnline, isBusy,
+//   isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
+//   available(), add(frame, files), remove(id), retry(id), thumb(id),
+//   loadThumbs(ids), full(id), refresh(), nudge({ clearWait }),
+//   indexAge(), onChange(fn), stop(). `keep` is js/photokeep.js's.
+//
+// Kept apart from everything else: the desk has its own keep (mat-photos)
+// and its own one-at-a-time chain. It never enters the store's unsent queue or its
+// ops, never calls a store method that writes and never sets the store's
+// notice. It sends only while isBusy() is false (the store has nothing
+// waiting or sending, no load is in flight, no ticket pictures are being
+// fetched): money, ticks and tickets always go first. A look-only viewer's
+// phone never starts it (js/app.js does not even make the keep).
+
+import { newId } from "./time.js";
+
+export const LIMITS = {
+  maxW: 1080, maxH: 1350, maxChars: 360000, chunk: 45000, chunks: 8, thumbSide: 320, thumbChars: 30000,
+  perFrame: 3, perTrip: 330, rowsMax: 360, perPerson: 150, bookRows: 40, books: 9,
+  thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30,
+};
+
+// An upload may take this long (the app's 30-second default is too short for 290 KB at the edge of coverage).
+export const UPLOAD_TIMEOUT_MS = 120000;
+// A shot that did not go waits 15 s, then 60 s, 5 min, then 10 min every time.
+export const BACKOFF_MS = [15000, 60000, 300000, 600000];
+// The index is asked every minute while the desk is open, and on return after 10 minutes.
+export const INDEX_EVERY_MS = 60000;
+export const INDEX_STALE_MS = 10 * 60000;
+// While money, a tick or a load is on its way, the pump looks again this often.
+const BUSY_LOOK_MS = 4000;
+
+export const SAY = {
+  phoneFull: "This phone is out of room, so that photo wasn’t added. It is still in your camera roll.",
+  outFull: "30 photos are waiting for signal. They are safe here. Add more once some have gone.",
+  noKeep: "This browser can’t keep photos for later. Add it when you have signal.",
+  bad: "That photo couldn’t be used. Try another.",
+  noSignal: "No signal. Try again.",
+  sendingNow: "That one is sending right now. Try again in a moment.",
+};
+
+export const backoff = (tries) => BACKOFF_MS[Math.min(BACKOFF_MS.length - 1, Math.max(0, tries - 1))];
+
+// ---------- the frame model ----------
+
+export const two = (n) => String(n).padStart(2, "0");
+
+// The dates that have frames, in order.
+export function deskDates(frames) {
+  return [...new Set((frames || []).map((f) => f.date))].sort();
+}
+
+// The days as the panel lists them, today first: the day `today` (or the
+// next one with frames; after the last, the last), then the later ones, then
+// the earlier ones going back.
+export function dayOrder(dates, today) {
+  if (!dates.length) return [];
+  let at = dates.findIndex((d) => d >= today);
+  if (at === -1) at = dates.length - 1;
+  return [...dates.slice(at), ...dates.slice(0, at).reverse()];
+}
+
+// "01–04": the numbers of a day's frames.
+export function frameSpan(frames) {
+  const ns = frames.map((f) => f.n).sort((a, b) => a - b);
+  if (!ns.length) return "";
+  return ns.length === 1 ? two(ns[0]) : two(ns[0]) + "–" + two(ns[ns.length - 1]);
+}
+
+// A frame's shots: yours first, then by time.
+export function shotsOn(photos, frame, me) {
+  const on = (photos || []).filter((p) => p.frame === frame);
+  const mine = on.filter((p) => p.by === me).sort(byAt);
+  const rest = on.filter((p) => p.by !== me).sort(byAt);
+  return mine.concat(rest);
+}
+const byAt = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+
+// How many more shots `me` may add to a frame (waiting ones counted).
+export function roomOn(photos, frame, me) {
+  return Math.max(0, LIMITS.perFrame - (photos || []).filter((p) => p.frame === frame && p.by === me).length);
+}
+
+// Frames with at least one shot from anyone.
+export function framesFilled(frames, photos) {
+  const have = new Set((photos || []).map((p) => p.frame));
+  return (frames || []).filter((f) => have.has(f.n)).length;
+}
+
+// ---------- shrinking ----------
+
+async function decodeInBrowser(blob) {
+  if (typeof createImageBitmap === "function") {
+    const bmp = await createImageBitmap(blob, { imageOrientation: "from-image" });
+    return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close && bmp.close() };
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return { width: img.naturalWidth, height: img.naturalHeight, source: img, close: () => {} };
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+}
+
+const browserDeps = {
+  decode: decodeInBrowser,
+  makeCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  },
+  encode: (canvas, mime, q) => new Promise((resolve) => canvas.toBlob((b) => resolve(b || null), mime, q)),
+};
+
+export async function toBase64(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function isJpeg(blob) {
+  try {
+    const h = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
+    return h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff;
+  } catch {
+    return false;
+  }
+}
+
+// The largest JPEG of img inside maxW x maxH whose base64 is at most maxChars, or null.
+async function fit(img, maxW, maxH, maxChars, qualities, deps) {
+  let scale = Math.min(1, maxW / img.width, maxH / img.height);
+  for (let round = 0; round < 10; round++) {
+    const w = Math.max(1, Math.min(maxW, Math.round(img.width * scale)));
+    const h = Math.max(1, Math.min(maxH, Math.round(img.height * scale)));
+    const canvas = deps.makeCanvas(w, h);
+    try {
+      const ctx = canvas.getContext("2d");
+      // A JPEG has no see-through parts: what was see-through is paper-white, not black.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img.source, 0, 0, w, h);
+      for (const q of qualities) {
+        const blob = await deps.encode(canvas, "image/jpeg", q);
+        if (!blob) continue;
+        // A phone that cannot make a JPEG makes nothing the desk can keep.
+        if (!(await isJpeg(blob))) return null;
+        if (4 * Math.ceil(blob.size / 3) <= maxChars) return { w, h, data: await toBase64(blob) };
+      }
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    scale *= 0.85;
+    if (Math.max(w, h) < 64) break;
+  }
+  return null;
+}
+
+export async function shrinkPhoto(file, deps = browserDeps) {
+  let img;
+  try {
+    img = await deps.decode(file);
+  } catch {
+    return null;
+  }
+  try {
+    if (!img || !(img.width > 0 && img.height > 0)) return null;
+    const main = await fit(img, LIMITS.maxW, LIMITS.maxH, LIMITS.maxChars, [0.82, 0.74, 0.66, 0.58], deps);
+    if (!main) return null;
+    const thumb = await fit(img, LIMITS.thumbSide, LIMITS.thumbSide, LIMITS.thumbChars, [0.6, 0.45], deps);
+    if (!thumb) return null;
+    return { w: main.w, h: main.h, data: main.data, thumb: thumb.data };
+  } catch {
+    return null;
+  } finally {
+    try {
+      if (img && img.close) img.close();
+    } catch {
+      // nothing
+    }
+  }
+}
+
+// ---------- the desk ----------
+
+const asUrl = (b64) => (typeof b64 === "string" && b64 ? "data:image/jpeg;base64," + b64 : null);
+
+export function createPhotoDesk({
+  api,
+  keep,
+  getMe = () => null,
+  isViewer = () => false,
+  isOnline = () => true,
+  isBusy = () => false,
+  isVisible = () => true,
+  now = () => Date.now(),
+  onBadKey = () => {},
+  locks = globalThis.navigator && globalThis.navigator.locks,
+  shrink = shrinkPhoto,
+  setTimer = (fn, ms) => setTimeout(fn, ms),
+  clearTimer = (t) => clearTimeout(t),
+} = {}) {
+  let started = false;
+  let stopped = false;
+  let off = false;
+  let index = { mark: "", frames: [], photos: [], at: 0 };
+  const out = new Map(); // id -> a shot not yet confirmed (as kept)
+  const urls = new Map(); // id -> thumb data address
+  let sending = null;
+  let pumping = false;
+  let pumpTimer = null;
+  let asking = null; // the photos request in flight
+  let thumbing = false;
+  const thumbWant = [];
+  const subs = new Set();
+
+  const tell = () => {
+    for (const fn of [...subs]) {
+      try {
+        fn();
+      } catch {
+        // one view's trouble
+      }
+    }
+  };
+  const me = () => {
+    try {
+      return getMe() || null;
+    } catch {
+      return null;
+    }
+  };
+  const viewer = () => {
+    try {
+      return isViewer() === true;
+    } catch {
+      return true;
+    }
+  };
+  const safe = (f, fallback) => {
+    try {
+      return f();
+    } catch {
+      return fallback;
+    }
+  };
+
+  function available() {
+    return started && !stopped && !off && !viewer() && index.frames.length > 0;
+  }
+
+  // What the view draws: the frames, and every shot (the backend's, then
+  // this person's own not yet confirmed), each with its state.
+  function model() {
+    if (!available()) return { on: false, frames: [], photos: [], me: me() };
+    const who = me();
+    const known = new Set(index.photos.map((p) => p.id));
+    const photos = index.photos.map((p) => ({ ...p, state: "in" }));
+    for (const r of out.values()) {
+      if (r.by !== who || known.has(r.id)) continue;
+      const state = r.state === "refused" ? "refused" : sending === r.id ? "sending" : "waiting";
+      photos.push({ id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h, state, message: r.message || "", memory: !keep.lasting });
+    }
+    return { on: true, frames: index.frames.slice(), photos, me: who };
+  }
+
+  async function start() {
+    if (started || stopped || viewer()) return;
+    started = true;
+    try {
+      await keep.ready;
+      const kept = await keep.getMeta("index");
+      if (kept && Array.isArray(kept.frames) && Array.isArray(kept.photos)) index = { mark: String(kept.mark || ""), frames: kept.frames, photos: kept.photos, at: Number(kept.at) || 0 };
+      for (const r of await keep.outAll()) {
+        // One the backend already has (its keep move failed last time): never sent again.
+        if (r.state === "landed") {
+          keep.dropOut(r.id).catch(() => false);
+          continue;
+        }
+        out.set(r.id, r);
+        if (!urls.has(r.id) && r.thumb) urls.set(r.id, asUrl(r.thumb));
+      }
+    } catch {
+      // the keep's trouble: it starts empty
+    }
+    tell();
+    refresh();
+    pump();
+  }
+
+  // Asks for the index (photos { mark }). One at a time; never offline.
+  function refresh() {
+    if (!started || stopped || viewer()) return Promise.resolve();
+    if (asking) return asking;
+    if (!safe(isOnline, false)) return Promise.resolve();
+    const mine = (async () => {
+      try {
+        const r = await api("photos", { mark: index.mark });
+        const d = (r && r.data) || {};
+        const wasOff = off;
+        off = false;
+        if (d.same === true && d.mark === index.mark) index = { ...index, at: now() };
+        else if (Array.isArray(d.frames) && Array.isArray(d.photos)) {
+          index = { mark: String(d.mark || ""), frames: d.frames, photos: d.photos, at: now() };
+          // A confirmed shot another tab sent: no longer waiting here.
+          for (const p of index.photos) {
+            if (!out.has(p.id) || sending === p.id) continue;
+            out.delete(p.id);
+            keep.dropOut(p.id).catch(() => false);
+          }
+        }
+        keep.putMeta("index", index).catch(() => {});
+        if (wasOff) pump();
+      } catch (err) {
+        const code = err && err.code;
+        if (code === "photo_off") off = true;
+        else if (code === "bad_key") halt();
+      } finally {
+        tell();
+      }
+    })();
+    asking = mine.finally(() => {
+      asking = null;
+    });
+    return asking;
+  }
+
+  function halt() {
+    stopped = true;
+    clearTimer(pumpTimer);
+    pumpTimer = null;
+    try {
+      onBadKey();
+    } catch {
+      // the store's own handling runs on its next contact
+    }
+  }
+
+  function canPump() {
+    return started && !stopped && !off && !viewer() && safe(isOnline, false) && safe(isVisible, false) && !safe(isBusy, true);
+  }
+
+  function later(ms) {
+    clearTimer(pumpTimer);
+    pumpTimer = setTimer(() => {
+      pumpTimer = null;
+      pump();
+    }, Math.max(0, ms));
+  }
+
+  // The one pump: one shot in flight, oldest first, never beside the store's own traffic.
+  async function pump() {
+    if (pumping || stopped || !started) return;
+    const who = me();
+    const waiting = [...out.values()].filter((r) => r.by === who && r.state !== "refused").sort(byAt);
+    if (!waiting.length) return;
+    if (!canPump()) {
+      // Offline or hidden: the online and visible events nudge it. Busy: look again soon.
+      if (safe(isOnline, false) && safe(isVisible, false) && !off) later(BUSY_LOOK_MS);
+      return;
+    }
+    const t = now();
+    const due = waiting.filter((r) => (r.next || 0) <= t);
+    if (!due.length) {
+      later(Math.min(...waiting.map((r) => r.next || 0)) - t);
+      return;
+    }
+    pumping = true;
+    let sent = false;
+    try {
+      sent = await withPumpLock(() => sendOne(due[0]));
+    } finally {
+      pumping = false;
+    }
+    if (stopped) return;
+    if (sent === false) later(BUSY_LOOK_MS); // another tab holds the pump
+    else later(0);
+  }
+
+  // Two open tabs never both send: a Web Lock when the browser has them.
+  // Without, both may; the backend answers the first for both.
+  async function withPumpLock(fn) {
+    if (!locks || typeof locks.request !== "function") {
+      await fn();
+      return true;
+    }
+    let got = false;
+    try {
+      await locks.request("mat-photo-pump", { ifAvailable: true }, async (lock) => {
+        if (!lock) return;
+        got = true;
+        await fn();
+      });
+    } catch {
+      if (!got) {
+        await fn();
+        return true;
+      }
+    }
+    return got;
+  }
+
+  // The backend has it: off the waiting list. If the keep can't move it to
+  // the caches, it is only dropped; if that fails too it is marked landed,
+  // so it is never sent again (the next index answer drops it).
+  async function settleLanded(id) {
+    out.delete(id);
+    if (await keep.confirm(id).catch(() => false)) return;
+    if (await keep.dropOut(id).catch(() => false)) return;
+    await keep.updateOut(id, { state: "landed" }).catch(() => false);
+  }
+
+  async function sendOne(rec) {
+    // Marked as sending before the keep is read again, so a Remove tapped
+    // meanwhile is told it is on its way, never removed under the upload.
+    sending = rec.id;
+    // Read again from the keep: another tab may have confirmed or removed it.
+    let kept = null;
+    try {
+      kept = keep.lasting ? await keep.getOut(rec.id) : out.get(rec.id);
+    } catch {
+      kept = null;
+    }
+    if (!kept || kept.state === "landed") {
+      sending = null;
+      if (kept) await settleLanded(kept.id);
+      else out.delete(rec.id);
+      tell();
+      return;
+    }
+    tell();
+    let patch = null;
+    try {
+      const r = await api("addPhoto", { photo: { id: kept.id, frame: kept.frame, w: kept.w, h: kept.h, data: kept.data, thumb: kept.thumb } }, { timeoutMs: UPLOAD_TIMEOUT_MS });
+      const photo = r && r.data && r.data.photo;
+      // Off the waiting list only now, in the keep's one transaction.
+      await settleLanded(kept.id);
+      if (photo && typeof photo.id === "string" && !index.photos.some((p) => p.id === photo.id)) {
+        index = { ...index, mark: "", photos: index.photos.concat([{ id: photo.id, frame: photo.frame, by: photo.by, at: photo.at, w: photo.w, h: photo.h }]) };
+        keep.putMeta("index", index).catch(() => {});
+      }
+    } catch (err) {
+      const code = err && err.code;
+      if (code === "bad_key") halt();
+      else if (code === "photo_off") off = true; // stays waiting; the next photos answer opens it again
+      else if (code === "bad_input" || code === "not_found") patch = { state: "refused", message: typeof err.message === "string" ? err.message : SAY.bad };
+      else {
+        const tries = (kept.tries || 0) + 1;
+        patch = { state: "waiting", tries, next: now() + backoff(tries) };
+      }
+    } finally {
+      sending = null;
+    }
+    if (patch) {
+      const cur = out.get(rec.id);
+      if (cur) out.set(rec.id, { ...cur, ...patch });
+      await keep.updateOut(rec.id, patch).catch(() => false);
+    }
+    tell();
+  }
+
+  // Adds the picked files to a frame, as many as it still has room for.
+  // -> { added, skipped, message } (message: what the page says, or "").
+  async function add(frame, files) {
+    const list = Array.from(files || []);
+    if (!available()) return { added: 0, skipped: list.length, message: "" };
+    const who = me();
+    if (!who) return { added: 0, skipped: list.length, message: "" };
+    if (!index.frames.some((f) => f.n === frame)) return { added: 0, skipped: list.length, message: "" };
+    await keep.ready;
+    if (!keep.lasting && !safe(isOnline, false)) return { added: 0, skipped: list.length, message: SAY.noKeep };
+    const room = roomOn(model().photos, frame, who);
+    const take = list.slice(0, room);
+    let added = 0;
+    let message = "";
+    for (const file of take) {
+      const shot = await shrink(file);
+      if (!shot) {
+        message = SAY.bad;
+        continue;
+      }
+      const rec = { id: newId(), frame, by: who, at: new Date(now()).toISOString(), w: shot.w, h: shot.h, data: shot.data, thumb: shot.thumb, tries: 0, next: 0, state: "waiting", message: "" };
+      const put = await keep.putOut(rec);
+      if (!put || !put.ok) {
+        message = put && put.why === "outFull" ? SAY.outFull : SAY.phoneFull;
+        break;
+      }
+      out.set(rec.id, rec);
+      urls.set(rec.id, asUrl(rec.thumb));
+      added++;
+      tell();
+      pump();
+    }
+    return { added, skipped: list.length - take.length, message };
+  }
+
+  // Takes your own shot down: a waiting one off this phone (and off the
+  // backend if it may have landed); a confirmed one off the desk.
+  // -> { ok, message }.
+  async function remove(id) {
+    const who = me();
+    const rec = out.get(id);
+    if (rec) {
+      if (rec.by !== who) return { ok: false, message: "" };
+      if (sending === id) return { ok: false, message: SAY.sendingNow };
+      await keep.dropOut(id);
+      out.delete(id);
+      urls.delete(id);
+      tell();
+      // A reply that never came may have hidden a landing: take it down there too (best effort).
+      if (rec.tries > 0 && safe(isOnline, false)) api("removePhoto", { id }).catch(() => {});
+      return { ok: true, message: "" };
+    }
+    const p = index.photos.find((x) => x.id === id);
+    if (!p || p.by !== who) return { ok: false, message: "" };
+    if (!safe(isOnline, false)) return { ok: false, message: SAY.noSignal };
+    try {
+      await api("removePhoto", { id });
+    } catch (err) {
+      if (!(err && err.code === "not_found")) {
+        if (err && err.code === "photo_off") off = true;
+        tell();
+        return { ok: false, message: err && err.code === "network" ? SAY.noSignal : (err && err.message) || SAY.noSignal };
+      }
+    }
+    index = { ...index, mark: "", photos: index.photos.filter((x) => x.id !== id) };
+    keep.putMeta("index", index).catch(() => {});
+    keep.forget(id).catch(() => {});
+    urls.delete(id);
+    tell();
+    return { ok: true, message: "" };
+  }
+
+  async function retry(id) {
+    const rec = out.get(id);
+    if (!rec || rec.state !== "refused") return;
+    const patch = { state: "waiting", tries: 0, next: 0, message: "" };
+    out.set(id, { ...rec, ...patch });
+    await keep.updateOut(id, patch).catch(() => false);
+    tell();
+    pump();
+  }
+
+  // A thumb's data address, when this phone has it now (or null).
+  const thumb = (id) => urls.get(id) || null;
+
+  // Fetches thumbs this phone lacks: from the keep first, then the backend,
+  // 8 at a time, one request at a time, only with signal and never beside the
+  // store's own traffic. The view asks only while the panel is open.
+  function loadThumbs(ids) {
+    for (const id of ids || []) if (!urls.has(id) && !thumbWant.includes(id)) thumbWant.push(id);
+    drainThumbs();
+  }
+  async function drainThumbs() {
+    if (thumbing || !started || stopped) return;
+    thumbing = true;
+    try {
+      while (thumbWant.length) {
+        const batch = thumbWant.splice(0, LIMITS.thumbsPerCall);
+        const ask = [];
+        for (const id of batch) {
+          const k = await keep.getThumb(id).catch(() => null);
+          if (k) urls.set(id, asUrl(k));
+          else ask.push(id);
+        }
+        if (ask.length) {
+          if (!safe(isOnline, false) || safe(isBusy, true)) {
+            // Asked again on the next draw (the view calls loadThumbs again).
+            break;
+          }
+          try {
+            const r = await api("photoThumbs", { ids: ask });
+            const got = (r && r.data && r.data.thumbs) || {};
+            for (const id of ask) {
+              if (typeof got[id] !== "string") continue;
+              urls.set(id, asUrl(got[id]));
+              keep.putThumb(id, got[id]).catch(() => {});
+            }
+          } catch (err) {
+            if (err && err.code === "bad_key") halt();
+            break;
+          }
+        }
+        tell();
+      }
+    } finally {
+      thumbWant.length = 0;
+      thumbing = false;
+    }
+  }
+
+  // The full picture's data address: from this phone, else fetched (signal
+  // needed). -> { url } or { url: null, message }.
+  async function full(id) {
+    const rec = out.get(id);
+    if (rec && rec.data) return { url: asUrl(rec.data) };
+    const k = await keep.getFull(id).catch(() => null);
+    if (k) return { url: asUrl(k) };
+    if (!safe(isOnline, false)) return { url: null, message: "No signal. This one isn’t on this phone yet." };
+    try {
+      const r = await api("photo", { ids: [id] });
+      const data = r && r.data && r.data.photos && r.data.photos[id];
+      if (typeof data !== "string") return { url: null, message: "That photo isn’t there any more." };
+      keep.putFull(id, data).catch(() => {});
+      return { url: asUrl(data) };
+    } catch (err) {
+      if (err && err.code === "bad_key") halt();
+      return { url: null, message: err && err.code === "network" ? "No signal. This one isn’t on this phone yet." : (err && err.message) || SAY.noSignal };
+    }
+  }
+
+  // The online event or the page coming back: a shot waiting out its pause goes now (once).
+  function nudge({ clearWait = false } = {}) {
+    if (clearWait) {
+      for (const [id, r] of out) if (r.state !== "refused" && (r.next || 0) > now()) out.set(id, { ...r, next: 0 });
+    }
+    pump();
+  }
+
+  return {
+    start,
+    model,
+    available,
+    add,
+    remove,
+    retry,
+    thumb,
+    loadThumbs,
+    full,
+    refresh,
+    nudge,
+    // How long ago the index last answered (Infinity: never in this visit).
+    indexAge: () => (index.at ? now() - index.at : Infinity),
+    // Waiting shots kept only in memory (no IndexedDB): a reload would lose them.
+    holdsInMemory: () => !keep.lasting && out.size > 0,
+    started: () => started,
+    onChange(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+    stop() {
+      stopped = true;
+      clearTimer(pumpTimer);
+      pumpTimer = null;
+      tell();
+    },
+  };
+}

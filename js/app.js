@@ -46,6 +46,9 @@ import { APP_VERSION } from "./config.js";
 import { isWide, onWide } from "./shape.js";
 import { createWhere } from "./where.js";
 import { createKeep, fetchMissing, isFetching, ticketMark, stayMark, whoseOf, sameName, fetchesAll, pruneKeep, readKept } from "./tickets.js";
+import { createPhotoKeep } from "./photokeep.js";
+import { createPhotoDesk, INDEX_STALE_MS } from "./photos.js";
+import { mountPhotoDesk } from "./views/photodesk.js";
 import { isPicture } from "./picture.js";
 import { mountReady } from "./views/ready.js";
 import { readyAnswer } from "./ready.js";
@@ -327,6 +330,72 @@ function start() {
     // On its own link the backend knows who this is: no name is sent.
     getActor: () => (store && store.state.personal ? undefined : (store && store.state.me) || storage.getItem("mat.me")),
   });
+  // The store's own requests (load, rev, money, ticks, tickets), counted while
+  // on their way: the Photo Desk sends nothing while any is (money, ticks and
+  // tickets go first), and is nudged when they settle.
+  let storeCalls = 0;
+  const storeApi = (...args) => {
+    storeCalls++;
+    const p = api(...args);
+    p.catch(() => {}).finally(() => {
+      storeCalls--;
+      if (photoDesk) photoDesk.nudge();
+    });
+    return p;
+  };
+  // The Photo Desk (写真部, js/photos.js): its own keep ("mat-photos") and
+  // queue, made only for a person on their own link, never for a look-only
+  // link; js/store.js never sees either.
+  let photoKeep = null;
+  let photoDesk = null;
+  let photoView = null; // its panel (js/views/photodesk.js), mounted further down
+  let photosAfterBoot = false; // the first load of this visit has settled
+  // Money, ticks, tickets and the plan first: a photo waits while the store
+  // has anything waiting or on its way, a load or check is out, or ticket
+  // pictures are being fetched.
+  const photoBusy = () => storeCalls > 0 || store.busy() || store.outbox().unsent > 0 || isFetching(store);
+  // Made and started once a person's own link has loaded: never on a
+  // look-only link (it never even opens "mat-photos"), never on the shared key.
+  function startPhotos() {
+    if (photoDesk || !connected || !store || !photosAfterBoot) return;
+    const s = store.state;
+    if (s.status !== "ready" || s.personal !== true || s.viewer === true || !s.me) return;
+    if (!photoKeep) photoKeep = createPhotoKeep();
+    photoDesk = createPhotoDesk({
+      api,
+      keep: photoKeep,
+      getMe: () => store.state.me,
+      isViewer: () => store.state.viewer === true,
+      isOnline: () => store.state.online !== false && !(navigator.onLine === false),
+      isBusy: photoBusy,
+      isVisible: () => document.visibilityState !== "hidden",
+      // A refused link: the store's own check hears it and takes the trip off as it does today.
+      onBadKey: () => store.checkRev().catch(() => {}),
+    });
+    photoDesk.start();
+    if (photoView) photoView.sync();
+  }
+  // The trip taken off this phone. A refused link: the keep's index and
+  // pictures go, the person's own unsent shots stay (sent again only under
+  // that person's next link). Forget: the database is deleted (js/forget.js
+  // deletes every mat-* database as well). The desk stops either way; the
+  // next link's load makes a new one.
+  function wipePhotos(forget) {
+    if (photoDesk) photoDesk.stop();
+    photoDesk = null;
+    const k = photoKeep;
+    photoKeep = null;
+    // Only a keep this visit opened: none is made here (opening one would make
+    // an empty mat-photos on a phone that never had one). One from an earlier
+    // visit keeps its index until the next start on a person's link replaces
+    // it; Forget deletes every mat-* database (js/forget.js).
+    try {
+      if (k) k.wipe({ keepOut: !forget }).catch(() => {});
+    } catch {
+      // nothing more can be done here; Forget deletes the database anyway
+    }
+    if (photoView) photoView.sync();
+  }
   // Ticket pictures kept on this phone (IndexedDB): every phone fetches every
   // one after each load with signal, so it opens with none (js/tickets.js),
   // unless You says only when one is opened.
@@ -384,7 +453,7 @@ function start() {
   // keys, the key this visit came with, every ticket picture and the
   // Location choice.
   store = createStore({
-    api,
+    api: storeApi,
     storage,
     durableStorage,
     planKeep,
@@ -394,12 +463,18 @@ function start() {
       keyHere = null;
       resetWhere();
       // A wipe heard from another tab is memory only: that tab emptied the storage.
-      if (opts && opts.memoryOnly) keep.wipe({ memoryOnly: true });
-      else {
+      if (opts && opts.memoryOnly) {
+        keep.wipe({ memoryOnly: true });
+        // The other tab did the deleting: this one's desk only stops (nothing of the keep is touched).
+        if (photoDesk) photoDesk.stop();
+        photoDesk = null;
+        photoKeep = null;
+      } else {
         // The small settings that say nothing of the trip stay (wave C2, R1-10).
         // Forget passes keepSettings false: then they go at once, as everything else.
         clearTrip(raw, { queue, keepSettings: !(opts && opts.keepSettings === false) });
         keep.wipe();
+        wipePhotos(opts && opts.keepSettings === false);
       }
     },
     // Another tab holds another link now: start again from what storage says.
@@ -601,12 +676,26 @@ function start() {
   });
   // The stamp book, a panel like History, opened from the Days bar or today's ticket.
   const book = mountStampBook(phone, store, { where });
+  // The Photo Desk (写真部): a panel like the stamp book, opened from You and,
+  // once its place in the bottom bar is settled, from a key there.
+  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw });
+  // The way in. You has a row; a key in the bottom bar (its place is being designed) is wired
+  // with these three: openPhotoDesk(button) opens the panel (Close gives focus back to the
+  // button), photoView.available() says whether the key should be there, and
+  // photoView.subscribe(fn) hears when that may have changed.
+  const openPhotoDesk = (from) => {
+    if (viewer()) return; // a look-only link has no desk (issue 103)
+    closeForDays();
+    photoView.open(from || null);
+  };
+  store.subscribe(() => startPhotos());
+  startPhotos();
   // The stamp that comes up on open: stamp zero (the roll call) until it is pressed, each trip
   // day's stamp until pressed or dismissed (js/views/stamppop.js). Never over anything else: while a sheet,
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
   // tried again at the next open.
   // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
-  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, mealSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
+  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, mealSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, photoView, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
     if (viewer()) return true; // a look-only link: no stamp ever comes up (issue 103)
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
@@ -699,6 +788,7 @@ function start() {
     ready.close(false);
     tripCheck.close(false);
     links.close(false);
+    photoView.close(false);
     pop.close(false);
   };
   // A tab switch closes them (they belong to Days).
@@ -743,7 +833,7 @@ function start() {
       if (x.typing()) kept = true;
       else x.close(false);
     }
-    for (const x of [bookingSheet, mealSheet, compass, stayCard, driver, papers, history, book, ready, tripCheck]) x.close(false);
+    for (const x of [bookingSheet, mealSheet, compass, stayCard, driver, papers, history, book, photoView, ready, tripCheck]) x.close(false);
     return kept;
   };
   // Then the screen a fresh load opens on (the tabs' opening rule without the
@@ -836,6 +926,12 @@ function start() {
     },
     // 一括 Add tickets: its own sheet, where You stands (the Money pane on a computer).
     // On the owner's phone it opens straight on the list's slip (bulk C).
+    // The Photo Desk: its row is there while the desk is open for this phone.
+    photoDesk: photoView,
+    onPhotoDesk: () => {
+      you.close(false);
+      openPhotoDesk(document.getElementById("youBtn"));
+    },
     onBulk: () => {
       you.close(false);
       bulk.openStart();
@@ -1602,7 +1698,7 @@ function start() {
   });
   // Click-through tests reach the register and the store here; only when the
   // fake backend is in the page, never in the real app.
-  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready };
+  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk };
   document.getElementById("youBtn").addEventListener("click", () => {
     if (viewer()) return; // issue 103
     register.close();
@@ -1658,10 +1754,17 @@ function start() {
       store.pageShown();
       look();
       startChecking();
+      // The Photo Desk: a waiting shot goes now, and an index older than 10 minutes is asked again.
+      if (photoDesk) {
+        photoDesk.nudge({ clearWait: true });
+        if (photoDesk.indexAge() > INDEX_STALE_MS) photoDesk.refresh();
+      }
     }
   });
   window.addEventListener("online", () => {
     if (!connected) return;
+    // A photo waiting out its pause goes now (it still waits for the store to be done).
+    if (photoDesk) photoDesk.nudge({ clearWait: true });
     // A pasted key no load has confirmed yet (issue #85): load first; the
     // load sends what is waiting (store afterContact), never before.
     if (store.state.linkKept || store.state.linkChecking) check();
@@ -1698,6 +1801,9 @@ function start() {
 
   // Once started, the list is fetched if it is an hour old.
   if (connected) store.boot({ candidate: taken.candidate }).then(() => {
+    // The Photo Desk starts once the first load of this visit has settled (never before money and the plan).
+    photosAfterBoot = true;
+    startPhotos();
     todos.wake();
     store.autoPayments();
     bulk.maybeCheckList();
@@ -1717,7 +1823,7 @@ function start() {
   // wiped), Add tickets not reading or adding, open or closed (fix round 1, I4),
   // and no unsent changes held only in memory because the phone could not save them (#20).
   nothingUnsent = () =>
-    store.outbox().unsent === 0 && !store.busy() && !store.state.notice && !bulk.isBusy() && !store.state.queueStorageFailed;
+    store.outbox().unsent === 0 && !store.busy() && !store.state.notice && !bulk.isBusy() && !store.state.queueStorageFailed && !(photoDesk && photoDesk.holdsInMemory());
   if (document.visibilityState !== "hidden") startChecking();
 }
 

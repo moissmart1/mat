@@ -283,6 +283,11 @@ function cachePut_(key, value, seconds) {
   CacheService.getScriptCache().put(key, value, seconds);
 }
 
+// Drops one entry of the script cache (the Photo Desk's index, Photos.js).
+function cacheDrop_(key) {
+  CacheService.getScriptCache().remove(key);
+}
+
 // One request to an airport's flight feed (Flights.js): req = { method,
 // url, body } from flightRequest (Pure.js), only to Haneda's or Narita's own
 // address. No header beyond the content type. -> { code, text }, or null when

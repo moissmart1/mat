@@ -91,6 +91,18 @@ var MSG_ = {
   linkMoved: "That link was changed somewhere else just now. Look again.",
   linkSpentBad: "The list of old links can’t be read. Use the script editor.",
   linkLimit: "That’s enough link changes for one day. Use the script editor for more.",
+  // The Photo Desk (Photos.js).
+  photoPerson: "Photos are for the people on the trip, on their own link.",
+  photoOff: "The Photo Desk isn’t open.",
+  photoBad: "That photo couldn’t be used. Try another.",
+  photoBig: "That photo is too big even made smaller.",
+  photoNoFrame: "That frame isn’t on the list.",
+  photoFrameFull: "You have 3 shots on that frame. Remove one to add another.",
+  photoTripFull: "The Photo Desk is full.",
+  photoNotYours: "You can only remove your own photo.",
+  photoGone: "That photo isn’t there any more.",
+  photoNeverSent: "That photo never reached the Photo Desk. Add it again.",
+  photoBusy: "The Photo Desk is busy just now. It tries again by itself.",
   // Look-only links (issue 103).
   viewOnly: "This is a look-only link. It can’t change anything.",
   viewerBusy: "Too many looks just now. It opens again in a few minutes.",
@@ -193,7 +205,8 @@ function handleAs_(holder, body) {
     var pre = { props: null, people: null };
     if (holder.kind === "person") {
       var names;
-      if (body.action === "rev") names = peopleNameColumn_();
+      // A photo action (Photos.js) needs the names only too: the one column, as rev.
+      if (body.action === "rev" || PHOTO_ACTIONS_.indexOf(body.action) !== -1) names = peopleNameColumn_();
       else {
         if (body.action === "load") pre.props = getProps_(LOAD_PROPS_);
         pre.people = peopleRows_();
@@ -261,6 +274,8 @@ function dispatch_(body, holder, pre) {
   if (!isObj_(args)) return err_("bad_input", MSG_.badRequest);
   if (holder.kind === "check" && CHECK_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.checkOnly);
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
+  // The Photo Desk (Photos.js): no lock, no Log, no rev moved, never the trip Sheet.
+  if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder);
   if (action === "load") return holder.kind === "viewer" ? viewerLoad_() : load_(holder, pre, args);
   if (action === "rev") {
     // Issue 155: a person's 20-second check also looks (once a minute, and
@@ -275,7 +290,7 @@ function dispatch_(body, holder, pre) {
   // (The check key and the connector never get here: neither may ask for it.)
   if (action === "ticket") return ticket_(args);
   if (action === "migrate") {
-    return withLock_(function () {
+    var migrated = withLock_(function () {
       var added = ensureColumns_();
       ensureClaudeToken_();
       // The stamp says which backend answered: right after a deploy a request can
@@ -283,6 +298,10 @@ function dispatch_(body, holder, pre) {
       // an answer that carries this commit's stamp.
       return ok_({ added: added, stamp: typeof BACKEND_STAMP === "string" ? BACKEND_STAMP : "" }, rev_());
     });
+    // The Photo Desk's books and self-test (Photos.js), after the lock is let
+    // go, never inside it; it never throws and never fails a migrate.
+    if (migrated && migrated.ok && migrated.data) migrated.data.photoDesk = photoSetup_();
+    return migrated;
   }
   // Where things are: run from a terminal like migrate.
   if (action === "locate") return withLock_(locate_);

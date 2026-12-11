@@ -2884,6 +2884,208 @@ function flightNext(legs, map, state, nowMs, rest) {
   return { pick: pick, due: pick ? nowMs : due };
 }
 
+// ---- the Photo Desk (写真部) ----
+// The pure half of backend/Photos.js. The limits are js/photos.js LIMITS
+// (a test holds the two equal): a photo is a JPEG the phone made, at most
+// 1080 wide and 1350 tall (what Instagram posts), at most maxChars base64
+// characters, kept in chunks of `chunk` (one cell each, at most `chunks`);
+// its thumb is a JPEG at most thumbSide on its longer side and thumbChars
+// characters (one cell). perFrame live shots per person per frame; perTrip
+// live shots and rowsMax index rows in all; perPerson index rows per person
+// (removed ones counted); bookRows photos to a data book, `books` data books.
+var PHOTO_LIMITS = {
+  maxW: 1080, maxH: 1350, maxChars: 360000, chunk: 45000, chunks: 8, thumbSide: 320, thumbChars: 30000,
+  perFrame: 3, perTrip: 330, rowsMax: 360, perPerson: 150, bookRows: 40, books: 9,
+  thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30,
+};
+var DESK_PHOTO_BAD_ = "That photo couldn’t be used. Try another.";
+var DESK_PHOTO_BIG_ = "That photo is too big even made smaller.";
+var DESK_PHOTO_JPEG_ = [0xff, 0xd8, 0xff];
+
+// One base64 JPEG of at most max characters: "" when it is one, else "bad" or "big".
+function photoB64Fault_(data, max) {
+  if (typeof data !== "string" || data === "") return "bad";
+  if (data.length > max) return "big";
+  if (data.length % 4 !== 0 || !B64_RE_.test(data)) return "bad";
+  var head = b64Head_(data, DESK_PHOTO_JPEG_.length);
+  for (var i = 0; i < DESK_PHOTO_JPEG_.length; i++) if (head[i] !== DESK_PHOTO_JPEG_[i]) return "bad";
+  return "";
+}
+
+// A photo as the phone sends it to addPhoto: { id, frame, w, h, data, thumb }
+// (the id is checked before this, by the action). The sizes are checked
+// before the base64 is read, so a huge one costs nothing.
+function validatePhoto(input) {
+  if (!isObj_(input)) return fail_(DESK_PHOTO_BAD_);
+  if (!wholeIn_(input.frame, 1, 99)) return fail_(DESK_PHOTO_BAD_);
+  if (!wholeIn_(input.w, 1, PHOTO_LIMITS.maxW) || !wholeIn_(input.h, 1, PHOTO_LIMITS.maxH)) return fail_(DESK_PHOTO_BAD_);
+  var d = photoB64Fault_(input.data, PHOTO_LIMITS.maxChars);
+  if (d) return fail_(d === "big" ? DESK_PHOTO_BIG_ : DESK_PHOTO_BAD_);
+  var t = photoB64Fault_(input.thumb, PHOTO_LIMITS.thumbChars);
+  if (t) return fail_(t === "big" ? DESK_PHOTO_BIG_ : DESK_PHOTO_BAD_);
+  return { ok: true, value: { id: input.id, frame: input.frame, w: input.w, h: input.h, data: input.data, thumb: input.thumb } };
+}
+
+// The data book (1 to `books`) the next photo goes in, from how many index rows there are (removed ones too).
+function photoBookFor(indexRows) {
+  return Math.min(PHOTO_LIMITS.books, 1 + Math.floor(Math.max(0, indexRows) / PHOTO_LIMITS.bookRows));
+}
+
+// A data row: the id, then the picture's chunks, padded with "" to 8 cells.
+function photoDataRow(id, data) {
+  var row = [id];
+  for (var i = 0; i < PHOTO_LIMITS.chunks; i++) row.push(data.slice(i * PHOTO_LIMITS.chunk, (i + 1) * PHOTO_LIMITS.chunk));
+  return row;
+}
+
+// The picture back from a data row's cells (as Values.batchGet hands them
+// back): only when cell A is the id and the first `chunks` cells joined are
+// `size` characters long; else null.
+function photoFromData(cells, id, chunks, size) {
+  if (!Array.isArray(cells) || String(cells[0]) !== id) return null;
+  if (!wholeIn_(chunks, 1, PHOTO_LIMITS.chunks)) return null;
+  var parts = [];
+  for (var i = 1; i <= chunks; i++) parts.push(cells[i] === undefined || cells[i] === null ? "" : String(cells[i]));
+  var data = parts.join("");
+  return data.length === size ? data : null;
+}
+
+// The sheet row an append landed on, from its answer (Values.append): only
+// when exactly one row was written and its range starts in column A; else null.
+function photoAppendedRow(res) {
+  var u = res && res.updates;
+  if (!u || u.updatedRows !== 1 || typeof u.updatedRange !== "string") return null;
+  var m = /!\$?A\$?(\d+)(?::|$)/.exec(u.updatedRange);
+  if (!m) return null;
+  var row = Number(m[1]);
+  return row >= 2 ? row : null;
+}
+
+// A cell as text, trimmed ("" for nothing).
+function photoText_(v) {
+  return v === undefined || v === null ? "" : String(v).trim();
+}
+
+// A date cell: "YYYY-MM-DD" typed as text (or a formatted date that starts
+// with one), or a date Sheets hands back as a day number; "" otherwise.
+function photoDate_(v) {
+  if (typeof v === "number" && isFinite(v) && v > 20000 && v < 80000) {
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86400000).toISOString().slice(0, 10);
+  }
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(photoText_(v));
+  return m ? m[1] + "-" + m[2] + "-" + m[3] : "";
+}
+
+// The Frames tab (n | date | daily | line) as rows from row 2: the usable
+// frames, in number order, the first row of a number winning. A frame needs a
+// whole number 1 to 99, a date and its words (at most 300 letters).
+function photoFramesFrom(values) {
+  var out = [];
+  var seen = {};
+  (Array.isArray(values) ? values : []).forEach(function (r) {
+    if (!Array.isArray(r)) return;
+    var n = Number(photoText_(r[0]));
+    var date = photoDate_(r[1]);
+    var line = photoText_(r[3]);
+    if (!wholeIn_(n, 1, 99) || !date || !line || line.length > 300 || seen[n]) return;
+    seen[n] = true;
+    out.push({ n: n, date: date, daily: photoText_(r[2]).toLowerCase() === "yes", line: line });
+  });
+  out.sort(function (a, b) { return a.n - b.n; });
+  return out;
+}
+
+// The Index tab's columns A to K as rows from row 2 (L, the thumbs, is never
+// read with them): { rows, total }. rows: one per photo id, the first row of
+// an id winning, ir its sheet row; total: every index row there is.
+function photoRowsFrom(values) {
+  var list = Array.isArray(values) ? values : [];
+  var rows = [];
+  var seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i];
+    if (!Array.isArray(r)) continue;
+    var id = photoText_(r[0]);
+    if (!id || seen[id]) continue;
+    seen[id] = true;
+    rows.push({
+      id: id, frame: Number(r[1]), by: photoText_(r[2]), at: photoText_(r[3]), w: Number(r[4]), h: Number(r[5]),
+      size: Number(r[6]), chunks: Number(r[7]), book: Number(r[8]), row: Number(r[9]), gone: photoText_(r[10]).toLowerCase() === "yes", ir: i + 2,
+    });
+  }
+  return { rows: rows, total: list.length };
+}
+
+// A photo as a phone sees it: never its book, row, size or data.
+function photoPublic(r) {
+  return { id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h };
+}
+
+// The photos still up, in sheet order, as a phone sees them.
+function photosLive(rows) {
+  return rows.filter(function (r) { return !r.gone; }).map(photoPublic);
+}
+
+// PHOTO_BOOKS (a JSON array of spreadsheet ids): the ids, in order; [] when
+// blank; null when it cannot be read (then nothing is made or used).
+function photoBooksFrom(raw) {
+  if (raw === null || raw === undefined || raw === "") return [];
+  var list;
+  try {
+    list = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  if (!Array.isArray(list) || list.length > PHOTO_LIMITS.books + 1) return null;
+  for (var i = 0; i < list.length; i++) if (typeof list[i] !== "string" || !/^[A-Za-z0-9_-]{20,80}$/.test(list[i])) return null;
+  return list;
+}
+
+// What Sheets.Spreadsheets.create is given for book i (0 the index book,
+// 1 to 9 the data books): its title, and its tabs with their header rows and
+// fixed sheet ids (photoTextFormat then makes every cell of them plain text).
+var PHOTO_INDEX_COLS_ = ["id", "frame", "by", "at", "w", "h", "size", "chunks", "book", "row", "gone", "thumb"];
+var PHOTO_DATA_COLS_ = ["id", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7"];
+function photoBookSpec(i) {
+  var tab = function (id, title, cols) {
+    return {
+      properties: { sheetId: id, title: title, gridProperties: { rowCount: 50, columnCount: cols.length, frozenRowCount: 1 } },
+      data: [{ startRow: 0, startColumn: 0, rowData: [{ values: cols.map(function (c) { return { userEnteredValue: { stringValue: c } }; }) }] }],
+    };
+  };
+  if (i === 0) {
+    return {
+      properties: { title: "MAT photo desk index" },
+      sheets: [tab(0, "Frames", ["n", "date", "daily", "line"]), tab(1, "Index", PHOTO_INDEX_COLS_), tab(2, "Probe", ["probe", "digits"])],
+    };
+  }
+  return { properties: { title: "MAT photo desk " + i }, sheets: [tab(0, "Data", PHOTO_DATA_COLS_)] };
+}
+
+// The batchUpdate that makes every cell of book i's tabs plain text.
+function photoTextFormat(i) {
+  var ids = i === 0 ? [0, 1, 2] : [0];
+  return {
+    requests: ids.map(function (id) {
+      return { repeatCell: { range: { sheetId: id }, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } };
+    }),
+  };
+}
+
+// The self-test's made-up rows (migrate): a data row of an id and eight full
+// chunks whose first characters are "+", "/", "=" and digits, and a probe
+// row of a full-size thumb and a short all-digit cell. Not a picture.
+function photoProbeRows() {
+  var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  var block = "";
+  while (block.length < PHOTO_LIMITS.chunk) block += abc;
+  var fill = function (head, n) { return (head + block).slice(0, n); };
+  var heads = ["+", "/", "=", "0", "12", "=+", "9/", "/="];
+  var data = ["photoprobe0000000001"];
+  for (var i = 0; i < PHOTO_LIMITS.chunks; i++) data.push(fill(heads[i], PHOTO_LIMITS.chunk));
+  return { data: data, probe: [fill("=0", PHOTO_LIMITS.thumbChars), "0012"] };
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_ };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoFramesFrom, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
 }

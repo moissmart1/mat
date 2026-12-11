@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "e80707d059";
+const SW_VERSION = "7a76899502";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -49,11 +49,15 @@ const SHELL = [
   "css/ride.css",
   "css/sheet.css",
   "css/stampbook.css",
+  "css/photodesk.css",
   "css/compass.css",
   "css/stamppop.css",
   "css/tickets.css",
   "css/totop.css",
   "js/api.js",
+  "js/photokeep.js",
+  "js/photos.js",
+  "js/views/photodesk.js",
   "js/app.js",
   "js/autoadd.js",
   "js/plantake.js",

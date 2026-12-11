@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+// migrate also answers the Photo Desk set-up (backend/Photos.js, tests/backend-photos.test.cjs): left out here.
+const noDesk = (d) => { const { photoDesk, ...rest } = d || {}; return rest; };
 const path = require("node:path");
 const fs = require("node:fs");
 const { createFakeBackend } = require("./fake-backend.cjs");
@@ -947,8 +949,8 @@ test("load returns the typed plan, and migrate is safe to repeat", async () => {
   assert.deepEqual([sky.travelMin, sky.fixed, sky.signJp, sky.deleted], [30, true, "渋谷", false]);
   assert.equal(l.data.days.find((d) => d.date === "2037-12-12").lineJp, "山手線");
   assert.equal(l.data.stays[0].firstNight, "2037-12-10");
-  assert.deepEqual((await call("migrate", {}, AS(undefined))).data, { added: [], stamp: "" });
-  assert.deepEqual((await call("migrate", {}, AS(undefined))).data, { added: [], stamp: "" });
+  assert.deepEqual(noDesk((await call("migrate", {}, AS(undefined))).data), { added: [], stamp: "" });
+  assert.deepEqual(noDesk((await call("migrate", {}, AS(undefined))).data), { added: [], stamp: "" });
 });
 
 test("every new write needs a known actor; nothing is written without one", async () => {
@@ -1115,7 +1117,7 @@ test("an older Sheet with no Stays.photo: stays load with no photo, a photo is r
   assert.equal(call.fake.tables.Stays.length, 1);
   assert.equal((await call("saveStay", { stay: { ...stayFull(), note: "edited" } })).ok, true, "a save without a photo keeps working");
   assert.equal((await call("saveStay", { stay: { ...stayFull(), photo: "" , note: "again" } })).ok, true, "an empty photo is not a photo");
-  assert.deepEqual((await call.fake({ key: KEY, action: "migrate", args: {} })).data, { added: ["Stays.photo"], stamp: "" });
+  assert.deepEqual(noDesk((await call.fake({ key: KEY, action: "migrate", args: {} })).data), { added: ["Stays.photo"], stamp: "" });
   assert.equal((await call("saveStay", { stay: { ...stayFull(), note: "again", photo: SPIC } })).ok, true);
   assert.equal(await stayPhoto(call), SPIC);
 });
@@ -1519,7 +1521,7 @@ test("R40 migrate: an older Sheet gets Expenses.planner_id; until then a pull is
   assert.deepEqual(await call("syncPayments"), { ok: false, error: "needs_migrate", message: "The trip sheet needs updating first. Ask Mika to run migrate.", rev: 0 });
   assert.equal(call.fake.tables.Expenses.length, 0);
   const m = await call.fake({ key: KEY, action: "migrate", args: {} });
-  assert.deepEqual(m.data, { added: ["Expenses.planner_id"], stamp: "" });
+  assert.deepEqual(noDesk(m.data), { added: ["Expenses.planner_id"], stamp: "" });
   assert.equal((await call("syncPayments")).data.added, 2);
   assert.equal(byPayment(call, "X7").length, 1);
 });
@@ -1610,8 +1612,8 @@ test("migrate adds People.photo to an older Sheet once; until then a picture is 
   assert.deepEqual([early.ok, early.error, early.message], [false, "needs_migrate", "The trip sheet needs updating first. Ask Mika to run migrate."]);
   assert.equal(call.fake.tables.Log.length, 0);
   assert.equal((await asOwn(call, "Mika")("setPerson", { name: "Mika", patch: { etransfer: "m@example.com" } })).ok, true, "other details still change");
-  assert.deepEqual((await call.fake({ key: KEY, action: "migrate", args: {} })).data, { added: ["People.photo"], stamp: "" });
-  assert.deepEqual((await call.fake({ key: KEY, action: "migrate", args: {} })).data, { added: [], stamp: "" });
+  assert.deepEqual(noDesk((await call.fake({ key: KEY, action: "migrate", args: {} })).data), { added: ["People.photo"], stamp: "" });
+  assert.deepEqual(noDesk((await call.fake({ key: KEY, action: "migrate", args: {} })).data), { added: [], stamp: "" });
   assert.equal((await call("setPerson", { name: "Mika", patch: { photo: JPEG } })).ok, true);
   assert.equal((await call("load")).data.people[0].photo, JPEG);
 });
@@ -1970,8 +1972,8 @@ test("a Sheet without Days.tz and Days.kind loads as now; migrate adds them", as
   assert.ok(l.days.every((d) => d.tz === "" && d.kind === ""));
   const s = await call("setDay", { date: "2037-12-12", patch: { title: "Busy" } });
   assert.equal(s.ok, true, "a day change needs neither column");
-  assert.deepEqual((await call("migrate", {}, { actor: undefined })).data, { added: ["Days.tz", "Days.kind"], stamp: "" });
-  assert.deepEqual((await call("migrate", {}, { actor: undefined })).data, { added: [], stamp: "" });
+  assert.deepEqual(noDesk((await call("migrate", {}, { actor: undefined })).data), { added: ["Days.tz", "Days.kind"], stamp: "" });
+  assert.deepEqual(noDesk((await call("migrate", {}, { actor: undefined })).data), { added: [], stamp: "" });
 });
 
 const EVE_PAY = { ...PX7, payment_id: "E8", date_paid: "2037-12-08", description: "Evening train" };
