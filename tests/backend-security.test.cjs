@@ -717,3 +717,86 @@ test("C1 fix round 1: with an empty People tab, linksStatus names an unreadable 
   assert.match(said, /Unreadable entry: Old name\. The People tab lists nobody\./);
   assert.equal(/issueLinks/.test(said), false, said);
 });
+
+// ---------- a valid key is never refused by a read that came back short (2026-12-10) ----------
+// A bad_key takes the trip off a friend's phone. Two reads could say bad_key
+// to a valid key: PERSON_KEYS reading back empty after links were issued, and
+// People reading back with no names. Both now answer the plain server sentence.
+
+const SERVER = [false, "server", "Something went wrong on our side. Try again."];
+
+test("personKeysLost: nobody listed once links were issued (shared key retired or gone), never while someone is listed or the shared key is there", () => {
+  const h = sha256("k");
+  const some = JSON.stringify({ Mika: { hash: h, at: "x" } });
+  for (const raw of [null, undefined, "", "{}"]) {
+    assert.equal(P.personKeysLost(raw, null, "yes"), true, String(raw) + " retired");
+    assert.equal(P.personKeysLost(raw, "", null), true, String(raw) + " no shared key");
+    assert.equal(P.personKeysLost(raw, "shared-key", "yes"), true, String(raw) + " retired wins");
+    assert.equal(P.personKeysLost(raw, "shared-key", null), false, String(raw) + " a brand-new trip on its shared key");
+  }
+  assert.equal(P.personKeysLost(some, null, "yes"), false);
+  assert.equal(P.personKeysLost(some, "", null), false);
+});
+
+test("PERSON_KEYS reading back empty after the shared link was retired: every friend's own key gets the server sentence, not bad_key", async () => {
+  const w = world();
+  for (const n of ["Mika", "Aron", "Tess"]) assert.equal((await w.as(w.keys[n], "load")).ok, true);
+  w.fake.world.retireSharedLink();
+  assert.equal(w.fake.props.SHARED_RETIRED, "yes");
+  const kept = w.fake.props.PERSON_KEYS;
+  for (const empty of [undefined, "", "{}"]) {
+    if (empty === undefined) delete w.fake.props.PERSON_KEYS;
+    else w.fake.props.PERSON_KEYS = empty;
+    for (const n of ["Mika", "Aron", "Tess"]) {
+      for (const action of ["rev", "load"]) {
+        const r = await w.as(w.keys[n], action);
+        assert.deepEqual([r.ok, r.error, r.message], SERVER, n + " " + action + " with PERSON_KEYS " + JSON.stringify(empty));
+      }
+    }
+    assert.equal((await w.as("wrong", "rev")).error, "server", "nor is a wrong key told it is refused while nobody is listed");
+    assert.equal((await w.as(w.fake.CHECK_KEY, "rev")).ok, true, "the check key is unchanged");
+  }
+  w.fake.props.PERSON_KEYS = kept;
+  assert.equal((await w.as(w.keys.Aron, "load")).data.me, "Aron", "read again, the link works");
+  assert.equal((await w.as("wrong", "rev")).error, "bad_key", "a genuinely unknown key is bad_key again");
+});
+
+test("PERSON_KEYS reading back empty with no TRIP_KEY (SHARED_RETIRED unread too): the server sentence; a brand-new trip on its shared key still says bad_key to a wrong key", async () => {
+  const w = world();
+  delete w.fake.props.TRIP_KEY;
+  delete w.fake.cache.TRIP_KEY;
+  delete w.fake.props.PERSON_KEYS;
+  assert.deepEqual([(await w.as(w.keys.Aron, "rev")).error, (await w.as("wrong", "load")).error], ["server", "server"]);
+  const fresh = createFakeBackend({ ...SEED, ...PLAN });
+  assert.equal((await fresh({ key: "wrong", action: "rev", args: {} })).error, "bad_key", "no personal links yet, shared key there: a wrong key is refused as before");
+});
+
+test("a look-only link still opens while PERSON_KEYS reads back empty (issue 103 path unchanged)", async () => {
+  const w = world();
+  for (const n of ["Mika", "Aron", "Tess"]) await w.as(w.keys[n], "load");
+  const nana = w.fake.viewerKey("Nana");
+  w.fake.world.retireSharedLink();
+  delete w.fake.props.PERSON_KEYS;
+  const r = await w.as(nana, "load");
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.data.viewer, true);
+});
+
+test("People reading back with no names (short read or none): a friend's own key gets the server sentence, not bad_key; a person taken off a People tab that lists others is still bad_key", async () => {
+  const w = world();
+  const people = w.fake.tables.People.slice();
+  w.fake.tables.People.length = 0;
+  for (const action of ["rev", "load", "links"]) {
+    const r = await w.as(w.keys.Aron, action);
+    assert.deepEqual([r.ok, r.error, r.message], SERVER, action);
+  }
+  for (const row of people) w.fake.tables.People.push({ ...row, name: "" });
+  assert.deepEqual([(await w.as(w.keys.Tess, "rev")).error, (await w.as(w.keys.Tess, "load")).error], ["server", "server"], "rows with blank names list nobody too");
+  w.fake.tables.People.length = 0;
+  for (const row of people) w.fake.tables.People.push(row);
+  assert.equal((await w.as(w.keys.Aron, "load")).data.me, "Aron", "read again, the link works");
+  w.fake.tables.People.find((r) => r.name === "Tess").name = "Tessa";
+  assert.equal((await w.as(w.keys.Tess, "rev")).error, "bad_key", "taken off a tab that lists others: refused");
+  assert.equal((await w.as(w.keys.Tess, "load")).error, "bad_key");
+  assert.equal((await w.as(w.fake.CHECK_KEY, "rev")).ok, true, "the check key is unchanged");
+});

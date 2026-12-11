@@ -3,7 +3,7 @@
 // line after its link was replaced; the release check's read-only key.
 
 const assert = require("node:assert/strict");
-const { SEED, WITH_PLAN, NOON12, ORIGIN, open, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { SEED, WITH_PLAN, NOON12, ORIGIN, open, refusedAMinuteAgo, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 
 const matKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mat.")).sort());
 const drawsTrip = (page) => page.evaluate(() => document.body.innerText.includes("Niseko lodge") || document.body.innerText.includes("Rail passes"));
@@ -35,6 +35,7 @@ module.exports = [
       assert.ok((await matKeys(page)).includes("mat.cache"));
       assert.equal(await drawsTrip(page), true);
       backend.fake.world.cancelLinkForPerson2(); // Aron is the second person
+      await refusedAMinuteAgo(page);
       await store(page, () => globalThis.__matTest.store.checkRev());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
       assert.equal(await text(page, "#gate p"), "That trip link didn’t work. Ask for the current one. The trip was taken off this phone.");
@@ -57,6 +58,7 @@ module.exports = [
       for (const n of ["Mika", "Aron", "Tess"]) backend.fake.personKey(n);
       opened(backend.fake, ["Mika", "Aron", "Tess"]);
       backend.fake.world.retireSharedLink();
+      await refusedAMinuteAgo(page);
       await store(page, () => globalThis.__matTest.store.checkRev());
       await until(() => visible(page, "#gate"), "the no-key screen shows");
       assert.deepEqual(await matKeys(page), ["mat.how"]);
@@ -109,6 +111,7 @@ module.exports = [
       backend.failWith = null;
       backend.fake.logged.length = 0;
       backend.fake.world.newLinkForPerson2();
+      await refusedAMinuteAgo(page);
       const fresh = /#k=([0-9a-f]{64})$/.exec(backend.fake.logged.find((l) => l.startsWith("Aron’s link")))[1];
       await store(page, () => globalThis.__matTest.store.flush());
       await until(() => visible(page, "#gate"), "the no-key screen shows");

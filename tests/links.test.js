@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { newLinkKey, hashOfKey, linkFor, tailOf } from "../js/linkkey.js";
 import { copyText } from "../js/clip.js";
 import { createApi } from "../js/api.js";
-import { createStore } from "../js/store.js";
+import { createStore, KEY_DOUBT_MS } from "../js/store.js";
 
 const require = createRequire(import.meta.url);
 const { createFakeBackend, sha256 } = require("./fake-backend.cjs");
@@ -53,6 +53,9 @@ function phone(fake, storage, { planKeep } = {}) {
   const store = createStore({ api, storage, now: () => Date.UTC(2037, 11, 11, 3), wait: async () => {}, ...(planKeep ? { planKeep } : {}) });
   return { store, net, storage };
 }
+// A refusal of a key that opened the trip here is believed only a minute or
+// more after the first (KEY_DOUBTED, 2026-12-10): these cases start from a first one a minute ago.
+const firstRefusedAgo = (storage) => storage.setItem("mat.keyDoubt", String(Date.UTC(2037, 11, 11, 3) - KEY_DOUBT_MS));
 async function trip() {
   const fake = createFakeBackend(SEED);
   const keys = {};
@@ -217,6 +220,7 @@ test("state.links: true only when the load says exactly true; false after a wipe
   }
   assert.equal((await on(w, "Aron")).store.state.links, false);
   w.fake.world.cancelLinkForPerson1();
+  firstRefusedAgo(p.storage);
   await p.store.checkRev();
   assert.deepEqual([p.store.state.status, p.store.state.links], ["nokey", false]);
 });
@@ -476,6 +480,7 @@ for (const how of ["setLink", "cancelLink"]) {
     if (how === "setLink") await owner.store.setLink("Aron", hash, w.mark("Aron"));
     else await owner.store.cancelLink("Aron", w.mark("Aron"));
     p.net.offline = false;
+    firstRefusedAgo(p.storage);
     await p.store.checkRev();
     await p.store.idle();
     assert.deepEqual([p.store.state.status, p.store.state.keyRefused, p.store.state.trip], ["nokey", true, null]);

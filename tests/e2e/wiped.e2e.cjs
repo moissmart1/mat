@@ -3,7 +3,7 @@
 // e-Transfer address. While merely loading or offline, what is drawn stays.
 
 const assert = require("node:assert/strict");
-const { WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, text, visible } = require("./helpers.cjs");
+const { WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, text, visible, refusedAMinuteAgo } = require("./helpers.cjs");
 const { geoStub } = require("./geostub.cjs");
 const { png } = require("./pictures.cjs");
 
@@ -83,6 +83,7 @@ for (const size of SIZES) {
     async run({ page }) {
       const backend = await ready(page);
       backend.failWith = "bad_key";
+      await refusedAMinuteAgo(page);
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
       await assertGone(page);
     },
@@ -183,6 +184,7 @@ for (const size of SIZES) {
     async run({ page }) {
       const backend = await openTicketed(page, "stub");
       backend.failWith = "bad_key";
+      await refusedAMinuteAgo(page);
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
       await assertTicketsGone(page);
     },
@@ -256,6 +258,7 @@ cases.push({
   async run({ page }) {
     const backend = await locationHeld(page);
     backend.failWith = "bad_key";
+    await refusedAMinuteAgo(page);
     await page.evaluate(() => globalThis.__matTest.store.checkRev());
     await until(() => page.evaluate(() => globalThis.__matTest.store.state.status === "nokey" && localStorage.getItem("mat.key") === null), "the trip is off the phone");
     assert.equal(await page.evaluate(() => localStorage.getItem("mat.where")), null);

@@ -199,6 +199,11 @@ function handleAs_(holder, body) {
         pre.people = peopleRows_();
         names = namesOf_(pre.people);
       }
+      // People read with no names at all (a short or failed read, 2026-12-10)
+      // says nothing about this person: the plain server sentence, never
+      // bad_key, which would take the trip off their phone. A name missing
+      // from a People tab that lists others is a person taken off: bad_key.
+      if (!names.length) throw new Error("People lists nobody");
       if (names.indexOf(holder.name) === -1) env = err_("bad_key", MSG_.badKey);
     }
     if (!env) env = dispatch_(body, holder, pre);

@@ -7,7 +7,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { WITH_PLAN, ORIGIN, makeBackend, ownKey, open, advance, until, atRest, text, expectText, visible, NOON12 } = require("./helpers.cjs");
+const { WITH_PLAN, ORIGIN, makeBackend, ownKey, open, advance, until, atRest, text, expectText, visible, NOON12, refusedAMinuteAgo } = require("./helpers.cjs");
 
 const SHOTS = process.env.MAT_LINKS_SHOTS || "";
 async function shot(page, name) {
@@ -510,6 +510,7 @@ cases.push({
     await openSheet(page);
     await toMade(page, "Tess");
     be.fake.world.cancelLinkForPerson1();
+    await refusedAMinuteAgo(page);
     await page.evaluate(() => globalThis.__matTest.store.checkRev());
     await until(() => visible(page, "#gate"), "the no-key screen");
     assert.equal(await page.evaluate(() => document.querySelectorAll("#links, #lkScrim, .lk-tk").length), 0);
@@ -542,6 +543,7 @@ cases.push({
     assert.equal(await text(page, rowSel("Aron") + " .lk-mk.is-void"), "無効");
     assert.deepEqual(await buttons(page, "Aron"), ["New link"]);
     await shot(page, "cancelled");
+    await refusedAMinuteAgo(friend);
     await friend.evaluate(() => {
       globalThis.__back();
       return globalThis.__matTest.store.checkRev();

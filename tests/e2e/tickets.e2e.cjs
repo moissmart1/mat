@@ -7,7 +7,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, expectText } = require("./helpers.cjs");
+const { WITH_PLAN, makeBackend, open, advance, until, atRest, text, expectText, refusedAMinuteAgo } = require("./helpers.cjs");
 const { png } = require("./pictures.cjs");
 
 const SHOTS = require("./shots.cjs")("tickets");
@@ -446,6 +446,7 @@ cases.push({
     await allKept(page);
     assert.equal(await keptIds(page), 6);
     backend.fake.world.cancelLinkForPerson2(); // Aron
+    await refusedAMinuteAgo(page);
     await page.evaluate(() => globalThis.__matTest.store.checkRev());
     await until(() => page.evaluate(() => { const g = document.getElementById("gate"); return !!g && !g.hidden; }), "the no-key screen shows");
     await until(async () => (await keptIds(page)) === 0, "no picture is left on the phone");

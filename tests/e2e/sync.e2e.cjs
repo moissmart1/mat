@@ -3,7 +3,7 @@
 // no signal, and the service worker's offline shell.
 
 const assert = require("node:assert/strict");
-const { SEED, NOON12, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { SEED, NOON12, open, advance, until, atRest, text, expectText, visible, refusedAMinuteAgo } = require("./helpers.cjs");
 
 // ---- small tools for this file ----
 
@@ -78,6 +78,7 @@ async function refusedWithOneUnsent(page, backend) {
   await page.click("#regDone");
   await waitClosed(page);
   backend.failWith = "bad_key";
+  await refusedAMinuteAgo(page);
   await page.evaluate(() => globalThis.__matTest.store.checkRev());
   await until(() => visible(page, "#gate"), "the no-key screen shows", 10000);
   assert.equal(await page.evaluate(() => globalThis.__matTest.store.outbox().unsent), 0, "nothing left in the outbox: only the memory copy holds the line");

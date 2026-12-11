@@ -213,6 +213,15 @@ const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the li
 // answering with an error): it is not kept, and the phone says so (wave C2, F-8).
 const ADDRESS_KEY_UNCHECKED_SIGNAL = "That link couldn’t be checked just now. Open it again once you have signal.";
 const ADDRESS_KEY_UNCHECKED = "That link couldn’t be checked just now. Open it again in a few minutes.";
+// A refusal (bad_key) of a key that has opened the trip on this phone before
+// (2026-12-10: a short read on the backend once refused valid keys): the first
+// one is doubted. The saved trip stays, the bar says this, and the phone asks
+// again KEY_DOUBT_MS later; only a refusal at least that long after the first
+// takes the trip off. When the first one came is kept as mat.keyDoubt, so a
+// reload in between does not start the minute again.
+export const KEY_DOUBTED = "The trip didn’t recognise this phone just now; trying again.";
+export const KEY_DOUBT_MS = 60000;
+const KEY_DOUBT = "mat.keyDoubt";
 // Unsent lines written by someone other than the person of the key this
 // phone now works under: held on the phone, never sent (wave C2 fix round 1,
 // I1/I2). heldLine is said in You's Forget row too; heldNotice once on the bar.
@@ -260,6 +269,9 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // The key this copy is working under (set by boot, null once the trip is taken off): another
   // tab storing a different one is told apart from this copy's own (storageEvent, #110).
   let heldKey = null;
+  // When the first doubted refusal of heldKey came (now()'s ms; KEY_DOUBTED),
+  // or null: none since the last answer.
+  let keyDoubtAt = null;
   // Another tab took the key off this storage and this one signed out with it (keyMoved): a key stored there since starts it again.
   let signedOutThere = false;
   // The held lines last said on the bar ("n|who"), so they are said once
@@ -1018,6 +1030,11 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         const wasOnline = state.online;
         state.online = true;
         contacts += 1;
+        // The key opened something again: a doubted refusal was not one.
+        if (keyDoubtAt !== null || getItem(KEY_DOUBT) !== null) {
+          keyDoubtAt = null;
+          removeItem(KEY_DOUBT);
+        }
         if (!wasOnline) signalBack(action);
         // Contact after a write that got no reply: show what the backend has.
         // (refresh and checkRev see to it themselves.)
@@ -1048,7 +1065,10 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
         }
         // A key pasted since this request went out replaced the one it was refused for.
         if (code === "bad_key" && boots !== bootsAt) throw lateError();
+        // A key that opened the trip here before: the first refusal is doubted (KEY_DOUBTED).
+        if (code === "bad_key" && doubtRefusal()) throw doubtedError();
         if (code === "bad_key") {
+          keyDoubtAt = null;
           state.status = "nokey";
           state.keyRefused = true; // a key was tried and the trip said no
           takeTripOff();
@@ -1076,6 +1096,55 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     return err;
   }
 
+  // Whether this refusal of the key is doubted, not believed (KEY_DOUBTED).
+  // Only on a phone where this key has opened the trip (its saved trip is
+  // here: a pasted key or one fresh from the address has none, and is
+  // refused at once, as before), never on a look-only link. The first
+  // refusal starts the minute, says so on the bar and asks again once it is
+  // over; any refusal within the minute is doubted too; one at least a
+  // minute after the first is believed. Any answer meanwhile ends the doubt (call()).
+  // When the first came is read from mat.keyDoubt (so a reload, or another
+  // tab, does not start the minute again), else from memory (storage that
+  // could not keep it).
+  function doubtRefusal() {
+    if (wiped || base === null || heldKey === null || state.viewer) return false;
+    const t = now();
+    const kept = getItem(KEY_DOUBT);
+    if (typeof kept === "string" && /^\d+$/.test(kept)) keyDoubtAt = Number(kept);
+    // A clock put back since the first one: the minute starts again.
+    if (keyDoubtAt === null || t < keyDoubtAt) {
+      keyDoubtAt = t;
+      setItem(KEY_DOUBT, String(t));
+      state.notice = KEY_DOUBTED;
+      askAgainLater(t);
+      return true;
+    }
+    return t - keyDoubtAt < KEY_DOUBT_MS;
+  }
+
+  // One check KEY_DOUBT_MS after a doubted refusal, so the phone hears
+  // either way even if nothing else asks. Not tracked (idle() never waits a
+  // minute for it); dropped if the doubt ended or the trip went meanwhile.
+  function askAgainLater(at) {
+    const bootAt = boots;
+    Promise.resolve()
+      .then(() => wait(KEY_DOUBT_MS))
+      .then(() => {
+        if (wiped || boots !== bootAt || keyDoubtAt !== at) return;
+        track(checkRev());
+      })
+      .catch(() => {});
+  }
+
+  // A doubted refusal, as its callers take it: a transient fault ("server":
+  // a line is kept and tried again, the saved trip stays), with the bar's words.
+  function doubtedError() {
+    const err = new Error(KEY_DOUBTED);
+    err.code = "server";
+    err.doubted = true;
+    return err;
+  }
+
   // Never sent: the phone is on a look-only link (issue 103).
   function viewOnlyError() {
     const err = new Error(VIEW_ONLY);
@@ -1098,6 +1167,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   function takeTripOff({ keep = true, memoryOnly = false } = {}) {
     if (wiped && keep) return;
     heldKey = null;
+    keyDoubtAt = null;
     const queue = keep ? memoryQueue || getJson("mat.queue") : null;
     queueKeys = new Set();
     // With nobody known (an earlier refusal already took mat.me off), the
@@ -1661,6 +1731,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     state.cleared = null;
     const key = getItem("mat.key");
     heldKey = key || null;
+    keyDoubtAt = null; // a doubt from before a reload is in mat.keyDoubt (doubtRefusal)
     myName = getItem("mat.me");
     const seen = Number(getItem("mat.seen"));
     state.seenAt = getItem("mat.seen") !== null && isFinite(seen) ? seen : null;

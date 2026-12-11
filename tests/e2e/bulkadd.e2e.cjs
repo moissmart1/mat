@@ -9,7 +9,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { SEED, PLAN, makeBackend, open, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { SEED, PLAN, makeBackend, open, until, atRest, text, expectText, visible, refusedAMinuteAgo } = require("./helpers.cjs");
 const { pngBytes, pdfBytes } = require("./pictures.cjs");
 
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
@@ -667,6 +667,7 @@ for (const how of ["Forget this phone", "a refused key"]) {
       });
       if (how === "a refused key") {
         backend.failWith = "bad_key";
+        await refusedAMinuteAgo(page);
         await page.evaluate(() => globalThis.__matTest.store.checkRev());
       } else {
         await page.dispatchEvent("#youBtn", "click");
