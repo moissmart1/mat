@@ -112,7 +112,7 @@ if (migrate && !check) {
   // stamp; the old version's answer has none, or an older one, and is asked again.
   const m = await migrateUntilCurrent(() => call(cfg.apiUrl, KEY, "migrate"), want);
   if (!m.ok) stop(withoutKeys(m.why, env), "The site was NOT published, and the Sheet may not have the new tabs or columns. Run `npm run ship -- --migrate` again in a few minutes; fix forward, do not roll the backend back.");
-  step("backend: migrate ran on this commit's backend (" + m.calls + " call" + (m.calls === 1 ? "" : "s") + ")" + (m.added.length ? ", added " + m.added.join(", ") : ", nothing to add"));
+  step("backend: migrate ran on this commit's backend (" + m.calls + " call" + (m.calls === 1 ? "" : "s") + ")" + (m.added.length ? ", added " + m.added.join(", ") : ", nothing to add") + (m.photoDesk ? "; Photo Desk: " + m.photoDesk : ""));
 }
 // Asked for about 30 seconds: right after a deploy a request can still land
 // on the old version, which refuses the check key.

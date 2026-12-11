@@ -57,6 +57,21 @@
 // (issue 16: every storage primitive the backend called, by name, and for
 // the Sheet reads and getProp_ also by tab or key, as "readTable_:People";
 // a test may zero it with fake.resetCalls()).
+//
+// The Photo Desk (backend/Photos.js): the Sheets advanced service is played
+// by an in-memory one over separate spreadsheets (fake.sheets: { books: id ->
+// { title, tabs: { name: rows } } with rows arrays of cells from row 1,
+// calls: every request { op, id, range }, fails: (op, id, range) => true
+// makes that request throw (a 429), created: how many were made }). Appends
+// land on the first empty row under the header, as Sheets' table rule does
+// for these tabs. seed.photoDesk = { frames: [[n, date, daily, line], ...] }
+// makes the ten books as migrate would and turns PHOTO_DESK on (no seed:
+// the desk is off, nothing made). fake.photoBooks() lists their ids (test
+// only). fake.photoGate (test-only): an async function run before each
+// addPhoto reaches the backend; it may hold it (a hanging upload) and, when
+// it resolves "fail", the request answers as if it never got there
+// (a network failure, thrown). Script-cache keys starting "photo_" expire
+// after the seconds they were put for (real time); others never do.
 
 const fs = require("fs");
 const path = require("path");
@@ -72,6 +87,7 @@ const MCP = script("Mcp.js");
 const KEYS = script("Keys.js");
 const SETUP = script("Setup.js");
 const FLIGHTS = script("Flights.js");
+const PHOTOS = script("Photos.js");
 
 const TRIP_KEY = "test-key";
 // The release check's key in tests (the real one lives outside the repo):
@@ -157,6 +173,8 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     props.TICKET_DESK_KEY = "desk-key-invented-" + "5".repeat(46);
   }
   const scriptCache = {};
+  const cacheEnds = {}; // "photo_" keys: when each runs out (ms)
+  const sheets = fakeSheets();
   // The owner's run log (Logger.log) and the executions log (console.error).
   const logged = [];
   const consoleLines = [];
@@ -343,9 +361,20 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       const parts = tabs.filter((t) => P.TABS[t] && !missingTabs.has(t)).map((t) => [t, tables[t]]);
       return parts.length ? sha256(JSON.stringify(parts)) : null;
     },
-    cacheGet_: (key) => (Object.prototype.hasOwnProperty.call(scriptCache, key) ? scriptCache[key] : null),
-    cachePut_(key, value) {
+    cacheGet_(key) {
+      if (Object.prototype.hasOwnProperty.call(cacheEnds, key) && Date.now() >= cacheEnds[key]) {
+        delete scriptCache[key];
+        delete cacheEnds[key];
+      }
+      return Object.prototype.hasOwnProperty.call(scriptCache, key) ? scriptCache[key] : null;
+    },
+    cachePut_(key, value, seconds) {
       scriptCache[key] = String(value);
+      if (String(key).indexOf("photo_") === 0 && typeof seconds === "number") cacheEnds[key] = Date.now() + seconds * 1000;
+    },
+    cacheDrop_(key) {
+      delete scriptCache[key];
+      delete cacheEnds[key];
     },
     clockMs_: () => Date.now() + lockWaited,
     getRate_: () => rate.rate,
@@ -472,6 +501,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     };
   }
   world.CHECK_KEY_HASH = sha256(CHECK_KEY);
+  world.Sheets = sheets.api;
   world.Logger = { log: (t) => logged.push(String(t)) };
   world.console = { error: (t) => consoleLines.push(String(t)), log: (t) => consoleLines.push(String(t)), warn: (t) => consoleLines.push(String(t)) };
   KEYS.runInContext(world);
@@ -480,15 +510,15 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   FLIGHTS.runInContext(world);
   MONEY.runInContext(world);
   MCP.runInContext(world);
+  PHOTOS.runInContext(world);
   // A request the connector hands to handle_ is recorded like one from a phone.
   const handle = world.handle_;
 
   seedWorld(P, primitives, tables, props, seed || {}, now);
+  if (seed && seed.photoDesk) seedPhotoDesk(P, sheets, props, seed.photoDesk);
 
   const requests = [];
-  const fake = (request) => {
-    const body = copy(request);
-    requests.push(copy(body));
+  const answer = (body) => {
     let env;
     try {
       env = handle(body);
@@ -496,7 +526,27 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       // Same as doPost's last-resort catch.
       env = { ok: false, error: "server", message: "Something went wrong on our side. Try again." };
     }
-    return Promise.resolve(copy(env));
+    return copy(env);
+  };
+  const fake = (request) => {
+    const body = copy(request);
+    requests.push(copy(body));
+    if (body && body.action === "addPhoto" && typeof fake.photoGate === "function") {
+      return Promise.resolve(fake.photoGate(copy(body))).then((said) => {
+        if (said === "fail") throw new Error("network");
+        return answer(body);
+      });
+    }
+    return Promise.resolve(answer(body));
+  };
+  fake.photoGate = null;
+  fake.sheets = sheets;
+  fake.photoBooks = () => {
+    try {
+      return JSON.parse(props.PHOTO_BOOKS || "[]");
+    } catch {
+      return [];
+    }
   };
   // The connector reaches the actions through handleAs_ with the holder
   // { kind: "claude" } (never with a key): such a request is recorded like
@@ -660,6 +710,141 @@ function seedWorld(P, prim, tables, props, seed, now) {
     });
   });
   if (events.length) props.LOGSEQ = String(events.length);
+}
+
+// The Sheets advanced service, in memory, for the Photo Desk's books
+// (backend/Photos.js): create, batchUpdate, and Values.batchGet / append /
+// update / clear with A1 ranges. Cells keep their type as written (RAW).
+function fakeSheets() {
+  const books = {};
+  const state = { books, calls: [], fails: null, created: 0 };
+  const colNum = (letters) => letters.split("").reduce((n, c) => n * 26 + (c.charCodeAt(0) - 64), 0) - 1;
+  const colName = (i) => {
+    let s = "";
+    for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+    return s;
+  };
+  const parse = (range) => {
+    const m = /^([^!]+)!([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/.exec(range);
+    if (!m) throw new Error("Unable to parse range: " + range);
+    const c1 = colNum(m[2]);
+    const r1 = m[3] ? Number(m[3]) : 1;
+    if (m[4] === undefined) return { tab: m[1], c1, r1, c2: c1, r2: m[3] ? r1 : Infinity };
+    return { tab: m[1], c1, r1, c2: colNum(m[4]), r2: m[5] ? Number(m[5]) : Infinity };
+  };
+  const tabOf = (id, name) => {
+    const b = books[id];
+    if (!b) throw new Error("Requested entity was not found.");
+    if (!b.tabs[name]) throw new Error("Unable to parse range: " + name);
+    return b.tabs[name];
+  };
+  const empty = (v) => v === undefined || v === null || v === "";
+  const touch = (op, id, range) => {
+    state.calls.push({ op, id, range });
+    if (typeof state.fails === "function" && state.fails(op, id, range)) {
+      const e = new Error("Quota exceeded for quota metric 'Read requests' (429)");
+      throw e;
+    }
+  };
+  const read = (id, range) => {
+    const p = parse(range);
+    const rows = tabOf(id, p.tab);
+    const out = [];
+    const last = Math.min(p.r2, rows.length);
+    for (let r = p.r1; r <= last; r++) {
+      const row = rows[r - 1] || [];
+      const cells = [];
+      for (let c = p.c1; c <= p.c2; c++) cells.push(empty(row[c]) ? "" : row[c]);
+      while (cells.length && empty(cells[cells.length - 1])) cells.pop();
+      out.push(cells);
+    }
+    while (out.length && out[out.length - 1].length === 0) out.pop();
+    return out;
+  };
+  const write = (id, range, values) => {
+    const p = parse(range);
+    const rows = tabOf(id, p.tab);
+    values.forEach((vals, i) => {
+      const r = p.r1 + i;
+      while (rows.length < r) rows.push([]);
+      vals.forEach((v, j) => {
+        rows[r - 1][p.c1 + j] = v;
+      });
+    });
+  };
+  const copyCells = (v) => JSON.parse(JSON.stringify(v));
+  state.api = {
+    Spreadsheets: {
+      create(spec) {
+        touch("create", "", "");
+        state.created++;
+        const id = "fakebook" + crypto.randomBytes(16).toString("hex");
+        const tabs = {};
+        for (const s of spec.sheets || []) {
+          const head = ((s.data && s.data[0] && s.data[0].rowData) || []).map((rd) => (rd.values || []).map((v) => (v.userEnteredValue ? v.userEnteredValue.stringValue : "")));
+          tabs[s.properties.title] = head;
+        }
+        books[id] = { title: spec.properties.title, tabs };
+        return { spreadsheetId: id };
+      },
+      batchUpdate(req, id) {
+        touch("batchUpdate", id, "");
+        if (!books[id]) throw new Error("Requested entity was not found.");
+        return { spreadsheetId: id };
+      },
+      Values: {
+        batchGet(id, opts) {
+          touch("batchGet", id, (opts.ranges || []).join(","));
+          return { spreadsheetId: id, valueRanges: opts.ranges.map((r) => {
+            const values = read(id, r);
+            return values.length ? { range: r, values: copyCells(values) } : { range: r };
+          }) };
+        },
+        append(resource, id, range, opts) {
+          touch("append", id, range);
+          if (!opts || opts.valueInputOption !== "RAW") throw new Error("RAW only here");
+          const p = parse(range);
+          const rows = tabOf(id, p.tab);
+          // The table from row 1 down: the first row under it with nothing in it.
+          let r = 2;
+          while (r <= rows.length && (rows[r - 1] || []).some((v) => !empty(v))) r++;
+          const vals = copyCells(resource.values);
+          write(id, p.tab + "!A" + r, vals);
+          const width = Math.max(...vals.map((v) => v.length));
+          return { spreadsheetId: id, updates: { updatedRange: p.tab + "!A" + r + ":" + colName(width - 1) + (r + vals.length - 1), updatedRows: vals.length } };
+        },
+        update(resource, id, range, opts) {
+          touch("update", id, range);
+          if (!opts || opts.valueInputOption !== "RAW") throw new Error("RAW only here");
+          write(id, range, copyCells(resource.values));
+          return { spreadsheetId: id, updatedRange: range, updatedRows: resource.values.length };
+        },
+        clear(resource, id, range) {
+          touch("clear", id, range);
+          const p = parse(range);
+          const rows = tabOf(id, p.tab);
+          for (let r = p.r1; r <= Math.min(p.r2, rows.length); r++) {
+            const row = rows[r - 1] || [];
+            for (let c = p.c1; c <= Math.min(p.c2, row.length - 1); c++) row[c] = "";
+          }
+          return { spreadsheetId: id, clearedRange: range };
+        },
+      },
+    },
+  };
+  return state;
+}
+
+// The ten books as migrate makes them (photoSetup_), the frames typed in, and the desk on.
+function seedPhotoDesk(P, sheets, props, desk) {
+  const ids = [];
+  for (let i = 0; i <= P.PHOTO_LIMITS.books; i++) ids.push(sheets.api.Spreadsheets.create(P.photoBookSpec(i)).spreadsheetId);
+  const frames = sheets.books[ids[0]].tabs.Frames;
+  for (const f of desk.frames || []) frames.push(f.slice());
+  props.PHOTO_BOOKS = JSON.stringify(ids);
+  props.PHOTO_DESK = desk.off ? "off" : "on";
+  sheets.calls.length = 0;
+  sheets.created = 0;
 }
 
 module.exports = { createFakeBackend, CHECK_KEY, sha256 };

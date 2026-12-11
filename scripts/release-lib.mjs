@@ -230,7 +230,8 @@ export async function migrateUntilCurrent(ask, wanted, { sleep = (ms) => new Pro
     const r = await ask().catch(() => null);
     calls++;
     if (r && r.ok === true && r.data && r.data.stamp === wanted) {
-      return { ok: true, added: Array.isArray(r.data.added) ? r.data.added : [], calls };
+      // photoDesk: what the Photo Desk's set-up answered ("on, write <ms>, read <ms>", "failed: <step>", "off"; never an id).
+      return { ok: true, added: Array.isArray(r.data.added) ? r.data.added : [], calls, ...(typeof r.data.photoDesk === "string" ? { photoDesk: r.data.photoDesk } : {}) };
     }
     seen = !r ? "no answer" : r.ok === true ? "answered by backend " + ((r.data && r.data.stamp) || "older than the stamp") : "refused (" + (r.error || r.message || "no reason") + ")";
     if (waited + wait > budgetMs) break;
