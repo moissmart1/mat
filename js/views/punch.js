@@ -6,10 +6,11 @@
 // underneath, where the app already put it. About 2.7 s. Whether it plays, and
 // its once-only mark, are js/app.js's (js/punch.js punchDue).
 //
-// mountPunch(daysRoot, { ticketAt }) -> { play(i, { today, yesterday }), cancel(), isPlaying() }
+// mountPunch(daysRoot, { ticketAt }) -> { play(i, { today, yesterday }), cancel(), isPlaying(), turning(i) }
 // - ticketAt(i): the .tk of day i on the rail (js/views/days.js), read only.
 // - play: false (nothing drawn) when either ticket is missing, not the day it
-//   should be, or not laid out; else true.
+//   should be, not laid out, or today's still turned by the strip's fan; else true.
+// - turning(i): day i's ticket is still turned by the fan (a jump to it not yet drawn).
 // - One layer is appended to the Days view: exactly the part of it on screen
 //   (absolute, overflow hidden, pointer-events none, aria-hidden, inert), so
 //   the drop is clipped at the screen's foot and the view's scroll height does
@@ -79,6 +80,15 @@ function holeAt(clone) {
   return [W - 44, hy];
 }
 
+// A ticket whose box is not its own size: still turned by the strip's fan (css/days.css, a scroll-driven
+// animation that tilts each ticket by where it stands). After a jump to today the fan catches up only at
+// the next frame drawn; read before it, today's box is still the tilted one of where it stood before
+// (CI 2026-12-10: the copy about 356 px wide at x 15 over a 346 px ticket at x 22, ended at 500 ms by inPlace).
+const turned = (tk) => {
+  const r = tk.getBoundingClientRect();
+  return Math.abs(r.width - tk.offsetWidth) > 1 || Math.abs(r.height - tk.offsetHeight) > 1;
+};
+
 export function mountPunch(root, { ticketAt } = {}) {
   let layer = null;
   let timers = [];
@@ -103,7 +113,7 @@ export function mountPunch(root, { ticketAt } = {}) {
     const dateOf = (tk) => (tk.parentElement ? tk.parentElement.dataset.date : "");
     if (dateOf(now) !== today || dateOf(prev) !== yesterday) return false;
     const t = now.getBoundingClientRect();
-    if (!t.width || !t.height) return false;
+    if (!t.width || !t.height || turned(now)) return false;
     const v = root.getBoundingClientRect();
     const rail = now.closest(".rail");
     const height = root.clientHeight;
@@ -221,5 +231,11 @@ export function mountPunch(root, { ticketAt } = {}) {
     return true;
   }
 
-  return { play, cancel: end, isPlaying: () => !!layer };
+  // Day i's ticket is laid out but still turned (see turned above): play would refuse it until a frame is drawn.
+  function turning(i) {
+    const tk = typeof ticketAt === "function" && i >= 0 ? ticketAt(i) : null;
+    return !!tk && tk.offsetWidth > 0 && turned(tk);
+  }
+
+  return { play, cancel: end, isPlaying: () => !!layer, turning };
 }
