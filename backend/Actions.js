@@ -571,7 +571,15 @@ function tripInfo_() {
 // The Script Properties load reads, in one getProperties() (issue 16).
 // SEEN (issue 96, the owner's roll call) and PERSON_KEYS (only each link's
 // day, for that roll call) come in the same read: no read of their own.
-var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP"];
+var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "PHOTO_DESK"];
+
+// Whether a person's phone shows the Photo Desk's key in its bottom bar (look
+// A, 2026-12-11): "on" only on a person's own key with the switch on, else
+// "off". Only the switch, read with load's other properties: no photo book,
+// no photo function, nothing more is read or sent.
+function deskShown_(holder, props) {
+  return holder && holder.kind === "person" && props && props.PHOTO_DESK === "on" ? "on" : "off";
+}
 
 // holder: who asked (handle_). me is the key's person ("" for the shared or
 // check key) and personal whether it is a person's own key, so a phone on
@@ -667,6 +675,9 @@ function load_(holder, pre, args) {
   data.stays.forEach(function (sy) { if (sy.deleted) removedStays[sy.id] = true; });
   var isOwner = !!holder && holder.kind === "person" && data.people.length > 0 && data.people[0].name === holder.name;
   if (isOwner) data.sheetUrl = sheetUrl_();
+  // The Photo Desk's key in the bar (deskShown_): on the trip, so a phone keeps it with the
+  // saved trip and has it with no signal. Only a person's own key is given it.
+  if (holder && holder.kind === "person") data.trip.photoDesk = deskShown_(holder, props);
   // Live flight status (Flights.js): what the airports last said, for the
   // phones, while FLIGHT_ON is "1". The release check's key and the
   // connector get an empty list. Never a fetch here. The owner, on their own

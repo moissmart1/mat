@@ -240,7 +240,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, onMeal = () => {}, ready = null } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, onMeal = () => {}, onYou = () => {}, ready = null } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -258,8 +258,19 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   stampBtn.append(stampN);
   const left = el("div", "bar-l");
   left.append(count, stampBtn);
+  // 設定 You (look A of the bottom bar, Mo 2026-12-11): while the Photos key stands in You's
+  // place in the phone's bar, You is reached from here (and beside History on Money).
+  // Shown by css/days.css only then (.phone.has-photos); js/app.js wires it (onYou).
+  // On a phone the squares have a line of their own (css/stampbook.css): the tag stands at
+  // its right end, after them, so the squares keep their place.
+  const youTag = el("button", "bar-you", "You");
+  youTag.type = "button";
+  youTag.id = "youTag";
+  youTag.setAttribute("aria-label", "You, settings");
+  youTag.setAttribute("aria-haspopup", "dialog");
+  youTag.addEventListener("click", () => onYou(youTag));
   const bar = el("div", "bar");
-  bar.append(left, pager);
+  bar.append(left, pager, youTag);
   const rail = el("div", "rail");
   rail.id = "rail";
   // The demo banner: plain ground and text, above the bar, only while a demo

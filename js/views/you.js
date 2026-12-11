@@ -10,8 +10,8 @@
 // onCheck(): Trip check was tapped (js/views/check.js); checkCount() is how many things the trip is
 // still missing, or null when this is not the owner's phone (the row is then hidden: it is not in use there).
 // phone: { model(), subscribe(fn) } says the line "This phone" (js/ready.js youRow); onPhone(): its row was tapped, to open the sheet.
-// photoDesk: { count(), subscribe(fn) } (js/views/photodesk.js): the 写真部 Photo Desk row, there only while
-// the desk is open for this phone, "3 of 36" at its right; onPhotoDesk(): its row was tapped.
+// youKey(): the way back to You on screen (the bar's You key, or the 設定 You tag while the
+// Photos key stands in its place; js/app.js): Done gives focus back to it.
 // onBulk(): 一括 Add tickets was tapped (js/views/bulkadd.js); its row is there once the trip has the ticket tabs.
 // onPapers(): 書類 Papers was tapped (issue #94 fix round 1, the owner 2026-11-30): the
 // papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
@@ -105,7 +105,6 @@ const MARKUP = `
   <button type="button" class="set-r" id="setPlanTake" aria-expanded="false" aria-controls="plannerReview" hidden><span>Take from the planner</span><b>Open</b></button>
   <div id="plannerReview" class="sl" hidden></div>
   <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Papers</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
-  <button type="button" class="set-r" id="setPhotos" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">写真部</span>Photo Desk</span></span><b id="setPhotosV"></b></button>
   <button type="button" class="nt" id="setListNt" hidden><span class="nt-k" aria-hidden="true">検札</span><span class="nt-t" id="setListNtT"></span><u>Check ›</u></button>
   <button type="button" class="set-r" id="setCheck" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">点検</span>Trip check</span><small id="setCheckS">What the trip is still missing, and who has opened</small></span><b id="setCheckV">Open</b></button>
   <button type="button" class="set-r" id="setLinks" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">合鍵</span>Links</span><small>A new link for someone, or cancel one</small></span><b>Open</b></button>
@@ -188,7 +187,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { storage = null, onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, photoDesk = null, onPhotoDesk = () => {} } = {}) {
+export function mountYou(root, store, { storage = null, onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -415,7 +414,6 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     if (forgetS && forgetArmed === null && !forgetting && forgetS.textContent !== forgetFor(s)) forgetS.textContent = forgetFor(s);
     drawCheck(s);
     drawPhone();
-    drawPhotos();
     drawWhere();
     drawDemoDays(s);
     setDemo(!demoDays.hidden);
@@ -514,7 +512,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     } else $("youDone").focus({ preventScroll: true });
   }
 
-  // restoreFocus: give focus back to the You button.
+  // restoreFocus: give focus back to the way into You on screen (youKey).
   function close(restoreFocus = true) {
     if (!opened) return;
     opened = false;
@@ -529,7 +527,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     if (forgetArmed !== null) disarmForget();
     if (sheet.contains(document.activeElement)) document.activeElement.blur();
     if (restoreFocus === true) {
-      const btn = document.getElementById("youBtn");
+      const btn = youKey();
       if (btn) btn.focus({ preventScroll: true });
     }
   }
@@ -644,17 +642,6 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     phoneRow.classList.toggle("is-not", r.not);
   }
   phoneRow.addEventListener("click", () => onPhone());
-  // The Photo Desk (js/views/photodesk.js): its row while it is open for this phone, with how many frames have a shot.
-  const photosRow = $("setPhotos");
-  const photosV = $("setPhotosV");
-  function drawPhotos() {
-    const n = photoDesk && store.state.status === "ready" ? photoDesk.count() : "";
-    photosRow.hidden = !n;
-    if (n && photosV.textContent !== n) photosV.textContent = n;
-  }
-  photosRow.addEventListener("click", () => onPhotoDesk());
-  // Shut or open, the row follows the desk (an answer that says off hides it at once).
-  if (photoDesk) photoDesk.subscribe(() => drawPhotos());
   if (phone) phone.subscribe(() => {
     if (opened) drawPhone();
   });

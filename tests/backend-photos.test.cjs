@@ -89,6 +89,32 @@ test("the pure pieces: the data book by index rows, data rows, reading them back
   assert.equal(P.photoBooksFrom(JSON.stringify(["short"])), null);
 });
 
+test("load says whether the bar shows the desk: trip.photoDesk on a person's own key only, from the switch alone", async () => {
+  const on = desk();
+  const before = on.fake.sheets.calls.length;
+  const mine = await on.as("Mika", "load");
+  assert.equal(mine.ok, true);
+  assert.equal(mine.data.trip.photoDesk, "on");
+  assert.equal(on.fake.sheets.calls.length, before, "no photo book is read for it");
+  on.fake.props.PHOTO_DESK = "off";
+  assert.equal((await on.as("Aron", "load")).data.trip.photoDesk, "off", "switched off");
+  delete on.fake.props.PHOTO_DESK;
+  assert.equal((await on.as("Aron", "load")).data.trip.photoDesk, "off", "never switched on");
+  const none = desk({ on: false });
+  assert.equal((await none.as("Tess", "load")).data.trip.photoDesk, "off", "no desk made");
+  // Nobody but a person on their own link is told anything of it.
+  on.fake.props.PHOTO_DESK = "on";
+  const shared = await on.fake({ key: "test-key", actor: "Mika", action: "load", args: {} });
+  assert.equal("photoDesk" in shared.data.trip, false, "the shared key");
+  const check = await on.fake({ key: on.fake.CHECK_KEY, action: "load", args: {} });
+  assert.equal("photoDesk" in check.data.trip, false, "the check key");
+  const viewer = await on.fake({ key: on.fake.viewerKey("Gran"), action: "load", args: {} });
+  assert.equal(viewer.ok, true);
+  assert.equal(viewer.data.viewer, true);
+  assert.equal("photoDesk" in viewer.data.trip, false, "a look-only link");
+  assert.equal(JSON.stringify(viewer.data).indexOf("photoDesk"), -1);
+});
+
 test("who may ask: a person on their own link only; the shared key, the check key, the connector and a look-only viewer are refused", async () => {
   const d = desk();
   const before = d.fake.sheets.calls.length;
@@ -439,6 +465,12 @@ test("structure: load names no photo function, and no photo action is on the che
   // (A person's own picture, People.photo, is not the desk: only the desk's names count.)
   const desk = /PHOTO_|photo(Action|Index|Setup|sList|Thumbs|Full|Budget|Call|Forget|Books|Rows|Frames|sLive|Public)|addPhoto|removePhoto/;
   for (const name of ["load_", "rev_", "lookAtPlan_"]) assert.equal(desk.test(body(name)), false, name);
+  // The one word load gives of the desk (the bar's key) comes from the switch alone: deskShown_ reads
+  // the property load already read and nothing else, and load calls nothing else of the desk.
+  const shown = body("deskShown_").replace(/\/\/.*$/gm, "");
+  assert.match(shown, /props\.PHOTO_DESK === "on"/);
+  assert.equal(/getProp|Sheets|photo[A-Z]|Cache|PHOTO_BOOKS/.test(shown.replace(/^function deskShown_\(/, "")), false, shown);
+  assert.match(actions, /var LOAD_PROPS_ = \[[^\]]*"PHOTO_DESK"\]/, "read in load's one getProperties");
   if (actions.indexOf("function viewerLoad_(") !== -1) assert.equal(desk.test(body("viewerLoad_")), false);
   const lists = actions.match(/var (CHECK|CLAUDE|VIEWER)_ACTIONS_ = \[[^\]]*\]/g).join(" ");
   for (const a of ["photos", "photoThumbs", "photo", "addPhoto", "removePhoto"]) assert.equal(lists.indexOf('"' + a + '"'), -1, a);
