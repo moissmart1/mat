@@ -32,7 +32,7 @@ jobs:
   browser:
     # Pin the Intel image for all four browser shards (issue #8).
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

@@ -26,7 +26,30 @@ const NONE = { "mat.punch": "" };
 const EVENING = "planstop1102"; // Dec 11, 18:30
 const DINNER = "planstop1204"; // Dec 12, 19:00 (moved to Dec 13 08:30 for #162)
 
-const run = (page, ms) => page.clock.runFor(ms);
+// The ticket of the day in view holds its own size: the strip's fan (css/days.css, a scroll-driven
+// animation) has caught up with the last jump. The fan moves with the screen's frames, not the test's
+// clock, so after a return that jumps to today a run straight away can look before any frame is drawn;
+// the punch then (rightly) waits for one, and a paused clock never brings it (CI 2026-12-10).
+const steady = (page) => until(() => page.evaluate(() => {
+  const v = document.getElementById("vDays");
+  const rail = document.getElementById("rail");
+  if (!v || !rail || !v.classList.contains("is-active")) return true;
+  const mid = rail.getBoundingClientRect().left + rail.clientWidth / 2;
+  let tk = null;
+  let best = Infinity;
+  for (const pg of rail.querySelectorAll(".pg")) {
+    const r = pg.getBoundingClientRect();
+    const off = Math.abs(r.left + r.width / 2 - mid);
+    if (off < best) [best, tk] = [off, pg.querySelector(":scope > .tk")];
+  }
+  if (!tk || !tk.offsetWidth) return true;
+  const b = tk.getBoundingClientRect();
+  return Math.abs(b.width - tk.offsetWidth) <= 1 && Math.abs(b.height - tk.offsetHeight) <= 1;
+}), "the ticket in view holds still (the strip's fan has caught up)");
+const run = async (page, ms) => {
+  await steady(page);
+  await page.clock.runFor(ms);
+};
 const started = (page) => until(() => page.evaluate(() => !!globalThis.__matTest && globalThis.__matTest.started === true), "the start's open check has run");
 async function phone(page, { seed = WITH_PLAN, nowMs = DAY2, storage = NONE, tab = "days", backend, ...more } = {}) {
   const be = backend || makeBackend(seed, { now: nowMs });
@@ -284,6 +307,33 @@ module.exports = [
       TODAY_OF.set(page, D13);
       const c = await copy(page);
       assert.equal(c.band && c.left && c.width, true, "Dec 12's ticket over Dec 13's");
+      assert.equal(await mark(page), D13);
+    },
+  },
+  {
+    name: "a return to a new day before the screen has drawn it: the punch waits for today's ticket to stand still, then lies exactly on it",
+    async run({ page }) {
+      const be = await phone(page, { nowMs: jp("2037-12-12T23:30:00"), storage: { "mat.punch": D12 } });
+      await awayFor(page, be, 40 * MIN);
+      await until(async () => (await inView(page)) === D13, "Dec 13 is in view");
+      await steady(page);
+      // As the fan leaves today's ticket until the next frame is drawn: still tilted (rotate, a property
+      // the fan does not animate, so it holds while the clock runs).
+      const tilt = (on) => page.evaluate(([d, on]) => {
+        document.querySelector('#rail .pg[data-date="' + d + '"] > .tk').style.rotate = on ? "4deg" : "";
+      }, [D13, on]);
+      await tilt(true);
+      await page.clock.runFor(1);
+      assert.equal(await pn(page), 0, "nothing laid over a ticket still turning");
+      assert.equal(await mark(page), D12, "not written yet");
+      await tilt(false);
+      await until(async () => {
+        await page.clock.runFor(17);
+        return (await pn(page)) === 1;
+      }, "the punch plays once today's ticket stands still");
+      TODAY_OF.set(page, D13);
+      const c = await copy(page);
+      assert.equal(c.band && c.left && c.width, true, "Dec 12's ticket exactly over Dec 13's");
       assert.equal(await mark(page), D13);
     },
   },

@@ -1267,7 +1267,23 @@ function start() {
   const punch = mountPunch(document.getElementById("vDays"), { ticketAt: days.ticketAt });
   let punchWaits = false; // tried while a stamp was up: tried again when it is put down
   let punchTimer = 0;
-  const tryPunch = () => {
+  let punchFrame = 0;
+  // Today's ticket still turned by the strip's fan (a jump to today the screen has not drawn yet,
+  // js/views/punch.js turning): looked at again just after the next frame, a few frames at most.
+  const PUNCH_FRAMES = 10;
+  const punchAfterFrame = (tries) => {
+    punchFrame = requestAnimationFrame(() => {
+      punchFrame = 0;
+      punchTimer = setTimeout(() => {
+        try {
+          tryPunch(tries);
+        } catch {
+          punch.cancel();
+        }
+      }, 0);
+    });
+  };
+  const tryPunch = (tries = 0) => {
     punchTimer = 0;
     const s = store.state;
     let mark;
@@ -1291,6 +1307,10 @@ function start() {
     };
     if (due({})) {
       const today = tripNow(s, nowMs).date;
+      if (punch.turning(shown)) {
+        if (tries < PUNCH_FRAMES) punchAfterFrame(tries + 1);
+        return;
+      }
       // A throw part way through never leaves yesterday's copy over today's.
       try {
         if (punch.play(shown, { today, yesterday: dayBefore(today) }) && !write()) punch.cancel();
@@ -1315,6 +1335,8 @@ function start() {
       punchWaits = false;
       clearTimeout(punchTimer);
       punchTimer = 0;
+      cancelAnimationFrame(punchFrame);
+      punchFrame = 0;
       if (arrival()) return true;
       punchTimer = setTimeout(() => {
         try {
