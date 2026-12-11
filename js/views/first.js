@@ -296,7 +296,7 @@ export function mountFirst(root, store, { connected = true, onKey = () => {} } =
     }
     paste.hidden = !keyless || checking || (kept && !choosing);
     other.hidden = !kept || choosing;
-    const needMe = !blocked && s.status === "ready" && !s.me && s.people.length > 0;
+    const needMe = !blocked && s.status === "ready" && !s.me && s.people.length > 0 && !s.viewer; // a look-only link is nobody (issue 103)
     if (needMe) drawPeople(s.people);
     setOpen(first, needMe);
   }

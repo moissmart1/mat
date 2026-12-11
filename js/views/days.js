@@ -321,7 +321,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   };
   function drawDoor(s, nowMs) {
     // This phone's We're in is kept for the stay it was tapped on; another stay clears it.
-    const d = doorNow(s, nowMs, { have: (x) => !!(tickets && tickets.have && tickets.have(x)), doorIn: "" });
+    // Never on a look-only link (issue 103): it has no way in to show.
+    const d = s.viewer === true ? null : doorNow(s, nowMs, { have: (x) => !!(tickets && tickets.have && tickets.have(x)), doorIn: "" });
     const kept = doorKept();
     const shown = d && kept !== d.stay.id ? d : null;
     if (kept && d && kept !== d.stay.id) doorWrite("");
@@ -894,7 +895,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     if (ev.target.closest(".ms")) return;
     const stay = ev.target.closest(".tk-stay");
     if (stay) {
-      onStay(stay.dataset.stay, stay);
+      // A look-only link's stay row is plain print (issue 103): nothing opens.
+      if (stay.dataset.stay) onStay(stay.dataset.stay, stay);
       return;
     }
     const add = ev.target.closest(".tk-add");
@@ -1029,7 +1031,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     // The real time (never the demo's), and the Days clock's day at it.
     const real = Date.now();
     const b = bookSummary(s, real, tripNow(s, real).date);
-    const on = s.status === "ready" && b.total > 0;
+    const on = s.status === "ready" && b.total > 0 && s.viewer !== true;
     stampBtn.hidden = !on;
     bar.classList.toggle("has-stamp", on);
     if (on) {
@@ -1099,10 +1101,14 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const expenses = list(s.expenses).filter((x) => x && typeof x === "object");
     const inView = cur >= 0 ? dates[cur] : null;
     const home = zoneOf(s.trip, null);
+    // A look-only link (issue 103): never the phone's position, no hotel key, nothing to tap but the rows.
+    const viewer = s.viewer === true;
     // Where the phone is, when usable (js/where.js): memory only.
-    const here = where ? where.current() : null;
+    const here = where && !viewer ? where.current() : null;
     // The settlement is read only after the last day (js/board.js overFor); the pin is this phone's own.
-    board.update(stripFor(s, nowMs, { here, pinOf: (id) => pinOn(storage, id), owed: () => settleState(s) }));
+    const strip = stripFor(s, nowMs, { here, pinOf: (id) => pinOn(storage, id), owed: () => settleState(s) });
+    if (strip && viewer) strip.key = null;
+    board.update(strip);
     const left = rail.scrollLeft;
     const spot = focusSpot();
 
@@ -1153,9 +1159,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         // Today's stamp is open and not yet pressed: the ticket says so.
         stampOpen: stampToday === day.date,
       };
+      // A look-only link (issue 103): the ticket draws nothing that changes, copies or asks.
+      if (viewer) model.viewer = true;
       // The meal line (option B): the day's three meals from the Meals tab, and
       // which is next on today's ticket (moves twice a day at most).
-      const meals = mealsFor(s.meals, day.date);
+      const meals = viewer ? null : mealsFor(s.meals, day.date);
       if (meals) {
         model.meals = meals;
         model.mealNow = mealNow(state, now.minutes);
@@ -1196,7 +1204,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         if (Object.keys(near).length) model.near = near;
       }
       // The stops with a ticket: the 券 box and Show ticket. None, no key at all.
-      if (tickets) {
+      if (tickets && !viewer) {
         const tix = {};
         for (const st of model.eve ? eveStops.concat(dayStops) : dayStops) {
           const m = tickets.mark(st, s);
@@ -1211,7 +1219,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         if (em) model.eve.stayTag = { ...em, ...nightOf(model.eve.stay, { today: model.eve.date, minutes: model.eve.state === "today" ? now.minutes : NIGHT_ENDS_MIN }) };
       }
       // Who paid? (#181 C): under the stop that has just passed, on today's page only, for everyone.
-      if (state === "today") {
+      if (state === "today" && !viewer) {
         const live = expenses.filter((x) => x.day === day.date && !x.deleted && typeof x.addedAt === "string");
         const paid = paidAskId(dayStops, now.minutes, nextId, {
           tz: zone,
@@ -1226,7 +1234,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       // (or Not now from an older version, read as unset); never with no
       // signal. Off in You and the phone's no take it away.
       const asked = !!where && (where.state() === "unset" || where.state() === "notnow");
-      if ((nextId || (model.eve && model.eve.nextId)) && where && where.supported() && s.online !== false && asked) model.ask = true;
+      if (!viewer && (nextId || (model.eve && model.eve.nextId)) && where && where.supported() && s.online !== false && asked) model.ask = true;
+      // Lost? needs a place to meet and someone to send it to: never on a look-only link.
+      if (viewer) {
+        model.out = null;
+        model.outSpot = "";
+      }
       const sig = JSON.stringify(model);
       if (sigs.get(day.date) === sig) return;
       sigs.set(day.date, sig);

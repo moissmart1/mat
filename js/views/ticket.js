@@ -87,8 +87,13 @@
 // .dst, that opens the driver's screen (the Days view sees to the tap). A
 // house number in the address never breaks at its hyphens (js/views/driver.js
 // putNoBreaks). Without them the open stop reads exactly as it did.
+// - viewer: a look-only link (issue 103). No key that changes, copies or asks
+//   anything is drawn: no Add a stop, Edit, Copy meeting details, Lost?, Who
+//   paid?, From here?, 行先, ticket or booking line, fare, luggage marks; the
+//   stay row is a plain div; an open stop's map key is 地図 Map ↗, the place
+//   on a map (js/plan.js viewMapsUrl), never directions from the phone.
 
-import { minutesOf, issueLine, isPast, nextLine, mapsUrl, safeHref, gateDate } from "../plan.js";
+import { minutesOf, issueLine, isPast, nextLine, mapsUrl, viewMapsUrl, safeHref, gateDate } from "../plan.js";
 import { dayHead, yen, weekdayOf } from "../format.js";
 import { keyJp } from "../keyjp.js";
 import { rng, gateStampSVG } from "../stamp.js";
@@ -183,28 +188,34 @@ function route(h, tripName) {
 // A photo address that failed to load is not drawn again (this visit).
 const failedPhotos = new Set();
 
+// The stop's photo as an <img>, or null.
+function stopPhoto(stop) {
+  const photo = safeHref(stop.photo);
+  if (!photo || failedPhotos.has(photo)) return null;
+  const img = el("img", "r-ph");
+  img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.addEventListener("error", () => {
+    failedPhotos.add(photo);
+    img.remove();
+  }, { once: true });
+  img.src = photo;
+  return img;
+}
+
 // What shows when the stop is open: the photo, how to get there, the note,
 // and the buttons (directions from here, and the stop's own link). Under the
 // keys, drawn hidden, the line that says where directions start: the Days
 // view shows it on the first stop opened in a visit (.r-why).
-function more(stop, tix) {
+function more(stop, tix, viewer = false) {
+  if (viewer) return lookOnly(stop);
   const wrap = el("div", "r-more");
   wrap.inert = true;
   const inner = el("div");
-  const photo = safeHref(stop.photo);
-  if (photo && !failedPhotos.has(photo)) {
-    const img = el("img", "r-ph");
-    img.alt = "";
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.referrerPolicy = "no-referrer";
-    img.addEventListener("error", () => {
-      failedPhotos.add(photo);
-      img.remove();
-    }, { once: true });
-    img.src = photo;
-    inner.append(img);
-  }
+  const img = stopPhoto(stop);
+  if (img) inner.append(img);
   const go = str(stop.gettingThere);
   if (go) inner.append(el("div", "r-go", go));
   const note = str(stop.note);
@@ -256,6 +267,29 @@ function more(stop, tix) {
     const why = el("p", "r-why", "Opens Maps from where your phone is, by train and bus.");
     why.hidden = true;
     inner.append(why);
+  }
+  wrap.append(inner);
+  return wrap;
+}
+
+// An open stop on a look-only link (issue 103): its photo and one key, the
+// place on a map. Nothing that changes, copies or reads where the phone is.
+function lookOnly(stop) {
+  const wrap = el("div", "r-more");
+  wrap.inert = true;
+  const inner = el("div");
+  const img = stopPhoto(stop);
+  if (img) inner.append(img);
+  const map = viewMapsUrl(stop);
+  if (map) {
+    const btns = el("div", "r-btns");
+    const a = el("a", "r-map");
+    a.href = map;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.append(keyJp("地図", true), " Map ↗");
+    btns.append(a);
+    inner.append(btns);
   }
   wrap.append(inner);
   return wrap;
@@ -415,10 +449,12 @@ function row(stop, model) {
   body.setAttribute("role", "button");
   body.tabIndex = 0;
   body.setAttribute("aria-expanded", "false");
-  const bag = bagKind(stop);
+  // A look-only link (issue 103): no luggage mark, no position, no ticket, nothing to tap but the row.
+  const viewer = model.viewer === true;
+  const bag = viewer ? null : bagKind(stop);
   if (bag) r.classList.add("is-bag");
   const title = bag ? bagName(stop) : str(stop.title);
-  const near = model.near && model.near[stop.id] ? model.near[stop.id] : null;
+  const near = !viewer && model.near && model.near[stop.id] ? model.near[stop.id] : null;
   if (title || next) {
     const n = el("div", "r-n");
     if (next) n.append(el("span", "tag", "こんど"));
@@ -438,11 +474,11 @@ function row(stop, model) {
     fx.append(el("b", "", "指定"), " ", el("span", "", "Fixed time"));
     body.append(fx);
   }
-  const tix = model.tix && model.tix[stop.id] ? model.tix[stop.id] : null;
+  const tix = !viewer && model.tix && model.tix[stop.id] ? model.tix[stop.id] : null;
   if (tix) {
     body.append(markLine(tix));
   }
-  const here = next && model.hereNext ? model.hereNext : null;
+  const here = next && !viewer && model.hereNext ? model.hereNext : null;
   if (here) body.append(hereRow(here.dist));
   else if (near) body.append(hereRow(near.dist));
   const lead = here ? here.lead : next ? nextLine(stop, minutes) : "";
@@ -455,7 +491,7 @@ function row(stop, model) {
     body.append(s);
   }
   // Who paid? (#181 C): printed under the stop that has just passed, at full strength on a dimmed row.
-  if (state === "today" && model.paidAsk === stop.id) {
+  if (state === "today" && !viewer && model.paidAsk === stop.id) {
     r.classList.add("is-ask");
     const ask = el("button", "r-who");
     ask.type = "button";
@@ -468,9 +504,9 @@ function row(stop, model) {
   }
   r.append(el("div", "r-t", minutesOf(stop.time) === null ? "—" : stop.time), body, el("div", "r-j", bag ? "" : str(stop.signJp)));
   // Q4 C: Location is not on and can be asked: the next stop says so right under its leave-by line.
-  if (next && model.ask && !here) r.append(hereOff());
+  if (next && !viewer && model.ask && !here) r.append(hereOff());
   // Lost? (#152 C): its own button in the middle column, never inside .r-b (a role=button).
-  if (model.out && model.out === stop.id) {
+  if (!viewer && model.out && model.out === stop.id) {
     const lost = el("button", "r-lost");
     lost.type = "button";
     const spot = str(model.outSpot);
@@ -484,7 +520,7 @@ function row(stop, model) {
     r.classList.add("has-lost");
     r.append(lost);
   }
-  r.append(more(stop, tix));
+  r.append(more(stop, tix, viewer));
   return r;
 }
 
@@ -562,15 +598,18 @@ function hereOff() {
 // tag: { kind, label, saved, n, total, state } when the stay has a booking
 // (look A, 予約票): 券 and how it stands under the name, and the night in
 // plain type on the right ("1 / 3泊"). Without it the row is as it always was.
-function stayRow(stay, tag = null) {
-  const b = el("button", "tk-stay");
-  b.type = "button";
-  b.dataset.stay = stay.id;
+// viewer (issue 103): the same drawing as a div: nothing to open, not focusable.
+function stayRow(stay, tag = null, viewer = false) {
+  const b = el(viewer ? "div" : "button", "tk-stay");
+  if (!viewer) {
+    b.type = "button";
+    b.dataset.stay = stay.id;
+  }
   const label = el("span", "tk-stay-l");
   label.append(el("b", "", "宿泊"), el("span", "", "Tonight"));
   b.append(label);
   const name = str(stay.name) || str(stay.nameJp);
-  if (!tag) {
+  if (!tag || viewer) {
     if (name) b.append(el("span", "tk-stay-n", name));
     return b;
   }
@@ -645,10 +684,10 @@ function eveStrip(eve, model) {
   h.append(left);
   if (eve.local) h.append(el("span", "", "現地"));
   const rows = el("div", "rows");
-  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null, ask: !!model.ask };
+  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null, ask: !!model.ask, viewer: model.viewer === true };
   rows.append(...eve.stops.map((stop) => row(stop, judged)));
   d.append(h, rows);
-  if (eve.stay) d.append(stayRow(eve.stay, eve.stayTag || null));
+  if (eve.stay) d.append(stayRow(eve.stay, eve.stayTag || null, model.viewer === true));
   return d;
 }
 
@@ -687,7 +726,11 @@ export function mealStripEl(model) {
 }
 
 export function ticketEl(model) {
-  const { day, number, header: h, stops, mark, tripName, state, total, toGo } = model;
+  const { day, number, header: h, stops, mark, tripName, state, toGo } = model;
+  const viewer = model.viewer === true;
+  // A look-only link (issue 103) prints no fare, no meal line, no luggage and no stamp line.
+  const total = viewer ? 0 : model.total;
+  const bag = viewer ? null : model.bag;
   const date = day.date;
   const tk = el("article", "tk");
   // The line's colour; without a valid one the band stays neutral (css/days.css).
@@ -716,7 +759,7 @@ export function ticketEl(model) {
   const dateRow = el("div", "tk-date");
   dateRow.append(when, validity(number, toGo));
   head.append(dateRow);
-  if (model.stampOpen) head.append(stampLine());
+  if (model.stampOpen && !viewer) head.append(stampLine());
   if (model.zone) head.append(zoneStrip(model.zone));
   if (state === "used") head.append(gate(day, h, mark));
 
@@ -725,8 +768,8 @@ export function ticketEl(model) {
   else rows.append(el("div", "r-none", "Nothing planned yet."));
 
   // Pack tonight: the bag that goes in the morning (a send tomorrow before noon), on a day not yet used.
-  if (state !== "used" && model.bag) {
-    for (const p of model.bag.pack) {
+  if (state !== "used" && bag) {
+    for (const p of bag.pack) {
       const pr = el("div", "r is-bag is-pack");
       const pb = el("div", "r-b");
       const px = el("div", "r-fx bag");
@@ -747,10 +790,10 @@ export function ticketEl(model) {
   tk.append(band(h, number));
   if (model.eve && model.eve.stops.length) tk.append(eveStrip(model.eve, model));
   tk.append(head, perf);
-  if (model.meals) tk.append(mealStripEl(model));
+  if (model.meals && !viewer) tk.append(mealStripEl(model));
   // On its way: a bag sent ahead, between the send and its arrival (not on a used day).
-  if (state !== "used" && model.bag) {
-    for (const t of model.bag.transit) {
+  if (state !== "used" && bag) {
+    for (const t of bag.transit) {
       const line = el("div", "tk-bagline");
       const sp = el("span", "");
       sp.append("On its way: " + str(t.what) + ". ", el("strong", "", (t.where ? t.where + ", " : "") + dayHead(t.date).en + "."));
@@ -761,12 +804,14 @@ export function ticketEl(model) {
   tk.append(rows);
   // A stay typed into the Sheet by hand with no id cannot be opened: no row.
   const stay = model.stay;
-  // ＋ Add a stop: after the day's stops, before the night's stay.
-  const add = el("button", "tk-add", "＋ Add a stop");
-  add.type = "button";
-  add.dataset.date = date;
-  tk.append(add);
-  if (stay && typeof stay.id === "string" && stay.id) tk.append(stayRow(stay, model.stayTag || null));
+  // ＋ Add a stop: after the day's stops, before the night's stay. Never on a look-only link.
+  if (!viewer) {
+    const add = el("button", "tk-add", "＋ Add a stop");
+    add.type = "button";
+    add.dataset.date = date;
+    tk.append(add);
+  }
+  if (stay && typeof stay.id === "string" && stay.id) tk.append(stayRow(stay, model.stayTag || null, viewer));
   tk.append(foot);
   return tk;
 }

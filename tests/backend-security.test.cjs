@@ -122,7 +122,14 @@ test("each holder kind: a person is that person, the shared key as before, the c
   const check = await w.as(w.fake.CHECK_KEY, "load");
   assert.deepEqual([check.ok, check.data.me, check.data.personal], [true, "", false]);
   assert.ok(check.data.days.length > 0, "the check key sees the days (the release check waits for them)");
-  for (const key of ["", undefined, null, 42, "wrong", w.keys.Aron.slice(1), w.keys.Aron + "0", w.keys.Aron.toUpperCase(), sha256(w.keys.Aron)]) {
+  // A look-only link (issue 103): the viewer load, nobody's name, and nothing else.
+  const nana = w.fake.viewerKey("Nana");
+  const viewer = await w.as(nana, "load");
+  assert.deepEqual([viewer.ok, viewer.data.viewer, viewer.data.me, viewer.data.personal, viewer.data.people], [true, true, "", false, []]);
+  assert.ok(viewer.data.days.length > 0);
+  assert.deepEqual([(await w.as(nana, "rev")).ok, (await w.as(nana, "history")).message], [true, "This is a look-only link. It can’t change anything."]);
+  for (const r of [mine, shared, check]) assert.equal("viewer" in r.data, false);
+  for (const key of ["", undefined, null, 42, "wrong", w.keys.Aron.slice(1), w.keys.Aron + "0", w.keys.Aron.toUpperCase(), sha256(w.keys.Aron), nana.slice(1), nana.toUpperCase(), sha256(nana)]) {
     const r = await w.as(key, "load");
     assert.deepEqual([r.ok, r.error, r.data], [false, "bad_key", undefined], String(key));
   }
@@ -355,7 +362,7 @@ test("issueLinks without SITE_URL prints #k=<key> and says where to put it", () 
 test("linksStatus says who has a link and whether the shared link works; never a key", () => {
   const w = world(["Mika", "Aron"]);
   w.fake.world.linksStatus();
-  assert.deepEqual(w.fake.logged.map((l) => l.replace(/\d{4}-\d{2}-\d{2}/, "D")), ["1. Mika: has a link (issued D)", "2. Aron: has a link (issued D)", "3. Tess: no link yet", "The shared link still works."]);
+  assert.deepEqual(w.fake.logged.map((l) => l.replace(/\d{4}-\d{2}-\d{2}/, "D")), ["1. Mika: has a link (issued D)", "2. Aron: has a link (issued D)", "3. Tess: no link yet", "The shared link still works.", "No at-home links."]);
 });
 
 test("retireSharedLink refuses while someone has no link; then deletes TRIP_KEY and its cached copy", async () => {
@@ -414,11 +421,21 @@ test("no key or token reaches a Log row, a History sentence, a reply or the owne
   for (const k of [w.keys.Mika, w.keys.Aron, SHARED, w.fake.CHECK_KEY, "wrong"]) {
     replies.push(await w.as(k, "load"), await w.as(k, "history"), await w.as(k, "addExpense", { expense: ramen("exp" + Math.random().toString(36).slice(2, 9).padEnd(7, "0")) }, { actor: "Mika" }), await w.as(k, "claudeLink"));
   }
+  // A look-only link given, used, replaced and cancelled (issue 103): its key and hash nowhere either.
+  const nana = w.fake.viewerKey("Nana");
+  replies.push(await w.as(nana, "load"), await w.as(nana, "history"));
+  const next = crypto.randomBytes(32).toString("hex");
+  const was = sha256(nana).slice(0, 12);
+  replies.push(await w.as(w.keys.Mika, "setViewer", { name: "Nana", hash: sha256(next), was }), await w.as(w.keys.Mika, "links"));
+  replies.push(await w.as(w.keys.Mika, "cancelViewer", { name: "Nana", was: sha256(next).slice(0, 12) }));
+  w.fake.world.homeLinksStatus();
+  w.fake.world.cancelHomeLinks();
   w.fake.world.linksStatus();
   w.fake.world.retireSharedLink();
   w.fake.world.cancelLinkForPerson1();
   const text = JSON.stringify([replies.filter((r) => r.data && !r.data.token), w.fake.tables, w.fake.logged, w.fake.consoleLines]);
   assert.equal(holdsSecret(w, text), false);
+  for (const s of [nana, next, sha256(nana), sha256(next)]) assert.equal(text.includes(s), false);
   assert.equal(text.includes("plannerid0000000000000000000x"), false);
 });
 
