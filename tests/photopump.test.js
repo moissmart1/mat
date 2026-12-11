@@ -76,8 +76,10 @@ function world({ answers = {}, online = true, busy = false, viewer = false, idb 
   return w;
 }
 
+// Started, and opened once (the open desk asks for the index).
 async function started(w) {
   await w.desk.start();
+  await w.desk.refresh();
   await tick();
   return w;
 }
@@ -295,6 +297,7 @@ test("bad_key stops the pump and hands over to the store", async () => {
     clearTimer: () => {},
   });
   await desk.start();
+  await desk.refresh();
   await tick();
   await desk.add(1, [file()]);
   await tick();
@@ -357,4 +360,33 @@ test("Remove tapped while the pump reads the shot again is told it is sending; t
   await tick();
   assert.equal(w.adds().length, 1);
   assert.equal(await realGet(id), null);
+});
+
+test("started, nothing waiting and the desk not open: nothing is sent, however long; the way in shows until an answer says off", async () => {
+  let off = false;
+  const w = world({ answers: { photos: () => {
+    if (off) throw fail("photo_off");
+    return { data: { mark: "m1", frames: FRAMES, photos: [] } };
+  } } });
+  await w.desk.start();
+  await tick();
+  w.desk.nudge({ clearWait: true });
+  await w.advance(60 * 60 * 1000);
+  assert.deepEqual(w.calls, [], "no request on its own");
+  assert.equal(w.desk.reachable(), true, "the way in shows before asking");
+  assert.equal(w.desk.available(), false);
+  // Opened: it asks once, and the frames are known.
+  await w.desk.refresh();
+  assert.deepEqual(w.calls.map((c) => c.action), ["photos"]);
+  assert.equal(w.desk.available(), true);
+  // The switch turned off: the next answer hides the way in.
+  off = true;
+  await w.desk.refresh();
+  assert.equal(w.desk.reachable(), false);
+  // A new visit over the same keep: frames kept from before, nothing asked.
+  const again = world({ idb: w.idb });
+  await again.desk.start();
+  await tick();
+  assert.deepEqual(again.calls, []);
+  assert.equal(again.desk.available(), true);
 });

@@ -1754,10 +1754,11 @@ function start() {
       store.pageShown();
       look();
       startChecking();
-      // The Photo Desk: a waiting shot goes now, and an index older than 10 minutes is asked again.
+      // The Photo Desk: a waiting shot goes now; the index is asked again only
+      // while the desk is open (it sends nothing else on its own).
       if (photoDesk) {
         photoDesk.nudge({ clearWait: true });
-        if (photoDesk.indexAge() > INDEX_STALE_MS) photoDesk.refresh();
+        if (photoView.isOpen() && photoDesk.indexAge() > INDEX_STALE_MS) photoDesk.refresh();
       }
     }
   });

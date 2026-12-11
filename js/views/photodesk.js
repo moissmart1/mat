@@ -32,6 +32,7 @@ const HOW_KEY = "mat.pdHow";
 export const FOOT = (n) => n + " frames by Haneda, for one dump at the end.";
 export const HOW = "Take it with your camera first, then add it here. The app keeps a smaller copy, the size Instagram posts; your original stays in your camera roll.";
 export const NOT_IN = "The frames aren’t in yet.";
+export const ASKING = "Getting the frames.";
 
 const parts = (iso) => [Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), Number(iso.slice(8, 10))];
 const wday = (iso) => {
@@ -101,9 +102,10 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       return null;
     }
   };
+  // For a way in: shown while the desk may be open (js/photos.js reachable).
   const available = () => {
     const d = desk();
-    return !!d && d.available();
+    return !!d && d.reachable();
   };
   const tellSubs = () => {
     for (const fn of [...subs]) {
@@ -241,7 +243,8 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     const m = d ? d.model() : { on: false, frames: [], photos: [], me: null };
     $("pdN").textContent = m.on ? framesFilled(m.frames, m.photos) + " / " + m.frames.length : "";
     if (!m.on) {
-      days.replaceChildren(el("p", "pd-empty", NOT_IN));
+      // Not asked yet this visit (opening asks): say so, not that the frames aren't in.
+      days.replaceChildren(el("p", "pd-empty", d && d.reachable() ? ASKING : NOT_IN));
       $("pdFoot").textContent = "";
       $("pdHow").hidden = true;
       return;
@@ -579,10 +582,12 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       subs.add(fn);
       return () => subs.delete(fn);
     },
-    // What a way in shows at its right: "3 of 36", or "" while it is not available.
+    // What a way in shows at its right: "3 of 36"; "Open" before this visit has
+    // asked (nothing is asked until the desk opens); "" while it can't be opened.
     count() {
       const d = desk();
-      if (!d || !d.available()) return "";
+      if (!d || !d.reachable()) return "";
+      if (!d.available()) return "Open";
       const m = d.model();
       return framesFilled(m.frames, m.photos) + " of " + m.frames.length;
     },

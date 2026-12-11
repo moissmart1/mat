@@ -653,9 +653,8 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     if (n && photosV.textContent !== n) photosV.textContent = n;
   }
   photosRow.addEventListener("click", () => onPhotoDesk());
-  if (photoDesk) photoDesk.subscribe(() => {
-    if (opened) drawPhotos();
-  });
+  // Shut or open, the row follows the desk (an answer that says off hides it at once).
+  if (photoDesk) photoDesk.subscribe(() => drawPhotos());
   if (phone) phone.subscribe(() => {
     if (opened) drawPhone();
   });
