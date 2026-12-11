@@ -57,6 +57,7 @@ import { passCase, emptyWindowWords } from "../passcase.js";
 import { span, tripOver, dayBefore } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
 import { sameName } from "../tickets.js";
+import { rideSay } from "./ridecard.js";
 import { dayHead } from "../format.js";
 import { keyJp } from "../keyjp.js";
 import { nightsShort, nightsLong } from "../staywords.js";
@@ -220,8 +221,37 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     return w.aria + ": " + (t.title || "Ticket") + (when ? ", " + when : "") + ". " + w.where + "." + (t.ref ? " Booking ref " + t.ref : "");
   };
 
+  // A ride (js/ride.js) in the window: the board text, the line, where from and to and how through the gate, and the seat box.
+  const GATE_WORD = { suica: "tap your Suica", ic: "tap an IC card", voucher: "show the voucher", cash: "cash" };
+  function rideMain(r, when) {
+    const main = el("span", "pc-tm");
+    main.append(el("span", "pc-rd-t", r.board));
+    const line = [when || r.time, r.track && "Track " + r.track, r.car && "Car " + r.car].filter(Boolean).join(" · ");
+    if (line) main.append(el("span", "pc-rd-l", line));
+    const to = r.to.en || r.to.jp;
+    const route = [r.from.en || r.from.jp, to].filter(Boolean).join(" → ") + (r.arr && to ? " " + r.arr : "");
+    const gate = r.gateWord === "paper" ? (r.fare ? "cash, paper ticket" : "paper ticket") : GATE_WORD[r.gateWord] || "";
+    const small = [route, gate].filter(Boolean).join(" · ");
+    if (small) main.append(el("span", "pc-rd-s", small));
+    return main;
+  }
+  function rideSeat(r) {
+    const s = r.seat;
+    if (s.mode === "none") return null;
+    const box = el("span", "pc-rd-seat" + (s.mode === "mine" ? "" : " is-many"));
+    const cap = el("small");
+    cap.append(deco("span", "", "席 "), s.mode === "mine" ? "YOUR SEAT" : "SEATS");
+    const b = el("b");
+    (s.mode === "mine" ? [s.mine] : s.all).forEach((x, i) => {
+      if (i) b.append(el("br"));
+      b.append(x);
+    });
+    box.append(cap, b);
+    return box;
+  }
+
   function windowTicket(t, today) {
-    const b = button("pc-tk" + (t.later ? " is-later" : ""));
+    const b = button("pc-tk" + (t.later ? " is-later" : "") + (t.ride ? " is-ride" : ""));
     // A later day's ticket says its day beside its time, as a later slot does: "Fri 18 · 08:10" (#168);
     // the next day is Tomorrow, the app's word for it (fix round 1, M5).
     const [wd, , dn] = dayHead(t.date, []).en.split(" ");
@@ -229,21 +259,40 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     const when = [day, t.time].filter(Boolean).join(" · ");
     b.dataset.id = t.id;
     b.dataset.act = "win";
-    if (t.colour) {
+    if (t.ride) {
+      // The ride's band is ink for every ride, as on its card.
+      b.style.setProperty("--line", "var(--print)");
+      b.style.setProperty("--line-ink", "var(--stock)");
+    } else if (t.colour) {
       b.style.setProperty("--line", t.colour);
       if (t.ink) b.style.setProperty("--line-ink", t.ink); // the same ink the Days ticket and the stub use for this colour
     }
-    b.setAttribute("aria-label", t.later ? laterAria(t, day) : "Show ticket: " + (t.title || "the next ticket") + (when ? ", " + when : "") + ", " + statusWords(t.status) + whoseWords(t));
+    b.setAttribute("aria-label", t.later ? laterAria(t, day) : t.ride ? "Show ticket: " + rideSay(t.ride) : "Show ticket: " + (t.title || "the next ticket") + (when ? ", " + when : "") + ", " + statusWords(t.status) + whoseWords(t));
     const band = el("span", "pc-band");
     const name = el("span", "pc-bn");
     // As the stub's band (#169 B): the ticket's own date and Day N; the line only colours it.
-    if (t.date) {
+    // A ride's band names its kind, as its card does.
+    if (t.ride) name.append(deco("span", "", t.ride.band.jp), el("i", "", t.ride.band.en));
+    else if (t.date) {
       const dh = dayHead(t.date, []);
       name.append(dh.jp, el("i", "", dh.en));
     } else name.append("切符", el("i", "", "Ticket"));
     band.append(name);
     if (t.day > 0) band.append(el("span", "num", "Day " + t.day));
     const body = el("span", "pc-tb");
+    if (t.ride) {
+      body.append(rideMain(t.ride, [day, t.time].filter(Boolean).join(" ")));
+      const seat = rideSeat(t.ride);
+      if (seat) {
+        const side = el("span", "pc-side");
+        side.append(seat);
+        body.append(side);
+      }
+      b.append(band, body);
+      const nl = nameLine(t);
+      if (nl) b.append(nl);
+      return b;
+    }
     const main = el("span", "pc-tm");
     const kind = el("span", "pc-kind");
     const kk = el("span");
@@ -321,12 +370,14 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
     // A later (or earlier) day's date under the time: the right is whose it is.
     if (other) time.append(el("small", "", wd + " " + dn));
     const n = el("span", "pc-n");
-    n.append(el("span", "pc-nt", t.title || "Ticket"));
+    n.append(el("span", "pc-nt", t.ride ? t.ride.board : t.title || "Ticket"));
+    // A ride: its line in place of the status line (it is type, always on this phone).
+    if (t.ride && t.ride.line) n.append(el("small", "pc-st pc-rd-ln", t.ride.line));
     if (pocket === "earlier" && t.ago !== null) {
       n.append(el("span", "pc-ago", span(t.ago) + " ago"));
       b.dataset.ago = String(t.ago);
     }
-    if (t.later || t.status.kind !== "have") n.append(statusLine(t.status, t.later));
+    if (!t.ride && (t.later || t.status.kind !== "have")) n.append(statusLine(t.status, t.later));
     b.append(time, n);
     if (t.status.kind === "ref" && t.status.ref) {
       const r = el("span", "pc-refno", t.status.ref);

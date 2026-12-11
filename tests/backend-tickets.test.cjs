@@ -1001,3 +1001,69 @@ test("a stale list confirmation fills only fields still empty at the backend", a
   const stop = (await call("load")).data.stops.find((s) => s.id === SKY);
   assert.deepEqual([stop.tkHow, stop.tkManage], ["Keep this", ""]);
 });
+
+// ---------- the ride card's line (js/ride.js, 2026-12-11) ----------
+
+test("a ride line saves, loads, and is kept when a phone saves the stop without it", async () => {
+  const call = trip();
+  const line = "board=ひかり 123 博多; track=24; car=7";
+  const r = await call("updateStop", { id: SKY, patch: { ride: line } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).ride, line);
+  assert.equal((await call("load")).data.stops.find((s) => s.id === SKY).ride, line);
+  // An older phone sends no ride: the cell stays as it is (a time from Take from the planner, a note, a ticket fact).
+  for (const patch of [{ note: "x" }, { time: "15:00" }, { title: "Shibuya Sky deck" }, { tkSeat: "Car 7" }]) {
+    assert.equal((await call("updateStop", { id: SKY, patch })).ok, true);
+    assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).ride, line, JSON.stringify(patch));
+  }
+  // Typed in the Sheet by hand: a save without it keeps it too.
+  call.fake.tables.Stops.find((s) => s.id === SKY).ride = "board=こだま 700 新大阪";
+  assert.equal((await call("updateStop", { id: SKY, patch: { note: "y" } })).ok, true);
+  assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).ride, "board=こだま 700 新大阪");
+  // A new stop with none saves as before.
+  assert.equal((await call("addStop", { stop: { id: "ridestop0001", date: PLAN.stops.find((s) => s.id === SKY).date, title: "Lunch" } })).ok, true);
+  assert.equal((await call("updateStop", { id: SKY, patch: { ride: "r".repeat(401) } })).error, "bad_input");
+  // Undo puts the line back as it was.
+  const cleared = await call("updateStop", { id: SKY, patch: { ride: "" } });
+  assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).ride, "");
+  assert.equal((await call("undo", { logId: cleared.data.logId })).ok, true);
+  assert.equal(call.fake.tables.Stops.find((s) => s.id === SKY).ride, "board=こだま 700 新大阪");
+});
+
+test("a ride line on a Sheet without the column is refused, not dropped; migrate adds it", async () => {
+  const old = trip({ missingColumns: ["Stops.ride"] });
+  assert.equal((await old("updateStop", { id: SKY, patch: { ride: "board=ひかり 123 博多" } })).error, "needs_migrate");
+  assert.equal((await old("addStop", { stop: { id: "ridestop0002", date: PLAN.stops.find((s) => s.id === SKY).date, title: "Train", ride: "board=ひかり 123 博多" } })).error, "needs_migrate");
+  assert.equal((await old("updateStop", { id: SKY, patch: { note: "x" } })).ok, true, "without a line it saves as before");
+  assert.equal((await old("load")).data.stops.find((s) => s.id === SKY).ride, "");
+  assert.deepEqual((await old("migrate")).data.added, ["Stops.ride"]);
+  assert.equal((await old("updateStop", { id: SKY, patch: { ride: "board=ひかり 123 博多" } })).ok, true);
+});
+
+test("the release check's key loads the ride line (it holds no booking ref)", async () => {
+  const call = trip();
+  await call("updateStop", { id: SKY, patch: { ride: "board=ひかり 123 博多" } });
+  const check = (await call.fake({ key: call.fake.CHECK_KEY, action: "load", args: {} })).data;
+  assert.equal(check.stops.find((s) => s.id === SKY).ride, "board=ひかり 123 博多");
+});
+
+test("undoing an older change that did not touch the ride line never writes an old line over one typed in the Sheet, nor does undoing that undo", async () => {
+  const call = trip();
+  const row = () => call.fake.tables.Stops.find((s) => s.id === SKY);
+  const was = row().note;
+  const note = await call("updateStop", { id: SKY, patch: { note: "Bring the pass" } });
+  assert.equal(note.ok, true);
+  // Typed in the Sheet afterwards: no Log row.
+  row().ride = "board=こだま 700 新大阪";
+  const undo = await call("undo", { logId: note.data.logId });
+  assert.equal(undo.ok, true, JSON.stringify(undo));
+  assert.equal(row().note, was, "the note is undone");
+  assert.equal(row().ride, "board=こだま 700 新大阪", "the typed line stays");
+  assert.equal((await call("undo", { logId: undo.data.logId })).ok, true);
+  assert.equal(row().note, "Bring the pass", "the undo is undone");
+  assert.equal(row().ride, "board=こだま 700 新大阪", "and the typed line still stays");
+  // A change to the line itself is still undone.
+  const set = await call("updateStop", { id: SKY, patch: { ride: "board=ひかり 123 博多" } });
+  assert.equal((await call("undo", { logId: set.data.logId })).ok, true);
+  assert.equal(row().ride, "board=こだま 700 新大阪");
+});

@@ -94,7 +94,7 @@ const PRINTED = ["date", "time", "title", "detail", "gettingThere", "note", "lin
 // driver): in the print only when filled, so a stop without them prints as
 // it always did (every print a phone kept still matches), and a stop given
 // them since the Add is changed, so Take all back leaves it on.
-const PRINTED_IF_SET = ["nameJp", "addressJp", "tkHow", "tkManage"];
+const PRINTED_IF_SET = ["nameJp", "addressJp", "tkHow", "tkManage", "ride"];
 export function printOf(stop) {
   const cell = (k) => {
     const v = stop ? stop[k] : "";
