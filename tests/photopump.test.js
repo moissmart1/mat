@@ -304,3 +304,57 @@ test("bad_key stops the pump and hands over to the store", async () => {
   await tick();
   assert.equal(w.calls.filter((c) => c.action === "addPhoto").length, 1);
 });
+
+test("the backend has it but the keep can't move it: marked landed, never uploaded again on the next visit", async () => {
+  const idb = fakePhotoIDB();
+  const w = await started(world({ idb }));
+  w.online = false;
+  await w.desk.add(1, [file()]);
+  const id = (await w.keep.outAll())[0].id;
+  // The keep refuses the move and the drop; only the line's update goes through.
+  const realConfirm = w.keep.confirm;
+  const realDrop = w.keep.dropOut;
+  w.keep.confirm = async () => false;
+  w.keep.dropOut = async () => false;
+  w.online = true;
+  w.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 1);
+  assert.equal((await w.keep.getOut(id)).state, "landed");
+  w.desk.stop();
+  w.keep.confirm = realConfirm;
+  w.keep.dropOut = realDrop;
+  // The next visit: a new desk over the same database sends nothing and drops it.
+  const again = world({ idb });
+  again.calls = w.calls;
+  await again.desk.start();
+  await tick();
+  again.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 1, "not uploaded again");
+  assert.equal(await again.keep.getOut(id), null);
+});
+
+test("Remove tapped while the pump reads the shot again is told it is sending; the upload goes on", async () => {
+  const w = await started(world());
+  w.online = false;
+  await w.desk.add(1, [file()]);
+  const id = (await w.keep.outAll())[0].id;
+  let openGate;
+  const gate = new Promise((r) => (openGate = r));
+  const realGet = w.keep.getOut;
+  w.keep.getOut = async (x) => {
+    await gate;
+    return realGet(x);
+  };
+  w.online = true;
+  w.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 0, "still reading the shot again");
+  const r = await w.desk.remove(id);
+  assert.deepEqual(r, { ok: false, message: "That one is sending right now. Try again in a moment." });
+  openGate();
+  await tick();
+  assert.equal(w.adds().length, 1);
+  assert.equal(await realGet(id), null);
+});

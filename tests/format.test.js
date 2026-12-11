@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { yen, dollars, typed, dayHead, issuer, pt, clock, sentence, changeText, tripSpan, dayShort, ownerName } from "../js/format.js";
+import { yen, dollars, typed, dayHead, issuer, pt, clock, sentence, changeText, tripSpan, dayShort, ownerName, allOf, theOthers } from "../js/format.js";
+
+test("issue 103: allOf and theOthers follow the number of people, 0 to 6", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((n) => allOf(n)), ["everyone", "everyone", "both", "all three", "all four", "all five", "all six", "everyone"]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((n) => theOthers(n)), ["the others", "the others", "the other one", "the other two", "the other three", "the other four", "the other five", "the others"]);
+  assert.equal(allOf(undefined), "everyone");
+  assert.equal(theOthers(2.5), "the others");
+});
 
 test("yen and dollars", () => {
   assert.equal(yen(14500), "¥14,500");

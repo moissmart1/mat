@@ -151,6 +151,28 @@ module.exports = [
     },
   },
   {
+    name: "a look-only link: no desk, no You row, no photo database, the hook does nothing, and the backend refuses addPhoto",
+    async run({ page }) {
+      const be = deskBackend();
+      await open(page, { backend: be, viewer: "Nana", tab: "days" });
+      await page.clock.resume();
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.status === "ready" && globalThis.__matTest.store.state.viewer === true), "the look-only trip opens", 10000);
+      await page.evaluate(() => globalThis.__matTest.store.idle());
+      assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk()), null);
+      assert.equal(await page.evaluate(() => { const r = document.getElementById("setPhotos"); return !r || r.hidden || !r.offsetParent; }), true);
+      await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
+      assert.equal(await page.evaluate(() => document.getElementById("photoDesk").classList.contains("is-open")), false);
+      const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+      assert.ok(!dbs.includes("mat-photos"), JSON.stringify(dbs));
+      assert.equal(sent(be, "photos").length, 0, "never asks for the index");
+      const key = require("./helpers.cjs").viewerKey(be, "Nana");
+      const r = await page.evaluate((k) => globalThis.MAT_FAKE_API({ key: k, action: "addPhoto", args: { photo: { id: "viewertry01", frame: 1, w: 10, h: 10, data: "/9j/AAAA", thumb: "/9j/AAAA" } } }), key);
+      assert.equal(r.ok, false);
+      assert.equal(r.message, "This is a look-only link. It can’t change anything.");
+      assert.equal(indexRows(be).length, 0);
+    },
+  },
+  {
     name: "the switch off: no desk and no row in You",
     async run({ page }) {
       const be = deskBackend({ off: true });

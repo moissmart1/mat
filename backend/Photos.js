@@ -268,6 +268,8 @@ function photoSetup_() {
       // Written after each one: a migrate cut short carries on next time.
       setProp_("PHOTO_BOOKS", JSON.stringify(books));
     }
+    // Already on: its self-test passed once; a later migrate writes nothing in the books.
+    if (props.PHOTO_DESK === "on") return "on, already";
     var probe = photoProbeRows();
     var opts = { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" };
     var t0 = clockMs_();

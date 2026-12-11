@@ -293,6 +293,11 @@ export function createPhotoDesk({
       const kept = await keep.getMeta("index");
       if (kept && Array.isArray(kept.frames) && Array.isArray(kept.photos)) index = { mark: String(kept.mark || ""), frames: kept.frames, photos: kept.photos, at: Number(kept.at) || 0 };
       for (const r of await keep.outAll()) {
+        // One the backend already has (its keep move failed last time): never sent again.
+        if (r.state === "landed") {
+          keep.dropOut(r.id).catch(() => false);
+          continue;
+        }
         out.set(r.id, r);
         if (!urls.has(r.id) && r.thumb) urls.set(r.id, asUrl(r.thumb));
       }
@@ -319,7 +324,11 @@ export function createPhotoDesk({
         else if (Array.isArray(d.frames) && Array.isArray(d.photos)) {
           index = { mark: String(d.mark || ""), frames: d.frames, photos: d.photos, at: now() };
           // A confirmed shot another tab sent: no longer waiting here.
-          for (const p of index.photos) if (out.has(p.id) && sending !== p.id) out.delete(p.id);
+          for (const p of index.photos) {
+            if (!out.has(p.id) || sending === p.id) continue;
+            out.delete(p.id);
+            keep.dropOut(p.id).catch(() => false);
+          }
         }
         keep.putMeta("index", index).catch(() => {});
         if (wasOff) pump();
@@ -412,23 +421,41 @@ export function createPhotoDesk({
     return got;
   }
 
+  // The backend has it: off the waiting list. If the keep can't move it to
+  // the caches, it is only dropped; if that fails too it is marked landed,
+  // so it is never sent again (the next index answer drops it).
+  async function settleLanded(id) {
+    out.delete(id);
+    if (await keep.confirm(id).catch(() => false)) return;
+    if (await keep.dropOut(id).catch(() => false)) return;
+    await keep.updateOut(id, { state: "landed" }).catch(() => false);
+  }
+
   async function sendOne(rec) {
+    // Marked as sending before the keep is read again, so a Remove tapped
+    // meanwhile is told it is on its way, never removed under the upload.
+    sending = rec.id;
     // Read again from the keep: another tab may have confirmed or removed it.
-    const kept = keep.lasting ? await keep.getOut(rec.id) : out.get(rec.id);
-    if (!kept) {
-      out.delete(rec.id);
+    let kept = null;
+    try {
+      kept = keep.lasting ? await keep.getOut(rec.id) : out.get(rec.id);
+    } catch {
+      kept = null;
+    }
+    if (!kept || kept.state === "landed") {
+      sending = null;
+      if (kept) await settleLanded(kept.id);
+      else out.delete(rec.id);
       tell();
       return;
     }
-    sending = rec.id;
     tell();
     let patch = null;
     try {
       const r = await api("addPhoto", { photo: { id: kept.id, frame: kept.frame, w: kept.w, h: kept.h, data: kept.data, thumb: kept.thumb } }, { timeoutMs: UPLOAD_TIMEOUT_MS });
       const photo = r && r.data && r.data.photo;
       // Off the waiting list only now, in the keep's one transaction.
-      await keep.confirm(kept.id);
-      out.delete(kept.id);
+      await settleLanded(kept.id);
       if (photo && typeof photo.id === "string" && !index.photos.some((p) => p.id === photo.id)) {
         index = { ...index, mark: "", photos: index.photos.concat([{ id: photo.id, frame: photo.frame, by: photo.by, at: photo.at, w: photo.w, h: photo.h }]) };
         keep.putMeta("index", index).catch(() => {});

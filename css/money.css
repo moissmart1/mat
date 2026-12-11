@@ -497,3 +497,19 @@ button.s-wl > span{text-decoration:underline dotted rgba(21,18,15,.5) 1.5px;text
 .s-conv b{font-weight:900;font-size:19px;font-variant-numeric:tabular-nums}
 .s-conv small{display:block;font-size:12.5px;font-weight:500}
 .s-yen{margin:-1px 0 2px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* A look-only link (issue 103, look A): Days only. No key but Days; the bar itself gives way to one line at
+   the foot, the 入場券 mark, "Look-only link" and when it was last up to date. No Money pane on a computer. */
+.is-viewer .nav > button:not([data-tab="days"]){display:none}
+.is-viewer #nav{display:none}
+.vw-line{display:none}
+.is-viewer .vw-line{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;align-items:center;gap:10px;
+  padding:11px 18px calc(11px + env(safe-area-inset-bottom, 0px));background:var(--ground);border-top:1px solid #4a413c;font-size:13px;color:var(--text)}
+.vw-mk{display:inline-block;border:1.5px solid currentColor;border-radius:2px;padding:1px 5px 2px;font-size:12px;font-weight:700;letter-spacing:.06em;line-height:1.2}
+.vw-w{font-weight:700}
+.vw-t{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+.is-viewer #vDays{padding-bottom:calc(56px + env(safe-area-inset-bottom, 0px))}
+@media (min-width:1000px) and (min-height:521px){
+  .is-viewer #vMoney{display:none}
+  .is-viewer .views::after{display:none}
+}

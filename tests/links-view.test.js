@@ -38,7 +38,7 @@ const settle = async () => {
 // The sheet on a page, a store under the test's hand, its own clock and timers.
 function world(t) {
   root.replaceChildren();
-  const w = { ms: Date.UTC(2037, 11, 3, 5, 2), reply: [], calls: [], lists: 0, marks: { Aron: M("b"), Tess: M("c"), Riko: "" }, shared: [], copied: [], timers: [] };
+  const w = { ms: Date.UTC(2037, 11, 3, 5, 2), reply: [], calls: [], lists: 0, marks: { Aron: M("b"), Tess: M("c"), Riko: "" }, home: [], shared: [], copied: [], timers: [] };
   const realSet = globalThis.setTimeout;
   const realClear = globalThis.clearTimeout;
   globalThis.setTimeout = (f, ms) => w.timers.push({ f, ms }) - 1;
@@ -59,7 +59,15 @@ function world(t) {
     linksList: async () => {
       w.lists++;
       const p = (name, self = false) => ({ name, self, mark: self ? M("a") : w.marks[name], at: "2037-11-18T10:00:00Z", opened: "" });
-      return { people: [p("Mika", true), p("Aron"), p("Tess"), p("Riko")], left: [], room: 12 };
+      return { people: [p("Mika", true), p("Aron"), p("Tess"), p("Riko")], left: [], room: 12, home: w.home.map((name) => ({ name, mark: M("d"), at: "2037-12-01T10:00:00Z" })), homeRoom: 4 - w.home.length };
+    },
+    setViewer: async (name, hash, was) => {
+      await answer(["setViewer", name, hash, was]);
+      return { name, mark: hash.slice(0, 12), at: "2037-12-03T05:02:00Z" };
+    },
+    cancelViewer: async (name, was) => {
+      await answer(["cancelViewer", name, was]);
+      return { name, had: true };
     },
     setLink: async (name, hash, was) => {
       await answer(["set", name, hash, was]);
@@ -81,6 +89,15 @@ function world(t) {
     w.ms += wait;
     const b = (name ? w.row(name) : el).querySelectorAll("button").find((x) => x.textContent === words && !x.disabled);
     assert.ok(b, "a button " + words + " in: " + el.textContent);
+    b.click();
+  };
+  // The same for an at-home row (issue 103), the add row while it asks included.
+  w.homeTap = (words, name, wait = 600) => {
+    w.ms += wait;
+    const r = el.querySelectorAll(".lk-row").find((x) => x.dataset.home === name);
+    assert.ok(r, "an at-home row for " + name + " in: " + el.textContent);
+    const b = r.querySelectorAll("button").find((x) => x.textContent === words && !x.disabled);
+    assert.ok(b, "a button " + words + " in: " + r.textContent);
     b.click();
   };
   w.say = () => el.querySelector("#lkSay").textContent;
@@ -326,6 +343,93 @@ test("M8: a question names its answers; a change on its way and the new link are
   release();
   await settle();
   assert.equal(hear(), "Aron has a new link.");
+});
+
+test("issue 103: At home: its head, a row per look-only link (入, 発行済, never 未開封), the add row and its Make link", async (t) => {
+  const w = world(t);
+  w.home = ["Gran"];
+  await w.open();
+  const el = root.querySelector("#links");
+  w.has("At home · sees Days only");
+  w.has("An at-home link shows Days only and can change nothing.");
+  const gran = el.querySelectorAll(".lk-row").find((r) => r.dataset.home === "Gran");
+  assert.ok(gran, "Gran's row");
+  assert.equal(gran.dataset.name, undefined, "never a person's row");
+  assert.equal(gran.querySelector(".seal").textContent, "入");
+  assert.match(gran.textContent, /Made Dec 1 · Days only, no money, no tickets/);
+  assert.ok(gran.textContent.includes("発行済") && !gran.textContent.includes("未開封"));
+  assert.deepEqual(gran.querySelectorAll("button").map((b) => b.at["aria-label"]), ["New link for Gran", "Cancel Gran’s link"]);
+  w.has("Someone else at home");
+  w.has("They see Days. They can change nothing.");
+  const field = el.querySelector("#lkHomeName");
+  assert.deepEqual([field.maxLength, field.placeholder, field.at["aria-label"], field.at.autocapitalize, field.autocomplete], [24, "Name", "Name of the person at home", "words", "off"]);
+  const make = () => el.querySelector("#lkHomeMake");
+  const type = (v) => { field.value = v; field.ls.input.forEach((f) => f({})); };
+  assert.equal(make().disabled, true, "nothing typed");
+  for (const bad of ["   ", "x".repeat(25), "aron", "MIKA", "gran"]) {
+    type(bad);
+    assert.equal(make().disabled, true, JSON.stringify(bad));
+  }
+  type("  Nana ");
+  assert.equal(make().disabled, false);
+});
+
+test("issue 103: Make link goes through the friend's flow with setViewer, the at-home words; Cancel with cancelViewer", async (t) => {
+  const w = world(t);
+  await w.open();
+  const el = root.querySelector("#links");
+  w.has("Someone at home");
+  const field = el.querySelector("#lkHomeName");
+  field.value = "Nana";
+  field.ls.input.forEach((f) => f({}));
+  w.ms += 600;
+  el.querySelector("#lkHomeMake").click();
+  w.has("Give Nana a new link?");
+  w.not("The one they have stops working");
+  w.homeTap("New link", "Nana");
+  w.homeTap("Make it", "Nana");
+  await settle();
+  assert.equal(w.calls.length, 1);
+  assert.deepEqual([w.calls[0][0], w.calls[0][1], w.calls[0][3]], ["setViewer", "Nana", ""]);
+  assert.match(w.calls[0][2], /^[0-9a-f]{64}$/);
+  w.has("Nana has a new link.");
+  w.has("At-home link");
+  w.tap("Send it to Nana");
+  await settle();
+  assert.match(w.shared[0].text, /^Here’s a link to follow our trip\. It shows the plan for each day, and nothing in it can be changed by accident\. Open it on your phone\.\nhttps:\/\/example\.test\/mat\/#k=[0-9a-f]{64}$/);
+  assert.equal(w.shared[0].text.includes(w.calls[0][2]), false, "the hash is never the link");
+  w.tap("Done");
+  // Replaced, then cancelled.
+  w.home = ["Nana"];
+  await w.open();
+  const nana = () => el.querySelectorAll(".lk-row").find((r) => r.dataset.home === "Nana");
+  w.homeTap("New link", "Nana");
+  w.homeTap("New link", "Nana");
+  w.homeTap("Make it", "Nana");
+  await settle();
+  assert.deepEqual([w.calls[1][0], w.calls[1][1], w.calls[1][3]], ["setViewer", "Nana", M("d")]);
+  w.tap("Copy the link");
+  await settle();
+  assert.match(w.copied[0], /^Here’s a new link to follow our trip\. The old one doesn’t work any more\.\nhttps:/);
+  w.tap("Done");
+  await w.open();
+  w.homeTap("Cancel", "Nana");
+  w.homeTap("Cancel link", "Nana");
+  w.homeTap("Cancel it", "Nana");
+  await settle();
+  assert.deepEqual(w.calls[2], ["cancelViewer", "Nana", M("d")]);
+  assert.equal(nana(), undefined, "gone from the list");
+  assert.equal(w.calls.some((c) => c[0] === "set" || c[0] === "cancel"), false, "a friend's call never used");
+});
+
+test("issue 103: four at-home links: no add row, the line that says why", async (t) => {
+  const w = world(t);
+  w.home = ["Gran", "Nana", "Pop", "Bea"];
+  await w.open();
+  const el = root.querySelector("#links");
+  assert.equal(el.querySelector("#lkHomeName"), null);
+  w.has("Four at-home links is the most. Cancel one to add another.");
+  w.not("Someone else at home");
 });
 
 test("not the owner's phone, or the flag off: nothing of it in the page", async (t) => {

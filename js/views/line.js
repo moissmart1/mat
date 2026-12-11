@@ -8,7 +8,7 @@
 // Text from people or the Sheet goes in with textContent only.
 
 import { expenseShares, cadCents, jpyOf } from "../money.js";
-import { dollars, yen, typed, dayHead, pt, localDay, historySentence } from "../format.js";
+import { dollars, yen, typed, dayHead, pt, localDay, historySentence, allOf } from "../format.js";
 import { fillSeal } from "../picture.js";
 
 const NO_HISTORY = "History needs a connection.";
@@ -126,7 +126,7 @@ export function mountLine(root, store, { onEdit = () => {} } = {}) {
     const uneven = !!e.splitMode && e.splitMode !== "equal";
     dl.replaceChildren(
       row("Day", e.day === "pre" ? "Before the trip" : dayHead(e.day, s.days).en),
-      row("Shared by", ...e.split.map(seal), ...(everyone ? [el("span", "", "all three")] : []), ...(uneven ? [el("span", "", "uneven")] : [])),
+      row("Shared by", ...e.split.map(seal), ...(everyone ? [el("span", "", allOf(names.length))] : []), ...(uneven ? [el("span", "", "uneven")] : [])),
     );
 
     if (s.me && held) {

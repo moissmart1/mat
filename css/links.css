@@ -36,6 +36,10 @@
 .lk-b.is-go{border-color:var(--ai);background:var(--ai);color:#fff}
 .lk-b:active,.lk-go button:active{opacity:.75}
 .lk-row.is-left{grid-template-columns:minmax(0,1fr);padding-top:11px;padding-bottom:12px}
+/* At home (issue 103): the add row's seal is dashed; its name field, then Make link under it. */
+.lk .seal.is-add{border-style:dashed;font-size:16px}
+.lk-add{flex-direction:column;align-items:flex-start}
+.lk-in{width:170px;max-width:100%;padding:8px 10px;border:1px solid var(--print);border-radius:6px;background:var(--grain), #F4F1E8;color:var(--print);font:inherit;font-size:16px;font-weight:700}
 
 /* The stamps: printed, indigo; dashed until opened; vermilion when cancelled. */
 .lk-st{display:grid;place-items:center;padding:8px 0;border-left:1px dotted rgba(40,64,143,.55)}

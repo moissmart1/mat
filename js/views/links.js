@@ -3,6 +3,10 @@
 // window): a sheet opened from You (#setLinks) that gives someone a new link
 // or cancels theirs. Owner's phone only, and only while the load says so
 // (state.links): on any other phone none of it exists in the page.
+// At home (issue 103): a second section of look-only links for people who
+// are not on the trip (the load's home and homeRoom), with an add row (a
+// name, Make link). They go through the same flow as a friend's link, with
+// store.setViewer / store.cancelViewer in place of setLink / cancelLink.
 //
 // mountLinks(phone, store, { beforeOpen, share, copy, now, address, cryptoObj })
 //   -> { update(), allowed(), open(from), close(restoreFocus), isOpen() }
@@ -43,6 +47,11 @@ const SENT = "Sent on from this phone.";
 const COPIED = "Copied. It stays on the clipboard until you copy something else.";
 const NOT_SENT = "That didn’t go. Copy the link instead.";
 const NOT_COPIED = "Couldn’t copy that.";
+// The at-home look-only links (issue 103): plain, first person, no browser named.
+const HOME_FIRST = "Here’s a link to follow our trip. It shows the plan for each day, and nothing in it can be changed by accident. Open it on your phone.";
+const HOME_AGAIN = "Here’s a new link to follow our trip. The old one doesn’t work any more.";
+const HOME_FULL = "Four at-home links is the most. Cancel one to add another.";
+const HOME_MAX_NAME = 24;
 
 const MARKUP = `
 <div class="sheet-top"><span><i class="lk-h" aria-hidden="true">再発行</i><i>Links</i></span><button type="button" id="lkDone">Done</button></div>
@@ -71,6 +80,12 @@ function printed(cls, text) {
 const str = (v) => (typeof v === "string" ? v : "");
 const people = (d) => (d && Array.isArray(d.people) ? d.people : []).filter((p) => p && typeof p === "object" && str(p.name)).map((p) => ({ name: p.name, self: p.self === true, mark: str(p.mark), at: str(p.at), opened: str(p.opened) }));
 const leftOver = (d) => (d && Array.isArray(d.left) ? d.left : []).filter((p) => p && typeof p === "object" && typeof p.name === "string").map((p) => ({ name: p.name, mark: str(p.mark) }));
+// The at-home links (issue 103): never people; opens are not recorded for them.
+const homeOf = (d) => (d && Array.isArray(d.home) ? d.home : []).filter((p) => p && typeof p === "object" && str(p.name)).map((p) => ({ name: p.name, mark: str(p.mark), at: str(p.at), home: true }));
+const roomOf = (d) => (d && Number.isInteger(d.homeRoom) && d.homeRoom > 0 ? d.homeRoom : 0);
+// A row's own name: a person and an at-home link are never the same row.
+const keyOf = (p) => (p.home ? "home:" : "name:") + p.name;
+const keyOfRow = (li) => (li.dataset.home !== undefined ? "home:" + li.dataset.home : "name:" + li.dataset.name);
 // No answer, or none that can be read: the change may or may not have been made.
 const unsureOf = (err) => !!err && !err.late && (err.code === "network" || err.code === "server");
 const shareHere = () => (globalThis.navigator && typeof navigator.share === "function" ? (data) => navigator.share(data) : null);
@@ -96,12 +111,15 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
   let view = "loading"; // loading | failed | list | made
   let list = []; // what links answered: people, then left over
   let left = [];
+  let home = []; // the at-home links (issue 103)
+  let homeRoom = 0; // how many more of them can be made
+  let typed = ""; // the name in the add row's field
   let failedWith = "";
-  // What a row is doing: { name, kind: "new" | "cancel", was, step: 1 | 2 | "working" | "unsure", drawnMs, unsure }, or null.
-  // unsure: a try of it got no answer, so it may have been made.
+  // What a row is doing: { name, home, kind: "new" | "cancel", was, step: 1 | 2 | "working" | "unsure", drawnMs, unsure }, or null.
+  // unsure: a try of it got no answer, so it may have been made. home: an at-home link (issue 103).
   let row = null;
   let cancelled = new Set(); // cancelled since the sheet was opened
-  let held = null; // { name, key, hash, was, madeMs, shownMs }: the only place a key is
+  let held = null; // { name, home, key, hash, was, madeMs, shownMs }: the only place a key is
   let handed = false; // the new link was sent or copied
   let asking = false; // "Not handed over yet. Close anyway?"
   let turn = 0; // a request's answer counts only while this is as it was
@@ -154,8 +172,9 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
       if (day) s.append(el("small", "", stampDay(day)));
       return s;
     };
-    if (p.mark === "" && cancelled.has(p.name)) cell.append(mark(" is-void", "無効"));
-    else if (p.mark !== "" && p.mark !== "x") cell.append(p.self || p.opened ? mark("", "発行済") : mark(" is-wait", "未開封"));
+    if (p.mark === "" && !p.home && cancelled.has(p.name)) cell.append(mark(" is-void", "無効"));
+    // An at-home link: always 発行済 (its opens are not recorded, so never 未開封).
+    else if (p.mark !== "" && p.mark !== "x") cell.append(p.self || p.opened || p.home ? mark("", "発行済") : mark(" is-wait", "未開封"));
     return cell;
   }
 
@@ -164,6 +183,10 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     if (p.mark === "x") return [el("small", "", "This link is damaged. Make a new one.")];
     if (p.mark === "") return [el("small", "", "No link")];
     const line = el("small", "");
+    if (p.home) {
+      line.append("Made ", dateText(shortDay(madeDay(p))), " · Days only, no money, no tickets");
+      return [line];
+    }
     line.append("Made ", dateText(shortDay(madeDay(p))), " · ");
     if (p.opened) line.append("opened ", dateText(shortDay(p.opened)));
     else line.append("not opened yet");
@@ -192,7 +215,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
       row.drawnMs = now();
       draw();
     };
-    if (!row || row.name !== p.name) {
+    if (!row || keyOf(row) !== keyOf(p)) {
       if (!gone) acts.append(button("lk-b is-go", "New link", () => ask(p, "new")));
       if (p.mark !== "") acts.append(button("lk-b", "Cancel", () => ask(p, "cancel")));
       for (const b of acts.children) b.setAttribute("aria-label", b.textContent === "Cancel" ? "Cancel " + p.name + "’s link" : "New link for " + p.name);
@@ -222,6 +245,68 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     li.append(who, stampOf(p));
     return li;
   }
+  // An at-home link's row (issue 103): the seal 入, never a picture.
+  function homeRow(p) {
+    const li = el("div", "lk-row");
+    li.setAttribute("role", "listitem");
+    li.dataset.home = p.name;
+    const who = el("div", "lk-who");
+    const seal = el("span", "seal", "入");
+    seal.setAttribute("aria-hidden", "true");
+    const words = el("div", "lk-w");
+    words.append(el("b", "", p.name), ...linesOf(p), actsOf(p));
+    who.append(seal, words);
+    li.append(who, stampOf(p));
+    return li;
+  }
+  // Whether a typed name can be given an at-home link: 1 to 24 characters, nobody on the trip, no one who has one.
+  function nameFree(name) {
+    if (name.length < 1 || name.length > HOME_MAX_NAME) return false;
+    const low = name.toLowerCase();
+    const trip = (Array.isArray(store.state.people) ? store.state.people : []).map((p) => (p && str(p.name)) || "");
+    return ![...trip, ...list.map((p) => p.name), ...left.map((p) => p.name), ...home.map((p) => p.name)].some((n) => n.toLowerCase() === low);
+  }
+  // The add row: a name, then Make link; once asked, it holds the question (the same flow as a new link).
+  function addRow() {
+    const li = el("div", "lk-row is-add");
+    li.setAttribute("role", "listitem");
+    const who = el("div", "lk-who");
+    const seal = el("span", "seal is-add", "＋");
+    seal.setAttribute("aria-hidden", "true");
+    const words = el("div", "lk-w");
+    words.append(el("b", "", home.length ? "Someone else at home" : "Someone at home"), el("small", "", "They see Days. They can change nothing."));
+    const asking = row && row.home && !home.some((p) => p.name === row.name);
+    if (asking) {
+      li.dataset.home = row.name;
+      words.append(actsOf({ name: row.name, mark: "", home: true }));
+    } else {
+      const field = el("input", "lk-in");
+      field.id = "lkHomeName";
+      field.type = "text";
+      field.maxLength = HOME_MAX_NAME;
+      field.autocomplete = "off";
+      field.setAttribute("autocapitalize", "words");
+      field.placeholder = "Name";
+      field.setAttribute("aria-label", "Name of the person at home");
+      field.value = typed;
+      const make = button("lk-b is-go", "Make link", () => {
+        const name = typed.trim();
+        if (nameFree(name)) ask({ name, mark: "", home: true }, "new");
+      });
+      make.id = "lkHomeMake";
+      field.addEventListener("input", () => {
+        typed = field.value;
+        make.disabled = busy() || !!(row && row.step === "unsure") || !nameFree(typed.trim());
+      });
+      const acts = el("div", "lk-acts lk-add");
+      acts.append(field, make);
+      words.append(acts);
+    }
+    who.append(seal, words);
+    li.append(who, el("div", "lk-st"));
+    return li;
+  }
+
   function leftRow(p) {
     const li = el("div", "lk-row is-left");
     li.setAttribute("role", "listitem");
@@ -243,8 +328,22 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     rows.setAttribute("role", "list");
     rows.append(...list.map(personRow), ...left.map(leftRow));
     const foot = el("p", "lk-foot");
-    foot.append(el("b", "", "New link"), " stops the old one at once. ", el("b", "", "Cancel"), " leaves them with none. Either way their phone signs out and keeps the lines it had not sent.");
-    const out = [head, rows, foot];
+    foot.append(el("b", "", "New link"), " stops the old one at once. ", el("b", "", "Cancel"), " leaves them with none. Either way their phone signs out and keeps the lines it had not sent. An at-home link shows Days only and can change nothing.");
+    // At home (issue 103): the look-only links, between the people and the foot.
+    const homeHead = el("div", "lk-sec");
+    const ht = el("span", "");
+    ht.append(printed("lk-jp", "入場券"), el("span", "", "At home · sees Days only"));
+    const hc = el("span", "", "Link");
+    hc.setAttribute("aria-hidden", "true");
+    homeHead.append(ht, hc);
+    const homeRows = el("div", "lk-rows lk-home");
+    homeRows.setAttribute("role", "list");
+    homeRows.append(...home.map(homeRow));
+    // The add row while there is room; else, under the rows, the line that says why not.
+    const out = [head, rows, homeHead, homeRows];
+    if (homeRoom > 0) homeRows.append(addRow());
+    else out.push(el("p", "lk-foot", HOME_FULL));
+    out.push(foot);
     if (RUNBOOK_MAILED) out.push(el("p", "lk-foot", "If this phone is the lost one, the six steps are in your mail: “MAT: if my phone is lost”."));
     body.replaceChildren(...out);
   }
@@ -256,7 +355,8 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     const tk = el("div", "lk-tk");
     const top = el("div", "lk-k");
     const own = el("span", "");
-    own.append(printed("lk-jp", "乗車証"), el("span", "", "Own link"));
+    if (held.home) own.append(printed("lk-jp", "入場券"), el("span", "", "At-home link"));
+    else own.append(printed("lk-jp", "乗車証"), el("span", "", "Own link"));
     const trip = str(store.state.trip && store.state.trip.start).slice(0, 4);
     top.append(own, el("span", "", "Japan" + (trip ? " " + trip : "")));
     const re = printed("lk-re", "再");
@@ -300,15 +400,18 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     sheet.dataset.view = view;
     const off = busy();
     // A change on its way: nothing can be tapped. One whose answer never came: only its own two answers (and Done).
-    const only = row && row.step === "unsure" ? row.name : null;
+    const only = row && row.step === "unsure" ? keyOf(row) : null;
     for (const b of sheet.querySelectorAll("button")) {
       const li = b.closest(".lk-row");
-      b.disabled = off || (only !== null && !!li && li.dataset.name !== only);
+      // The add row's Make link is the add row's own; while any row waits for its answer it waits too.
+      b.disabled = off || (only !== null && !!li && (b.id === "lkHomeMake" || keyOfRow(li) !== only));
     }
+    const make = sheet.querySelector("#lkHomeMake");
+    if (make && !nameFree(typed.trim())) make.disabled = true;
     sheet.setAttribute("aria-busy", off || view === "loading" ? "true" : "false");
     if (!opened || !inBody || off) return;
     // What was focused has been drawn again: the question's first answer, else the new link's first button, else Done.
-    const asked = row && [...body.querySelectorAll(".lk-row")].find((n) => n.dataset.name === row.name);
+    const asked = row && [...body.querySelectorAll(".lk-row")].find((n) => keyOfRow(n) === keyOf(row));
     const to = (asked && asked.querySelector(".lk-acts button")) || body.querySelector("#lkClose button") || body.querySelector(".lk-go button") || (view === "failed" && body.querySelector("button")) || done;
     to.focus({ preventScroll: true });
     const acts = asked && asked.querySelector(".lk-acts");
@@ -328,6 +431,8 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
       if (mine !== turn || !opened) return;
       list = people(d);
       left = leftOver(d);
+      home = homeOf(d);
+      homeRoom = roomOf(d);
       view = "list";
     } catch (err) {
       if (mine !== turn || !opened) return;
@@ -346,7 +451,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
   function ask(p, kind) {
     say("");
     drop(); // a key is only ever for the row it was made for
-    row = { name: p.name, kind, was: p.mark, step: 1, drawnMs: now(), unsure: false };
+    row = { name: p.name, home: p.home === true, kind, was: p.mark, step: 1, drawnMs: now(), unsure: false };
     draw();
   }
 
@@ -368,17 +473,25 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     const mine = ++turn;
     draw();
     const gone = () => mine !== turn || row !== r;
+    // One flow for both kinds: only the store call differs (issue 103).
+    const calls = r.home ? { set: store.setViewer, cancel: store.cancelViewer } : { set: store.setLink, cancel: store.cancelLink };
     if (r.kind === "cancel") {
       try {
-        await store.cancelLink(r.name, r.was);
+        await calls.cancel(r.name, r.was);
       } catch (err) {
         if (!gone()) failed(r, err);
         return;
       }
       if (gone()) return;
-      cancelled.add(r.name);
-      list = list.map((p) => (p.name === r.name ? { ...p, mark: "", at: "", opened: "" } : p));
-      left = left.filter((p) => p.name !== r.name);
+      if (r.home) {
+        // An at-home link cancelled is gone from the list: there is no one to keep a row for.
+        home = home.filter((p) => p.name !== r.name);
+        homeRoom++;
+      } else {
+        cancelled.add(r.name);
+        list = list.map((p) => (p.name === r.name ? { ...p, mark: "", at: "", opened: "" } : p));
+        left = left.filter((p) => p.name !== r.name);
+      }
       row = null;
       draw();
       return;
@@ -388,7 +501,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
         const key = newLinkKey(cryptoObj);
         const hash = await hashOfKey(key, cryptoObj);
         if (gone()) return;
-        held = { name: r.name, key, hash, was: r.was, madeMs: now() };
+        held = { name: r.name, home: r.home, key, hash, was: r.was, madeMs: now() };
         timer = setTimeout(expire, HOLD_MS);
       } catch {
         if (gone()) return;
@@ -400,7 +513,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     }
     let d;
     try {
-      d = await store.setLink(held.name, held.hash, held.was);
+      d = await calls.set(held.name, held.hash, held.was);
       // An answer about some other link is no answer.
       if (!gone() && !(d && d.mark === held.hash.slice(0, 12))) throw Object.assign(new Error(""), { code: "server" });
     } catch (err) {
@@ -410,7 +523,8 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     if (gone()) return;
     const at = Date.parse(str(d.at));
     held.shownMs = Number.isFinite(at) ? at : now();
-    cancelled.delete(r.name);
+    if (r.home) typed = "";
+    else cancelled.delete(r.name);
     handed = false;
     asking = false;
     row = null;
@@ -458,7 +572,8 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     let ok = false;
     let quiet = false;
     try {
-      ok = (await how((held.was ? SHARE_TEXT : SHARE_FIRST) + "\n" + linkFor(address(), held.key))) !== false;
+      const words = held.home ? (held.was ? HOME_AGAIN : HOME_FIRST) : held.was ? SHARE_TEXT : SHARE_FIRST;
+      ok = (await how(words + "\n" + linkFor(address(), held.key))) !== false;
     } catch (err) {
       quiet = !!err && err.name === "AbortError"; // the share sheet was closed without sending
     }
@@ -479,6 +594,9 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     drop();
     list = [];
     left = [];
+    home = [];
+    homeRoom = 0;
+    typed = "";
     row = null;
     body.replaceChildren();
     sheet.remove();
@@ -509,6 +627,9 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     view = "loading";
     list = [];
     left = [];
+    home = [];
+    homeRoom = 0;
+    typed = "";
     say("");
     hear.textContent = "";
     body.replaceChildren();

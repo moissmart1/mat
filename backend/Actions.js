@@ -103,6 +103,11 @@ var MSG_ = {
   photoGone: "That photo isn’t there any more.",
   photoNeverSent: "That photo never reached the Photo Desk. Add it again.",
   photoBusy: "The Photo Desk is busy just now. It tries again by itself.",
+  // Look-only links (issue 103).
+  viewOnly: "This is a look-only link. It can’t change anything.",
+  viewerBusy: "Too many looks just now. It opens again in a few minutes.",
+  viewerLimit: "That’s enough at-home links. Cancel one first.",
+  viewerName: "That name can’t be used. Use a short name nobody on the trip has.",
 };
 var STAMP_REFUSALS_ = { not_open: "stampNotOpen", closed: "stampClosed", late: "stampLate", future: "stampFuture" };
 
@@ -160,7 +165,26 @@ function handle_(body) {
     return err_("server", MSG_.server);
   }
   if (!holder) return err_("bad_key", MSG_.badKey);
+  // A look-only link is capped per link (issue 103); friends are never counted.
+  if (holder.kind === "viewer" && viewerOver_(holder.mark)) return err_("busy", MSG_.viewerBusy);
   return handleAs_(holder, body);
+}
+
+// Issue 103: at most VIEWER_CAP_ requests per look-only link in ten minutes
+// (a phone left open asks about 30 times, so three devices on one link stay
+// well under it). Counted in the script cache only. Any throw lets the
+// request through: the cap never locks a viewer out by its own fault.
+var VIEWER_CAP_ = 300;
+function viewerOver_(mark) {
+  try {
+    var key = "VW_" + mark + "_" + Math.floor(clockMs_() / 600000);
+    var n = Number(cacheGet_(key)) || 0;
+    if (n >= VIEWER_CAP_) return true;
+    cachePut_(key, String(n + 1), 660);
+    return false;
+  } catch (e) {
+    return false;
+  }
 }
 
 // The rest of a request once its holder is known: { kind: "person", name },
@@ -237,22 +261,28 @@ var CLAUDE_ACTIONS_ = ["load", "history", "syncPayments", "addExpense", "addStop
   // Listed only so they answer their own "do this one in the app" sentence.
   "pressStamp", "tickTodo"];
 
+// A look-only link (issue 103) may ask for these two and nothing else.
+var VIEWER_ACTIONS_ = ["load", "rev"];
+
 // pre: what handleAs_ has read already ({ props, people }, either null).
 function dispatch_(body, holder, pre) {
+  var action = body.action;
+  // A viewer: every other action, known or not, is refused here, before
+  // anything is read; its body.actor is never looked at.
+  if (holder.kind === "viewer" && VIEWER_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.viewOnly);
   var args = body.args === undefined || body.args === null ? {} : body.args;
   if (!isObj_(args)) return err_("bad_input", MSG_.badRequest);
-  var action = body.action;
   if (holder.kind === "check" && CHECK_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.checkOnly);
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
   // The Photo Desk (Photos.js): no lock, no Log, no rev moved, never the trip Sheet.
   if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder);
-  if (action === "load") return load_(holder, pre, args);
+  if (action === "load") return holder.kind === "viewer" ? viewerLoad_() : load_(holder, pre, args);
   if (action === "rev") {
     // Issue 155: a person's 20-second check also looks (once a minute, and
     // just after the revision moved) for plan edits written into the Sheet
     // outside the app (lookAtPlan_). The
     // check key never does: a release's check stays a read (no lock, no
-    // property written, no revision moved).
+    // property written, no revision moved). Nor a look-only link (issue 103).
     return ok_({}, holder.kind === "person" ? lookAtPlan_() : rev_());
   }
   if (action === "history") return history_(args, holder);
@@ -300,9 +330,12 @@ function dispatch_(body, holder, pre) {
   // Links from the owner's phone (issue 92): the claudeLink rule again, before
   // the phone's actor is ever read. LINKS_PHONE "off" (Script Properties)
   // stops all three.
-  if (action === "links" || action === "setLink" || action === "cancelLink") {
+  // The at-home links (issue 103) go the same way.
+  if (action === "links" || action === "setLink" || action === "cancelLink" || action === "setViewer" || action === "cancelViewer") {
     if (!ownerOnly_(holder)) return err_("bad_input", MSG_.linksOwnerOnly.replace("{owner}", peopleNames_()[0] || "the trip’s organiser"));
     if (getProp_("LINKS_PHONE") === "off") return err_("bad_input", MSG_.linksOff);
+    if (action === "setViewer") return setViewer_(args, holder);
+    if (action === "cancelViewer") return cancelViewer_(args, holder);
     return action === "links" ? links_(holder) : action === "setLink" ? setLink_(args, holder) : cancelLink_(args, holder);
   }
 
@@ -689,6 +722,48 @@ function load_(holder, pre, args) {
     }
   }
   return ok_(data, rev);
+}
+
+// A look-only link's load (issue 103), built from nothing by allowlist (it
+// never calls load_ and blanks things afterwards). Reads REV and the flight
+// properties first (the rev is never newer than the data), then the Trip,
+// Days, Stops and Stays tabs only. No lock, no property or row written, no
+// URL fetched (no rate, no planner, no desk), no SEEN.
+function viewerLoad_() {
+  var props = getProps_(["REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP"]);
+  var rev = revOf_(props.REV);
+  var trip = viewerTrip(tripInfo_());
+  var days = readTable_("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow);
+  // Only what is on the plan: a removed stop or stay is not sent at all.
+  var stops = readTable_("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow).filter(function (st) { return !st.deleted; });
+  var stays = readTable_("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).filter(function (sy) { return !sy.deleted; });
+  var none = function () { return { at: "", list: [], more: 0 }; };
+  return ok_({
+    viewer: true,
+    me: "",
+    personal: false,
+    trip: trip,
+    people: [],
+    days: days,
+    stops: stops.map(viewerStop),
+    stays: stays.map(viewerStay),
+    expenses: [],
+    payments: [],
+    todos: [],
+    stampDefs: [],
+    stamps: [],
+    rateToday: null,
+    rateSource: "fallback",
+    usdToday: null,
+    sheetUrl: "",
+    plannerLinked: false,
+    todosPulledAt: "",
+    paymentsPulledAt: "",
+    paymentProblems: none(),
+    todoProblems: none(),
+    // As a friend gets it, from the whole live stops (a flight is found by its tkLater, which viewerStop leaves out).
+    flights: props.FLIGHT_ON === "1" ? flightsShown_(props.FLIGHTS_STATE, props.FLIGHTS_MAP, stops) : [],
+  }, rev);
 }
 
 // SEEN after this person's load (issue 96), written only when it changed,
@@ -2891,6 +2966,7 @@ function markOf_(rawKeys, name) {
 function links_(holder) {
   var rawKeys = rawPersonKeys_();
   var keys = personKeys_();
+  var viewers = viewerKeys_();
   var seen = seenFrom(getProp_("SEEN"));
   var names = peopleNames_();
   var trip = tripInfo_();
@@ -2914,13 +2990,19 @@ function links_(holder) {
       return { name: name, mark: markOf_(rawKeys, name) };
     }),
     room: Math.max(0, LINK_CHANGES_MAX_ - linkChangesKept(getProp_("LINK_CHANGES"), nowIso_()).length),
+    // Look-only links (issue 103), in the order stored; never among people or left.
+    home: Object.keys(viewers).map(function (name) { return { name: name, mark: linkMark(viewers[name]), at: viewers[name].at }; }),
+    homeRoom: Math.max(0, VIEWERS_MAX_ - Object.keys(viewers).length),
   }, rev_());
 }
 
-// Whether `hash` already opens something: another person's entry, the
-// release check's key, the shared key, the Claude link or the ticket desk.
+// Whether `hash` already opens something: another person's entry, any
+// look-only link (issue 103), the release check's key, the shared key, the
+// Claude link or the ticket desk.
 function linkHashTaken_(hash, keys, name) {
   var taken = Object.keys(keys).some(function (n) { return n !== name && sameKey(hash, keys[n].hash); });
+  var viewers = viewerKeys_();
+  if (Object.keys(viewers).some(function (n) { return sameKey(hash, viewers[n].hash); })) taken = true;
   if (typeof CHECK_KEY_HASH === "string" && sameKey(hash, CHECK_KEY_HASH)) taken = true;
   ["TRIP_KEY", "CLAUDE_TOKEN", "TICKET_DESK_KEY"].forEach(function (prop) {
     var secret = getProp_(prop);
@@ -3011,6 +3093,67 @@ function planDiffs_(args) {
     // A large comparison is still returned when it does not fit in the cache.
   }
   return ok_(checked, rev_());
+}
+
+// ---- look-only links from the owner's phone (issue 103) ----
+// setLink_ and cancelLink_ line for line, on VIEWER_KEYS. Callers have passed
+// ownerOnly_ and the LINKS_PHONE switch (dispatch_).
+
+// Whether `hash` already opens something other than this viewer's own entry:
+// any person's link, another viewer's, the release check's key, the shared
+// key, the Claude link or the ticket desk.
+function viewerHashTaken_(hash, viewers, name) {
+  var people = personKeys_();
+  var taken = Object.keys(people).some(function (n) { return sameKey(hash, people[n].hash); });
+  if (Object.keys(viewers).some(function (n) { return n !== name && sameKey(hash, viewers[n].hash); })) taken = true;
+  if (typeof CHECK_KEY_HASH === "string" && sameKey(hash, CHECK_KEY_HASH)) taken = true;
+  ["TRIP_KEY", "CLAUDE_TOKEN", "TICKET_DESK_KEY"].forEach(function (prop) {
+    var secret = getProp_(prop);
+    if (secret && sameKey(hash, sha256Hex_(secret))) taken = true;
+  });
+  return taken;
+}
+
+// { name, hash, was } -> { name, mark, at } (already: true for the same hash again).
+function setViewer_(args, holder) {
+  var name = args.name, hash = args.hash, was = args.was;
+  if (!viewerNameOk(name, peopleNames_())) return err_("bad_input", MSG_.viewerName);
+  if (!linkHashOk(hash) || typeof was !== "string") return err_("bad_input", MSG_.badRequest);
+  return withLock_(function () {
+    var viewers = viewerKeys_();
+    if (hasLink_(viewers, name) && sameKey(hash, viewers[name].hash)) {
+      return ok_({ name: name, mark: linkMark(viewers[name]), at: viewers[name].at, already: true }, rev_());
+    }
+    if (linkMark(hasLink_(viewers, name) ? viewers[name] : undefined) !== was) return err_("stale", MSG_.linkMoved);
+    var spent = linkSpentFrom(getProp_(LINK_SPENT_PROP_));
+    if (spent === null) return err_("bad_input", MSG_.linkSpentBad);
+    if (spent.some(function (e) { return e.m === linkMark({ hash: hash }); })) return err_("stale", MSG_.linkMoved);
+    if (viewerHashTaken_(hash, viewers, name)) return err_("bad_input", MSG_.badRequest);
+    if (!hasLink_(viewers, name) && Object.keys(viewers).length >= VIEWERS_MAX_) return err_("limit", MSG_.viewerLimit);
+    var now = nowIso_();
+    var kept = linkChangesKept(getProp_("LINK_CHANGES"), now);
+    if (kept.length >= LINK_CHANGES_MAX_) return err_("limit", MSG_.linkLimit);
+    appendLog_({ actor: holder.name, via: "app" }, "new", "link", name, "gave " + name + " a look-only link", null, null);
+    setProp_("LINK_CHANGES", JSON.stringify(kept.concat([now])));
+    viewers[name] = { hash: hash, at: now };
+    setViewerKeys_(viewers);
+    return ok_({ name: name, mark: linkMark(viewers[name]), at: now }, rev_());
+  });
+}
+
+// { name, was } -> { name, had }. Never counted, never stopped by the day's cap.
+function cancelViewer_(args, holder) {
+  var name = args.name, was = args.was;
+  if (!linkableName_(name) || typeof was !== "string") return err_("bad_input", MSG_.badRequest);
+  return withLock_(function () {
+    var viewers = viewerKeys_();
+    if (!hasLink_(viewers, name)) return ok_({ name: name, had: false }, rev_());
+    if (linkMark(viewers[name]) !== was) return err_("stale", MSG_.linkMoved);
+    appendLog_({ actor: holder.name, via: "app" }, "cancel", "link", name, "cancelled " + name + "’s look-only link", null, null);
+    delete viewers[name];
+    setViewerKeys_(viewers);
+    return ok_({ name: name, had: true }, rev_());
+  });
 }
 
 function cachedDeskFiles_() {

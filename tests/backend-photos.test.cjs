@@ -353,8 +353,11 @@ test("migrate makes the ten books, runs the self-test and turns the desk on; aga
   assert.equal(JSON.stringify(r).indexOf(books[0]), -1, "the answer never carries an id");
   // The probe rows were cleared.
   assert.ok(fake.sheets.books[books[9]].tabs.Data.slice(1).every((row) => row.every((c) => c === "")));
+  fake.sheets.calls.length = 0;
   const again = await fake({ key: fake.CHECK_KEY, action: "migrate" });
-  assert.match(again.data.photoDesk, /^on/);
+  // Already on: no self-test again, nothing written in the books.
+  assert.equal(again.data.photoDesk, "on, already");
+  assert.deepEqual(fake.sheets.calls.filter((c) => c.op !== "batchGet" && c.op !== "get"), []);
   assert.equal(fake.sheets.created, 10);
   // The trip Sheet gains no tab and no column.
   assert.deepEqual(again.data.added, []);
@@ -439,4 +442,13 @@ test("structure: load names no photo function, and no photo action is on the che
   if (actions.indexOf("function viewerLoad_(") !== -1) assert.equal(desk.test(body("viewerLoad_")), false);
   const lists = actions.match(/var (CHECK|CLAUDE|VIEWER)_ACTIONS_ = \[[^\]]*\]/g).join(" ");
   for (const a of ["photos", "photoThumbs", "photo", "addPhoto", "removePhoto"]) assert.equal(lists.indexOf('"' + a + '"'), -1, a);
+  // A look-only link: load and rev, nothing else, and no photo action ever (issue 103).
+  const viewer = actions.match(/var VIEWER_ACTIONS_ = (\[[^\]]*\]);/);
+  assert.ok(viewer, "VIEWER_ACTIONS_ is there");
+  assert.deepEqual(JSON.parse(viewer[1]), ["load", "rev"]);
+  const photoList = read("backend", "Photos.js").match(/var PHOTO_ACTIONS_ = (\[[^\]]*\]);/);
+  for (const a of JSON.parse(photoList[1])) assert.equal(JSON.parse(viewer[1]).includes(a), false, a);
+  // The viewer refusal comes before the desk's line in dispatch_.
+  const d = body("dispatch_");
+  assert.ok(d.indexOf("VIEWER_ACTIONS_") !== -1 && d.indexOf("VIEWER_ACTIONS_") < d.indexOf("PHOTO_ACTIONS_"));
 });
