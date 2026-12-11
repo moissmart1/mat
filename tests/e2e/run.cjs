@@ -79,24 +79,39 @@ function watch(page, problems) {
   page.on("pageerror", (err) => problems.push("page error: " + err.message));
 }
 
-// Opens the app once in a fresh browser, outside any case's 30 seconds. On a
+// Opens the app in a fresh browser, outside any case's 30 seconds. On a
 // freshly started GitHub Mac the first page Chrome draws can take half a
 // minute or more (its helper programs and the app's files are read from a
 // cold disk); that wait used to land on the first case of each browser, and
 // on 2026-11-21 both first cases of slice 3 timed out together. A case's
 // time now measures the case. Nothing is checked here and the page is not
 // watched: a browser that cannot open the app still fails its cases.
-async function warm(browser) {
-  const context = await browser.newContext(CONTEXT);
-  try {
-    await hermetic(context);
-    const page = await context.newPage();
-    await page.goto("http://localhost:" + process.env.MAT_PORT + "/", { timeout: WARM_TIMEOUT_MS });
-    await page.evaluate(() => document.fonts.ready.then(() => true));
-  } finally {
-    await withTimeout(context.close(), CLOSE_TIMEOUT_MS).catch(() => {});
+// One open is not always enough. On run 48653801395 (2026-12-10, slice 3) the browser took 20.7 s
+// to start (1.1 to 11 s on other runs) and the open 25 s; for about a minute after it, both browsers'
+// first two cases each failed to load the app within 15 s, while calls that take no time on a quiet
+// machine took seconds (an init script 2.2 s, exposeFunction 1.6 s, a new page 7.1 s) and a
+// screenshot drew no frame within 8 s. Every later case passed, and the same slice's later browsers
+// started in 3.2 and 1.6 s. The machine was still cold, not the app stuck. So the app is opened
+// again, in a fresh context each time, until one open takes under WARM_QUICK_MS (or the warm-up's
+// own two minutes run out); returns how many opens that took.
+async function warm(browser, until = Date.now() + WARM_TIMEOUT_MS) {
+  for (let opens = 1; ; opens++) {
+    const started = Date.now();
+    const context = await browser.newContext(CONTEXT);
+    try {
+      await hermetic(context);
+      const page = await context.newPage();
+      await page.goto("http://localhost:" + process.env.MAT_PORT + "/", { timeout: Math.max(1000, until - Date.now()) });
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+    } finally {
+      await withTimeout(context.close(), CLOSE_TIMEOUT_MS).catch(() => {});
+    }
+    if (Date.now() - started < WARM_QUICK_MS || Date.now() > until - WARM_QUICK_MS) return opens;
   }
 }
+// An open on a warm machine: 0.9 s on the owner's Mac; a GitHub Mac's first open of a fresh browser
+// takes 1.5 to 8 s on most runs (then a second open is cheap), 13 to 26 s on a cold one.
+const WARM_QUICK_MS = 5000;
 
 function casesOf(file) {
   const mod = require(file);
@@ -271,13 +286,16 @@ async function main() {
       const b = await chromium.launch({ channel: "chrome", headless: true });
       const up = Date.now();
       let note = "";
+      let opens = 1;
       try {
-        await withTimeout(warm(b), WARM_TIMEOUT_MS);
+        // warm stops opening a little before the limit, so it never runs on past it.
+        opens = await withTimeout(warm(b, up + WARM_TIMEOUT_MS - CLOSE_TIMEOUT_MS), WARM_TIMEOUT_MS);
       } catch (e) {
         note = "; it did not open the app: " + e.message.split("\n")[0];
       }
       const s = (ms) => (ms / 1000).toFixed(1) + " s";
-      console.log("      (browser started in " + s(up - started) + ", app opened once in " + s(Date.now() - up) + note + ")");
+      const times = opens === 1 ? "once" : opens + " times";
+      console.log("      (browser started in " + s(up - started) + ", app opened " + times + " in " + s(Date.now() - up) + note + ")");
       return b;
     };
     let browser = await launch();
