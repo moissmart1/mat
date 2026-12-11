@@ -1,11 +1,12 @@
 // Runs the click-through tests: every tests/e2e/*.e2e.cjs, or only those
 // whose file name contains one of the words given (npm run e2e -- receipt).
 //
-// An e2e file exports an array of cases, { name, run(ctx), timezoneId?, serviceWorkers?, viewport? }
+// An e2e file exports an array of cases, { name, run(ctx), timezoneId?, serviceWorkers?, viewport?, timeout? }
 // (viewport: { width, height } in place of 390x844, for a Safari tab or a
 // smaller phone; mobile: false for a computer, a mouse and no touch; timezoneId: open the case's pages in that zone instead of Asia/Tokyo;
 // serviceWorkers: "allow" lets the app's service worker register, which every
-// other case blocks), or one async
+// other case blocks; timeout: the case's own limit in ms in place of 30 s, only for a case that
+// runs several whole flows and says, with the times measured, why 30 s is too tight), or one async
 // function (a single case named after the file). ctx = { page, context,
 // browser, newPhone() }; newPhone() opens a second page in a context of its
 // own (another phone: its own storage), watched the same way.
@@ -33,6 +34,8 @@ const SHOTS =
   process.env.MAT_SHOTS ||
   (fs.existsSync(MAC_TMP) ? path.join(MAC_TMP, "mat-shots", "failures") : path.join(require("os").tmpdir(), "mat-shots", "failures"));
 const CASE_TIMEOUT_MS = 30000;
+// The most a case may ask for (its timeout): a case that needs more is to be split.
+const CASE_TIMEOUT_MAX_MS = 60000;
 // Every case that fails and is queued for a second try is written here in
 // full (the message, its stack, the picture), so a failure that passes on the
 // retry is never known by its first line only (review I5, 2026-11-29).
@@ -176,7 +179,7 @@ async function runCase(browser, fileBase, c) {
   };
   let error = null;
   try {
-    await withTimeout(c.run(ctx), CASE_TIMEOUT_MS);
+    await withTimeout(c.run(ctx), Math.min(c.timeout || CASE_TIMEOUT_MS, CASE_TIMEOUT_MAX_MS));
     if (problems.length) error = new Error(problems.join("\n      "));
   } catch (e) {
     error = e;

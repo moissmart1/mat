@@ -123,6 +123,14 @@ async function openHistory(page) {
 
 const cases = [];
 
+// The two cases that run a whole Add of ten files and then a whole Take all back (one with a reload
+// between) get 60 s, not 30. Measured: 4.5 and 5.4 s on the owner's Mac; 7.6 to 10.3 and 8.5 to 13.2 s
+// on GitHub's Macs (2026-12-09/10). On run 48653801395 (2026-12-10) slice 2's runner was slow
+// throughout: every bulkslip case took 1.7 to 3.2 times what it took on the run before, the slice hit
+// its 25-minute limit, Add took 29.0 s and the batch row case ran out of its 30 s with no wait inside
+// it failing. Each wait in them keeps its own limit, so a real stall still fails by name.
+const WHOLE_FLOWS_MS = 60000;
+
 cases.push({
   name: "the owner taps You → Add tickets: the slip opens with no other tap, every word as C2; nothing sent",
   async run({ page }) {
@@ -227,6 +235,7 @@ async function addAll(page, backend) {
 
 cases.push({
   name: "Add: one addStop with the line's day, time and title, then each addTicket with its tie, the new stop's id on its ticket, the old ones off after; the added screen; Take all back",
+  timeout: WHOLE_FLOWS_MS,
   async run({ page }) {
     const backend = await tripWith();
     await ready(page, backend);
@@ -296,6 +305,7 @@ cases.push({
 
 cases.push({
   name: "the batch row in History after a reload, and Take all back from there",
+  timeout: WHOLE_FLOWS_MS,
   async run({ page }) {
     const backend = await tripWith();
     await ready(page, backend);
