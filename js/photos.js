@@ -15,7 +15,7 @@
 //   framesFilled, two): pure, for the view.
 // - createPhotoDesk({ api, keep, getMe, isViewer, isOnline, isBusy,
 //   isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
-//   available(), add(frame, files), remove(id), retry(id), thumb(id),
+//   available(), reachable(), add(frame, files), remove(id), retry(id), thumb(id),
 //   loadThumbs(ids), full(id), refresh(), nudge({ clearWait }),
 //   indexAge(), onChange(fn), stop(). `keep` is js/photokeep.js's.
 //
@@ -224,6 +224,7 @@ export function createPhotoDesk({
   let started = false;
   let stopped = false;
   let off = false;
+  let asked = false; // a photos answer (or photo_off) came this visit
   let index = { mark: "", frames: [], photos: [], at: 0 };
   const out = new Map(); // id -> a shot not yet confirmed (as kept)
   const urls = new Map(); // id -> thumb data address
@@ -270,6 +271,13 @@ export function createPhotoDesk({
     return started && !stopped && !off && !viewer() && index.frames.length > 0;
   }
 
+  // Whether a way in (the You row, the bar key to come) is shown: the frames
+  // are known, or this visit hasn't asked yet (opening the desk asks). Once
+  // this visit's answer says off or no frames, it hides until the next visit.
+  function reachable() {
+    return started && !stopped && !off && !viewer() && (index.frames.length > 0 || !asked);
+  }
+
   // What the view draws: the frames, and every shot (the backend's, then
   // this person's own not yet confirmed), each with its state.
   function model() {
@@ -305,7 +313,8 @@ export function createPhotoDesk({
       // the keep's trouble: it starts empty
     }
     tell();
-    refresh();
+    // Nothing is asked here: the index is asked for only while the desk is
+    // open (js/views/photodesk.js). The pump sends only your waiting shots.
     pump();
   }
 
@@ -320,6 +329,7 @@ export function createPhotoDesk({
         const d = (r && r.data) || {};
         const wasOff = off;
         off = false;
+        asked = true;
         if (d.same === true && d.mark === index.mark) index = { ...index, at: now() };
         else if (Array.isArray(d.frames) && Array.isArray(d.photos)) {
           index = { mark: String(d.mark || ""), frames: d.frames, photos: d.photos, at: now() };
@@ -334,8 +344,10 @@ export function createPhotoDesk({
         if (wasOff) pump();
       } catch (err) {
         const code = err && err.code;
-        if (code === "photo_off") off = true;
-        else if (code === "bad_key") halt();
+        if (code === "photo_off") {
+          off = true;
+          asked = true;
+        } else if (code === "bad_key") halt();
       } finally {
         tell();
       }
@@ -642,6 +654,7 @@ export function createPhotoDesk({
     start,
     model,
     available,
+    reachable,
     add,
     remove,
     retry,

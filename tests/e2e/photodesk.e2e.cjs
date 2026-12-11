@@ -53,11 +53,13 @@ async function picture(page) {
 async function ready(page, be, who = "Mika") {
   await open(page, { backend: be, own: who, tab: "days" });
   await page.clock.resume();
-  await until(() => page.evaluate(() => !!globalThis.__matTest.photoDesk() && globalThis.__matTest.photoDesk().available()), "the desk opens for this phone", 10000);
+  await until(() => page.evaluate(() => !!globalThis.__matTest.photoDesk() && globalThis.__matTest.photoDesk().reachable()), "the desk is there for this phone", 10000);
 }
+// Opening the desk asks for the frames; they draw once the answer is in.
 async function openDesk(page) {
   await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
   await atRest(page, "#photoDesk");
+  await until(() => page.evaluate(() => globalThis.__matTest.photoDesk().available()), "the frames are in", 10000);
 }
 async function addTo(page, frame) {
   const chooser = page.waitForEvent("filechooser");
@@ -173,14 +175,29 @@ module.exports = [
     },
   },
   {
-    name: "the switch off: no desk and no row in You",
+    name: "on its own the desk sends nothing: a minute after the start, nothing photo has gone to the backend",
+    async run({ page }) {
+      const be = deskBackend();
+      await ready(page, be);
+      await page.evaluate(() => globalThis.__matTest.store.idle());
+      await page.clock.fastForward(60000);
+      await page.evaluate(() => globalThis.__matTest.store.idle());
+      const photoCalls = be.requests.filter((r) => /photo/i.test(r.action)).map((r) => r.action);
+      assert.deepEqual(photoCalls, []);
+    },
+  },
+  {
+    name: "the switch off: the You row shows until the desk is opened; opened, it says the frames aren't in and the row goes",
     async run({ page }) {
       const be = deskBackend({ off: true });
-      await open(page, { backend: be, own: "Mika", tab: "days" });
-      await page.clock.resume();
-      await until(() => sent(be, "photos").length >= 1, "the phone asks once");
+      await ready(page, be);
       await page.evaluate(() => globalThis.__matTest.store.idle());
-      assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk().available()), false);
+      assert.equal(sent(be, "photos").length, 0, "nothing asked before it is opened");
+      await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
+      await atRest(page, "#photoDesk");
+      await until(() => sent(be, "photos").length === 1, "opening asks once");
+      await until(() => page.evaluate(() => document.querySelector("#pdDays .pd-empty") && document.querySelector("#pdDays .pd-empty").textContent === "The frames aren’t in yet."), "it says the frames aren't in");
+      assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk().reachable()), false);
       assert.equal(await page.evaluate(() => document.getElementById("setPhotos").hidden), true);
     },
   },

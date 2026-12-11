@@ -912,7 +912,7 @@ module.exports.push(
       assert.equal(await page.inputValue("#xWhat"), "Dinner");
       await expectText(page, "#regTitle", "Ring up");
       await idle(page);
-      assert.equal(backend.requests.length, sent, "no request to the backend");
+      assert.equal(backend.requests.length, sent, "no request to the backend: " + JSON.stringify(backend.requests.map((r, i) => (i >= sent ? "NEW " : "") + r.action)));
       assert.equal(await rowOf(page, "Dinner"), null, "nothing on the receipt");
       await shot(page, "ask-390.png");
     },
