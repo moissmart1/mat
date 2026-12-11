@@ -1046,3 +1046,24 @@ test("the release check's key loads the ride line (it holds no booking ref)", as
   const check = (await call.fake({ key: call.fake.CHECK_KEY, action: "load", args: {} })).data;
   assert.equal(check.stops.find((s) => s.id === SKY).ride, "board=ひかり 123 博多");
 });
+
+test("undoing an older change that did not touch the ride line never writes an old line over one typed in the Sheet, nor does undoing that undo", async () => {
+  const call = trip();
+  const row = () => call.fake.tables.Stops.find((s) => s.id === SKY);
+  const was = row().note;
+  const note = await call("updateStop", { id: SKY, patch: { note: "Bring the pass" } });
+  assert.equal(note.ok, true);
+  // Typed in the Sheet afterwards: no Log row.
+  row().ride = "board=こだま 700 新大阪";
+  const undo = await call("undo", { logId: note.data.logId });
+  assert.equal(undo.ok, true, JSON.stringify(undo));
+  assert.equal(row().note, was, "the note is undone");
+  assert.equal(row().ride, "board=こだま 700 新大阪", "the typed line stays");
+  assert.equal((await call("undo", { logId: undo.data.logId })).ok, true);
+  assert.equal(row().note, "Bring the pass", "the undo is undone");
+  assert.equal(row().ride, "board=こだま 700 新大阪", "and the typed line still stays");
+  // A change to the line itself is still undone.
+  const set = await call("updateStop", { id: SKY, patch: { ride: "board=ひかり 123 博多" } });
+  assert.equal((await call("undo", { logId: set.data.logId })).ok, true);
+  assert.equal(row().ride, "board=こだま 700 新大阪");
+});

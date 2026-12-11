@@ -974,7 +974,8 @@ test("a stop's ride line round-trips, is kept to 400 letters and is refused beyo
   assert.equal(row.ride, line);
   assert.equal(P.stopFromRow({ ...row, ride: line }).ride, line);
   assert.equal(P.stopFromRow({ id: "x" }).ride, "", "a row from before migrate reads no ride");
-  assert.equal(P.stopFromRow({ id: "x", ride: "r".repeat(450) }).ride.length, 400, "a longer cell typed in the Sheet is read to 400");
+  assert.equal(P.stopFromRow({ id: "x", ride: "r".repeat(401) }).ride, "", "a longer cell typed in the Sheet is no line at all, never one cut short");
+  assert.equal(P.stopFromRow({ id: "x", ride: "r".repeat(400) }).ride.length, 400);
   assert.equal(P.validateStop({ ...STOP, ride: "r".repeat(400) }, DATES).ok, true);
   assert.deepEqual(P.validateStop({ ...STOP, ride: "r".repeat(401) }, DATES), { ok: false, message: "Keep the ride line under 400 letters." });
   assert.deepEqual(P.validateStop({ ...STOP, ride: 5 }, DATES), { ok: false, message: "That didn’t come through properly." });

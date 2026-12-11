@@ -685,8 +685,8 @@ function stopFromRow(o) {
     // "America/New_York"; blank: its day's zone). Its time and boarding time are
     // that zone's clock: the leg home after the date line (js/plan.js stopClocks).
     tz: dayZone_(o.tz),
-    // The ride card's line (js/ride.js), as typed; at most 400 letters read.
-    ride: cellText_(o.ride).slice(0, 400),
+    // The ride card's line (js/ride.js), as typed; a cell over 400 letters is no line (never one cut short).
+    ride: cellText_(o.ride).length > 400 ? "" : cellText_(o.ride),
   };
 }
 

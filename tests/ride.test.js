@@ -65,6 +65,27 @@ test("parseRide: a 400-letter line reads", () => {
   assert.equal(r.seats.length, 20);
 });
 
+test("parseRide: seats must each be a seat (row number and A to E) with an optional name; one bad entry drops them all", () => {
+  const seats = (v) => parseRide("board=b; track=3; seats=" + v);
+  assert.deepEqual(seats("16a Mika, 16B").seats, [{ seat: "16a", who: "Mika" }, { seat: "16B", who: "" }]);
+  assert.deepEqual(seats("1E, 123C Tess").seats, [{ seat: "1E", who: "" }, { seat: "123C", who: "Tess" }]);
+  for (const bad of ["16A Mika 16B Aron", "Mika 16A, Aron 16B", "16F", "1234A", "A16", "16A, , 16B Aron x", "Car 7"]) {
+    const r = seats(bad);
+    assert.deepEqual(r.seats, [], bad);
+    assert.equal(r.track, "3", bad);
+  }
+  // A missing comma: no seats, so the card falls back to the stop's own seat text.
+  const c = rideCard(stop("a", "08:11", "board=b; seats=16A Mika 16B Aron", { tkSeat: "Car 7" }), [], "Mika", PEOPLE);
+  assert.equal(c.seat.mode, "none");
+});
+
+test("parseRide: a key given twice is dropped, not guessed", () => {
+  const r = parseRide("board=ひかり 123 博多; track=24; track=25; car=7");
+  assert.equal(r.track, "");
+  assert.equal(r.car, "7");
+  assert.equal(parseRide("board=ひかり; board=こだま"), null, "two boards: no card");
+});
+
 test("parseRide: Japanese and English split at the first ASCII letter", () => {
   const r = (v) => parseRide("board=b; from=" + v).from;
   assert.deepEqual(r("東京 Tokyo"), { jp: "東京", en: "Tokyo" });

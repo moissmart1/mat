@@ -37,23 +37,35 @@ function halves(v) {
   return { jp: v.slice(0, i).trim(), en: v.slice(i).trim() };
 }
 
+// "16A, 16B Mika": each entry a seat (a row number, then A to E) and maybe a
+// name. Any entry that is not (an empty one, a name first, a missing comma
+// that leaves a second seat inside a name) drops them all: [].
+const SEAT = /^\d{1,3}[A-E]$/i;
 function seatList(v) {
-  return v.split(",").map((part) => part.trim()).filter(Boolean).map((part) => {
-    const m = /^(\S+)(?:\s+(.+))?$/.exec(part);
-    return { seat: m[1], who: m[2] ? m[2].trim() : "" };
-  });
+  const out = [];
+  for (const part of v.split(",").map((p) => p.trim())) {
+    const words = part.split(/\s+/);
+    if (!SEAT.test(words[0]) || words.slice(1).some((w) => SEAT.test(w))) return [];
+    out.push({ seat: words[0], who: words.slice(1).join(" ") });
+  }
+  return out;
 }
 
 export function parseRide(text) {
   if (typeof text !== "string" || text.trim() === "") return null;
   const raw = {};
+  const twice = new Set();
   for (const part of text.split(";")) {
     const at = part.indexOf("=");
     if (at === -1) continue;
     const key = part.slice(0, at).trim().toLowerCase();
     const value = part.slice(at + 1).trim();
-    if (key) raw[key] = value;
+    if (!key) continue;
+    if (Object.hasOwn(raw, key)) twice.add(key);
+    raw[key] = value;
   }
+  // A key given twice is dropped: never a guess at which one was meant.
+  for (const key of twice) delete raw[key];
   const fits = (k) => typeof raw[k] === "string" && raw[k] !== "" && (!LIMIT[k] || len(raw[k]) <= LIMIT[k]);
   if (!fits("board")) return null;
   const text_ = (k) => (fits(k) ? raw[k] : "");

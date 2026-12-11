@@ -3250,6 +3250,9 @@ function undo_(args, ctx) {
       if (!changedIn_(entry, "selfCheckin")) delete patch.self_checkin;
       if (!changedIn_(entry, "entry")) delete patch.entry;
     }
+    // A stop's ride line (2026-12-11) likewise: typed in the Sheet, never wiped
+    // by the undo of an older change that did not change it.
+    if (entry.kind === "stop" && !changedIn_(entry, "ride")) delete patch.ride;
     // A removed paper put back brings its pictures back: only when they fit in the trip's 120.
     if (entry.kind === "paper" && cur.deleted && !target.deleted) {
       var full = paperBackRefusal_(entry.ref);
@@ -3292,6 +3295,12 @@ function undo_(args, ctx) {
     Object.keys(entry.after).forEach(function (k) { logBefore[k] = entry.after[k]; });
     if (!changedIn_(entry, "selfCheckin")) logBefore.selfCheckin = cur.selfCheckin;
     if (!changedIn_(entry, "entry")) logBefore.entry = cur.entry;
+  }
+  // The same for a stop's ride line: undoing this undo never writes an old line back.
+  if (entry.kind === "stop" && entry.after && cur && !changedIn_(entry, "ride")) {
+    logBefore = {};
+    Object.keys(entry.after).forEach(function (k) { logBefore[k] = entry.after[k]; });
+    logBefore.ride = cur.ride;
   }
   var log = appendLog_(ctx, "undo", entry.kind, entry.ref, "undid: " + entry.summary, logBefore, saved, entry.id);
   updateById_("Log", entry.id, { undone_by: log.id });
