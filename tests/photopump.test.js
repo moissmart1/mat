@@ -1,0 +1,306 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+// The Photo Desk's upload queue (js/photos.js createPhotoDesk) with a
+// stand-in api, the real keep over an IndexedDB stand-in, and timers the
+// test moves: one shot in flight, oldest first; nothing leaves the phone's
+// list before the backend says ok; a timeout or a server error keeps it and
+// backs off; the same id is sent again; a refusal is kept as refused and
+// not sent again; photo_off pauses; it waits while the store is busy; a
+// viewer's phone never starts it; a shot added with no signal goes once
+// the signal is back. Pictures are made-up text.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPhotoDesk, BACKOFF_MS, UPLOAD_TIMEOUT_MS } from "../js/photos.js";
+import { createPhotoKeep } from "../js/photokeep.js";
+import { fakePhotoIDB } from "./photo-idb.mjs";
+
+const FRAMES = [
+  { n: 1, date: "2037-12-12", daily: false, line: "A cat on a wall" },
+  { n: 2, date: "2037-12-12", daily: false, line: "Something blue" },
+];
+const fail = (code, message = "test") => Object.assign(new Error(message), { code });
+const tick = async (n = 20) => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+};
+
+// answers: action -> (args, opts) => value | Promise | throws.
+function world({ answers = {}, online = true, busy = false, viewer = false, idb = fakePhotoIDB(), locks = null } = {}) {
+  const w = { online, busy, viewer, visible: true, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
+  const api = async (action, args = {}, opts = {}) => {
+    w.calls.push({ action, args, opts });
+    if (!w.online) throw fail("network");
+    if (answers[action]) return answers[action](args, opts);
+    if (action === "photos") return { data: { mark: "m1", frames: FRAMES, photos: [] } };
+    if (action === "addPhoto") {
+      if (w.hold) await w.hold;
+      const p = args.photo;
+      return { data: { photo: { id: p.id, frame: p.frame, by: "Mika", at: "2037-12-12T04:00:00.000Z", w: p.w, h: p.h } } };
+    }
+    return { data: {} };
+  };
+  w.keep = createPhotoKeep({ indexedDB: idb });
+  w.idb = idb;
+  let seq = 0;
+  w.desk = createPhotoDesk({
+    api,
+    keep: w.keep,
+    getMe: () => "Mika",
+    isViewer: () => w.viewer,
+    isOnline: () => w.online,
+    isBusy: () => w.busy,
+    isVisible: () => w.visible,
+    now: () => w.t,
+    locks,
+    shrink: async () => ({ w: 1080, h: 810, data: "/9j/" + "A".repeat(96), thumb: "/9j/" + "B".repeat(16) }),
+    setTimer: (fn, ms) => {
+      const t = { fn, at: w.t + ms, id: ++seq };
+      w.timers.push(t);
+      return t;
+    },
+    clearTimer: (t) => {
+      w.timers = w.timers.filter((x) => x !== t);
+    },
+  });
+  // Moves the clock and runs every timer now due.
+  w.advance = async (ms) => {
+    w.t += ms;
+    for (;;) {
+      const due = w.timers.filter((x) => x.at <= w.t);
+      if (!due.length) break;
+      w.timers = w.timers.filter((x) => x.at > w.t);
+      for (const x of due) x.fn();
+      await tick();
+    }
+    await tick();
+  };
+  w.adds = () => w.calls.filter((c) => c.action === "addPhoto");
+  return w;
+}
+
+async function started(w) {
+  await w.desk.start();
+  await tick();
+  return w;
+}
+const file = () => new Blob(["x"]);
+// The shots' ids in the order they were made (by time: the clock moves a second between them).
+async function addShots(w, frame, k) {
+  for (let i = 0; i < k; i++) {
+    await w.desk.add(frame, [file()]);
+    w.t += 1000;
+  }
+}
+
+test("one shot in flight, oldest first; nothing leaves the list before the backend says ok", async () => {
+  const w = await started(world());
+  w.online = false;
+  await addShots(w, 1, 2);
+  await addShots(w, 2, 1);
+  const ids = (await w.keep.outAll()).map((r) => r.id);
+  assert.equal(ids.length, 3);
+  let release;
+  w.hold = new Promise((r) => (release = r));
+  w.online = true;
+  w.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 1);
+  assert.equal(w.adds()[0].args.photo.id, ids[0]);
+  assert.equal(w.adds()[0].opts.timeoutMs, UPLOAD_TIMEOUT_MS);
+  assert.equal(w.desk.model().photos.find((p) => p.id === ids[0]).state, "sending");
+  assert.equal((await w.keep.outAll()).length, 3, "still all on the phone while the first is out");
+  await w.advance(1000);
+  assert.equal(w.adds().length, 1, "never two at once");
+  release();
+  await w.advance(0);
+  await w.advance(0);
+  await w.advance(0);
+  assert.deepEqual(w.adds().map((c) => c.args.photo.id), ids);
+  assert.equal((await w.keep.outAll()).length, 0);
+  assert.equal(await w.keep.getFull(ids[0]), "/9j/" + "A".repeat(96));
+  assert.deepEqual(w.desk.model().photos.map((p) => [p.id, p.state]), ids.map((id) => [id, "in"]));
+});
+
+test("a timeout or a server error keeps the shot and backs off 15 s, 60 s, 5 min, 10 min; the same id is sent again", async () => {
+  let n = 0;
+  const w = await started(world({ answers: { addPhoto: () => { n++; throw fail(n % 2 ? "network" : "server"); } } }));
+  await w.desk.add(1, [file()]);
+  await tick();
+  assert.equal(w.adds().length, 1);
+  const id = w.adds()[0].args.photo.id;
+  let kept = await w.keep.getOut(id);
+  assert.equal(kept.tries, 1);
+  assert.equal(kept.next, w.t + BACKOFF_MS[0]);
+  await w.advance(BACKOFF_MS[0] - 1);
+  assert.equal(w.adds().length, 1);
+  await w.advance(1);
+  assert.equal(w.adds().length, 2);
+  assert.equal(w.adds()[1].args.photo.id, id);
+  kept = await w.keep.getOut(id);
+  assert.equal(kept.tries, 2);
+  assert.equal(kept.next, w.t + BACKOFF_MS[1]);
+  await w.advance(BACKOFF_MS[1]);
+  await w.advance(BACKOFF_MS[2]);
+  await w.advance(BACKOFF_MS[3]);
+  await w.advance(BACKOFF_MS[3]);
+  assert.equal(w.adds().length, 6);
+  assert.ok(w.adds().every((c) => c.args.photo.id === id));
+  assert.equal((await w.keep.getOut(id)).state, "waiting");
+});
+
+test("a refusal is kept as refused with its words, never sent again on its own; Try again sends it", async () => {
+  let refuse = true;
+  const w = await started(world({ answers: { addPhoto: (a) => {
+    if (refuse) throw fail("bad_input", "You have 3 shots on that frame. Remove one to add another.");
+    return { data: { photo: { ...a.photo, by: "Mika", at: "t" } } };
+  } } }));
+  await w.desk.add(1, [file()]);
+  await tick();
+  const id = w.adds()[0].args.photo.id;
+  const shot = w.desk.model().photos.find((p) => p.id === id);
+  assert.equal(shot.state, "refused");
+  assert.equal(shot.message, "You have 3 shots on that frame. Remove one to add another.");
+  assert.equal((await w.keep.getOut(id)).state, "refused");
+  await w.advance(60 * 60 * 1000);
+  w.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 1);
+  refuse = false;
+  await w.desk.retry(id);
+  await tick();
+  assert.equal(w.adds().length, 2);
+  assert.equal(await w.keep.getOut(id), null);
+  // Remove on a refused one takes it off the phone.
+  refuse = true;
+  await w.desk.add(2, [file()]);
+  await tick();
+  const second = w.adds()[2].args.photo.id;
+  assert.equal((await w.desk.remove(second)).ok, true);
+  assert.equal(await w.keep.getOut(second), null);
+});
+
+test("photo_off: the shot stays, the pump stops and the desk hides until photos answers again", async () => {
+  let off = false;
+  const w = await started(world({ answers: {
+    addPhoto: (a) => {
+      if (off) throw fail("photo_off");
+      return { data: { photo: { ...a.photo, by: "Mika", at: "t" } } };
+    },
+    photos: () => {
+      if (off) throw fail("photo_off");
+      return { data: { mark: "m2", frames: FRAMES, photos: [] } };
+    },
+  } }));
+  assert.equal(w.desk.available(), true);
+  off = true;
+  await w.desk.add(1, [file()]);
+  await tick();
+  assert.equal(w.adds().length, 1);
+  assert.equal(w.desk.available(), false);
+  const id = w.adds()[0].args.photo.id;
+  assert.ok(await w.keep.getOut(id));
+  await w.advance(30 * 60 * 1000);
+  w.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 1);
+  off = false;
+  await w.desk.refresh();
+  await tick();
+  assert.equal(w.desk.available(), true);
+  assert.equal(w.adds().length, 2);
+  assert.equal(await w.keep.getOut(id), null);
+});
+
+test("it waits while the store is busy (money, ticks, tickets first)", async () => {
+  const w = await started(world({ busy: true }));
+  await w.desk.add(1, [file()]);
+  await w.advance(30000);
+  assert.equal(w.adds().length, 0);
+  w.busy = false;
+  await w.advance(5000);
+  assert.equal(w.adds().length, 1);
+});
+
+test("a look-only viewer's phone never starts it: no request, nothing added", async () => {
+  const w = world({ viewer: true });
+  await w.desk.start();
+  await tick();
+  assert.equal(w.calls.length, 0);
+  assert.equal(w.desk.available(), false);
+  const r = await w.desk.add(1, [file()]);
+  assert.equal(r.added, 0);
+  assert.equal(w.idb.stores.out ? w.idb.stores.out.size : 0, 0);
+});
+
+test("an add made with no signal is kept and sent once the signal is back", async () => {
+  const w = await started(world());
+  w.online = false;
+  const r = await w.desk.add(1, [file()]);
+  assert.equal(r.added, 1);
+  await w.advance(60000);
+  assert.equal(w.adds().length, 0);
+  const shot = w.desk.model().photos[0];
+  assert.equal(shot.state, "waiting");
+  assert.equal(shot.memory, false);
+  w.online = true;
+  w.desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.adds().length, 1);
+  assert.equal(w.desk.model().photos[0].state, "in");
+});
+
+test("what an add may take: room for the rest of 3, the others not taken and counted", async () => {
+  const w = await started(world());
+  w.online = false;
+  await w.desk.add(1, [file(), file()]);
+  const r = await w.desk.add(1, [file(), file(), file()]);
+  assert.deepEqual([r.added, r.skipped], [1, 2]);
+  assert.equal((await w.keep.outAll()).length, 3);
+  const none = await w.desk.add(1, [file()]);
+  assert.deepEqual([none.added, none.skipped], [0, 1]);
+});
+
+test("no IndexedDB and no signal: the add is refused; with signal it is sent from memory", async () => {
+  const w = await started(world({ idb: null }));
+  w.online = false;
+  const r = await w.desk.add(1, [file()]);
+  assert.equal(r.added, 0);
+  assert.equal(r.message, "This browser can’t keep photos for later. Add it when you have signal.");
+  w.online = true;
+  await w.desk.refresh();
+  w.busy = true;
+  const s = await w.desk.add(1, [file()]);
+  assert.equal(s.added, 1);
+  assert.equal(w.desk.model().photos[0].memory, true);
+  assert.equal(w.desk.holdsInMemory(), true);
+  w.busy = false;
+  await w.advance(5000);
+  assert.equal(w.adds().length, 1);
+  assert.equal(w.desk.holdsInMemory(), false);
+});
+
+test("bad_key stops the pump and hands over to the store", async () => {
+  let told = 0;
+  const w = world({ answers: { addPhoto: () => { throw fail("bad_key"); } } });
+  // The desk was made with its own onBadKey: a second desk over the same keep with a counter.
+  const desk = createPhotoDesk({
+    api: async (action) => {
+      w.calls.push({ action });
+      if (action === "photos") return { data: { mark: "m", frames: FRAMES, photos: [] } };
+      throw fail("bad_key");
+    },
+    keep: w.keep,
+    getMe: () => "Mika",
+    shrink: async () => ({ w: 10, h: 10, data: "/9j/AAAA", thumb: "/9j/AAAA" }),
+    onBadKey: () => told++,
+    setTimer: () => null,
+    clearTimer: () => {},
+  });
+  await desk.start();
+  await tick();
+  await desk.add(1, [file()]);
+  await tick();
+  assert.equal(told, 1);
+  assert.equal((await w.keep.outAll()).length, 1, "the shot stays on the phone");
+  desk.nudge({ clearWait: true });
+  await tick();
+  assert.equal(w.calls.filter((c) => c.action === "addPhoto").length, 1);
+});
