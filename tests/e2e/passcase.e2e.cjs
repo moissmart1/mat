@@ -105,10 +105,25 @@ const sheetUp = (page) => page.evaluate(() => {
   return v.classList.contains("as-sheet") && v.classList.contains("is-active") && !document.getElementById("todos").hidden;
 });
 const keys = (page) => page.evaluate(() => [...document.querySelectorAll("#nav button")].filter((b) => !b.hidden && b.getClientRects().length).map((b) => b.dataset.tab || b.id));
-const stubUp = (page) => until(() => page.evaluate(() => {
-  const t = document.getElementById("tix");
-  return !!t && !t.hidden && !!t.querySelector(".tstub");
-}), "the stub is up");
+// The stub is up and its tear has finished (css/tickets.css, 0.46 s). A tap on a key of a
+// stub still tearing in can land beside it as it moves: on the v95 gate (run 48974614364)
+// Add screenshot was tapped mid-tear, nothing took the tap and the stub stayed. A redraw
+// replaces the stub and cancels the old one's tear (AbortError): wait on the one up now.
+const stubUp = async (page) => {
+  await until(() => page.evaluate(() => {
+    const t = document.getElementById("tix");
+    return !!t && !t.hidden && !!t.querySelector(".tstub");
+  }), "the stub is up");
+  await page.evaluate(async () => {
+    for (;;) {
+      try {
+        return await Promise.all(document.getElementById("tix").getAnimations({ subtree: true }).filter((a) => a.animationName === "tear").map((a) => a.finished));
+      } catch (e) {
+        if (e.name !== "AbortError") throw e;
+      }
+    }
+  });
+};
 const stubTitle = (page) => text(page, "#tix .stub-t");
 const closeStub = async (page) => {
   await page.click("#tix [data-close]");
