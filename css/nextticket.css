@@ -68,7 +68,7 @@
    inset too), and the undo line stands above it. :where() keeps that last rule
    as weak as .ubar alone, so every "a sheet is open: the undo line goes to the
    top" rule (.phone.you-open .ubar and the rest) still wins. */
-#vDays{padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px))}
+#vDays{padding-bottom:calc(150px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px))} /* and above the back-to-top circle (css/totop.css) */
 :where(.phone.has-slot:not(.reg-open):has(#vDays.is-active)) .ubar{bottom:calc(86px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px))}
 
 /* 320 px: a smaller seal, the Japanese label only for your own, words end in an ellipsis. */
@@ -104,7 +104,7 @@
   .ntk.has-warn .ntk-l{font-size:11px}
   .ntk.has-warn .ntk-go{padding:0 10px 0 9px;gap:4px}
   .ntk-go{display:flex;align-items:center;gap:6px;padding:0 13px 0 12px}
-  #vDays{padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px))}
+  #vDays{padding-bottom:calc(70px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px))}
   :where(.phone.has-slot:not(.reg-open):has(#vDays.is-active)) .ubar{bottom:calc(12px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px))}
 }
 

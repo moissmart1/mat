@@ -26,7 +26,7 @@ const tick = async (n = 20) => {
 // answers: action -> (args, opts) => value | Promise | throws.
 // held: undefined leaves isHeld out (everything busy holds, the old rule); a boolean passes isHeld.
 function world({ answers = {}, online = true, busy = false, held, viewer = false, idb = fakePhotoIDB(), locks = null } = {}) {
-  const w = { online, busy, held, viewer, visible: true, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
+  const w = { online, busy, held, viewer, visible: true, contact: 0, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
   const api = async (action, args = {}, opts = {}) => {
     w.calls.push({ action, args, opts });
     if (!w.online) throw fail("network");
@@ -51,6 +51,7 @@ function world({ answers = {}, online = true, busy = false, held, viewer = false
     isBusy: () => w.busy,
     isHeld: held === undefined ? undefined : () => w.held,
     isVisible: () => w.visible,
+    lastContact: () => w.contact,
     now: () => w.t,
     locks,
     shrink: async () => ({ w: 1080, h: 810, data: "/9j/" + "A".repeat(96), thumb: "/9j/" + "B".repeat(16) }),
@@ -82,7 +83,11 @@ function world({ answers = {}, online = true, busy = false, held, viewer = false
 // Started, and opened once (the open desk asks for the index).
 async function started(w) {
   await w.desk.start();
+  // The index is never asked beside money (review, Dec 12): asked with nothing on its way.
+  const [busy, held] = [w.busy, w.held];
+  Object.assign(w, { busy: false, held: false });
   await w.desk.refresh();
+  Object.assign(w, { busy, held });
   await tick();
   return w;
 }
@@ -286,18 +291,101 @@ test("a waiting shot says why: offline only with no signal, queued online, faile
   await tick();
   const p = w2.desk.model().photos[0];
   assert.deepEqual([p.state, p.why, p.message], ["waiting", "failed", "The Photo Desk is busy just now. It tries again by itself."]);
-  // A request that never came back: a plain reason.
+  // A request that never came back: no signal until something answers
+  // (iPhone audit, Dec 12); then, the phone having signal, a plain reason.
   answer = () => {
     throw fail("network");
   };
   await w2.desk.retry(p.id);
   await tick();
+  assert.deepEqual([w2.desk.model().photos[0].why, w2.desk.model().photos[0].message], ["offline", "Couldn’t reach the Photo Desk."]);
+  w2.t += 5000;
+  w2.contact = w2.t; // the store's check answered
   assert.deepEqual([w2.desk.model().photos[0].why, w2.desk.model().photos[0].message], ["failed", "Couldn’t reach the Photo Desk."]);
   assert.equal(w2.adds().length, 2, "Retry sent it again at once, past its pause");
   answer = (args) => ({ data: { photo: { id: args.photo.id, frame: 1, by: "Mika", at: "2037-12-12T04:00:00.000Z", w: 1080, h: 810 } } });
   await w2.desk.retry(p.id);
   await tick();
   assert.equal(w2.desk.model().photos[0].state, "in");
+});
+
+// iPhone audit, Dec 12: a shot added just as the signal dropped said
+// "Upload failed ... Retry" for seconds while the phone still called itself
+// online. A try that got no answer is no signal at once; a refusal or a
+// server error is never called no signal; any answer since ends it.
+test("audit 1212: a shot whose try got no answer says offline at once, until the desk or the store hears an answer", async () => {
+  let answer = () => {
+    throw fail("network");
+  };
+  const w = await started(world({ answers: { addPhoto: (...a) => answer(...a) } }));
+  await w.desk.add(1, [file()]);
+  await tick();
+  const one = () => w.desk.model().photos[0];
+  assert.equal(w.adds().length, 1);
+  assert.deepEqual([one().state, one().why], ["waiting", "offline"], "online by the phone's word, but no answer: no signal");
+  assert.equal(w.desk.noSignal(), true);
+  // An answer from the desk (its index) since: the phone has signal, so it failed.
+  await w.desk.refresh();
+  await tick();
+  assert.deepEqual([one().state, one().why], ["waiting", "failed"]);
+  assert.equal(w.desk.noSignal(), false);
+  // A server error is said as it is, never as no signal.
+  answer = () => {
+    throw fail("server", "The trip sheet sent back something unexpected.");
+  };
+  await w.desk.retry(one().id);
+  await tick();
+  assert.deepEqual([one().why, one().message], ["failed", "The trip sheet sent back something unexpected."]);
+  // No answer again, and then the store's check answers: failed, with Retry.
+  answer = () => {
+    throw fail("network");
+  };
+  w.t += 1000;
+  await w.desk.retry(one().id);
+  await tick();
+  assert.equal(one().why, "offline");
+  w.t += 1000;
+  w.contact = w.t;
+  assert.equal(one().why, "failed");
+});
+
+test("audit 1212: never-loaded desk: noSignal says so offline and after an index ask that got no answer; an answer ends it", async () => {
+  const w = world({ online: false });
+  await w.desk.start();
+  await w.desk.refresh();
+  assert.equal(w.calls.length, 0, "nothing asked offline");
+  assert.equal(w.desk.reachable(), true);
+  assert.equal(w.desk.noSignal(), true);
+  w.online = true;
+  assert.equal(w.desk.noSignal(), false, "the phone back online: asking, not no signal");
+  let up = false;
+  const w2 = world({ answers: { photos: () => { if (!up) throw fail("network"); return { data: { mark: "m1", frames: FRAMES, photos: [] } }; } } });
+  await w2.desk.start();
+  await w2.desk.refresh();
+  assert.equal(w2.desk.noSignal(), true, "the ask got no answer");
+  assert.equal(w2.desk.available(), false);
+  up = true;
+  await w2.desk.refresh();
+  assert.equal(w2.desk.noSignal(), false);
+  assert.equal(w2.desk.available(), true);
+});
+
+test("review 1212: the index is never asked beside money, a tick or a load; it is asked again soon after", async () => {
+  const w = world({ busy: true, held: true });
+  await w.desk.start();
+  await w.desk.refresh();
+  await w.desk.refresh();
+  assert.equal(w.calls.filter((c) => c.action === "photos").length, 0, "not beside money");
+  w.busy = false;
+  w.held = false;
+  await w.advance(4000);
+  assert.equal(w.calls.filter((c) => c.action === "photos").length, 1, "asked once, soon after");
+  assert.equal(w.desk.available(), true);
+  // Background work alone (ticket pictures) never holds the index.
+  const w2 = world({ busy: true, held: false });
+  await w2.desk.start();
+  await w2.desk.refresh();
+  assert.equal(w2.calls.filter((c) => c.action === "photos").length, 1);
 });
 
 // The class of bug: a background request (a ticket picture) counted as

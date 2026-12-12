@@ -255,6 +255,82 @@ module.exports = [
       await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "C$221.73");
     },
   },
+  // iPhone audit, Dec 12: the amount field went 8 s after the last keystroke
+  // while the person was still in it (checking the bank app, or thinking):
+  // the typed amount was lost and the keyboard dropped.
+  {
+    name: "audit 1212: the amount being typed stays armed past 8 s, keeps its figure and focus, and Enter stamps that figure",
+    async run({ page }) {
+      const backend = await ready(page);
+      await waitOpen(page, 2);
+      await arm(page, "Aron>Mika");
+      await page.focus("#stampAmt");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"], "in the field, untouched: still armed at 9 s");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "stampAmt", "the field keeps focus");
+      await page.fill("#stampAmt", "200");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"], "typed, still in it: still armed 9 s after the last keystroke");
+      assert.equal(await page.inputValue("#stampAmt"), "200", "the typed figure is kept");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "stampAmt");
+      // Left (the field loses focus, the page in sight): the row disarms as before (review, Dec 12),
+      // and arming it again offers the typed figure while the owed amount is unchanged.
+      await page.evaluate(() => document.activeElement.blur());
+      await advance(page, backend, 9000);
+      await until(async () => (await armed(page)).length === 0, "disarmed once the field is left");
+      assert.equal(saved(backend).length, 0);
+      await arm(page, "Aron>Mika");
+      assert.equal(await page.inputValue("#stampAmt"), "200", "the typed figure is offered again");
+      await page.focus("#stampAmt");
+      await page.keyboard.press("Enter");
+      await until(() => saved(backend).length === 1, "the stamp is saved");
+      await idle(page);
+      assert.equal(saved(backend)[0].cad, 200);
+    },
+  },
+  // Review, Dec 12: a typed figure must not hold the row armed. A friend types 50 and leaves Money; a
+  // new expense raises what they owe; days later one stray tap on the stamp must not save C$50.
+  {
+    name: "audit 1212: typed, left and synced: the row disarms after 8 s, the first tap only arms it again, at the new owed amount",
+    async run({ page }) {
+      const backend = await ready(page);
+      await waitOpen(page, 2);
+      await arm(page, "Aron>Mika");
+      await page.fill("#stampAmt", "50");
+      await page.evaluate(() => document.activeElement.blur());
+      await advance(page, backend, 8100);
+      await until(async () => (await armed(page)).length === 0, "disarmed 8 s after the field was left");
+      assert.equal(await page.locator("#stampAmt").count(), 0);
+      // Another phone: Mika paid C$30 that Aron and Mika share, so Aron owes C$15 more.
+      const lunch = { id: "otherexp101", day: "2037-12-12", title: "Lunch", amount: 30, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], note: "", kind: "" };
+      await otherPhone(backend, "Tess", "addExpense", { expense: lunch });
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "C$236.73");
+      await advance(page, backend, 60000);
+      // One stray tap: it only arms, at what is owed now; nothing is sent.
+      await page.click(spot("Aron>Mika"));
+      await until(async () => (await armed(page)).includes("Aron>Mika"), "the first tap arms it");
+      await idle(page);
+      assert.equal(saved(backend).length, 0, "nothing stamped");
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 0, "nothing sent");
+      assert.equal(await page.inputValue("#stampAmt"), "236.73", "the new owed amount, not the old typed 50");
+    },
+  },
+  {
+    name: "audit 1212: an untouched amount, left by tapping away from it, disarms 8 s later as before",
+    async run({ page }) {
+      const backend = await ready(page);
+      await waitOpen(page, 2);
+      await arm(page, "Aron>Mika");
+      await page.focus("#stampAmt");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"]);
+      await page.evaluate(() => document.activeElement.blur());
+      await advance(page, backend, 8100);
+      await until(async () => (await armed(page)).length === 0, "disarmed once left alone");
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "C$221.73");
+    },
+  },
   {
     name: "after a reload the stamp has the same rotation and the same drawing",
     async run({ page }) {

@@ -17,10 +17,11 @@
 //   shortLine, nowFrame): pure, by the best-20 rule (the contact sheet's
 //   brief, section 1).
 // - createPhotoDesk({ api, keep, getMe, getOwner, isViewer, isOnline, isBusy,
-//   isHeld, isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
-//   available(), reachable(), add(frame, files), remove(id), retry(id),
-//   mark(frame, id, kind), thumb(id), loadThumbs(ids), full(id), refresh(),
-//   quietAsk(), nudge({ clearWait }), indexAge(), onChange(fn), stop(). `keep`
+//   isHeld, isVisible, lastContact, now, onBadKey, locks }) -> the desk:
+//   start(), model(), available(), reachable(), add(frame, files),
+//   remove(id), retry(id), mark(frame, id, kind), thumb(id), loadThumbs(ids),
+//   full(id), refresh(), quietAsk(), nudge({ clearWait }), noSignal(),
+//   indexAge(), onChange(fn), stop(). `keep`
 //   is js/photokeep.js's. quietAsk(): the one ask outside the panel (the frame
 //   lines and the prompt reach a phone that never opened Photos): only when
 //   started, not stopped, not a viewer, online, visible, not busy and the index
@@ -36,7 +37,8 @@
 // Dec 12). Money, ticks and loads always go first. A look-only viewer's
 // phone never starts it (js/app.js does not even make the keep).
 //
-// A waiting shot in model() says why (why): "offline" (no signal: the only
+// A waiting shot in model() says why (why): "offline" (no signal, or its own
+// last try got no answer and nothing has answered since: the only
 // time the view says "Waiting for signal."), "queued" (online, its turn has
 // not come) or "failed" (it went and did not land: message says why, Retry
 // sends it now; it also tries again by itself).
@@ -363,6 +365,9 @@ export function createPhotoDesk({
   // BACKGROUND_WAIT_MS. Default: everything busy holds (the old rule).
   isHeld = null,
   isVisible = () => true,
+  // When the app last heard the backend (the store's checks), in ms or 0:
+  // a request that got no answer counts as no signal until an answer since.
+  lastContact = () => 0,
   now = () => Date.now(),
   onBadKey = () => {},
   locks = globalThis.navigator && globalThis.navigator.locks,
@@ -383,6 +388,13 @@ export function createPhotoDesk({
   let wasOnline = null; // the signal as nudge last saw it
   let heldSince = 0; // when background work first held a due shot (0: not held now)
   let asking = null; // the photos request in flight
+  // No signal, as the desk itself last met it (iPhone audit, Dec 12). A
+  // phone that has just lost signal still says online for a few seconds;
+  // the desk's own request that got no answer is the first to know.
+  // answers: how many of its requests have answered this visit; lost: when
+  // one last got none, { n: answers then, at: the time } or null.
+  let answers = 0;
+  let lost = null;
   let thumbing = false;
   const thumbWant = [];
   const subs = new Set();
@@ -439,6 +451,21 @@ export function createPhotoDesk({
   };
   const nameKey = (n) => (typeof n === "string" ? n.trim().toLowerCase() : "");
 
+  // Whether to say no signal: the phone says so, or a request got no answer
+  // at `at` and nothing has answered since (the desk or the store's checks).
+  // Never from a refusal or a server error: those are said as they are.
+  function noSignal(l = lost) {
+    if (!safe(isOnline, false)) return true;
+    if (!l) return false;
+    return answers === l.n && !(Number(safe(lastContact, 0)) > l.at);
+  }
+  const heard = () => {
+    answers++;
+  };
+  const unheard = () => {
+    lost = { n: answers, at: now() };
+  };
+
   // What the view draws: the frames, every shot (the backend's, then this
   // person's own not yet confirmed) each with its state, the stars, the
   // owner's picks, the quiet times, and who the owner is.
@@ -452,8 +479,10 @@ export function createPhotoDesk({
     for (const r of out.values()) {
       if (r.by !== who || known.has(r.id)) continue;
       const state = r.state === "refused" ? "refused" : sending === r.id ? "sending" : "waiting";
-      // Why it waits: never "offline" while the phone is online (hotfix, Dec 12).
-      const why = state !== "waiting" ? "" : !safe(isOnline, false) ? "offline" : (r.tries || 0) > 0 ? "failed" : "queued";
+      // Why it waits: never "offline" while the phone is online (hotfix, Dec 12),
+      // unless its own last try got no answer and nothing has answered since:
+      // that is no signal too, said at once (iPhone audit, Dec 12).
+      const why = state !== "waiting" ? "" : noSignal(r.lost || null) ? "offline" : (r.tries || 0) > 0 ? "failed" : "queued";
       photos.push({ id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h, state, why, message: r.message || "", memory: !keep.lasting });
     }
     return { on: true, frames: index.frames.slice(), photos, stars: index.stars.slice(), picks: index.picks.slice(), quiet: index.quiet.slice(), me: who, owner: boss, isOwner };
@@ -472,7 +501,7 @@ export function createPhotoDesk({
           keep.dropOut(r.id).catch(() => false);
           continue;
         }
-        out.set(r.id, r);
+        out.set(r.id, { ...r, lost: null }); // a mark of the last visit's no answer means nothing now
         if (!urls.has(r.id) && r.thumb) urls.set(r.id, asUrl(r.thumb));
       }
     } catch {
@@ -485,14 +514,29 @@ export function createPhotoDesk({
     pump();
   }
 
-  // Asks for the index (photos { mark }). One at a time; never offline.
+  // Money, a tick, a load or a check on its way (the pump's own rule): the
+  // index is not asked beside it; it is asked again BUSY_LOOK_MS later.
+  const held = () => (typeof isHeld === "function" ? safe(isHeld, true) : safe(isBusy, true));
+  let askTimer = null;
+
+  // Asks for the index (photos { mark }). One at a time; never offline; never
+  // beside money, a tick or a load (review, Dec 12): then once more soon.
   function refresh() {
     if (!started || stopped || viewer()) return Promise.resolve();
     if (asking) return asking;
     if (!safe(isOnline, false)) return Promise.resolve();
+    if (held()) {
+      if (!askTimer)
+        askTimer = setTimer(() => {
+          askTimer = null;
+          refresh();
+        }, BUSY_LOOK_MS);
+      return Promise.resolve();
+    }
     const mine = (async () => {
       try {
         const r = await api("photos", { mark: index.mark });
+        heard();
         const d = (r && r.data) || {};
         const wasOff = off;
         off = false;
@@ -511,6 +555,8 @@ export function createPhotoDesk({
         if (wasOff) pump();
       } catch (err) {
         const code = err && err.code;
+        if (code === "network") unheard();
+        else heard();
         if (code === "photo_off") {
           off = true;
           asked = true;
@@ -537,6 +583,8 @@ export function createPhotoDesk({
     stopped = true;
     clearTimer(pumpTimer);
     pumpTimer = null;
+    clearTimer(askTimer);
+    askTimer = null;
     try {
       onBadKey();
     } catch {
@@ -661,6 +709,7 @@ export function createPhotoDesk({
     let patch = null;
     try {
       const r = await api("addPhoto", { photo: { id: kept.id, frame: kept.frame, w: kept.w, h: kept.h, data: kept.data, thumb: kept.thumb } }, { timeoutMs: UPLOAD_TIMEOUT_MS });
+      heard();
       const photo = r && r.data && r.data.photo;
       // Into the index first, so the shot never leaves the desk while the
       // keep moves it (model() shows the index's copy, not the waiting one).
@@ -672,6 +721,8 @@ export function createPhotoDesk({
       await settleLanded(kept.id);
     } catch (err) {
       const code = err && err.code;
+      if (code === "network") unheard();
+      else heard();
       if (code === "bad_key") halt();
       else if (code === "photo_off") off = true; // stays waiting; the next photos answer opens it again
       else if (code === "bad_input" || code === "not_found") patch = { state: "refused", message: typeof err.message === "string" ? err.message : SAY.bad };
@@ -679,7 +730,8 @@ export function createPhotoDesk({
         // Kept, with why it did not land (the view shows it with Retry).
         const tries = (kept.tries || 0) + 1;
         const message = code === "network" ? SAY.noReach : typeof (err && err.message) === "string" && err.message ? err.message : SAY.failed;
-        patch = { state: "waiting", tries, next: now() + backoff(tries), message };
+        // lost: no answer at all, so it says Waiting for signal until something answers.
+        patch = { state: "waiting", tries, next: now() + backoff(tries), message, lost: code === "network" ? lost : null };
       }
     } finally {
       sending = null;
@@ -804,7 +856,7 @@ export function createPhotoDesk({
   async function retry(id) {
     const rec = out.get(id);
     if (!rec || !(rec.state === "refused" || (rec.state === "waiting" && (rec.tries || 0) > 0))) return;
-    const patch = { state: "waiting", tries: 0, next: 0, message: "" };
+    const patch = { state: "waiting", tries: 0, next: 0, message: "", lost: null };
     out.set(id, { ...rec, ...patch });
     await keep.updateOut(id, patch).catch(() => false);
     tell();
@@ -908,6 +960,9 @@ export function createPhotoDesk({
     refresh,
     quietAsk,
     nudge,
+    // No signal as far as the desk knows: the phone says so, or its last
+    // request got no answer and nothing has answered since.
+    noSignal: () => noSignal(),
     // How long ago the index last answered (Infinity: never in this visit).
     indexAge: () => (index.at ? now() - index.at : Infinity),
     // Waiting shots kept only in memory (no IndexedDB): a reload would lose them.
@@ -921,6 +976,8 @@ export function createPhotoDesk({
       stopped = true;
       clearTimer(pumpTimer);
       pumpTimer = null;
+      clearTimer(askTimer);
+      askTimer = null;
       tell();
     },
   };

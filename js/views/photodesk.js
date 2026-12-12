@@ -131,6 +131,8 @@ export const WORDS = {
   // Kept as they were.
   asking: "Getting the frames.",
   notIn: "The frames aren’t in yet.",
+  // A phone that has never had the frames, with no signal (iPhone audit, Dec 12).
+  noSignal: "No signal. The frames load when you’re back online.",
   // A shot not yet in says the truth (hotfix, Dec 12): "Waiting for signal."
   // only with no signal; online it is uploading, waiting its turn, or it
   // failed (why, with Retry).
@@ -147,6 +149,7 @@ export const WORDS = {
 };
 export const NOT_IN = WORDS.notIn;
 export const ASKING = WORDS.asking;
+export const NO_SIGNAL = WORDS.noSignal;
 export const HOW = WORDS.how;
 
 function el(tag, cls, text) {
@@ -584,7 +587,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     if (!m.on) {
       $("pdN").textContent = "";
       nowBox.replaceChildren();
-      body.replaceChildren(el("p", "pd-empty", d && d.reachable() ? ASKING : NOT_IN));
+      body.replaceChildren(el("p", "pd-empty", !d || !d.reachable() ? NOT_IN : typeof d.noSignal === "function" && d.noSignal() ? NO_SIGNAL : ASKING));
       $("pdHow").hidden = true;
       if (page) closeFrame(false);
       return;
@@ -1063,9 +1066,13 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       const dd = desk();
       if (dd && document.visibilityState !== "hidden") dd.refresh();
     }, 60000);
-    // And the Now card, the strip's words and the marked frame follow the clock (no request).
+    // And the Now card, the strip's words and the marked frame follow the clock
+    // (no request), but with no frames in yet the index is asked on each tick too.
     tick = setInterval(() => {
-      if (opened) render();
+      if (!opened) return;
+      const dd = desk();
+      if (dd && !dd.available() && document.visibilityState !== "hidden") dd.refresh();
+      render();
     }, TICK_MS);
   }
 
@@ -1115,6 +1122,11 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       const was = seenOnline;
       seenOnline = on;
       if (was !== null && opened) render();
+      // Signal back with the panel open and no frames in yet: asked at once (iPhone audit, Dec 12).
+      if (was === false && on && opened) {
+        const d = desk();
+        if (d && !d.available()) d.refresh();
+      }
     }
   });
 

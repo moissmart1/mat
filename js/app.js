@@ -388,6 +388,8 @@ function start() {
       isBusy: photoBusy,
       isHeld: photoHeld,
       isVisible: () => document.visibilityState !== "hidden",
+      // The store's last answer from the backend: a shot's no-answer stops reading as no signal once one comes.
+      lastContact: () => store.state.checkedAt || 0,
       // A refused link: the store's own check hears it and takes the trip off as it does today.
       onBadKey: () => store.checkRev().catch(() => {}),
     });
@@ -2005,6 +2007,8 @@ function start() {
     if (!connected) return;
     // A photo waiting out its pause goes now (it still waits for the store to be done).
     if (photoDesk) photoDesk.nudge({ clearWait: true });
+    // Photos open with no frames in yet: asked at once, not at the next minute (iPhone audit, Dec 12).
+    if (photoDesk && photoView && photoView.isOpen() && !photoDesk.available()) photoDesk.refresh();
     // A pasted key no load has confirmed yet (issue #85): load first; the
     // load sends what is waiting (store afterContact), never before.
     if (store.state.linkKept || store.state.linkChecking) check();

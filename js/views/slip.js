@@ -290,9 +290,28 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     ui.err = false;
   }
 
+  // The armed row is left alone for ARM_MS, then disarmed. Never while the
+  // amount is being edited (it has focus) or the page is hidden (they went
+  // to the bank app to check): it never closes or clears under them (iPhone
+  // audit, Dec 12); it looks again ARM_MS later. Once the field is left on a
+  // visible page the row disarms as before, so a stray tap days later never
+  // stamps an old figure (review, Dec 12).
+  function editing() {
+    const a = document.activeElement;
+    return (!!a && a.id === "stampAmt" && slip.contains(a)) || document.visibilityState === "hidden";
+  }
+
+  // A figure typed into a row that then disarmed: offered again when that
+  // row is armed next, only while what it owes (and the rate, in yen) is
+  // still exactly what it was. Otherwise the owed amount, as always.
+  let kept = null;
+
   function startTimer() {
     clearTimeout(armTimer);
     armTimer = setTimeout(() => {
+      if (editing()) return startTimer();
+      const t = ui.typed && view && view.open.find((x) => x.key === ui.armed);
+      kept = t ? { key: t.key, cents: t.cents, rate: view.rate, amt: ui.amt, cur: ui.cur } : null;
       disarm();
       draw();
     }, ARM_MS);
@@ -845,6 +864,9 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     ui.rm = null;
     ui.cur = "CAD";
     ui.swap = null;
+    const k = kept;
+    kept = null;
+    if (k && k.key === key && k.cents === t.cents && (k.cur === "CAD" || (view.rate && k.rate === view.rate))) Object.assign(ui, { amt: k.amt, typed: true, cur: k.cur });
     startTimer();
     draw();
   }

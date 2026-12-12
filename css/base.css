@@ -57,7 +57,10 @@ i{font-style:normal}
    toolbar from this, and a darker strip made the bottom bar look swallowed. */
 @media (max-width:480px), (orientation:landscape) and (max-height:520px){ html,body{background:var(--ground)} }
 .views{position:absolute;inset:0}
-.view{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-bottom:96px;
+.view{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  /* The end of a screen stands clear above the back-to-top circle (css/totop.css: its top is 138 px
+     plus the inset), so every row and key can be scrolled out from under it (iPhone audit, Dec 12). */
+  padding-bottom:calc(150px + env(safe-area-inset-bottom, 0px));
   padding-top:calc(env(safe-area-inset-top, 0px) + var(--net-h, 0px));
   opacity:0;pointer-events:none;transition:opacity .16s ease-out;scrollbar-width:none}
 /* The status bar's strip: a Home Screen app (viewport-fit=cover, translucent bar) lets the screens scroll under the clock, so the top inset is
@@ -223,7 +226,7 @@ i{font-style:normal}
   html{background:var(--lamp), var(--ground)}
   body,.phone{background:none}
   .views{right:var(--rail)}
-  .view{padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px))}
+  .view{padding-bottom:calc(70px + env(safe-area-inset-bottom, 0px))} /* above the circle, 56 px up */
   .net{right:var(--rail)}
   .sheet{max-height:calc(100% - 16px)}
   /* Done stays in reach while a sheet's contents scroll under it: the bar
