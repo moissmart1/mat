@@ -64,9 +64,14 @@
 // calls: every request { op, id, range }, fails: (op, id, range) => true
 // makes that request throw (a 429), created: how many were made }). Appends
 // land on the first empty row under the header, as Sheets' table rule does
-// for these tabs. seed.photoDesk = { frames: [[n, date, daily, line], ...] }
-// makes the ten books as migrate would and turns PHOTO_DESK on (no seed:
-// the desk is off, nothing made). fake.photoBooks() lists their ids (test
+// for these tabs. Each tab keeps its sheet id and column count (books[id].meta),
+// and a batchGet whose range names a tab that is not there, or columns past
+// the tab's edge, throws as Sheets does. seed.photoDesk = { frames: [[n, date,
+// daily, line, from, to, stop, cue, tip], ...] (up to nine cells), quiet:
+// [[date, from, to, why], ...], old: true (the index book as version 86/87
+// made it: Frames of four columns, no Picks or Quiet tab) } makes the ten
+// books as migrate would and turns PHOTO_DESK on (no seed: the desk is off,
+// nothing made). fake.photoBooks() lists their ids (test
 // only). fake.photoGate (test-only): an async function run before each
 // addPhoto reaches the backend; it may hold it (a hanging upload) and, when
 // it resolves "fail", the request answers as if it never got there
@@ -741,6 +746,13 @@ function fakeSheets() {
     if (m[4] === undefined) return { tab: m[1], c1, r1, c2: c1, r2: m[3] ? r1 : Infinity };
     return { tab: m[1], c1, r1, c2: colNum(m[4]), r2: m[5] ? Number(m[5]) : Infinity };
   };
+  // Sheets' own refusal of a range past a tab's columns.
+  const edge = (id, range, p) => {
+    const m = books[id].meta[p.tab];
+    if (m && p.c2 !== Infinity && p.c2 >= m.columnCount) {
+      throw new Error("Range ('" + p.tab + "'!" + range.split("!")[1] + ") exceeds grid limits. Max rows: 1000, max columns: " + m.columnCount);
+    }
+  };
   const tabOf = (id, name) => {
     const b = books[id];
     if (!b) throw new Error("Requested entity was not found.");
@@ -758,6 +770,7 @@ function fakeSheets() {
   const read = (id, range) => {
     const p = parse(range);
     const rows = tabOf(id, p.tab);
+    edge(id, range, p);
     const out = [];
     const last = Math.min(p.r2, rows.length);
     for (let r = p.r1; r <= last; r++) {
@@ -789,17 +802,56 @@ function fakeSheets() {
         state.created++;
         const id = "fakebook" + crypto.randomBytes(16).toString("hex");
         const tabs = {};
+        const meta = {};
         for (const s of spec.sheets || []) {
           const head = ((s.data && s.data[0] && s.data[0].rowData) || []).map((rd) => (rd.values || []).map((v) => (v.userEnteredValue ? v.userEnteredValue.stringValue : "")));
           tabs[s.properties.title] = head;
+          const g = s.properties.gridProperties || {};
+          meta[s.properties.title] = { sheetId: s.properties.sheetId, columnCount: g.columnCount || 26, rowCount: g.rowCount || 1000 };
         }
-        books[id] = { title: spec.properties.title, tabs };
+        books[id] = { title: spec.properties.title, tabs, meta, formats: [] };
         return { spreadsheetId: id };
       },
+      // The tabs' properties (whatever `fields` asks, all of them are given).
+      get(id, opts) {
+        touch("get", id, (opts && opts.fields) || "");
+        const b = books[id];
+        if (!b) throw new Error("Requested entity was not found.");
+        return { sheets: Object.keys(b.meta).map((title) => ({ properties: { sheetId: b.meta[title].sheetId, title, gridProperties: { columnCount: b.meta[title].columnCount } } })) };
+      },
+      // addSheet, appendDimension (COLUMNS) and repeatCell (kept in formats); others refused.
       batchUpdate(req, id) {
         touch("batchUpdate", id, "");
-        if (!books[id]) throw new Error("Requested entity was not found.");
-        return { spreadsheetId: id };
+        const b = books[id];
+        if (!b) throw new Error("Requested entity was not found.");
+        const byId = (sheetId) => Object.keys(b.meta).find((t) => b.meta[t].sheetId === sheetId);
+        const replies = [];
+        for (const r of (req && req.requests) || []) {
+          if (r.addSheet) {
+            const p = r.addSheet.properties || {};
+            if (b.meta[p.title]) throw new Error("A sheet with the name \"" + p.title + "\" already exists.");
+            let sheetId = p.sheetId;
+            if (sheetId === undefined) {
+              sheetId = 1000;
+              while (byId(sheetId) !== undefined) sheetId++;
+            } else if (byId(sheetId) !== undefined) throw new Error("A sheet with id " + sheetId + " already exists.");
+            const g = p.gridProperties || {};
+            b.tabs[p.title] = [];
+            b.meta[p.title] = { sheetId, columnCount: g.columnCount || 26, rowCount: g.rowCount || 1000, frozen: g.frozenRowCount || 0 };
+            replies.push({ addSheet: { properties: { sheetId, title: p.title, gridProperties: { ...g } } } });
+          } else if (r.appendDimension) {
+            const t = byId(r.appendDimension.sheetId);
+            if (t === undefined || r.appendDimension.dimension !== "COLUMNS") throw new Error("Invalid appendDimension");
+            b.meta[t].columnCount += r.appendDimension.length;
+            replies.push({});
+          } else if (r.repeatCell) {
+            const range = r.repeatCell.range || {};
+            if (byId(range.sheetId) === undefined) throw new Error("No grid with id: " + range.sheetId);
+            b.formats.push({ tab: byId(range.sheetId), ...range, type: r.repeatCell.cell.userEnteredFormat.numberFormat.type });
+            replies.push({});
+          } else throw new Error("Not played by the fake: " + Object.keys(r).join(","));
+        }
+        return { spreadsheetId: id, replies };
       },
       Values: {
         batchGet(id, opts) {
@@ -844,12 +896,24 @@ function fakeSheets() {
   return state;
 }
 
-// The ten books as migrate makes them (photoSetup_), the frames typed in, and the desk on.
+// The index book as versions 86 and 87 made it: Frames n | date | daily | line, no Picks or Quiet.
+function oldIndexSpec(P) {
+  const spec = JSON.parse(JSON.stringify(P.photoBookSpec(0)));
+  spec.sheets = spec.sheets.filter((s) => s.properties.title !== "Picks" && s.properties.title !== "Quiet");
+  const frames = spec.sheets.find((s) => s.properties.title === "Frames");
+  frames.properties.gridProperties.columnCount = 4;
+  frames.data[0].rowData[0].values = frames.data[0].rowData[0].values.slice(0, 4);
+  return spec;
+}
+
+// The ten books as migrate makes them (photoSetup_), the frames (and quiet times) typed in, and the desk on.
 function seedPhotoDesk(P, sheets, props, desk) {
   const ids = [];
-  for (let i = 0; i <= P.PHOTO_LIMITS.books; i++) ids.push(sheets.api.Spreadsheets.create(P.photoBookSpec(i)).spreadsheetId);
+  for (let i = 0; i <= P.PHOTO_LIMITS.books; i++) ids.push(sheets.api.Spreadsheets.create(i === 0 && desk.old ? oldIndexSpec(P) : P.photoBookSpec(i)).spreadsheetId);
   const frames = sheets.books[ids[0]].tabs.Frames;
-  for (const f of desk.frames || []) frames.push(f.slice());
+  for (const f of desk.frames || []) frames.push(f.slice(0, desk.old ? 4 : 9));
+  const quiet = sheets.books[ids[0]].tabs.Quiet;
+  if (quiet) for (const q of desk.quiet || []) quiet.push(q.slice());
   props.PHOTO_BOOKS = JSON.stringify(ids);
   props.PHOTO_DESK = desk.off ? "off" : "on";
   sheets.calls.length = 0;

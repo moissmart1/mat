@@ -23,15 +23,27 @@
 // - Only a person on their own link: the look-only viewer, the release
 //   check's key, the Claude connector and the shared key are refused.
 
-var PHOTO_ACTIONS_ = ["photos", "photoThumbs", "photo", "addPhoto", "removePhoto"];
+var PHOTO_ACTIONS_ = ["photos", "photoThumbs", "photo", "addPhoto", "removePhoto", "photoMark"];
 // Thrown inside this file only, and always caught here: the answer is busy.
 var PHOTO_BUSY_ = { photoBusy: true };
 var PHOTO_INDEX_CACHE_ = "photo_index";
 var PHOTO_INDEX_CACHE_S_ = 20;
+// Set for 10 minutes once the index book is found without the Picks and
+// Quiet tabs or Frames' columns E to I (before migrate's photoGrow_): the
+// index is then read in the old shape straight away, and photoMark is busy.
+var PHOTO_OLD_SHAPE_ = "photo_old_shape";
+var PHOTO_OLD_SHAPE_S_ = 600;
+var PHOTO_RANGES_ = ["Frames!A2:I", "Index!A2:K", "Picks!A2:E", "Quiet!A2:D"];
+var PHOTO_OLD_RANGES_ = ["Frames!A2:D", "Index!A2:K"];
+// What Sheets says when a range names a tab that is not there or columns past
+// the tab's edge: the old shape. Any other error is not taken for it.
+var PHOTO_SHAPE_ERR_ = /unable to parse range|exceeds grid limits/i;
 // The self-test's limit: both writes and reads together (migrate).
 var PHOTO_SLOW_MS_ = 20000;
 
-function photoAction_(action, args, holder) {
+// pre: what handleAs_ read already; pre.people (the whole People tab) only
+// for an owner's pick, so the owner is known from it; null otherwise.
+function photoAction_(action, args, holder, pre) {
   // The second lock behind CHECK_ACTIONS_, CLAUDE_ACTIONS_ (and the viewer's
   // list): no photo action is in any of them, and none passes here.
   if (!holder || holder.kind !== "person") return err_("bad_input", MSG_.photoPerson);
@@ -42,12 +54,16 @@ function photoAction_(action, args, holder) {
   var n = Number(props.REV);
   // REV is always set; when it is not, handleAs_ fills the rev in as for any answer.
   var rev = props.REV !== null && props.REV !== "" && isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
-  var ctx = { actor: holder.name, books: books, rev: rev };
+  // The owner: the trip's first person by order, from the People rows read
+  // for this request (only a pick reads them; for anything else false).
+  var owner = !!(pre && pre.people) && namesOf_(pre.people)[0] === holder.name;
+  var ctx = { actor: holder.name, books: books, rev: rev, owner: owner };
   try {
     if (action === "photos") return photosList_(args, ctx);
     if (action === "photoThumbs") return photoThumbs_(args, ctx);
     if (action === "photo") return photoFull_(args, ctx);
     if (action === "addPhoto") return addPhoto_(args, ctx);
+    if (action === "photoMark") return photoMark_(args, ctx);
     return removePhoto_(args, ctx);
   } catch (e) {
     if (e !== PHOTO_BUSY_) reportError_("photoAction_", e, books);
@@ -56,12 +72,14 @@ function photoAction_(action, args, holder) {
 }
 
 // One Sheets request: counted against the minute's budget first (none left:
-// busy, Sheets is not called); any error it throws is busy too.
-function photoCall_(ctx, fn) {
+// busy, Sheets is not called); any error it throws is busy too. seen, when
+// given, is told the error (seen.error) for the caller to look at.
+function photoCall_(ctx, fn, seen) {
   if (!photoBudget_()) throw PHOTO_BUSY_;
   try {
     return fn();
   } catch (e) {
+    if (seen) seen.error = e;
     reportError_("photoCall_", e, ctx.books);
     throw PHOTO_BUSY_;
   }
@@ -81,31 +99,72 @@ function photoBudget_() {
   return true;
 }
 
-// The frames and the index rows (columns A to K) from one request, kept for
-// 20 seconds in the script cache; fresh: read past the cache (an add).
-// -> { frames, rows, total }.
+// The frames, the index rows (columns A to K), the stars and picks and the
+// quiet times from one request, kept for 20 seconds in the script cache;
+// fresh: read past the cache (an add, a mark).
+// -> { frames, rows, total, stars, picks, marksTotal, quiet, old }.
+//
+// Before migrate has grown the index book (photoGrow_) the Picks and Quiet
+// tabs and Frames' columns E to I are not there, and Sheets refuses the whole
+// request. Then the old shape is read in a second request (a second unit of
+// the budget): no stars, picks or quiet times, old: true (photoMark is busy).
+// A refusal that is Sheets saying so (PHOTO_SHAPE_ERR_) is remembered for 10
+// minutes (PHOTO_OLD_SHAPE_), so the old shape is read straight away; one that
+// is not (a 429 that passed) is not remembered, and its answer is not kept.
 function photoIndex_(ctx, fresh) {
   if (!fresh) {
     var kept = cacheGet_(PHOTO_INDEX_CACHE_);
     if (kept) {
       try {
         var was = JSON.parse(kept);
-        if (was && Array.isArray(was.frames) && Array.isArray(was.rows) && typeof was.total === "number") return was;
+        if (was && Array.isArray(was.frames) && Array.isArray(was.rows) && typeof was.total === "number" &&
+          Array.isArray(was.stars) && Array.isArray(was.picks) && Array.isArray(was.quiet) && typeof was.marksTotal === "number") return was;
       } catch (e) {
         // unreadable: read again
       }
     }
   }
-  var res = photoCall_(ctx, function () {
-    return Sheets.Spreadsheets.Values.batchGet(ctx.books[0], { ranges: ["Frames!A2:D", "Index!A2:K"], valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "FORMATTED_STRING" });
-  });
+  var read = function (ranges, seen) {
+    return photoCall_(ctx, function () {
+      return Sheets.Spreadsheets.Values.batchGet(ctx.books[0], { ranges: ranges, valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "FORMATTED_STRING" });
+    }, seen);
+  };
+  var old = cacheGet_(PHOTO_OLD_SHAPE_) === "1";
+  var keep = true;
+  var res;
+  if (old) res = read(PHOTO_OLD_RANGES_);
+  else {
+    var seen = {};
+    try {
+      res = read(PHOTO_RANGES_, seen);
+    } catch (e) {
+      // The minute's budget spent (no Sheets error): busy, as before.
+      if (e !== PHOTO_BUSY_ || !seen.error) throw e;
+      res = read(PHOTO_OLD_RANGES_);
+      old = true;
+      var said = String((seen.error && seen.error.message) || seen.error);
+      if (PHOTO_SHAPE_ERR_.test(said)) {
+        try {
+          cachePut_(PHOTO_OLD_SHAPE_, "1", PHOTO_OLD_SHAPE_S_);
+        } catch (e2) {
+          // not kept: the next read tries the new shape first again
+        }
+      } else keep = false;
+    }
+  }
   var vr = (res && res.valueRanges) || [];
   var rows = photoRowsFrom(vr[1] && vr[1].values);
-  var idx = { frames: photoFramesFrom(vr[0] && vr[0].values), rows: rows.rows, total: rows.total };
-  try {
-    cachePut_(PHOTO_INDEX_CACHE_, JSON.stringify(idx), PHOTO_INDEX_CACHE_S_);
-  } catch (e) {
-    // too big to keep, or no cache: read each time
+  var marks = old ? { stars: [], picks: [], total: 0 } : photoMarksFrom(vr[2] && vr[2].values, rows.rows.filter(function (r) { return !r.gone; }));
+  var idx = {
+    frames: photoFramesFrom(vr[0] && vr[0].values), rows: rows.rows, total: rows.total,
+    stars: marks.stars, picks: marks.picks, marksTotal: marks.total, quiet: old ? [] : photoQuietFrom(vr[3] && vr[3].values), old: old,
+  };
+  if (keep) {
+    try {
+      cachePut_(PHOTO_INDEX_CACHE_, JSON.stringify(idx), PHOTO_INDEX_CACHE_S_);
+    } catch (e) {
+      // too big to keep, or no cache: read each time
+    }
   }
   return idx;
 }
@@ -129,14 +188,48 @@ function photoIds_(v, max) {
   return out;
 }
 
-// photos { mark }: the frames and the live photos (never a thumb, a book or a
-// row), or { mark, same: true } when the phone's mark is still right.
+// photos { mark }: the frames, the live photos (never a thumb, a book or a
+// row), the stars, the owner's picks and the quiet times, or
+// { mark, same: true } when the phone's mark is still right. (A phone from
+// before the stars reads frames and photos and leaves the rest.)
 function photosList_(args, ctx) {
   var idx = photoIndex_(ctx, false);
   var live = photosLive(idx.rows);
-  var mark = sha256Hex_(JSON.stringify([idx.frames, live]));
+  var mark = sha256Hex_(JSON.stringify([idx.frames, live, idx.stars, idx.picks, idx.quiet]));
   if (args.mark === mark) return ok_({ mark: mark, same: true }, ctx.rev);
-  return ok_({ mark: mark, frames: idx.frames, photos: live }, ctx.rev);
+  return ok_({ mark: mark, frames: idx.frames, photos: live, stars: idx.stars, picks: idx.picks, quiet: idx.quiet }, ctx.rev);
+}
+
+// photoMark { frame, id, kind }: a star ("star": anyone, one shot per frame
+// each) or the owner's pick into the dump ("pick"); id "" clears it. One row
+// appended to the Picks tab; the last row per person and frame (a star) or
+// per frame (a pick) is the one that counts (photoMarksFrom). Never queued
+// on the phone, so a refusal is said at once.
+function photoMark_(args, ctx) {
+  var kind = args.kind;
+  var id = args.id;
+  var frame = args.frame;
+  if ((kind !== "star" && kind !== "pick") || typeof id !== "string" || (id !== "" && !ID_RE_.test(id)) || !wholeIn_(frame, 1, 99)) {
+    return err_("bad_input", MSG_.badRequest);
+  }
+  var idx = photoIndex_(ctx, true);
+  // Before migrate: nowhere to write it.
+  if (idx.old) return err_("busy", MSG_.photoBusy);
+  if (!idx.frames.some(function (f) { return f.n === frame; })) return err_("bad_input", MSG_.photoNoFrame);
+  if (id !== "") {
+    var shot = idx.rows.filter(function (r) { return r.id === id && !r.gone; })[0];
+    if (!shot || shot.frame !== frame) return err_("not_found", MSG_.photoGone);
+  }
+  if (kind === "pick" && !ctx.owner) return err_("bad_input", MSG_.photoOwnerOnly);
+  if (kind === "pick" && id !== "" && !photoPickRoom(idx.frames, idx.picks, frame)) return err_("bad_input", MSG_.photoDumpFull);
+  if (idx.marksTotal >= PHOTO_LIMITS.marksMax) return err_("bad_input", MSG_.photoMarksFull);
+  var opts = { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" };
+  var res = photoCall_(ctx, function () {
+    return Sheets.Spreadsheets.Values.append({ values: [[frame, id, ctx.actor, kind, nowIso_()]] }, ctx.books[0], "Picks!A1", opts);
+  });
+  photoForget_();
+  if (!photoAppendedRow(res)) throw PHOTO_BUSY_;
+  return ok_({ frame: frame, id: id, kind: kind }, ctx.rev);
 }
 
 // photoThumbs { ids }: the live ones' thumbs, { thumbs: { id: base64 } }.
@@ -246,13 +339,86 @@ function removePhoto_(args, ctx) {
   return ok_({ id: had.id }, ctx.rev);
 }
 
-// migrate, after its lock is let go: makes the books that are missing, then
-// a self-test at full size on the live account; PHOTO_DESK is turned on only
-// when it passes and was blank. Never throws, never fails a migrate, and
-// the answer never carries an id. -> "off", "failed: <step>", or "on, write <ms>, read <ms>".
+// migrate, once all ten books are there: grows an index book made before the
+// stars (version 87 and earlier) to today's shape. Frames gains columns E to
+// I (plain text, their header written when E1:I1 is blank), and the Picks
+// and Quiet tabs are added (plain text, a header row) when missing. It writes
+// no frame row, no time and no quiet row, and a header that has anything is
+// never changed. Never throws and never fails a migrate; the answer carries
+// no id. -> "; tabs added" (something was added), "; tabs ok" (nothing to
+// add) or "; failed: grow".
+function photoGrow_(books) {
+  try {
+    var id = books[0];
+    var got = Sheets.Spreadsheets.get(id, { fields: "sheets.properties(sheetId,title,gridProperties.columnCount)" });
+    var tabs = {};
+    var taken = {};
+    ((got && got.sheets) || []).forEach(function (s) {
+      var p = s && s.properties;
+      if (!p || typeof p.title !== "string") return;
+      tabs[p.title] = p;
+      taken[p.sheetId] = true;
+    });
+    var frames = tabs.Frames;
+    if (!frames || typeof frames.sheetId !== "number") return "; failed: grow";
+    var cols = Number(frames.gridProperties && frames.gridProperties.columnCount) || 0;
+    var wide = PHOTO_FRAME_COLS_.length;
+    var grow = [];
+    if (cols < wide) grow.push({ appendDimension: { sheetId: frames.sheetId, dimension: "COLUMNS", length: wide - cols } });
+    var missing = [["Picks", 3, PHOTO_PICK_COLS_], ["Quiet", 4, PHOTO_QUIET_COLS_]].filter(function (t) { return !tabs[t[0]]; });
+    missing.forEach(function (t) {
+      var props = { title: t[0], gridProperties: { rowCount: 50, columnCount: t[2].length, frozenRowCount: 1 } };
+      // A sheet id already taken: Sheets chooses one (nothing depends on the ids).
+      if (!taken[t[1]]) props.sheetId = t[1];
+      grow.push({ addSheet: { properties: props } });
+    });
+    var added = false;
+    var text = function (range) {
+      return { repeatCell: { range: range, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } };
+    };
+    if (grow.length) {
+      var made = Sheets.Spreadsheets.batchUpdate({ requests: grow }, id);
+      added = true;
+      var format = [];
+      if (cols < wide) format.push(text({ sheetId: frames.sheetId, startColumnIndex: 4, endColumnIndex: wide }));
+      ((made && made.replies) || []).forEach(function (r) {
+        var p = r && r.addSheet && r.addSheet.properties;
+        if (p && typeof p.sheetId === "number") format.push(text({ sheetId: p.sheetId }));
+      });
+      if (format.length) Sheets.Spreadsheets.batchUpdate({ requests: format }, id);
+      missing.forEach(function (t) {
+        Sheets.Spreadsheets.Values.update({ values: [t[2]] }, id, t[0] + "!A1", { valueInputOption: "RAW" });
+      });
+    }
+    var head = Sheets.Spreadsheets.Values.batchGet(id, { ranges: ["Frames!E1:I1"], valueRenderOption: "UNFORMATTED_VALUE" });
+    var cells = head && head.valueRanges && head.valueRanges[0] && head.valueRanges[0].values ? head.valueRanges[0].values[0] || [] : [];
+    if (!cells.some(function (c) { return photoText_(c) !== ""; })) {
+      Sheets.Spreadsheets.Values.update({ values: [PHOTO_FRAME_COLS_.slice(4)] }, id, "Frames!E1:I1", { valueInputOption: "RAW" });
+      added = true;
+    }
+    try {
+      cacheDrop_(PHOTO_OLD_SHAPE_);
+    } catch (e) {
+      // it runs out in 10 minutes anyway
+    }
+    photoForget_();
+    return added ? "; tabs added" : "; tabs ok";
+  } catch (e) {
+    reportError_("photoGrow_", e, books || []);
+    return "; failed: grow";
+  }
+}
+
+// migrate, after its lock is let go: makes the books that are missing, grows
+// an older index book (photoGrow_), then a self-test at full size on the live
+// account; PHOTO_DESK is turned on only when it passes and was blank. Never
+// throws, never fails a migrate, and the answer never carries an id.
+// -> "off", "failed: <step>", or "on, write <ms>, read <ms>", the last two
+// (once the books are all there) followed by what photoGrow_ said.
 function photoSetup_() {
   var step = "create";
   var books = null;
+  var grown = "";
   try {
     var props = getProps_(["PHOTO_DESK", "PHOTO_BOOKS"]);
     if (props.PHOTO_DESK === "off") return "off";
@@ -268,8 +434,10 @@ function photoSetup_() {
       // Written after each one: a migrate cut short carries on next time.
       setProp_("PHOTO_BOOKS", JSON.stringify(books));
     }
-    // Already on: its self-test passed once; a later migrate writes nothing in the books.
-    if (props.PHOTO_DESK === "on") return "on, already";
+    // An index book from before the stars gains its columns and tabs (own try/catch inside).
+    grown = photoGrow_(books);
+    // Already on: its self-test passed once; a later migrate writes nothing more in the books.
+    if (props.PHOTO_DESK === "on") return "on, already" + grown;
     var probe = photoProbeRows();
     var opts = { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" };
     var t0 = clockMs_();
@@ -277,7 +445,7 @@ function photoSetup_() {
     step = "append";
     var dataRow = photoAppendedRow(Sheets.Spreadsheets.Values.append({ values: [probe.data] }, books[PHOTO_LIMITS.books], "Data!A1", opts));
     var probeRow = photoAppendedRow(Sheets.Spreadsheets.Values.append({ values: [probe.probe] }, books[0], "Probe!A1", opts));
-    if (!dataRow || !probeRow) return "failed: append";
+    if (!dataRow || !probeRow) return "failed: append" + grown;
     var t1 = clockMs_();
     step = "read";
     var got = Sheets.Spreadsheets.Values.batchGet(books[PHOTO_LIMITS.books], { ranges: ["Data!A" + dataRow + ":I" + dataRow], valueRenderOption: "UNFORMATTED_VALUE" });
@@ -293,14 +461,14 @@ function photoSetup_() {
     step = "clear";
     Sheets.Spreadsheets.Values.clear({}, books[PHOTO_LIMITS.books], "Data!A" + dataRow + ":I" + dataRow);
     Sheets.Spreadsheets.Values.clear({}, books[0], "Probe!A" + probeRow + ":B" + probeRow);
-    if (!readOk) return "failed: read";
-    if (clockMs_() - t0 > PHOTO_SLOW_MS_) return "failed: slow";
+    if (!readOk) return "failed: read" + grown;
+    if (clockMs_() - t0 > PHOTO_SLOW_MS_) return "failed: slow" + grown;
     var desk = getProp_("PHOTO_DESK");
     if (desk === null || desk === "") setProp_("PHOTO_DESK", "on");
-    else if (desk !== "on") return "passed, PHOTO_DESK left as typed";
-    return "on, write " + (t1 - t0) + ", read " + (t2 - t1);
+    else if (desk !== "on") return "passed, PHOTO_DESK left as typed" + grown;
+    return "on, write " + (t1 - t0) + ", read " + (t2 - t1) + grown;
   } catch (e) {
     reportError_("photoSetup_", e, books || []);
-    return "failed: " + step;
+    return "failed: " + step + grown;
   }
 }

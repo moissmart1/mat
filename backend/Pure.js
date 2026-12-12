@@ -2905,10 +2905,12 @@ function flightNext(legs, map, state, nowMs, rest) {
 // characters (one cell). perFrame live shots per person per frame; perTrip
 // live shots and rowsMax index rows in all; perPerson index rows per person
 // (removed ones counted); bookRows photos to a data book, `books` data books.
+// marksMax rows in the Picks tab (stars and picks, cleared ones counted);
+// dumpPicks the owner's picks on frames that are not daily (the dump's 19).
 var PHOTO_LIMITS = {
   maxW: 1080, maxH: 1350, maxChars: 360000, chunk: 45000, chunks: 8, thumbSide: 320, thumbChars: 30000,
   perFrame: 3, perTrip: 330, rowsMax: 360, perPerson: 150, bookRows: 40, books: 9,
-  thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30,
+  thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30, marksMax: 2000, dumpPicks: 19,
 };
 var DESK_PHOTO_BAD_ = "That photo couldn’t be used. Try another.";
 var DESK_PHOTO_BIG_ = "That photo is too big even made smaller.";
@@ -2988,9 +2990,31 @@ function photoDate_(v) {
   return m ? m[1] + "-" + m[2] + "-" + m[3] : "";
 }
 
-// The Frames tab (n | date | daily | line) as rows from row 2: the usable
-// frames, in number order, the first row of a number winning. A frame needs a
-// whole number 1 to 99, a date and its words (at most 300 letters).
+// A time of day: "H:MM" or "HH:MM" typed as text (00:00 to 23:59; a time
+// cell read as its formatted string may carry ":SS", dropped), or a
+// time-typed cell handed back as a fraction of a day; "HH:MM", else "".
+function photoClock_(v) {
+  if (typeof v === "number") {
+    if (!isFinite(v) || v < 0 || v >= 1) return "";
+    var m = Math.round(v * 1440);
+    if (m >= 1440) return "";
+    var h = Math.floor(m / 60);
+    var mm = m % 60;
+    return (h < 10 ? "0" : "") + h + ":" + (mm < 10 ? "0" : "") + mm;
+  }
+  var t = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(photoText_(v));
+  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return "";
+  return (t[1].length === 1 ? "0" : "") + t[1] + ":" + t[2];
+}
+
+// The Frames tab (n | date | daily | line | from | to | stop | cue | tip) as
+// rows from row 2: the usable frames, in number order, the first row of a
+// number winning. A frame needs a whole number 1 to 99, a date and its words
+// (at most 300 letters). The rest is optional, each "" when blank or not
+// valid: the window on the frame's date (from and to, kept only together and
+// only when to is later than from), the Stops row's id, the minute it is
+// called out (cue), and a tip of at most 80 letters. A row of the first four
+// columns alone (the tab before migrate) is a frame as before.
 function photoFramesFrom(values) {
   var out = [];
   var seen = {};
@@ -3001,7 +3025,15 @@ function photoFramesFrom(values) {
     var line = photoText_(r[3]);
     if (!wholeIn_(n, 1, 99) || !date || !line || line.length > 300 || seen[n]) return;
     seen[n] = true;
-    out.push({ n: n, date: date, daily: photoText_(r[2]).toLowerCase() === "yes", line: line });
+    var from = photoClock_(r[4]);
+    var to = photoClock_(r[5]);
+    if (!from || !to || to <= from) from = to = "";
+    var stop = photoText_(r[6]);
+    var tip = photoText_(r[8]);
+    out.push({
+      n: n, date: date, daily: photoText_(r[2]).toLowerCase() === "yes", line: line,
+      from: from, to: to, stop: ID_RE_.test(stop) ? stop : "", cue: photoClock_(r[7]), tip: tip.length > 80 ? "" : tip,
+    });
   });
   out.sort(function (a, b) { return a.n - b.n; });
   return out;
@@ -3038,6 +3070,78 @@ function photosLive(rows) {
   return rows.filter(function (r) { return !r.gone; }).map(photoPublic);
 }
 
+// The Picks tab (frame | id | by | kind | at) as rows from row 2, against the
+// live index rows (each { id, frame }): { stars, picks, total }. Rows are only
+// ever appended, so the last row wins: for a star the last per person and
+// frame, for a pick (the owner's) the last per frame. A winner whose id is ""
+// (cleared), is not a live shot, or is a shot on another frame counts for
+// nothing. stars [{ frame, id, by }] by frame, then person; picks
+// [{ frame, id }] by frame; total: every row there is.
+function photoMarksFrom(values, liveRows) {
+  var list = Array.isArray(values) ? values : [];
+  var live = {};
+  (Array.isArray(liveRows) ? liveRows : []).forEach(function (r) {
+    if (r && typeof r.id === "string") live[r.id] = r;
+  });
+  var starAt = {};
+  var pickAt = {};
+  list.forEach(function (r) {
+    if (!Array.isArray(r)) return;
+    var frame = Number(photoText_(r[0]));
+    var id = photoText_(r[1]);
+    var by = photoText_(r[2]);
+    var kind = photoText_(r[3]);
+    if (!wholeIn_(frame, 1, 99)) return;
+    if (kind === "star" && by) starAt[by + "\u0000" + frame] = { frame: frame, id: id, by: by };
+    else if (kind === "pick") pickAt[frame] = { frame: frame, id: id };
+  });
+  var holds = function (m) {
+    return m.id !== "" && Object.prototype.hasOwnProperty.call(live, m.id) && Number(live[m.id].frame) === m.frame;
+  };
+  var values_ = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
+  var stars = values_(starAt).filter(holds);
+  stars.sort(function (a, b) { return a.frame - b.frame || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0); });
+  var picks = values_(pickAt).filter(holds);
+  picks.sort(function (a, b) { return a.frame - b.frame; });
+  return { stars: stars, picks: picks, total: list.length };
+}
+
+// The Quiet tab (date | from | to | why), typed by hand, as rows from row 2:
+// the times nobody is called out. A row needs a date and a window (to later
+// than from), its why at most 20 letters; rows that fail are left out, and
+// at most the first 60 that pass are kept.
+function photoQuietFrom(values) {
+  var out = [];
+  (Array.isArray(values) ? values : []).forEach(function (r) {
+    if (!Array.isArray(r) || out.length >= 60) return;
+    var date = photoDate_(r[0]);
+    var from = photoClock_(r[1]);
+    var to = photoClock_(r[2]);
+    var why = photoText_(r[3]);
+    if (!date || !from || !to || to <= from || why.length > 20) return;
+    out.push({ date: date, from: from, to: to, why: why });
+  });
+  return out;
+}
+
+// Whether the owner may pick a shot on `frame` into the dump: on a daily
+// frame always (it chooses that day's cell of the grid), on a frame that has
+// a pick already (it is replaced), else while the picks on frames that are
+// not daily number fewer than dumpPicks.
+function photoPickRoom(frames, picks, frame) {
+  var daily = {};
+  var plain = {};
+  (Array.isArray(frames) ? frames : []).forEach(function (f) {
+    if (!f) return;
+    if (f.daily) daily[f.n] = true;
+    else plain[f.n] = true;
+  });
+  if (daily[frame]) return true;
+  var list = Array.isArray(picks) ? picks : [];
+  if (list.some(function (p) { return p.frame === frame; })) return true;
+  return list.filter(function (p) { return plain[p.frame]; }).length < PHOTO_LIMITS.dumpPicks;
+}
+
 // PHOTO_BOOKS (a JSON array of spreadsheet ids): the ids, in order; [] when
 // blank; null when it cannot be read (then nothing is made or used).
 function photoBooksFrom(raw) {
@@ -3058,6 +3162,9 @@ function photoBooksFrom(raw) {
 // fixed sheet ids (photoTextFormat then makes every cell of them plain text).
 var PHOTO_INDEX_COLS_ = ["id", "frame", "by", "at", "w", "h", "size", "chunks", "book", "row", "gone", "thumb"];
 var PHOTO_DATA_COLS_ = ["id", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7"];
+var PHOTO_FRAME_COLS_ = ["n", "date", "daily", "line", "from", "to", "stop", "cue", "tip"];
+var PHOTO_PICK_COLS_ = ["frame", "id", "by", "kind", "at"];
+var PHOTO_QUIET_COLS_ = ["date", "from", "to", "why"];
 function photoBookSpec(i) {
   var tab = function (id, title, cols) {
     return {
@@ -3068,7 +3175,7 @@ function photoBookSpec(i) {
   if (i === 0) {
     return {
       properties: { title: "MAT photo desk index" },
-      sheets: [tab(0, "Frames", ["n", "date", "daily", "line"]), tab(1, "Index", PHOTO_INDEX_COLS_), tab(2, "Probe", ["probe", "digits"])],
+      sheets: [tab(0, "Frames", PHOTO_FRAME_COLS_), tab(1, "Index", PHOTO_INDEX_COLS_), tab(2, "Probe", ["probe", "digits"]), tab(3, "Picks", PHOTO_PICK_COLS_), tab(4, "Quiet", PHOTO_QUIET_COLS_)],
     };
   }
   return { properties: { title: "MAT photo desk " + i }, sheets: [tab(0, "Data", PHOTO_DATA_COLS_)] };
@@ -3076,7 +3183,7 @@ function photoBookSpec(i) {
 
 // The batchUpdate that makes every cell of book i's tabs plain text.
 function photoTextFormat(i) {
-  var ids = i === 0 ? [0, 1, 2] : [0];
+  var ids = i === 0 ? [0, 1, 2, 3, 4] : [0];
   return {
     requests: ids.map(function (id) {
       return { repeatCell: { range: { sheetId: id }, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } };
@@ -3099,5 +3206,5 @@ function photoProbeRows() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoFramesFrom, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
 }
