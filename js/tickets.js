@@ -137,7 +137,7 @@ async function decodeInBrowser(blob) {
     await img.decode();
     return { width: img.naturalWidth, height: img.naturalHeight, source: img, close: () => {} };
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => letGoUrls([url]), 0); // decoded (or refused): nothing is reading it now
   }
 }
 

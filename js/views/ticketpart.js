@@ -41,7 +41,7 @@
 // textContent; a thumbnail is an <img> from a blob: URL of bytes the phone
 // made itself (or checked, from the keep).
 
-import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking, pictureNumbers, byPageThenId } from "../tickets.js";
+import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking, pictureNumbers, byPageThenId, letGoUrls } from "../tickets.js";
 import { newId } from "../time.js";
 import { fillSeal } from "../picture.js";
 import { allOf } from "../format.js";
@@ -486,7 +486,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
   });
 
   function clear() {
-    for (const u of urls) URL.revokeObjectURL(u);
+    letGoUrls(urls, document.images); // a preview still loading is let go when it ends
     urls = [];
     haveUrls.clear();
     picks = [];
