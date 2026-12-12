@@ -1,80 +1,184 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
-/* The Photo Desk (#photoDesk), look A: a panel over the app with the stamp
-   book's mechanics, every day with frames listed down it as a paper slip
-   with an ink band and one row per frame. Printed paper and type only: no
-   icon, no drawn film, no rounded card. No sideways scroll at 320 px: the
-   frame's words wrap, its strip does not. */
+/* Photos (#photoDesk), look A, the contact sheet: a panel over the app with
+   the stamp book's mechanics. The Now card on paper, then black sheets with
+   amber edge print: today's strip large, the whole roll small, then the
+   dump as prints. Printed paper and type only: no icon, no drawn film, no
+   sprocket holes, no rounded card. No sideways page scroll at 320 px: the
+   prints row scrolls inside itself, long lines wrap.
+   --film is the sheet's black (the mock's --sheet; that name is the app's
+   slide curve, used by .pd's own transition). */
 
-.pd{position:absolute;left:0;right:0;top:calc(40px + env(safe-area-inset-top, 0px));bottom:0;z-index:25;display:flex;flex-direction:column;background:var(--ground);
+.pd{--edge:#E9A63A;--film:#080808;position:absolute;left:0;right:0;top:calc(40px + env(safe-area-inset-top, 0px));bottom:0;z-index:25;display:flex;flex-direction:column;background:var(--ground);
   border-top:1px solid #000;border-radius:18px 18px 0 0;transform:translateY(104%);transition:transform .5s var(--sheet),box-shadow .5s var(--sheet)}
 .pd.is-open{transform:none;box-shadow:0 -24px 40px -10px #000}
 .pd-top{display:flex;align-items:center;gap:8px;padding:12px var(--gr) 2px var(--gl);font-weight:900;font-size:16px}
 .pd-title{min-width:0;white-space:nowrap}
-.pd-title i{font-family:var(--seal);font-weight:400;margin-right:8px}
+.pd-title i{font-family:var(--seal);font-style:normal;font-weight:400;margin-right:12px}
 .pd-n{margin-left:auto;padding-left:4px;font-family:var(--dot);font-weight:400;font-size:13px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pd-top button{flex:none;border:0;background:none;color:var(--dim);font-weight:900;font-size:15px;height:44px;min-width:44px;padding:0 4px}
 .pd-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:4px var(--gr) calc(28px + env(safe-area-inset-bottom, 0px)) var(--gl);scrollbar-width:none;outline:none}
 .pd-scroll::-webkit-scrollbar{display:none}
 
-.pd-day{margin:6px 0 18px}
-.pd-dh{display:flex;align-items:baseline;gap:10px;margin:0 2px 8px;font-family:var(--dot);font-weight:400;font-size:13px;letter-spacing:1px;color:var(--text)}
-.pd-today{font-family:var(--f);font-style:normal;font-weight:900;font-size:12px;letter-spacing:0;color:var(--shu)}
+/* Keys (the mock's .k). */
+.pd .k{min-height:44px;padding:0 16px;border:0;border-radius:3px;font-family:var(--f);font-weight:900;font-size:14px;line-height:1.2;background:var(--paper);color:var(--print);box-shadow:var(--paper-edge)}
+.pd .k.shu{background:var(--shu);color:#fff;box-shadow:var(--key-edge)}
+.pd .k.dark{background:var(--key);color:var(--text);box-shadow:var(--key-edge)}
+.pd .k.ink{background:var(--print);color:#fff;box-shadow:none}
+.pd .k.line{background:none;box-shadow:none;border:1.5px solid currentColor;color:var(--text)}
+.pd .k[hidden]{display:none}
+.pd-keys{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.pd-keys .k{flex:1 1 140px}
 
-.pd-slip{border-radius:3px;color:var(--print);background:var(--grain), var(--paper);box-shadow:var(--lift);overflow:hidden}
-.pd-band{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 10px;background:var(--print);color:#fff;font-weight:900;font-size:12px;letter-spacing:1px;white-space:nowrap}
-.pd-band span{font-variant-numeric:tabular-nums}
+/* The vermilion band (Now card, frame page). */
+.pd-band{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--shu);color:#fff;font-weight:900;font-size:12px;letter-spacing:1px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pd-chip{display:inline-block;font-style:normal;background:var(--shu);color:#fff;font-weight:900;font-size:10px;line-height:1.4;padding:1px 4px;margin-right:5px;vertical-align:2px;letter-spacing:0}
 
-.pd-row{display:flex;gap:6px;padding:8px 10px 10px;border-top:1px solid var(--print)}
-.pd-band + .pd-row{border-top:0}
-.pd-num{flex:none;width:30px;font-weight:900;font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums}
-.pd-body{flex:1;min-width:0}
-.pd-line{margin:0;font-weight:600;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
-.pd-line.is-daily{font-weight:700}
-.pd-daily{display:inline-block;margin-right:6px;padding:1px 4px;background:var(--shu);color:#fff;font-style:normal;font-weight:900;font-size:10px;line-height:1.4;vertical-align:1px}
+/* A. The Now card. */
+.pd-now{margin:8px 0 18px;background:var(--grain),var(--paper);color:var(--print);border-radius:3px;box-shadow:var(--lift);overflow:hidden}
+.pd-now-b{padding:10px 10px 12px}
+.pd-now-n{margin:0;font-family:var(--dot);font-size:12px;letter-spacing:1px;text-transform:uppercase;overflow-wrap:anywhere}
+.pd-now-h{font-weight:900;font-size:25px;line-height:1.12;margin:2px 0 6px;letter-spacing:-.2px;overflow-wrap:anywhere}
+.pd-now-h .pd-chip{font-size:12px;vertical-align:4px}
+.pd-now-l,.pd-now-s{margin:0 0 2px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.pd-now-s{margin-top:4px}
 
-/* The strip: 50 px squares, 12 px apart, never wrapping (at most four, then +N). */
-.pd-strip{display:flex;align-items:center;gap:12px;margin-top:8px;min-height:50px;flex-wrap:nowrap}
-.pd-row.is-all .pd-strip{flex-wrap:wrap}
-.pd-sq{position:relative;flex:none;width:50px;height:50px;padding:0;border:0;background:rgba(21,18,15,.08);overflow:visible}
-.pd-sq img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.pd-sq.is-wait{opacity:.5;outline:1.5px dashed var(--print);outline-offset:-1.5px}
-.pd-seal{position:absolute;right:-5px;bottom:-5px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;overflow:hidden;
-  background:var(--paper);border:1.5px solid var(--shu);color:var(--shu);font-family:var(--f);font-style:normal;font-weight:900;font-size:7.5px;line-height:1}
-.pd-seal img{display:block;width:100%;height:100%;object-fit:cover}
-.pd-more{flex:none;min-width:44px;height:50px;padding:0 4px;border:0;background:none;color:var(--print);font-weight:900;font-size:13px}
-.pd-add{flex:none;width:74px;height:50px;padding:0 4px;border:1.5px dashed rgba(21,18,15,.45);background:none;color:var(--print);font-weight:700;font-size:12px;line-height:1.15}
-.pd-add.pd-none{flex:1;width:auto;height:44px;text-align:left;padding:0 10px}
-.pd-count{flex:none;margin-left:auto;font-weight:700;font-size:12px;white-space:nowrap}
-@media (max-width:340px){ .pd-strip{gap:9px} .pd-add{width:64px} }
-
-.pd-st{display:block;margin-top:8px;font-size:12px;line-height:1.35}
+/* Your shot not yet in. */
+.pd-st{margin-top:8px;font-size:12.5px;line-height:1.35}
 .pd-st b{display:block;font-weight:700}
 .pd-st.is-refused b{color:var(--shu-deep)}
-.pd-keys{display:flex;gap:14px;margin-top:2px}
-.pd-keys button{min-height:44px;padding:0;border:0;background:none;color:var(--print);font-weight:900;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.pd-st-keys{display:flex;gap:14px;margin-top:2px}
+.pd-st-keys.is-ask{flex-wrap:wrap;align-items:center;column-gap:14px}
+.pd-st-q{flex-basis:100%;margin-top:4px;font-weight:700}
+.pd-st-keys button{min-height:44px;padding:0;border:0;background:none;color:inherit;font-weight:900;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.pd-fp .pd-st{color:var(--text)}
+.pd-fp .pd-st.is-refused b{color:#ff8a6e}
+
+.pd-say{margin:0 2px 8px;font-size:13px;color:var(--text)}
+.pd-say:empty{margin:0}
+
+/* Section heads and the black sheets. */
+.pd-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:0 0 8px;font-weight:900;font-size:15px}
+.pd-h small{margin-left:auto;font-family:var(--dot);font-weight:400;font-size:12px;color:var(--dim);letter-spacing:.5px}
+.pd-sheet{margin:0 calc(-1 * var(--gr)) 0 calc(-1 * var(--gl));background:var(--film);padding:10px 12px 14px;border-top:1px solid #000;border-bottom:1px solid #000}
+.pd-edge{display:flex;justify-content:space-between;gap:6px;font-family:var(--dot);font-size:11px;letter-spacing:1.5px;color:var(--edge);white-space:nowrap}
+.pd-edge span{min-width:0;overflow:hidden;text-overflow:clip}
+
+/* The app's focus ring (css/base.css :focus-visible) over the cells' own outlines. */
+.pd .pd-c:focus-visible,.pd .pd-sq:focus-visible,.pd .pd-g:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.pd .pd-fr:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.pd .pd-pr:focus-visible{outline:2px solid var(--print);outline-offset:-4px}
+
+/* B. Today's strip: two across, large. */
+.pd-strip{margin-top:4px}
+.pd-big{display:grid;grid-template-columns:1fr 1fr;gap:10px 8px;margin-top:8px}
+.pd-fr{position:relative;display:block;min-width:0;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left}
+.pd-pic{position:relative;display:block;aspect-ratio:3/2;background:#151515;outline:1px solid #2a2a2a;overflow:hidden}
+.pd-pic img,.pd-c img,.pd-pr-pic img,.pd-g img,.pd-sq img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.pd-pic-n{display:none}
+.pd-pic.is-wait{outline:1px solid var(--edge)}
+.pd-pic.is-wait .pd-pic-n{display:grid;place-items:center;height:100%;font-family:var(--dot);font-size:30px;color:#3a3a3a}
+.pd-pic.is-none{display:grid;place-items:center}
+.pd-none{display:block;color:#6d6d6d;font-size:12px;font-weight:700;text-align:center;line-height:1.25;padding:0 4px}
+.pd-none b{display:block;font-family:var(--dot);font-weight:400;font-size:30px;color:#3a3a3a;line-height:1}
+.pd-fr.is-up .pd-pic{outline:2px solid var(--shu)}
+.pd-fr.is-up .pd-none b,.pd-fr.is-up .pd-pic-n{color:var(--shu)}
+.pd-more{position:absolute;right:4px;top:4px;padding:1px 5px;background:rgba(0,0,0,.7);color:#fff;font-size:10px;font-weight:900}
+.pd-e{display:flex;align-items:center;gap:4px;margin-top:3px;font-family:var(--dot);font-size:11px;color:var(--edge);letter-spacing:1px}
+.pd-seals{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px}
+.pd-who{display:inline-grid;place-items:center;flex:none;width:18px;height:18px;border-radius:50%;overflow:hidden;border:1.5px solid var(--shu);background:var(--paper);color:var(--shu);
+  font-family:var(--f);font-weight:900;font-size:7.5px;line-height:1;font-style:normal;letter-spacing:0}
+.pd-who img{display:block;width:100%;height:100%;object-fit:cover}
+.pd-who.no{border-color:#3d3d3d;color:#5a5a5a;background:none}
+.pd-who.no img{opacity:.3}
+.pd-ln{display:block;font-size:12.5px;font-weight:700;line-height:1.25;margin-top:1px;color:var(--text);overflow-wrap:anywhere}
+
+/* C. The whole roll. */
+.pd-rollsec{margin-top:22px}
+.pd-roll{margin-top:8px;display:grid;grid-template-columns:38px repeat(4,minmax(0,1fr));gap:5px 4px;align-items:start}
+.pd-d{grid-column:1;font-family:var(--dot);font-size:11px;color:var(--edge);line-height:1.15;padding-top:2px}
+.pd-d b{display:block;font-family:var(--f);font-weight:900;font-size:17px;color:var(--text)}
+.pd-d span{display:block}
+.pd-d.is-t b{color:var(--shu)}
+.pd-stamp{display:grid !important;place-items:center;width:20px;height:20px;margin-top:2px;border-radius:50%;border:1.5px solid var(--shu);color:var(--shu);font-family:var(--seal);font-size:11px;line-height:1;transform:rotate(-8deg)}
+.pd-c{position:relative;display:block;min-width:0;min-height:44px;aspect-ratio:3/2;padding:0;border:0;background:#141414;outline:1px solid #262626;font:inherit;overflow:hidden}
+.pd-c i{position:absolute;left:3px;bottom:1px;z-index:1;font-family:var(--dot);font-style:normal;font-size:10px;color:var(--edge);text-shadow:0 0 2px #000,0 0 2px #000}
+.pd-c.is-x i,.pd-c.is-wait i{position:static;display:grid;place-items:center;height:100%;font-size:15px;color:#3a3a3a;text-shadow:none}
+.pd-c.is-wait{outline-color:var(--edge)}
+.pd-c.is-up{outline:1.5px solid var(--shu)}
+.pd-c.is-up i{color:var(--shu)}
+.pd-c.is-l i{color:#2c2c2c}
+.pd-say2{margin:10px 0 0;font-size:13px;color:var(--dim)}
+
+/* D. The dump. */
+.pd-dump{margin-top:22px}
+.pd-dump-p{margin:2px 0 10px;font-size:13px;color:var(--dim)}
+.pd-prints{display:flex;gap:8px;padding:0 0 10px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;overscroll-behavior-x:contain;scrollbar-width:none}
+.pd-prints::-webkit-scrollbar{display:none}
+.pd-pr{position:relative;flex:none;width:118px;aspect-ratio:4/5;padding:5px 5px 18px;border:0;background:var(--paper);color:var(--print);font:inherit;scroll-snap-align:start;box-shadow:0 6px 10px -6px #000}
+.pd-pr-pic{position:relative;display:block;width:100%;height:100%;background:#151515;overflow:hidden}
+.pd-pr-pic.is-wait{outline:1px solid var(--edge);outline-offset:-1px}
+.pd-pr u{position:absolute;left:6px;bottom:3px;font-family:var(--dot);font-size:10px;color:var(--print);text-decoration:none}
+.pd-pr.is-none{display:grid;place-items:center;background:var(--grain),var(--paper)}
+.pd-pr.is-none .pd-none{color:rgba(21,18,15,.55);font-size:11.5px}
+.pd-pr.is-none .pd-none b{font-size:26px;color:rgba(21,18,15,.28);margin-bottom:2px}
+.pd-pr-l{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pd-g9,.pd-grid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;background:#000}
+.pd-g9{width:100%;aspect-ratio:1}
+.pd-g{position:relative;display:grid;place-items:center;min-width:0;padding:0;border:0;background:#141414;overflow:hidden;font-family:var(--dot);font-size:10px;color:#4a4a4a}
+.pd-g.is-wait{outline:1px solid var(--edge);outline-offset:-1px}
+.pd-dn{margin:4px 0 0;font-family:var(--dot);font-size:12px;color:var(--edge);letter-spacing:1px;text-transform:uppercase}
+.pd-gridl{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-start;margin-top:16px}
+.pd-grid{flex:none;width:min(100%,240px);aspect-ratio:1}
+.pd-grid .pd-g{font-size:17px}
+.pd-grid-t{flex:1 1 90px;margin:0;font-size:13px;font-weight:700;line-height:1.3;text-wrap:balance}
 
 .pd-empty{margin:18px 2px;color:var(--dim);font-size:14px}
-.pd-say{min-height:18px;margin:4px 2px 0;font-size:13px;color:var(--text)}
-.pd-foot{margin:6px 2px 0;font-size:12.5px;color:var(--dim)}
+.pd-foot{margin:14px 2px 0;font-size:12.5px;color:var(--dim)}
 
-/* One shot, looked at. */
-.pd-look{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;gap:8px;padding:8px var(--gr) calc(20px + env(safe-area-inset-bottom, 0px)) var(--gl);
-  border-radius:18px 18px 0 0;background:rgba(13,11,10,.96);color:var(--text);overflow-y:auto;outline:none}
-.pd-lk-top{display:flex;justify-content:flex-end}
-.pd-lk-top button{border:0;background:none;color:var(--dim);font-weight:900;font-size:15px;height:44px;min-width:44px}
-.pd-lk-pic{flex:1;min-height:160px;display:grid;place-items:center}
-.pd-lk-pic img{display:block;max-width:100%;max-height:58vh;object-fit:contain;background:var(--paper)}
-.pd-lk-msg{margin:0;min-height:18px;font-size:13px;color:var(--dim)}
-.pd-lk-cap{margin:0;font-weight:700;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
-.pd-lk-cap b{margin-right:8px;font-weight:900;font-variant-numeric:tabular-nums}
-.pd-lk-who{margin:0;font-family:var(--dot);font-size:12.5px;color:var(--dim)}
-.pd-lk-keys,.pd-lk-ask{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+/* The frame page and one shot: over the sheet, under the panel's head. */
+.pd-fp,.pd-look{position:absolute;left:0;right:0;top:var(--pd-head,58px);bottom:0;z-index:4;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:var(--ground);
+  padding:0 var(--gr) calc(24px + env(safe-area-inset-bottom, 0px)) var(--gl);outline:none;scrollbar-width:none}
+.pd-look{z-index:5}
+.pd-back{display:block;height:44px;min-width:44px;margin-top:2px;padding:0;border:0;background:none;color:var(--dim);font-weight:900;font-size:15px}
+.pd-back::before{content:"‹ "}
+.pd-fp-card{background:var(--grain),var(--paper);color:var(--print);border-radius:3px;box-shadow:var(--lift);overflow:hidden}
+.pd-fp-b{padding:10px 10px 12px}
+.pd-fp-h{font-weight:900;font-size:21px;line-height:1.15;margin:0 0 4px;overflow-wrap:anywhere}
+.pd-fp-l{margin:0;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.pd-fp-w{margin:8px 0 0;font-family:var(--dot);font-size:12px;letter-spacing:1px;text-transform:uppercase;overflow-wrap:anywhere}
+.pd-fp-sheet{margin-top:12px;padding:8px 12px 12px}
+.pd-shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.pd-sq{position:relative;display:block;min-width:0;aspect-ratio:1;padding:0;border:0;background:#151515;outline:1px solid #2a2a2a;overflow:hidden;font:inherit}
+.pd-sq.is-lead{outline:2px solid var(--shu)}
+.pd-sq.is-pend{outline:1px dashed var(--edge)}
+.pd-sq.is-pend img{opacity:.45}
+.pd-sq.is-wait{outline:1px solid var(--edge)}
+.pd-sq .pd-who{position:absolute;right:4px;bottom:4px}
+.pd-sq-st{position:absolute;left:4px;top:4px;padding:0 5px;background:rgba(0,0,0,.72);color:var(--edge);font-family:var(--dot);font-size:11px}
+.pd-sq-w{position:absolute;inset:0;display:grid;place-items:center;padding:4px;color:#cfc6bd;font-size:11px;font-weight:700;text-align:center}
+.pd-fp-s{margin:12px 0 0;font-size:13px;font-weight:700}
+.pd-fp-say{margin:8px 0 0;font-size:13px;color:var(--text)}
+.pd-fp-say:empty{margin:0}
+
+/* One shot. */
+.pd-lk-pic{margin:0 calc(-1 * var(--gr)) 0 calc(-1 * var(--gl));background:#000;display:grid;place-items:center;min-height:160px}
+.pd-lk-pic img{display:block;max-width:100%;max-height:58vh;object-fit:contain}
+.pd-lk-cap{display:flex;gap:8px;margin:10px 0 0;font-weight:900;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.pd-lk-cap b{flex:none;font-family:var(--dot);font-weight:400;color:var(--edge)}
+.pd-lk-who{margin:2px 0 0;font-size:13px;color:var(--dim)}
+.pd-lk-keys{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.pd-lk-ask{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.pd-lk-ask .k{flex:1 1 120px}
 .pd-lk-keys[hidden],.pd-lk-ask[hidden]{display:none}
 .pd-lk-ask span{flex-basis:100%;font-weight:700;font-size:14px}
-.pd-look button.pd-save,.pd-look button.pd-del,.pd-look button.pd-yes,.pd-look button.pd-no{min-height:44px;padding:0 16px;border:0;border-radius:3px;font-weight:900;font-size:14px;
-  background:var(--paper);color:var(--print);box-shadow:var(--paper-edge)}
-.pd-look button.pd-del,.pd-look button.pd-yes{background:var(--key);color:var(--text);box-shadow:var(--key-edge)}
-.pd-look button.pd-yes{background:var(--shu);color:#fff}
+.pd-lk-msg{margin:10px 0 0;font-size:13px;color:var(--dim)}
+.pd-lk-msg:empty{margin:0}
+
+@media (max-width:359px){
+  .pd-roll{grid-template-columns:34px repeat(4,minmax(0,1fr))}
+  .pd-who{width:16px;height:16px;font-size:6.5px}
+  .pd-sq .pd-who{width:18px;height:18px;font-size:7.5px}
+}
 
 /* While the desk is open nothing floats over it, and the undo bar sits at the top. */
 .phone.pd-open .ntk,.phone.pd-open .to-top{visibility:hidden}

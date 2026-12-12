@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { LIMITS, shrinkPhoto, deskDates, dayOrder, frameSpan, shotsOn, roomOn, framesFilled, two, backoff, BACKOFF_MS, clockMin, frameState, leadShot, dumpOf, shortLine, nowFrame, createPhotoDesk } from "../js/photos.js";
 import { createPhotoKeep } from "../js/photokeep.js";
 import { fakePhotoIDB } from "./photo-idb.mjs";
-import { stripWidth, dayBig, daySmall } from "../js/views/photodesk.js";
+import { dayBig, daySmall, rollSpan, namesText } from "../js/views/photodesk.js";
 
 const require = createRequire(import.meta.url);
 const P = require("../backend/Pure.js");
@@ -106,9 +106,14 @@ test("the frame model: dates, today first, the span, yours first, room, frames f
   assert.equal(daySmall("2037-12-12"), "Sat 12 Dec");
 });
 
-test("the strip's width: four squares, +N, the add box and the count", () => {
-  assert.equal(stripWidth(4, false, false, false), 4 * 50 + 3 * 12);
-  assert.equal(stripWidth(1, true, true, true), 50 + 56 + 86 + 64);
+test("the roll's dates and the names who shot a frame", () => {
+  assert.equal(rollSpan(["2037-12-12", "2037-12-20"]), "12–20 DEC");
+  assert.equal(rollSpan(["2037-11-28", "2037-12-03"]), "28 NOV–3 DEC");
+  assert.equal(rollSpan(["2037-12-12"]), "12 DEC");
+  assert.equal(rollSpan([]), "");
+  assert.equal(namesText(["Aron"]), "Aron");
+  assert.equal(namesText(["Aron", "Tess"]), "Aron and Tess");
+  assert.equal(namesText(["Mika", "Aron", "Tess"]), "Mika, Aron and Tess");
 });
 
 test("the backoff steps: 15 s, 60 s, 5 min, then 10 min every time", () => {

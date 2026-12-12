@@ -61,6 +61,7 @@ import { mountLinks } from "./views/links.js";
 import { copyText } from "./clip.js";
 import { mountBookingSheet } from "./views/bookingsheet.js";
 import { tripNow, tripOver, zoneOf, daySpan, ticketStays, newTripDay } from "./plan.js";
+import { dueFrame, gateNear, heldStops } from "./frames.js";
 import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
@@ -351,6 +352,7 @@ function start() {
   let photoDesk = null;
   let photoView = null; // its panel (js/views/photodesk.js), mounted further down
   let photosAfterBoot = false; // the first load of this visit has settled
+  let photoStarting = null; // the desk's start (it reads its kept frames), for the frame prompt at the start
   // Money, ticks, tickets and the plan first: a photo waits while the store
   // has anything waiting or on its way, a load or check is out, or ticket
   // pictures are being fetched.
@@ -378,7 +380,7 @@ function start() {
       // A refused link: the store's own check hears it and takes the trip off as it does today.
       onBadKey: () => store.checkRev().catch(() => {}),
     });
-    photoDesk.start();
+    photoStarting = photoDesk.start();
     if (photoView) photoView.sync();
   }
   // The trip taken off this phone. A refused link: the keep's index and
@@ -685,14 +687,24 @@ function start() {
   // The Photo Desk (写真部): a panel like the stamp book, opened from its key in the
   // bottom bar (写真部 Photos, in You's place: look A, Mo 2026-12-11).
   // Closed after the key it came from went (the desk said off while it was open): focus to the Days key.
-  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw, focusBack: () => focusAway() });
+  // now: the trip's clock, so the frames' windows follow the Days clock (and the e2e clock).
+  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw, focusBack: () => focusAway(), now: () => clock.now() });
   // The way in, the key in the bottom bar (layBar): openPhotoDesk(button) opens the panel
   // (Close gives focus back to the button), photoView.available() says whether the key is
   // there, and photoView.subscribe(fn) hears when that may have changed.
-  const openPhotoDesk = (from) => {
+  // opts.frame: a frame number, shown on the Now card (the frame prompt, brief 2).
+  const openPhotoDesk = (from, opts) => {
     if (viewer()) return; // a look-only link has no desk (issue 103)
     closeForDays();
-    photoView.open(from || null);
+    photoView.open(from || null, opts || {});
+  };
+  // The frames as the Days rows and the stub draw them (frame-on-cards 2): the desk's model while the
+  // last load says the desk is on for this person; else nothing. subscribe: the desk came, went or changed.
+  const DESK_OFF = { on: false, frames: [], photos: [], stars: [], picks: [], quiet: [], me: null };
+  const deskOn = () => !viewer() && !!store.state.trip && store.state.trip.photoDesk === "on";
+  const framesFeed = {
+    model: () => (photoDesk && deskOn() ? photoDesk.model() : DESK_OFF),
+    subscribe: (fn) => photoView.subscribe(fn),
   };
   store.subscribe(() => startPhotos());
   startPhotos();
@@ -742,6 +754,15 @@ function start() {
   const stub = mountStub(phone, store, keep, {
     clock: () => tripNow(store.state, clock.now()),
     checkin,
+    // A frame's line under the ticket: the stub is put away and Photos opens on that frame
+    // (Close gives focus to the same frame's line on Days, when it is there).
+    frames: framesFeed,
+    onFrame: (n) => {
+      if (viewer()) return;
+      stub.close(false);
+      const back = document.querySelector('#rail .r-fr[data-frame="' + n + '"]');
+      openPhotoDesk(back || document.getElementById("dayCount"), { frame: n });
+    },
     onAdd: (id) => {
       closeForDays();
       stopSheet.edit(id, { at: "ticket", coming: true });
@@ -821,7 +842,8 @@ function start() {
   let demoOn = null; // the real trip-zone day the demo was started on
   let hiddenAt = null;
   let touched = false; // the person has tapped, scrolled or typed since this open began: nothing comes up over them
-  for (const type of ["pointerdown", "keydown", "wheel", "touchmove"]) document.addEventListener(type, () => (touched = true), { capture: true, passive: true });
+  let touches = 0; // every tap, scroll or key, counted (the frame slip after a stamp: none since it was put down)
+  for (const type of ["pointerdown", "keydown", "wheel", "touchmove"]) document.addEventListener(type, () => ((touched = true), touches++), { capture: true, passive: true });
   let popHiddenAt = null; // when the page went out of sight (real time): 30 minutes away is an open
   // The one rule: a running demo ends when it was left more than 10 minutes
   // in the background, or the real trip-zone day is no longer the one it
@@ -1430,6 +1452,10 @@ function start() {
       closeForDays();
       mealSheet.open(date, meal, opener);
     },
+    // The frames (frame-on-cards): a line on a stop, and the slip js/app.js puts up at an open (tryFrame).
+    frames: framesFeed,
+    onFrame: (n, from) => (viewer() ? undefined : openPhotoDesk(from, { frame: n })),
+    onFrameNo: (n) => frameMark(FRAME_NO, n),
   });
   // The arrival board (effect 3B, js/views/arrival.js): at an open, the first time in Japan. Its words are
   // js/board.js arrivalFor; the once-only mark is "clock" in the list in mat.arrived ("off" there: never).
@@ -1477,7 +1503,7 @@ function start() {
       markArrived(marks, ...marksFor);
       return true;
     }
-    if (!days.arrival.play(words)) return false;
+    if (!days.arrival.play(words, () => frameAfter())) return false;
     if (!markArrived(marks, ...marksFor)) days.arrival.cancel();
     return true;
   };
@@ -1504,13 +1530,18 @@ function start() {
   // Written when it starts (also under Reduce Motion, where nothing plays), never when something was up;
   // storage that will not answer: no punch, no throw.
   const PUNCH = "mat.punch";
-  const punch = mountPunch(document.getElementById("vDays"), { ticketAt: days.ticketAt });
+  const punch = mountPunch(document.getElementById("vDays"), { ticketAt: days.ticketAt, onEnd: () => frameAfter() });
   let punchWaits = false; // tried while a stamp was up: tried again when it is put down
   let punchTimer = 0;
   let punchFrame = 0;
   // Today's ticket still turned by the strip's fan (a jump to today the screen has not drawn yet,
   // js/views/punch.js turning): looked at again just after the next frame, a few frames at most.
   const PUNCH_FRAMES = 10;
+  // The punch's look at this open is over (it played and ended, or it did not play): a frame prompt that
+  // waited for it is tried. While it plays, its onEnd does this instead.
+  const punchSettled = () => {
+    if (!punchTimer && !punchFrame && !punch.isPlaying()) frameAfter();
+  };
   const punchAfterFrame = (tries) => {
     punchFrame = requestAnimationFrame(() => {
       punchFrame = 0;
@@ -1520,6 +1551,7 @@ function start() {
         } catch {
           punch.cancel();
         }
+        punchSettled();
       }, 0);
     });
   };
@@ -1535,7 +1567,8 @@ function start() {
     }
     const nowMs = Date.now();
     const shown = dayList(s).findIndex((d) => d.date === days.day());
-    const up = !s.me || sheetOpen() || !!tips.current() || days.arrival.isPlaying() || punch.isPlaying();
+    // The frame prompt up (it came at an open, the punch's chance gone): the punch waits for the next open.
+    const up = !s.me || sheetOpen() || !!tips.current() || days.arrival.isPlaying() || punch.isPlaying() || days.slipFrame() !== null;
     const reduced = !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
     const due = (over) => punchDue(s, nowMs, { mark, tab: tabs.tab(), dayShown: shown, busy: up || pop.isOpen(), demo: !!clock.demoDay(), calm: reduced, ...over });
     const write = () => {
@@ -1585,13 +1618,117 @@ function start() {
         } catch {
           punch.cancel();
         }
+        punchSettled();
       }, 0);
       return false;
     },
     afterStamp() {
       if (arrivalWaits || punchWaits) this.tryPlay();
+      // The stamp is put down by a tap on it (it stands over Days, so nothing else was touched).
+      frameAfter(true);
     },
   };
+
+  // ---- the frame prompt (frame-on-cards 3) ----
+  // Decided only at an open: the page's start once the first load has settled (and the desk has read its
+  // kept frames), and a return to the front after FRAME_AWAY_MS or more away. Never on a tick, a sync, a
+  // tab change, a sheet closing or a redraw: once up, js/views/days.js keeps it until Not now, a shot of
+  // mine on its frame, its window closing, or the trip going.
+  // This phone only: mat.frameNo (Not now today) and mat.frameSeen (slips that came up today), each
+  // { date, ns }; a new date clears them. Both are mat.* keys, so Forget and a refused link take them.
+  const FRAME_NO = "mat.frameNo";
+  const FRAME_SEEN = "mat.frameSeen";
+  const FRAME_AWAY_MS = 5 * 60 * 1000;
+  const frameDay = () => tripNow(store.state, clock.now()).date;
+  const frameRead = (k) => {
+    try {
+      const v = JSON.parse(raw.getItem(k) || "null");
+      return v && v.date === frameDay() && Array.isArray(v.ns) ? v.ns.filter((n) => Number.isInteger(n)) : [];
+    } catch {
+      return [];
+    }
+  };
+  function frameMark(k, n) {
+    try {
+      const ns = frameRead(k);
+      if (!ns.includes(n)) ns.push(n);
+      raw.setItem(k, JSON.stringify({ date: frameDay(), ns }));
+    } catch {
+      // private mode: the slip may come back at the next open
+    }
+  }
+  let frameWaits = false; // a stamp, the arrival board or the punch had this open: tried when it is put down
+  function tryFrame() {
+    frameWaits = false;
+    try {
+      if (!photoDesk || viewer() || !deskOn()) return;
+      // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
+      if (typeof globalThis.MAT_FAKE_API === "function" && globalThis.MAT_TEST_NOPOP === true) return;
+      const s = store.state;
+      if (s.status !== "ready" || s.personal !== true || !s.me || clock.demoDay()) return;
+      // Never on Tickets, Money or Before; never over anything up; the door goes first.
+      if (tabs.tab() !== "days" || sheetOpen() || days.doorShown() || days.slipFrame() !== null) return;
+      // The stamp, the arrival board or the punch has this open (or the punch is still to be looked at,
+      // a timer or a frame away): the slip waits, and is tried once when that is over. Not counted until shown.
+      if (pop.isOpen() || days.arrival.isPlaying() || punch.isPlaying() || punchTimer || punchFrame) {
+        frameWaits = true;
+        return;
+      }
+      frameBase = null;
+      const m = photoDesk.model();
+      const nowMs = clock.now();
+      const nowDay = tripNow(s, nowMs);
+      const have = (x) => !!keep && keep.have(x);
+      const f = dueFrame(m, nowDay, {
+        quiet: m.quiet,
+        ticketNear: gateNear(s, nowMs, have),
+        held: heldStops(s, nowMs, have),
+        seenToday: frameRead(FRAME_SEEN),
+        saidNo: frameRead(FRAME_NO),
+      });
+      if (!f) return;
+      frameMark(FRAME_SEEN, f.n);
+      days.frameSlip(f);
+    } catch {
+      // the open carries on without it
+    }
+  }
+  // What had the open is put down: the slip is tried once. After the arrival board or the punch only if
+  // nothing was touched since (a tap ends them and reaches the page under them: the person is in use);
+  // after the stamp, the taps that put it down are allowed (it covers Days while it is up), none after.
+  let frameBase = null; // the touch count when a stamp was put down, while the slip waits on
+  function frameAfter(stamp = false) {
+    if (!frameWaits) return;
+    frameWaits = false;
+    if (stamp) frameBase = touches;
+    const still = frameBase !== null ? touches === frameBase : !touched;
+    if (still) tryFrame();
+    else frameBase = null;
+  }
+  // The one ask for the frames outside the panel (js/photos.js quietAsk), at an open, never while
+  // anything is up (the register's question included). Its answer tries the slip once more if untouched.
+  function quietFrames() {
+    if (!photoDesk || !deskOn() || sheetOpen()) return;
+    const p = photoDesk.quietAsk();
+    if (p) p.then(() => {
+      if (!touched) tryFrame();
+    });
+  }
+  // A return to the front after 5 minutes or more away is an open for the frames (the stamp's is 30).
+  let frameHiddenAt = null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      frameHiddenAt = Date.now();
+      return;
+    }
+    const away = frameHiddenAt === null ? 0 : Date.now() - frameHiddenAt;
+    frameHiddenAt = null;
+    if (away < FRAME_AWAY_MS) return;
+    touched = false; // a new open for the frames
+    frameBase = null;
+    quietFrames();
+    tryFrame();
+  });
   tabs.onShown((t) => {
     if (t !== "days") {
       days.arrival.cancel();
@@ -1907,6 +2044,11 @@ function start() {
       openedAt = Date.now();
       moments.tryPlay();
     }
+    // The frame prompt, once the desk has read the frames it keeps; the one quiet ask 10 seconds on.
+    Promise.resolve(photoStarting).then(() => {
+      if (!touched) tryFrame();
+    });
+    setTimeout(quietFrames, 10000);
     // Beside the fake backend only: the open check has run (tests/e2e/stamppop.e2e.cjs waits for it).
     if (globalThis.__matTest) globalThis.__matTest.started = true;
   });

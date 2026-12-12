@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "292989b09f";
+const SW_VERSION = "c9da80a912";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -75,6 +75,7 @@ const SHELL = [
   "js/find.js",
   "js/format.js",
   "js/forget.js",
+  "js/frames.js",
   "js/fx.js",
   "js/geo.js",
   "js/keyjp.js",

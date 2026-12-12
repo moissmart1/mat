@@ -34,6 +34,15 @@
 //   day's last ticket) to 04:00, or until We're in: this phone's own key
 //   mat.doorIn holds the stay it was tapped for. The first-open notice waits
 //   while it shows. tickets.have(pictureId) says what is on this phone.
+// - frames: { model(), subscribe(fn) } (the Photo Desk's model, js/app.js), or
+//   null: today's frame lines on their stops (js/frames.js cardFrames), drawn
+//   again when it changes. onFrame(n, button): a line, or the slip's Add photo,
+//   was tapped. The frame prompt (.fr-slip, after the door's): frameSlip(f)
+//   draws it and frameSlip(null) takes it away, only when js/app.js says so at
+//   an open (never decided here); it stays through redraws until Not now
+//   (onFrameNo(n), focus to the day counter), a shot of mine on its frame, or
+//   its window closing (the 15-second tick). Coming or going it keeps the
+//   reader's place. slipFrame() is the frame it shows, or null; doorShown().
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
 //   back to the screen then does not move the rail (R32) until it closes; a
 //   later day than Days was last seen on is kept till then (#162).
@@ -88,6 +97,8 @@ import { doorNow, nightsShort } from "../staywords.js";
 import { ownerOf } from "../check.js";
 import { transitFor, packFor } from "../bags.js";
 import { mealsFor, mealNow } from "../meals.js";
+import { cardFrames } from "../frames.js";
+import { frameState, shortLine, two } from "../photos.js";
 
 const TICK_MS = 15000;
 // While a demo runs, a trip minute passes every half second.
@@ -240,7 +251,7 @@ function patchTicket(old, fresh) {
   return old;
 }
 
-export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, onMeal = () => {}, seal = null, ready = null } = {}) {
+export function mountDays(root, store, { clock, where = null, storage = null, onHotel = () => {}, onMoney = () => {}, onAllDays = () => {}, onStay = () => {}, onStop = () => {}, onAddStop = () => {}, onStampBook = () => {}, held = () => false, tickets = null, onTicket = () => {}, onBooking = () => {}, onDriver = () => {}, onPaid = () => {}, onDoorDriver = () => {}, onDoorEdit = () => {}, onMeal = () => {}, seal = null, ready = null, frames = null, onFrame = () => {}, onFrameNo = () => {} } = {}) {
   const count = el("button", "bar-t");
   count.type = "button";
   count.id = "dayCount";
@@ -383,7 +394,102 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     }
     slipC.replaceChildren(...parts);
   }
-  root.replaceChildren(demo, bar, board.el, door, slip, rail);
+  // The frame prompt (frame-on-cards 3): one slip after the door's, only when js/app.js says so at an
+  // open (frameSlip below); never decided here. Kept across redraws; it goes on Not now, when a shot of
+  // mine lands on its frame or its window closes (the 15-second tick), or with the trip.
+  const fr = el("div", "fr-slip");
+  fr.setAttribute("role", "region");
+  fr.hidden = true;
+  let frN = null; // the frame the slip is drawn for
+  let frSig = "";
+  const deskModel = () => {
+    try {
+      const m = frames ? frames.model() : null;
+      return m && m.on === true ? m : null;
+    } catch {
+      return null;
+    }
+  };
+  // A frame's tip as a sentence: a capital first letter and a full stop.
+  const sentence = (t) => {
+    const v = typeof t === "string" ? t.trim() : "";
+    if (!v) return "";
+    const s1 = v.charAt(0).toUpperCase() + v.slice(1);
+    return /[.!?。]$/.test(s1) ? s1 : s1 + ".";
+  };
+  // Inserting or taking out the slip never moves what the reader is looking at: when the view is
+  // scrolled, it moves by what the rail moved (a browser that anchors the scroll itself moves nothing).
+  function keepRail(change) {
+    const scrolled = root.scrollTop > 0;
+    const was = rail.getBoundingClientRect().top;
+    change();
+    const by = rail.getBoundingClientRect().top - was;
+    if (scrolled && by) root.scrollTop += by;
+  }
+  function frameSlip(f) {
+    const m = f ? deskModel() : null;
+    const total = m ? m.frames.length : 0;
+    const sig = f && m ? JSON.stringify([f.n, f.line, f.to, f.tip, f.daily === true, total]) : "";
+    if (sig === frSig) return;
+    keepRail(() => {
+      frSig = sig;
+      frN = sig ? f.n : null;
+      fr.hidden = !sig;
+      if (!sig) {
+        fr.replaceChildren();
+        fr.removeAttribute("aria-label");
+        return;
+      }
+      const nn = two(f.n);
+      fr.setAttribute("aria-label", "Photo frame " + nn);
+      const band = el("div", "fr-band");
+      band.append(el("span", "", "FRAME " + nn + " OF " + total), el("span", "", "UNTIL " + String(f.to || "").trim()));
+      const b = el("div", "fr-b");
+      const h = el("p", "fr-h");
+      if (f.daily === true) {
+        const chip = el("i", "fr-chip", "毎日");
+        chip.setAttribute("aria-hidden", "true");
+        h.append(chip);
+      }
+      h.append(shortLine(f.line));
+      b.append(h);
+      const tip = sentence(f.tip);
+      if (tip) b.append(el("p", "fr-s", tip));
+      const keys = el("div", "fr-keys");
+      const add = el("button", "k shu fr-add", "Add photo");
+      add.type = "button";
+      const no = el("button", "k line fr-no", "Not now");
+      no.type = "button";
+      keys.append(add, no);
+      b.append(keys);
+      fr.replaceChildren(band, b);
+    });
+  }
+  // The 15-second tick and the desk's changes: the slip goes when its window has closed or a shot of mine is on it.
+  function checkSlip() {
+    if (frN === null) return;
+    const m = deskModel();
+    const f = m ? m.frames.find((x) => x && x.n === frN) : null;
+    const s = store.state;
+    const ok = f && s.status === "ready" && s.trip && s.viewer !== true && frameState(f, tripNow(s, clock.now())) === "open" &&
+      !m.photos.some((p) => p && p.frame === frN && p.by === m.me && p.state !== "refused");
+    if (!ok) frameSlip(null);
+  }
+  fr.addEventListener("click", (ev) => {
+    if (frN === null) return;
+    const n = frN;
+    const add = ev.target.closest(".fr-add");
+    if (add) {
+      onFrame(n, add);
+      return;
+    }
+    if (ev.target.closest(".fr-no")) {
+      onFrameNo(n);
+      frameSlip(null);
+      count.focus({ preventScroll: true });
+    }
+  });
+  root.replaceChildren(demo, bar, board.el, door, fr, slip, rail);
   if (ready) ready.subscribe(drawSlip);
   drawSlip();
 
@@ -939,6 +1045,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       if (r) onStop(r.dataset.id, { at: "ticket", coming: true });
       return;
     }
+    // A frame's line (写真): Photos on that frame. The row stays as it is.
+    const frl = ev.target.closest(".r-fr");
+    if (frl) {
+      onFrame(Number(frl.dataset.frame), frl);
+      return;
+    }
     // Lost? on a closed row (#152 C): the stop opens (the note has its place
     // under the keys) and its meeting details are copied as 伝言 copies them.
     const lost = ev.target.closest(".r-lost");
@@ -1050,6 +1162,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   // loading or offline is not this: those keep what is drawn.
   function wipe() {
     arrival.cancel();
+    frameSlip(null);
     board.clear();
     dates = [];
     states = [];
@@ -1130,8 +1243,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     ahead = days.map((d) => (toGo > 0 ? daysToGo({ start: d.date, tz }, nowMs, now.date) : 0));
 
     autoId = null;
+    // Today's frame lines (frame-on-cards 2), by stop: never on a look-only link.
+    const dm = viewer ? null : deskModel();
+    const onCards = dm ? cardFrames(dm, now) : {};
     days.forEach((day, i) => {
       const state = states[i];
+      // 前夜: the evening before this day.
+      const eve = eveBefore(s.eves, day.date);
       const dayStops = stopsFor(stops, day.date);
       const nextId = state === "today" ? nextStopId(dayStops, now.minutes) : null;
       if (nextId) autoId = nextId;
@@ -1164,6 +1282,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       };
       // A look-only link (issue 103): the ticket draws nothing that changes, copies or asks.
       if (viewer) model.viewer = true;
+      // The frame lines, only on today's ticket (its stops, or its evening's when that is today).
+      if (state === "today" || (eve && dayState(eve.date, now.date) === "today")) {
+        const fl = {};
+        for (const st of (eve ? stopsFor(stops, eve.date) : []).concat(dayStops)) if (onCards[st.id]) fl[st.id] = onCards[st.id];
+        if (Object.keys(fl).length) model.frames = fl;
+      }
       // The meal line (option B): the day's three meals from the Meals tab, and
       // which is next on today's ticket (moves twice a day at most).
       const meals = viewer ? null : mealsFor(s.meals, day.date);
@@ -1175,7 +1299,6 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       const zone = zoneOf(s.trip, day);
       model.zone = zone === home ? null : { word: zoneWord(zone), clocks: state === "today" ? zoneClocks(s, nowMs, zone) : null };
       // 前夜: the evening before this day, with its stops, judged by its own day.
-      const eve = eveBefore(s.eves, day.date);
       const eveStops = eve ? stopsFor(stops, eve.date) : [];
       if (eveStops.length) {
         const eveState = dayState(eve.date, now.date);
@@ -1286,6 +1409,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     if (!tripReady(s)) return;
     const now = tripNow(s, clock.now());
     if (!seen || now.date !== seen.date || now.minutes !== seen.minutes) render(s);
+    checkSlip();
   }
 
   // The clock is asked only while the app is on screen and Days is the
@@ -1372,6 +1496,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   if (where) where.subscribe(() => render(store.state));
   // A picture reaching this phone turns its 券 box solid.
   if (tickets && tickets.subscribe) tickets.subscribe(() => render(store.state));
+  // The desk's changes (its index, a shot added): the frame lines are drawn again; the slip may go.
+  if (frames && frames.subscribe) frames.subscribe(() => {
+    render(store.state);
+    checkSlip();
+  });
   // Starting or stopping a demo is a deliberate jump: the rail goes to the
   // day the clock now says is today, whatever R32 would otherwise hold.
   let demoWas = clock.demoDay();
@@ -1430,6 +1559,11 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     goDay: (index, smooth) => jump(index, smooth),
     arrival,
     goStop,
+    // The frame prompt: js/app.js draws it (a frame) or takes it away (null), only at an open.
+    frameSlip: (f) => frameSlip(f || null),
+    slipFrame: () => frN,
+    // The door slip is up (arrival night): the frame prompt waits.
+    doorShown: () => !door.hidden,
     day: () => (cur >= 0 ? dates[cur] : null),
     // The .tk of day i on the rail, read only (the new-day punch, js/views/punch.js).
     ticketAt: (i) => {
