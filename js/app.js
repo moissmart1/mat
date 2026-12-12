@@ -900,7 +900,7 @@ function start() {
     where,
     getKey: () => storage.getItem("mat.key"),
     // A computer's window shows Days and Money side by side (Before takes the Days pane while it is the tab).
-    screen: () => (tabs.tab() === "before" ? "Before we go" : tabs.tab() === "tickets" ? "Tickets" : isWide() ? "Days and Money" : tabs.tab() === "days" ? "Days" : "Money"),
+    screen: () => (tabs.tab() === "before" ? "To-do" : tabs.tab() === "tickets" ? "Tickets" : isWide() ? "Days and Money" : tabs.tab() === "days" ? "Days" : "Money"),
     // Try another day: Days follows the demo clock from the picked day's
     // 07:00. Nothing is stored, so a reload ends it.
     onDemo: (date) => {
@@ -1164,7 +1164,7 @@ function start() {
   const sheetTop = document.createElement("div");
   sheetTop.className = "sheet-top bs-top";
   const sheetName = document.createElement("span");
-  sheetName.textContent = "Before we go";
+  sheetName.textContent = "To-do";
   const sheetDone = document.createElement("button");
   sheetDone.type = "button";
   sheetDone.id = "beforeDone";
