@@ -525,15 +525,27 @@ module.exports = [
     },
   },
   {
-    name: "on its own the desk sends nothing: a minute after the start, nothing photo has gone to the backend",
-    async run({ page }) {
+    name: "on its own the desk sends one photos request at most, and only while nothing is up: one after the 10-second mark, none when the register was opened at second 5",
+    async run({ page, newPhone }) {
       const be = deskBackend();
       await ready(page, be);
       await page.evaluate(() => globalThis.__matTest.store.idle());
+      assert.deepEqual(be.requests.filter((r) => /photo/i.test(r.action)).map((r) => r.action), [], "nothing before the 10-second mark");
+      await page.clock.fastForward(11000);
+      await until(() => sent(be, "photos").length === 1, "one quiet ask after 10 seconds");
       await page.clock.fastForward(60000);
       await page.evaluate(() => globalThis.__matTest.store.idle());
-      const photoCalls = be.requests.filter((r) => /photo/i.test(r.action)).map((r) => r.action);
-      assert.deepEqual(photoCalls, []);
+      assert.deepEqual(be.requests.filter((r) => /photo/i.test(r.action)).map((r) => r.action), ["photos"], "one, and nothing else");
+      // Another phone of a person who never asked: the register up at second 5 holds the ask, and it is not tried again.
+      const be2 = deskBackend();
+      const p2 = await newPhone();
+      await ready(p2, be2, "Aron");
+      await p2.evaluate(() => globalThis.__matTest.store.idle());
+      await p2.clock.fastForward(5000);
+      await p2.evaluate(() => globalThis.__matTest.register.open("2037-12-12"));
+      await p2.clock.fastForward(60000);
+      await p2.evaluate(() => globalThis.__matTest.store.idle());
+      assert.deepEqual(be2.requests.filter((r) => /photo/i.test(r.action)).map((r) => r.action), [], "none while the register is up");
     },
   },
   {

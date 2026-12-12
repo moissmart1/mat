@@ -1615,7 +1615,8 @@ function start() {
     },
     afterStamp() {
       if (arrivalWaits || punchWaits) this.tryPlay();
-      frameAfter();
+      // The stamp is put down by a tap on it (it stands over Days, so nothing else was touched).
+      frameAfter(true);
     },
   };
 
@@ -1680,11 +1681,13 @@ function start() {
       // the open carries on without it
     }
   }
-  // What had the open is put down: the slip is tried once, only if nothing was touched since.
-  function frameAfter() {
+  // What had the open is put down: the slip is tried once. After the arrival board or the punch only if
+  // nothing was touched since (a tap ends them and reaches the page under them: the person is in use);
+  // after the stamp also when the tap was the one that put it down (it covers Days while it is up).
+  function frameAfter(stamp = false) {
     if (!frameWaits) return;
     frameWaits = false;
-    if (!touched) tryFrame();
+    if (stamp || !touched) tryFrame();
   }
   // The one ask for the frames outside the panel (js/photos.js quietAsk), at an open, never while
   // anything is up (the register's question included). Its answer tries the slip once more if untouched.

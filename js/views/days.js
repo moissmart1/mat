@@ -34,6 +34,15 @@
 //   day's last ticket) to 04:00, or until We're in: this phone's own key
 //   mat.doorIn holds the stay it was tapped for. The first-open notice waits
 //   while it shows. tickets.have(pictureId) says what is on this phone.
+// - frames: { model(), subscribe(fn) } (the Photo Desk's model, js/app.js), or
+//   null: today's frame lines on their stops (js/frames.js cardFrames), drawn
+//   again when it changes. onFrame(n, button): a line, or the slip's Add photo,
+//   was tapped. The frame prompt (.fr-slip, after the door's): frameSlip(f)
+//   draws it and frameSlip(null) takes it away, only when js/app.js says so at
+//   an open (never decided here); it stays through redraws until Not now
+//   (onFrameNo(n), focus to the day counter), a shot of mine on its frame, or
+//   its window closing (the 15-second tick). Coming or going it keeps the
+//   reader's place. slipFrame() is the frame it shows, or null; doorShown().
 // - held(): true while a sheet over Days is in use (the stop sheet): coming
 //   back to the screen then does not move the rail (R32) until it closes; a
 //   later day than Days was last seen on is kept till then (#162).

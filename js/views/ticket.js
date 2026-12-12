@@ -63,6 +63,11 @@
 //   copies the meeting details as the open stop's 伝言 key does (the Days
 //   view sees to the tap). Under a stop that is under way the row is dimmed
 //   but the line is not.
+// - frames: on today's ticket, { [stopId]: [{ n, text, when, done }] } (js/frames.js
+//   cardFrames): each a line of its own on the stop's row (.r-fr, 写真 Frame 09 ·
+//   its words · until 13:30, or added and dimmed), a button in the middle
+//   column after Lost?, never inside .r-b; the row gets has-fr. Absent, the
+//   row reads exactly as it did. frameLine(x) is shared with the stub.
 // - tix: { [stopId]: { kind, label, saved, bk } } (js/tickets.js ticketMark)
 //   for the stops that have a ticket or a booking. Ticket pictures: the 券 box
 //   under the name (solid when every picture is on this phone, dashed when one
