@@ -410,6 +410,25 @@ module.exports = [
       assert.equal(await text(page, "#photoDesk .pd-now-n"), "Any time today");
     },
   },
+  {
+    name: "the prints row keeps its sideways place when a thumb lands and the sheet draws again",
+    timeout: 45000,
+    async run({ page }) {
+      const be = deskBackend();
+      await ready(page, be);
+      await openDesk(page);
+      const row = "#photoDesk .pd-prints";
+      const x = await page.evaluate((q) => { const r = document.querySelector(q); r.scrollLeft = 252; return r.scrollLeft; }, row);
+      assert.ok(x > 100, "the row scrolls: " + x);
+      const pic = await jpegB64(page, ["#2a6", "#eee"], 320, 240);
+      const id = (await addAs(be, "Aron", 1, pic)).data.photo.id;
+      await refresh(page);
+      await until(() => page.evaluate((i) => { const im = document.querySelector(`#photoDesk .pd-fr [data-lead="${i}"] img`); return !!im && im.complete && im.naturalWidth > 0; }, id), "the thumb lands", 10000);
+      // Drawn again since (the slide for frame 1 now has the picture), and still where it was.
+      assert.equal(await page.evaluate((i) => !!document.querySelector(`#photoDesk .pd-pr [data-lead="${i}"] img`), id), true);
+      assert.equal(await page.evaluate((q) => document.querySelector(q).scrollLeft, row), x);
+    },
+  },
   // ---- the behaviour the old look had ----
   {
     name: "a shot added with no signal waits, outlives a reload, goes when signal is back; another phone sees it with its seal",
@@ -593,7 +612,18 @@ module.exports = [
       await page.click("#photoDesk .pd-now .pd-try");
       await until(() => sent(be, "addPhoto").length === tries + 1, "Retry sends it again", 10000);
       await until(async () => /Not added: /.test(await page.evaluate(() => document.querySelector("#photoDesk .pd-now").textContent)), "refused again (still full)", 10000);
+      // Delete asks first (the only copy: it never landed); Cancel keeps it.
+      const kept = () => page.evaluate(() => globalThis.__matTest.photoDesk().model().photos.filter((p) => p.state === "refused").length);
       await page.click("#photoDesk .pd-now .pd-rm");
+      assert.equal(await text(page, "#photoDesk .pd-now .pd-st-q"), "Delete this photo?");
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#photoDesk .pd-now .pd-st-keys button")].map((b) => b.textContent)), ["Delete", "Cancel"]);
+      assert.equal(await page.evaluate(() => document.activeElement.classList.contains("pd-rm-no")), true, "focus on Cancel");
+      assert.equal(await kept(), 1, "nothing deleted by the first tap");
+      await page.click("#photoDesk .pd-now .pd-rm-no");
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#photoDesk .pd-now .pd-st-keys button")].map((b) => b.textContent)), ["Retry", "Delete"]);
+      assert.equal(await kept(), 1, "Cancel keeps it");
+      await page.click("#photoDesk .pd-now .pd-rm");
+      await page.click("#photoDesk .pd-now .pd-rm-yes");
       await until(async () => !/Not added: /.test(await page.evaluate(() => document.querySelector("#photoDesk .pd-now").textContent)), "the refused shot is taken off the phone");
       assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk().model().photos.filter((p) => p.state !== "in").length), 0);
     },
