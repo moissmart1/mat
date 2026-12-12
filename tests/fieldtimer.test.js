@@ -3,8 +3,8 @@
 // person was in it. The settle amount (#stampAmt) went 8 s after the last
 // keystroke: the typed amount was lost and the keyboard dropped. Every timer
 // in js/ that disarms (takes an armed field away) must first ask editing(),
-// and editing() must hold while the field has focus, holds a typed figure,
-// or the page is hidden.
+// and editing() must hold while the field has focus or the page is hidden,
+// and never only because a figure was typed (a row left armed for days).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -55,11 +55,12 @@ test("structure: no timer disarms a field without asking editing() first", () =>
   assert.deepEqual(bad, [], "a timer disarms without editing(): " + bad.join(", "));
 });
 
-test("structure: the slip's editing() holds for focus on the amount, a typed figure and a hidden page", () => {
+test("structure: the slip's editing() holds for focus on the amount and a hidden page, never for a typed figure alone", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/views/slip.js"), "utf8");
   const m = /function editing\(\) \{([\s\S]*?)\n  \}/.exec(src);
   assert.ok(m, "editing() is defined in js/views/slip.js");
-  assert.match(m[1], /ui\.typed/);
+  // Not a typed figure: that would hold a row armed for days (review, Dec 12).
+  assert.doesNotMatch(m[1], /ui\.typed/);
   assert.match(m[1], /activeElement/);
   assert.match(m[1], /stampAmt/);
   assert.match(m[1], /visibilityState === "hidden"/);

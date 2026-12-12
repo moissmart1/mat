@@ -514,11 +514,25 @@ export function createPhotoDesk({
     pump();
   }
 
-  // Asks for the index (photos { mark }). One at a time; never offline.
+  // Money, a tick, a load or a check on its way (the pump's own rule): the
+  // index is not asked beside it; it is asked again BUSY_LOOK_MS later.
+  const held = () => (typeof isHeld === "function" ? safe(isHeld, true) : safe(isBusy, true));
+  let askTimer = null;
+
+  // Asks for the index (photos { mark }). One at a time; never offline; never
+  // beside money, a tick or a load (review, Dec 12): then once more soon.
   function refresh() {
     if (!started || stopped || viewer()) return Promise.resolve();
     if (asking) return asking;
     if (!safe(isOnline, false)) return Promise.resolve();
+    if (held()) {
+      if (!askTimer)
+        askTimer = setTimer(() => {
+          askTimer = null;
+          refresh();
+        }, BUSY_LOOK_MS);
+      return Promise.resolve();
+    }
     const mine = (async () => {
       try {
         const r = await api("photos", { mark: index.mark });
@@ -569,6 +583,8 @@ export function createPhotoDesk({
     stopped = true;
     clearTimer(pumpTimer);
     pumpTimer = null;
+    clearTimer(askTimer);
+    askTimer = null;
     try {
       onBadKey();
     } catch {
@@ -960,6 +976,8 @@ export function createPhotoDesk({
       stopped = true;
       clearTimer(pumpTimer);
       pumpTimer = null;
+      clearTimer(askTimer);
+      askTimer = null;
       tell();
     },
   };

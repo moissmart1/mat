@@ -83,7 +83,11 @@ function world({ answers = {}, online = true, busy = false, held, viewer = false
 // Started, and opened once (the open desk asks for the index).
 async function started(w) {
   await w.desk.start();
+  // The index is never asked beside money (review, Dec 12): asked with nothing on its way.
+  const [busy, held] = [w.busy, w.held];
+  Object.assign(w, { busy: false, held: false });
   await w.desk.refresh();
+  Object.assign(w, { busy, held });
   await tick();
   return w;
 }
@@ -364,6 +368,24 @@ test("audit 1212: never-loaded desk: noSignal says so offline and after an index
   await w2.desk.refresh();
   assert.equal(w2.desk.noSignal(), false);
   assert.equal(w2.desk.available(), true);
+});
+
+test("review 1212: the index is never asked beside money, a tick or a load; it is asked again soon after", async () => {
+  const w = world({ busy: true, held: true });
+  await w.desk.start();
+  await w.desk.refresh();
+  await w.desk.refresh();
+  assert.equal(w.calls.filter((c) => c.action === "photos").length, 0, "not beside money");
+  w.busy = false;
+  w.held = false;
+  await w.advance(4000);
+  assert.equal(w.calls.filter((c) => c.action === "photos").length, 1, "asked once, soon after");
+  assert.equal(w.desk.available(), true);
+  // Background work alone (ticket pictures) never holds the index.
+  const w2 = world({ busy: true, held: false });
+  await w2.desk.start();
+  await w2.desk.refresh();
+  assert.equal(w2.calls.filter((c) => c.action === "photos").length, 1);
 });
 
 // The class of bug: a background request (a ticket picture) counted as
