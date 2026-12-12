@@ -182,12 +182,16 @@ module.exports = [
       await scrollTo(page, "money", 600);
       await until(() => shown(page), "shown");
       const box = await page.$eval(".to-top", (b) => { const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; });
+      const hovered = (want) => until(() => page.evaluate(() => document.querySelector(".to-top").matches(":hover")).then((h) => h === want), "the pointer is " + (want ? "on" : "off") + " it");
+      const on = () => page.evaluate(() => document.querySelector(".to-top").classList.contains("is-on"));
       await page.mouse.move(box[0], box[1]);
+      await hovered(true); // wait for the browser to take the move, not for a time
       await page.clock.fastForward(IDLE * 3);
-      assert.equal(await shown(page), true, "kept while the pointer is on it");
+      assert.equal(await on(), true, "kept while the pointer is on it");
       await page.mouse.move(5, 5);
+      await hovered(false);
       await page.clock.fastForward(IDLE - 100);
-      assert.equal(await shown(page), true, "one more wait after the pointer leaves");
+      assert.equal(await on(), true, "one more wait after the pointer leaves");
       await page.clock.fastForward(200);
       await goneSoon(page, "gone after the pointer left");
     },
