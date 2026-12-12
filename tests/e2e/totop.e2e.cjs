@@ -147,8 +147,115 @@ for (const [w, h] of [[390, 844], [320, 568]]) {
   });
 }
 
+const IDLE = 1500;
+const goneSoon = (page, label) => until(() => gone(page), label);
+const hit = (page) => page.evaluate(() => { const q = document.querySelector(".to-top").getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return e && !e.closest(".to-top") ? (e.id || e.tagName.toLowerCase()) : e ? "to-top" : null; });
+
 module.exports = [
   ...cases,
+  {
+    name: "idle: it shows while scrolling, is gone 1.5 s after the last scroll, takes no taps then, and is aria-hidden",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 600);
+      await until(() => shown(page), "shown while scrolling");
+      assert.equal(await page.$eval(".to-top", (b) => b.getAttribute("aria-hidden")), "false");
+      await page.clock.fastForward(IDLE - 100);
+      assert.equal(await shown(page), true, "still there just before the wait ends");
+      await page.clock.fastForward(200);
+      await goneSoon(page, "gone 1.5 s after the last scroll");
+      assert.equal(await page.$eval(".to-top", (b) => b.getAttribute("aria-hidden")), "true");
+      assert.equal(await page.$eval(".to-top", (b) => getComputedStyle(b).pointerEvents), "none");
+      assert.notEqual(await hit(page), "to-top", "a tap at its spot goes to what is underneath");
+      assert.equal(await top(page, "money"), 600, "no glide from a tap that missed it");
+      // Scrolling again brings it back.
+      await scrollTo(page, "money", 650);
+      await until(() => shown(page), "back on a new scroll");
+    },
+  },
+  {
+    name: "idle: a finger or pointer on it keeps it, and it hides one wait after the finger lifts",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 600);
+      await until(() => shown(page), "shown");
+      const box = await page.$eval(".to-top", (b) => { const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; });
+      await page.mouse.move(box[0], box[1]);
+      await page.clock.fastForward(IDLE * 3);
+      assert.equal(await shown(page), true, "kept while the pointer is on it");
+      await page.mouse.move(5, 5);
+      await page.clock.fastForward(IDLE - 100);
+      assert.equal(await shown(page), true, "one more wait after the pointer leaves");
+      await page.clock.fastForward(200);
+      await goneSoon(page, "gone after the pointer left");
+    },
+  },
+  {
+    name: "idle: with keyboard focus on it, it stays and goes one wait after focus leaves",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 600);
+      await until(() => shown(page), "shown");
+      await page.focus(".to-top");
+      await page.clock.fastForward(IDLE * 3);
+      assert.equal(await shown(page), true, "kept while it has focus");
+      await page.evaluate(() => document.querySelector(".to-top").blur());
+      await page.clock.fastForward(IDLE + 100);
+      await goneSoon(page, "gone after focus left and the wait ran");
+    },
+  },
+  {
+    name: "idle: hidden, a keyboard user tabbing still reaches it (Tab shows it first), and Enter glides up",
+    skip: { webkit: "Safari's Tab skips buttons unless Full Keyboard Access is on" },
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 600);
+      await until(() => shown(page), "shown");
+      await page.clock.fastForward(IDLE + 100);
+      await goneSoon(page, "hidden first");
+      // Hidden, a keyboard user tabbing still gets to it (Tab shows it first).
+      await page.evaluate(() => document.activeElement && document.activeElement.blur());
+      let reached = false;
+      for (let i = 0; i < 80 && !reached; i++) {
+        await page.keyboard.press("Tab");
+        reached = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains("to-top"));
+      }
+      assert.equal(reached, true, "Tab reached the circle");
+      await until(() => shown(page), "and it is showing");
+      await page.keyboard.press("Enter");
+      await until(async () => (await top(page, "money")) === 0, "Enter glides to the top");
+      await goneSoon(page, "gone at the top");
+    },
+  },
+  {
+    name: "idle: a tap glides to the top and then it hides, with no wait left over",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 700);
+      await until(() => shown(page), "shown");
+      await page.click(".to-top");
+      await until(async () => (await top(page, "money")) === 0, "the glide reaches the top");
+      await goneSoon(page, "hidden after the glide, without the idle wait");
+      assert.equal(await page.$eval(".to-top", (b) => b.getAttribute("aria-hidden")), "true");
+    },
+  },
+  {
+    name: "idle: switching tabs hides it at once",
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      await roomy(page, "money");
+      await scrollTo(page, "money", 700);
+      await until(() => shown(page), "shown");
+      await page.click('#nav button[data-tab="days"]');
+      await until(() => page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), "Days shows");
+      assert.equal(await page.evaluate(() => document.querySelector(".to-top").classList.contains("is-on")), false, "off the moment the tab changes");
+    },
+  },
   {
     name: "hidden at the top, shows past 240 px, a tap glides Money to the top and it goes; it has a name",
     async run({ page }) {
@@ -161,6 +268,11 @@ module.exports = [
       assert.equal(await gone(page), true, "still hidden at 200");
       await scrollTo(page, "money", 300);
       await until(() => shown(page), "shown at 300");
+      await page.clock.fastForward(1000);
+      assert.equal(await shown(page), true, "still there 1 s after the last scroll");
+      await scrollTo(page, "money", 310); // a scroll again: the wait starts over
+      await page.clock.fastForward(1000);
+      assert.equal(await shown(page), true, "the wait starts over on each scroll");
       await page.click(".to-top");
       await until(async () => (await top(page, "money")) === 0, "the glide reaches the top");
       await until(() => gone(page), "it goes at the top");
