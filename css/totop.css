@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+/* It shows only while the screen is being scrolled (hides 1.5 s after the last scroll, unless a finger, pointer or focus is on it); hidden it takes no taps. */
 /* The back-to-top button (#189 D1; js/views/totop.js): a round, dark, see-through
    circle (a solid see-through ground: no backdrop-filter, scrolling stays cheap) with a hairline and a thin arrow, centred just above Your next ticket
    on Days and just above the bar on the other screens. Each screen's end stands above it (css/base.css .view,
@@ -7,8 +8,8 @@
   bottom:calc(82px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px) + 12px);
   border:1px solid rgba(244,240,234,.34);border-radius:50%;background:rgba(26,22,20,.78);color:var(--text);
   box-shadow:0 2px 10px rgba(0,0,0,.35);touch-action:manipulation;
-  opacity:0;visibility:hidden;transition:opacity .16s, visibility 0s .16s}
-.to-top.is-on{opacity:1;visibility:visible;transition:opacity .16s}
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s, visibility 0s .2s}
+.to-top.is-on{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .2s}
 .to-top svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .to-top:active{transform:scale(.96)}
 /* The slot stands only on Days: the other screens have the bar alone below it (--slot-h is set whatever screen shows). */
@@ -18,7 +19,7 @@
 .phone.reg-open .to-top,.phone.stub-open .to-top,.phone.before-open .to-top,.phone.book-open .to-top,
 .phone:has(#driver:not([hidden])) .to-top,
 .phone:has(.veil:not([hidden])) .to-top,
-.phone:has(#ubar:not([hidden])) .to-top{opacity:0;visibility:hidden;transition:none}
+.phone:has(#ubar:not([hidden])) .to-top{opacity:0;visibility:hidden;pointer-events:none;transition:none}
 /* Held sideways: the bar is a rail at the right; the circle is centred over the views, above the slot. */
 @media (orientation:landscape) and (max-height:520px){
   .to-top,.phone:not(:has(#vDays.is-active)) .to-top{left:calc((100% - var(--rail)) / 2);bottom:calc(env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px) + 12px)}
