@@ -10,7 +10,7 @@ const { createFakeBackend } = require("./fake-backend.cjs");
 const PLAN = require("./fixtures/plan.json");
 
 const KEY = "test-key";
-const row = (over = {}) => ({ date: "2037-12-12", meal: "lunch", rank: "1", status: "", time: "", name: "Kiri Soba", name_jp: "霧そば", order: "Ten-zaru", walk: "4 min from the station", note: "Cash only", score: "3.6", maps_q: "霧そば 駅前", img: "", credit: "", ...over });
+const row = (over = {}) => ({ date: "2037-12-12", meal: "lunch", rank: "1", status: "", time: "", name: "Kiri Soba", name_jp: "霧そば", order: "Ten-zaru", walk: "4 min from the station", note: "Cash only", score: "3.6", maps_q: "霧そば 駅前", img: "", credit: "", why: "", ...over });
 const MEALS = [
   row(),
   row({ rank: "2", name: "Tonkatsu Maru", name_jp: "とんかつ まる" }),
@@ -26,8 +26,8 @@ function trip(over = {}) {
   return call;
 }
 
-test("the Meals tab: fourteen text columns in order", () => {
-  assert.deepEqual(P.TABS.Meals, ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit"]);
+test("the Meals tab: fifteen text columns in order", () => {
+  assert.deepEqual(P.TABS.Meals, ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit", "why"]);
   for (const h of P.TABS.Meals) assert.equal(P.isTextColumn("Meals", h), true, h);
   assert.ok(P.PLAN_TABS_.includes("Meals"), "a hand edit moves the plan's print");
   const seeded = P.setupSeedRows();
@@ -116,4 +116,23 @@ test("a formula-looking cell comes out as text", async () => {
   const m = (await call.as("Mika")).data.meals[0];
   assert.deepEqual([m.name, m.note], ["=1+1", "+81 call ahead"]);
   assert.equal(call.fake.tables.Meals[0].name, "'=1+1", "stored escaped, as every tab");
+});
+
+test("why: read, trimmed, cut at 240; a missing why is empty", () => {
+  assert.equal(P.MEAL_WHY_MAX_, 240);
+  assert.equal(P.mealFromRow(row({ why: "  Locals queue here at noon  " })).why, "Locals queue here at noon");
+  assert.equal(P.mealFromRow(row({ why: "w".repeat(400) })).why.length, 240);
+  assert.equal(P.mealFromRow(row({ why: undefined })).why, "");
+  const { why, ...noWhy } = row();
+  assert.equal(P.mealFromRow(noWhy).why, "");
+});
+
+test("migrate: the Meals tab gets fifteen headers ending in why, twice is safe", async () => {
+  const call = trip({ meals: [], missingTabs: ["Meals"] });
+  const m = await call("migrate");
+  assert.equal(m.data.added.filter((a) => a.startsWith("Meals.")).length, 15);
+  assert.equal(P.TABS.Meals.length, 15);
+  assert.equal(P.TABS.Meals[14], "why");
+  assert.equal(m.data.added[m.data.added.length - 1], "Meals.why");
+  assert.deepEqual((await call("migrate")).data.added, []);
 });

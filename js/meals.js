@@ -18,7 +18,7 @@ function pickOf(m) {
   const img = str(m.img);
   return {
     name: str(m.name), nameJp: str(m.nameJp), order: str(m.order), walk: str(m.walk), note: str(m.note),
-    score: str(m.score), mapsQ: str(m.mapsQ), img: /^https:\/\/upload\.wikimedia\.org\/\S+$/i.test(img) ? img : "", credit: str(m.credit),
+    score: str(m.score), mapsQ: str(m.mapsQ), img: /^https:\/\/upload\.wikimedia\.org\/\S+$/i.test(img) ? img : "", credit: str(m.credit), why: str(m.why),
   };
 }
 
