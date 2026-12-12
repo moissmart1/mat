@@ -303,13 +303,20 @@ module.exports = [
         globalThis.__counts = [];
         rail.addEventListener("scroll", () => globalThis.__counts.push(document.querySelector("#dayCount span").textContent));
       });
-      await tapSquare(page, 5);
-      await page.waitForTimeout(60);
-      const second = await page.$eval('#pager .sq[data-i="5"]', (b) => {
-        const at = document.getElementById("rail").scrollLeft;
-        b.click();
-        return at;
-      });
+      // The second click is sent from the first scroll event past a tenth of the way, never after a fixed time: a slow runner draws the glide's frames late.
+      const second = await page.evaluate(() => new Promise((done) => {
+        const rail = document.getElementById("rail");
+        const far = 5 * (rail.firstElementChild.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0));
+        const on = () => {
+          if (rail.scrollLeft < far * 0.1) return;
+          rail.removeEventListener("scroll", on);
+          const at = rail.scrollLeft;
+          document.querySelector('#pager .sq[data-i="5"]').click();
+          done(at);
+        };
+        rail.addEventListener("scroll", on);
+        document.querySelector('#pager .sq[data-i="5"]').click();
+      }));
       await until(async () => (await inView(page)) === "2037-12-15", "the chosen day comes into view");
       const glide = await page.evaluate(() => {
         const rail = document.getElementById("rail");

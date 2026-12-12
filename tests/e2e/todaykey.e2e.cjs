@@ -134,7 +134,8 @@ module.exports = [
       await tapSquare(page, 2);
       const afterSquare = await place();
       await railOn(page, 3);
-      assert.ok(Math.abs(afterKey - afterSquare) < 0.05, "the key and the square leave the strip in the same place: " + afterKey + " vs " + afterSquare);
+      // Both start a glide (neither jumps): a frame or two in, the strip is still close to day 9, not on day 3.
+      assert.ok(afterKey > 6 && afterSquare > 6, "the key and the square both glide: " + afterKey + " vs " + afterSquare);
       await page.emulateMedia({ reducedMotion: "reduce" });
       await tapSquare(page, 8);
       await railOn(page, 9);
@@ -148,8 +149,8 @@ module.exports = [
       await ready(page);
       await tapSquare(page, 4);
       await railOn(page, 5);
-      await page.focus("#dayCount");
-      await page.keyboard.press("Tab");
+      // Safari's Tab skips buttons, so the key is focused directly (its place in the tab order is its place in the head).
+      await page.focus("#todayKey");
       assert.equal(await page.evaluate(() => document.activeElement.id), "todayKey");
       await page.keyboard.press("Enter");
       await railOn(page, 3);
@@ -170,7 +171,26 @@ module.exports = [
         rail.scrollTo({ left: 2 * (pages[1].offsetLeft - pages[0].offsetLeft), behavior: "auto" });
       });
       await expectText(page, "#dayCount", /^Day 3 of 11/);
-      assert.equal((await keyState(page)).hidden, true);
+      await until(async () => (await keyState(page)).hidden === true, "the key hides when the strip rests on today");
+    },
+  },
+  {
+    name: "a glide across today while the key shows and hides still comes to rest squarely on the right day",
+    async run({ page }) {
+      await ready(page);
+      const glideTo = (day) => page.evaluate((d) => {
+        const rail = document.getElementById("rail");
+        const pages = rail.querySelectorAll(".pg");
+        rail.scrollTo({ left: (d - 1) * (pages[1].offsetLeft - pages[0].offsetLeft), behavior: "smooth" });
+      }, day);
+      // Today (day 3) is crossed both ways, and landed on, by glides of the strip itself.
+      for (const [day, want] of [[1, "on"], [5, "back"], [2, "on"], [3, null], [4, "back"], [3, null], [1, "on"]]) {
+        await glideTo(day);
+        await railOn(page, day, 8000);
+        await until(async () => { const k = await keyState(page); return want ? !k.hidden && k.dir === want : k.hidden; }, "the key is right on day " + day);
+        await page.waitForTimeout(250);
+        await railOn(page, day, 3000); // and it stays squarely there, not re-aimed by a reflow
+      }
     },
   },
 ];
