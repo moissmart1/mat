@@ -176,7 +176,7 @@ module.exports = [
       assert.equal(await page.evaluate(() => document.getElementById("photosBtn").textContent), "Photos写真部");
       await page.click("#photosBtn");
       await atRest(page, "#photoDesk");
-      await until(() => page.evaluate(() => !!document.querySelector('#photoDesk .pd-row[data-n="1"]')), "the frames draw");
+      await until(() => page.evaluate(() => !!document.querySelector('#photoDesk .pd-roll .pd-c[data-n="1"]')), "the frames draw");
       const lamps = () => page.evaluate(() => [...document.querySelectorAll("#nav button.is-active")].map((b) => b.dataset.tab || b.id));
       assert.deepEqual(await lamps(), ["photosBtn"], "while the desk is up its key's lamp is lit, as a tab's");
       assert.equal(await page.evaluate(() => document.getElementById("photosBtn").getAttribute("aria-expanded")), "true");
@@ -272,7 +272,7 @@ module.exports = [
       be.fake.props.PHOTO_DESK = "off"; // switched off by hand; this phone's last load said on
       await page.click("#photosBtn");
       await atRest(page, "#photoDesk");
-      await until(() => page.evaluate(() => (document.querySelector("#pdDays .pd-empty") || {}).textContent === "The frames aren’t in yet."), "it says the frames aren't in");
+      await until(() => page.evaluate(() => (document.querySelector("#photoDesk #pdBody .pd-empty") || {}).textContent === "The frames aren’t in yet."), "it says the frames aren't in");
       await until(() => page.evaluate(() => document.getElementById("photosBtn").hidden), "the Photos key goes");
       assert.equal(await shows(page, "#youBtn"), true, "Settings is back in the bar");
       assert.equal(await page.evaluate(() => document.getElementById("youBtn").textContent), "Settings設定");
