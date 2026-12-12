@@ -103,6 +103,12 @@ var MSG_ = {
   photoGone: "That photo isn’t there any more.",
   photoNeverSent: "That photo never reached the Photo Desk. Add it again.",
   photoBusy: "The Photo Desk is busy just now. It tries again by itself.",
+  // A star or the owner's pick (photoMark, Photos.js).
+  photoOwnerOnly: "Only {owner} picks the dump.",
+  photoDumpFull: "The dump is full: 19 photos and the daily grid. Remove one first.",
+  photoMarksFull: "No more changes can be saved.",
+  // A mark is never queued on the phone (photoBusy says it tries again by itself).
+  photoMarkBusy: "Busy. Try again in a moment.",
   // Look-only links (issue 103).
   viewOnly: "This is a look-only link. It can’t change anything.",
   viewerBusy: "Too many looks just now. It opens again in a few minutes.",
@@ -206,7 +212,9 @@ function handleAs_(holder, body) {
     if (holder.kind === "person") {
       var names;
       // A photo action (Photos.js) needs the names only too: the one column, as rev.
-      if (body.action === "rev" || PHOTO_ACTIONS_.indexOf(body.action) !== -1) names = peopleNameColumn_();
+      // Except the owner's pick into the dump: who the owner is (the first by
+      // order) needs the People rows, read as for any write.
+      if (body.action === "rev" || (PHOTO_ACTIONS_.indexOf(body.action) !== -1 && !photoNeedsPeople_(body))) names = peopleNameColumn_();
       else {
         if (body.action === "load") pre.props = getProps_(LOAD_PROPS_);
         pre.people = peopleRows_();
@@ -227,6 +235,12 @@ function handleAs_(holder, body) {
   ownerSaid_(env, pre && pre.people);
   if (typeof env.rev !== "number") env.rev = rev_();
   return env;
+}
+
+// The one photo request that reads the whole People tab: photoMark with
+// kind "pick" (only the owner may pick; the owner is the first by order).
+function photoNeedsPeople_(body) {
+  return body.action === "photoMark" && isObj_(body.args) && body.args.kind === "pick";
 }
 
 // A refusal that sends you to the owner ("Ask {owner} to run migrate.") says
@@ -280,7 +294,7 @@ function dispatch_(body, holder, pre) {
   if (holder.kind === "check" && CHECK_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.checkOnly);
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
   // The Photo Desk (Photos.js): no lock, no Log, no rev moved, never the trip Sheet.
-  if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder);
+  if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder, pre);
   if (action === "load") return holder.kind === "viewer" ? viewerLoad_() : load_(holder, pre, args);
   if (action === "rev") {
     // Issue 155: a person's 20-second check also looks (once a minute, and

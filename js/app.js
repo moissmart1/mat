@@ -366,6 +366,11 @@ function start() {
       api,
       keep: photoKeep,
       getMe: () => store.state.me,
+      // The trip's first person (ownerOf in js/check.js says whether it is this phone's): only they pick the dump.
+      getOwner: () => {
+        const first = (store.state.people || [])[0];
+        return first && typeof first.name === "string" && first.name ? first.name : null;
+      },
       isViewer: () => store.state.viewer === true,
       isOnline: () => store.state.online !== false && !(navigator.onLine === false),
       isBusy: photoBusy,

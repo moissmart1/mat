@@ -13,11 +13,15 @@
 //   camera's own data (place, time, device): nothing of it reaches the books.
 // - The frame model (deskDates, dayOrder, frameSpan, shotsOn, roomOn,
 //   framesFilled, two): pure, for the view.
-// - createPhotoDesk({ api, keep, getMe, isViewer, isOnline, isBusy,
+// - Windows, stars and the dump (clockMin, frameState, leadShot, dumpOf,
+//   shortLine, nowFrame): pure, by the best-20 rule (the contact sheet's
+//   brief, section 1).
+// - createPhotoDesk({ api, keep, getMe, getOwner, isViewer, isOnline, isBusy,
 //   isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
-//   available(), reachable(), add(frame, files), remove(id), retry(id), thumb(id),
-//   loadThumbs(ids), full(id), refresh(), nudge({ clearWait }),
-//   indexAge(), onChange(fn), stop(). `keep` is js/photokeep.js's.
+//   available(), reachable(), add(frame, files), remove(id), retry(id),
+//   mark(frame, id, kind), thumb(id), loadThumbs(ids), full(id), refresh(),
+//   nudge({ clearWait }), indexAge(), onChange(fn), stop(). `keep` is
+//   js/photokeep.js's.
 //
 // Kept apart from everything else: the desk has its own keep (mat-photos)
 // and its own one-at-a-time chain. It never enters the store's unsent queue or its
@@ -32,7 +36,7 @@ import { newId } from "./time.js";
 export const LIMITS = {
   maxW: 1080, maxH: 1350, maxChars: 360000, chunk: 45000, chunks: 8, thumbSide: 320, thumbChars: 30000,
   perFrame: 3, perTrip: 330, rowsMax: 360, perPerson: 150, bookRows: 40, books: 9,
-  thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30,
+  thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30, marksMax: 2000, dumpPicks: 19,
 };
 
 // An upload may take this long (the app's 30-second default is too short for 290 KB at the edge of coverage).
@@ -100,6 +104,117 @@ export function roomOn(photos, frame, me) {
 export function framesFilled(frames, photos) {
   const have = new Set((photos || []).map((p) => p.frame));
   return (frames || []).filter((f) => have.has(f.n)).length;
+}
+
+// ---------- windows, stars and the dump ----------
+
+// "HH:MM" (or "H:MM") -> minutes past midnight, or null.
+export function clockMin(t) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(typeof t === "string" ? t.trim() : "");
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+// Where a frame stands at nowDay ({ date, minutes }, js/plan.js tripNow):
+// "other" not the frame's date (nor any date known); "any" its date, no
+// window; "soon" before its from; "open" from <= minutes < to; "past" after.
+export function frameState(f, nowDay) {
+  if (!f || !nowDay || f.date !== nowDay.date) return "other";
+  const from = clockMin(f.from);
+  const to = clockMin(f.to);
+  if (from === null || to === null || to <= from) return "any";
+  const at = Number(nowDay.minutes);
+  if (at < from) return "soon";
+  if (at < to) return "open";
+  return "past";
+}
+
+const isIn = (p) => !!p && (p.state === undefined || p.state === "in");
+const byAtThenId = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const starsOn = (stars, n, id) => (stars || []).filter((s) => s && s.frame === n && s.id === id).length;
+
+// The frame's lead shot (its cell everywhere), among the shots that are in:
+// the owner's pick; else the most stars, ties by earliest at, then id. null
+// when it has none. A star or pick on a shot that is not there is ignored.
+export function leadShot(n, photos, stars, picks) {
+  const live = (photos || []).filter((p) => isIn(p) && p.frame === n);
+  if (!live.length) return null;
+  const pick = (picks || []).find((p) => p && p.frame === n);
+  if (pick) {
+    const picked = live.find((p) => p.id === pick.id);
+    if (picked) return picked;
+  }
+  const ranked = live.slice().sort((a, b) => starsOn(stars, n, b.id) - starsOn(stars, n, a.id) || byAtThenId(a, b));
+  return ranked[0];
+}
+
+// The dump as it will post: { slides: [{ n, id }] (the 19, in frame order),
+// grid: [{ n, date, id }] (the first nine daily frames), picked (the owner's
+// picks on frames that are not daily), filled, final }. id null when empty.
+// Until the owner has picked 19 the 19 are: frames with a lead shot, picked
+// first, then by stars on the lead, then by how many people shot it, then
+// by number; then unshot frames, lowest first. Daily frames never take one.
+export function dumpOf(frames, photos, stars, picks) {
+  const all = (frames || []).slice().sort((a, b) => a.n - b.n);
+  const plain = all.filter((f) => !f.daily);
+  const daily = all.filter((f) => f.daily);
+  const room = LIMITS.dumpPicks;
+  const rows = plain.map((f) => {
+    const lead = leadShot(f.n, photos, stars, picks);
+    const pick = (picks || []).find((p) => p && p.frame === f.n);
+    const picked = !!lead && !!pick && lead.id === pick.id;
+    const people = new Set((photos || []).filter((p) => isIn(p) && p.frame === f.n).map((p) => p.by)).size;
+    return { f, lead, picked, stars: lead ? starsOn(stars, f.n, lead.id) : 0, people };
+  });
+  const picked = rows.filter((r) => r.picked).length;
+  const shot = rows.filter((r) => r.lead).sort((a, b) => (b.picked - a.picked) || (b.stars - a.stars) || (b.people - a.people) || (a.f.n - b.f.n));
+  const unshot = rows.filter((r) => !r.lead);
+  const chosen = shot.concat(unshot).slice(0, room);
+  const slides = chosen.sort((a, b) => a.f.n - b.f.n).map((r) => ({ n: r.f.n, id: r.lead ? r.lead.id : null }));
+  const grid = daily.slice(0, 9).map((f) => {
+    const lead = leadShot(f.n, photos, stars, picks);
+    return { n: f.n, date: f.date, id: lead ? lead.id : null };
+  });
+  const gridFull = grid.length > 0 && grid.every((c) => c.id !== null);
+  return {
+    slides,
+    grid,
+    picked,
+    filled: slides.filter((s) => s.id !== null).length + (gridFull ? 1 : 0),
+    final: picked >= Math.min(room, plain.length),
+  };
+}
+
+// A frame's line up to its first ". " (without the full stop); the whole line when there is none.
+export function shortLine(line) {
+  const s = typeof line === "string" ? line : "";
+  const at = s.indexOf(". ");
+  return at === -1 ? s : s.slice(0, at);
+}
+
+// The frame the Now card shows: { f, why } or null. `asked` (a frame number
+// on the list) wins: "asked". Else among today's frames: an open one I have
+// no shot on (soonest to, then lowest n), "open"; else an open one I have
+// shot, "open"; else the soon one with the earliest from, "soon"; else an
+// any-time one I have no shot on (lowest n), "any"; else null.
+export function nowFrame(frames, photos, me, nowDay, asked) {
+  const list = (frames || []).slice().sort((a, b) => a.n - b.n);
+  if (asked !== undefined && asked !== null) {
+    const f = list.find((x) => x.n === asked);
+    if (f) return { f, why: "asked" };
+  }
+  const mine = (f) => (photos || []).some((p) => p && p.frame === f.n && p.by === me && p.state !== "refused");
+  const today = list.filter((f) => nowDay && f.date === nowDay.date);
+  const inState = (st) => today.filter((f) => frameState(f, nowDay) === st);
+  const open = inState("open").sort((a, b) => clockMin(a.to) - clockMin(b.to) || a.n - b.n);
+  const fresh = open.find((f) => !mine(f));
+  if (fresh) return { f: fresh, why: "open" };
+  if (open.length) return { f: open[0], why: "open" };
+  const soon = inState("soon").sort((a, b) => clockMin(a.from) - clockMin(b.from) || a.n - b.n);
+  if (soon.length) return { f: soon[0], why: "soon" };
+  const any = inState("any").find((f) => !mine(f));
+  if (any) return { f: any, why: "any" };
+  return null;
 }
 
 // ---------- shrinking ----------
@@ -204,12 +319,19 @@ export async function shrinkPhoto(file, deps = browserDeps) {
 
 // ---------- the desk ----------
 
+// The stars, picks and quiet times of an answer or a kept index: [] each
+// when missing (a backend or a kept index from before them).
+const arr = (v) => (Array.isArray(v) ? v : []);
+const marksOf = (d) => ({ stars: arr(d && d.stars), picks: arr(d && d.picks), quiet: arr(d && d.quiet) });
+
 const asUrl = (b64) => (typeof b64 === "string" && b64 ? "data:image/jpeg;base64," + b64 : null);
 
 export function createPhotoDesk({
   api,
   keep,
   getMe = () => null,
+  // The trip's owner (its first person by order), a name or null: only the owner picks the dump.
+  getOwner = () => null,
   isViewer = () => false,
   isOnline = () => true,
   isBusy = () => false,
@@ -225,7 +347,7 @@ export function createPhotoDesk({
   let stopped = false;
   let off = false;
   let asked = false; // a photos answer (or photo_off) came this visit
-  let index = { mark: "", frames: [], photos: [], at: 0 };
+  let index = { mark: "", frames: [], photos: [], stars: [], picks: [], quiet: [], at: 0 };
   const out = new Map(); // id -> a shot not yet confirmed (as kept)
   const urls = new Map(); // id -> thumb data address
   let sending = null;
@@ -278,11 +400,24 @@ export function createPhotoDesk({
     return started && !stopped && !off && !viewer() && (index.frames.length > 0 || !asked);
   }
 
-  // What the view draws: the frames, and every shot (the backend's, then
-  // this person's own not yet confirmed), each with its state.
+  const owner = () => {
+    try {
+      const o = getOwner();
+      return typeof o === "string" && o.trim() ? o : null;
+    } catch {
+      return null;
+    }
+  };
+  const nameKey = (n) => (typeof n === "string" ? n.trim().toLowerCase() : "");
+
+  // What the view draws: the frames, every shot (the backend's, then this
+  // person's own not yet confirmed) each with its state, the stars, the
+  // owner's picks, the quiet times, and who the owner is.
   function model() {
-    if (!available()) return { on: false, frames: [], photos: [], me: me() };
+    const boss = owner();
     const who = me();
+    const isOwner = !!boss && !!who && nameKey(boss) === nameKey(who);
+    if (!available()) return { on: false, frames: [], photos: [], stars: [], picks: [], quiet: [], me: who, owner: boss, isOwner };
     const known = new Set(index.photos.map((p) => p.id));
     const photos = index.photos.map((p) => ({ ...p, state: "in" }));
     for (const r of out.values()) {
@@ -290,7 +425,7 @@ export function createPhotoDesk({
       const state = r.state === "refused" ? "refused" : sending === r.id ? "sending" : "waiting";
       photos.push({ id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h, state, message: r.message || "", memory: !keep.lasting });
     }
-    return { on: true, frames: index.frames.slice(), photos, me: who };
+    return { on: true, frames: index.frames.slice(), photos, stars: index.stars.slice(), picks: index.picks.slice(), quiet: index.quiet.slice(), me: who, owner: boss, isOwner };
   }
 
   async function start() {
@@ -299,7 +434,7 @@ export function createPhotoDesk({
     try {
       await keep.ready;
       const kept = await keep.getMeta("index");
-      if (kept && Array.isArray(kept.frames) && Array.isArray(kept.photos)) index = { mark: String(kept.mark || ""), frames: kept.frames, photos: kept.photos, at: Number(kept.at) || 0 };
+      if (kept && Array.isArray(kept.frames) && Array.isArray(kept.photos)) index = { mark: String(kept.mark || ""), frames: kept.frames, photos: kept.photos, ...marksOf(kept), at: Number(kept.at) || 0 };
       for (const r of await keep.outAll()) {
         // One the backend already has (its keep move failed last time): never sent again.
         if (r.state === "landed") {
@@ -332,7 +467,7 @@ export function createPhotoDesk({
         asked = true;
         if (d.same === true && d.mark === index.mark) index = { ...index, at: now() };
         else if (Array.isArray(d.frames) && Array.isArray(d.photos)) {
-          index = { mark: String(d.mark || ""), frames: d.frames, photos: d.photos, at: now() };
+          index = { mark: String(d.mark || ""), frames: d.frames, photos: d.photos, ...marksOf(d), at: now() };
           // A confirmed shot another tab sent: no longer waiting here.
           for (const p of index.photos) {
             if (!out.has(p.id) || sending === p.id) continue;
@@ -527,6 +662,42 @@ export function createPhotoDesk({
     return { added, skipped: list.length - take.length, message };
   }
 
+  // A star (anyone, one shot a frame) or the owner's pick into the dump;
+  // id "" clears it. Never queued: with no signal it says so and sends
+  // nothing. -> { ok, message }.
+  async function mark(frame, id, kind) {
+    if (!available() || !me()) return { ok: false, message: "" };
+    if (!safe(isOnline, false)) return { ok: false, message: SAY.noSignal };
+    try {
+      await api("photoMark", { frame, id, kind });
+    } catch (err) {
+      const code = err && err.code;
+      if (code === "bad_key") {
+        halt();
+        return { ok: false, message: "" };
+      }
+      if (code === "photo_off") {
+        off = true;
+        tell();
+      }
+      return { ok: false, message: code === "network" ? SAY.noSignal : (err && err.message) || SAY.noSignal };
+    }
+    const who = me();
+    let { stars, picks } = index;
+    if (kind === "star") {
+      stars = stars.filter((x) => !(x.frame === frame && x.by === who));
+      if (id) stars = stars.concat([{ frame, id, by: who }]).sort((a, b) => a.frame - b.frame || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0));
+    } else {
+      picks = picks.filter((x) => x.frame !== frame);
+      if (id) picks = picks.concat([{ frame, id }]).sort((a, b) => a.frame - b.frame);
+    }
+    index = { ...index, mark: "", stars, picks };
+    keep.putMeta("index", index).catch(() => {});
+    tell();
+    refresh();
+    return { ok: true, message: "" };
+  }
+
   // Takes your own shot down: a waiting one off this phone (and off the
   // backend if it may have landed); a confirmed one off the desk.
   // -> { ok, message }.
@@ -658,6 +829,7 @@ export function createPhotoDesk({
     add,
     remove,
     retry,
+    mark,
     thumb,
     loadThumbs,
     full,
