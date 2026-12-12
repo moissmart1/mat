@@ -5,7 +5,8 @@
 // The refusal Trenton's WebKit phone logged in the simulation on every load
 // came from Playwright itself: on WebKit its screenshot adds a <style> element
 // to the page (to sync animations), which the CSP refuses. A real Safari never
-// does that. This runner drives Chrome only, so that part is not checked here.
+// does that. In the WebKit slice the runner sets aside that one refusal while a
+// screenshot is being taken (tests/e2e/run.cjs); this case runs in Chrome.
 
 const assert = require("node:assert/strict");
 const { WITH_PLAN, open, advance, until } = require("./helpers.cjs");

@@ -12,13 +12,14 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkSlice, ciBranch, expectedSlices, githubCli, judgeJobs, pickRun, readSlice, repoOf, sliceCount, startsOnCi, waitForCheck } from "../scripts/gate-ci.mjs";
+import { checkSlice, ciBranch, expectedSlices, githubCli, judgeJobs, pickRun, readSlice, repoOf, sliceCount, startsOnCi, waitForCheck, WEBKIT_JOB } from "../scripts/gate-ci.mjs";
 import { judgePush, judgeReceipt, runnerText } from "../scripts/release-lib.mjs";
 import { scanCommits } from "../scripts/scan.mjs";
 
 const require = createRequire(import.meta.url);
 const { shardFiles } = require("./e2e/shard.cjs");
 const { listCases } = require("./e2e/cases.cjs");
+const { WEBKIT_FILES, skipWhy } = require("./e2e/engines.cjs");
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HEAD = "a1b2c3d".padEnd(40, "0");
@@ -358,6 +359,61 @@ test("no browser test behaves differently on GitHub (the gate's count there must
     if (/GITHUB_ACTIONS|process\.env\.CI\b|env\[\s*["']CI["']\s*\]|RUNNER_/.test(text)) hits.push(f);
   }
   assert.deepEqual(hits, [], "CI-dependent code in tests/e2e: " + hits.join(", "));
+});
+
+// The WebKit slice: job 906, its cases listed here like a Chrome slice's.
+const WK = ["alpha > one", "alpha > two", "golf > g"];
+const jobsWk = (c = {}, wk = "success") => [...jobsOf(c), { id: 906, name: WEBKIT_JOB, conclusion: Array.isArray(wk) ? wk[0] : wk, started_at: T0, completed_at: after(Array.isArray(wk) ? wk[1] : 12) }];
+const waitWk = (api, over = {}) => wait(api, clock(), { webkit: WK, ...over });
+
+test("the WebKit slice is required and counted like a slice: every case its own ok line", async () => {
+  const api = fakeGithub({ runs: [runOf()], jobs: [jobsWk()], logs: { 906: sliceLog(WK, { extra: ["skip webkit: alpha > three (WebKit has no clipboard permission)", "engine: webkit, 1 skipped"] }) } });
+  const r = await waitWk(api);
+  assert.equal(r.ok, true, r.why);
+  assert.equal(r.e2e.pass, 13 + 3);
+  assert.equal(r.e2e.webkit, 3);
+  assert.deepEqual(api.calls.log, [901, 902, 903, 904, 906]);
+  assert.ok(r.logs[WEBKIT_JOB]);
+  // Missing (check.yml lost the job), failed, narrowed, or passed on a second try: the gate fails.
+  const missing = await waitWk(fakeGithub({ runs: [runOf()], jobs: [jobsOf()] }));
+  assert.equal(missing.ok, false);
+  assert.match(missing.why, /webkit \(missing\)/);
+  const failed = await waitWk(fakeGithub({ runs: [runOf({ conclusion: "failure" })], jobs: [jobsWk({ "browser-all": "failure" }, "failure")], logs: { 906: "FAIL golf > g" } }));
+  assert.equal(failed.ok, false);
+  assert.match(failed.why, /webkit \(failure\)/);
+  assert.deepEqual(failed.logs, { [WEBKIT_JOB]: "FAIL golf > g" });
+  const narrowed = await waitWk(fakeGithub({ runs: [runOf()], jobs: [jobsWk()], logs: { 906: sliceLog(WK.slice(0, 2)) } }));
+  assert.equal(narrowed.ok, false);
+  assert.match(narrowed.why, /webkit is not this commit's WebKit slice run and passed: 1 of its 3 cases did not run/);
+  const twice = await waitWk(fakeGithub({ runs: [runOf()], jobs: [jobsWk()], logs: { 906: sliceLog(WK, { extra: ["second try: golf > g"] }) } }));
+  assert.equal(twice.ok, false);
+  assert.match(twice.why, /second try.*golf > g/);
+  // A WebKit job GitHub lost early is run again once, like a slice.
+  assert.equal(judgeJobs(jobsWk({ "browser-all": "cancelled" }, ["cancelled", 3]), 4, [WEBKIT_JOB]).state, "abandoned");
+  assert.equal(judgeJobs(jobsWk({}, ["cancelled", 30]), 4, [WEBKIT_JOB]).state, "failed", "cancelled at its limit is a hang");
+  const empty = await wait(fakeGithub({ runs: [runOf()] }), clock(), { webkit: [] });
+  assert.equal(empty.ok, false);
+  assert.match(empty.why, /cases the WebKit slice must run/);
+});
+
+test("the WebKit slice is the files engines.cjs lists, less the cases that name why they skip WebKit; check.yml runs exactly it", () => {
+  const wk = listCases(undefined, "webkit");
+  assert.deepEqual(wk.map((f) => f.file), [...WEBKIT_FILES].sort());
+  const all = new Map(listCases().map((f) => [f.file, f.cases]));
+  for (const f of wk) {
+    const mod = require("./e2e/" + f.file);
+    const skipped = (Array.isArray(mod) ? mod : []).filter((c) => skipWhy(c, "webkit", f.file));
+    assert.equal(f.cases.length + skipped.length, all.get(f.file).length, f.file + ": every case runs or names its skip");
+  }
+  assert.ok(wk.reduce((n, f) => n + f.cases.length, 0) > 150, "the WebKit slice is the phone's whole files");
+  assert.throws(() => skipWhy({ name: "x", skip: { webkit: "" } }, "webkit"), /skip must be/);
+  assert.throws(() => skipWhy({ name: "x", skip: { safari: "no clipboard permission in WebKit" } }, "webkit"), /skip must be/);
+  assert.equal(skipWhy({ name: "x", skip: { webkit: "WebKit has no clipboard permission" } }, "chrome"), null);
+  const yml = readFileSync(join(ROOT, ".github", "workflows", "check.yml"), "utf8");
+  const job = yml.slice(yml.indexOf("\n  " + WEBKIT_JOB + ":"), yml.indexOf("\n  browser-all:"));
+  assert.match(job, /node tests\/e2e\/run\.cjs --engine webkit 2>&1/, "the whole WebKit slice, no words narrowing it");
+  assert.match(job, /grep -q '\^second try: '/);
+  assert.match(yml, /needs: \[browser, webkit\]/);
 });
 
 // A throwaway repository for the history scan; the private word is made up.

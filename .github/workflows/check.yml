@@ -1,6 +1,6 @@
 # Runs on pull requests and on pushes to dev and ci/**: the unit tests, the
 # scan for things that must not be in a public repository, and the browser
-# tests in four slices. It has no secrets and can change nothing.
+# tests in four Chrome slices and one WebKit slice. It has no secrets and can change nothing.
 name: check
 on:
   pull_request:
@@ -80,14 +80,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The phone's files (tests/e2e/engines.cjs) in WebKit, the engine under
+  # Safari on an iPhone: bugs reached the owner's iPhone that Chrome passed.
+  # The gate counts this job like a slice (scripts/gate-ci.mjs, WEBKIT_JOB).
+  webkit:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      - run: npm ci --ignore-scripts
+      # The WebKit build that matches this repository's playwright-core, from its own installer.
+      - name: Install WebKit
+        run: node node_modules/playwright-core/cli.js install webkit
+      - name: Browser tests in WebKit
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/log"
+          export MAT_SHOTS="$RUNNER_TEMP/mat-shots"
+          status=0
+          node tests/e2e/run.cjs --engine webkit 2>&1 | tee "$RUNNER_TEMP/log/e2e-webkit.log" || status=$?
+          # A case that failed and then passed is a fault here, not a pass.
+          if grep -q '^second try: ' "$RUNNER_TEMP/log/e2e-webkit.log"; then
+            echo "These cases failed once and passed on the second try:"
+            grep '^second try: ' "$RUNNER_TEMP/log/e2e-webkit.log"
+            status=1
+          fi
+          exit $status
+      - name: Keep the failure screenshots and the log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failures-webkit
+          path: |
+            ${{ runner.temp }}/mat-shots
+            ${{ runner.temp }}/log
+          if-no-files-found: ignore
+          retention-days: 7
+
   # One name that is green only when every slice is: make this the required check.
   browser-all:
-    needs: [browser]
+    needs: [browser, webkit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every slice must have passed
         run: |
-          echo "browser: ${{ needs.browser.result }}"
-          [ "${{ needs.browser.result }}" = "success" ]
+          echo "browser: ${{ needs.browser.result }}, webkit: ${{ needs.webkit.result }}"
+          [ "${{ needs.browser.result }}" = "success" ] && [ "${{ needs.webkit.result }}" = "success" ]

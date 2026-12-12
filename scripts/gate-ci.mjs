@@ -17,6 +17,10 @@ export const MAX_API_MISSES = 5; // asks in a row that GitHub does not answer
 
 export const ciBranch = (head) => "ci/release-" + head.slice(0, 7);
 const sliceName = (n) => "browser (" + n + ")";
+// The WebKit slice (check.yml job `webkit`): the phone's files in Safari's
+// engine, counted like a Chrome slice: every listed case its own ok line, no
+// second try. Its cases come from `node tests/e2e/cases.cjs --engine webkit`.
+export const WEBKIT_JOB = "webkit";
 // A job GitHub cancelled well before its time limit (check.yml: unit 10
 // minutes, a slice 25) most likely lost its runner: worth one more try. One
 // cancelled near the limit hung, and a hang is a fault in the code under test,
@@ -71,9 +75,9 @@ export function pickRun(runs, { head, branch, before = [] }) {
 // What the jobs of a finished run say: "success", "abandoned" (GitHub lost a
 // runner: a job cancelled well before its limit, worth one more try) or
 // "failed" (anything else that is not a success, a hang included).
-export function judgeJobs(jobs, slices) {
+export function judgeJobs(jobs, slices, also = []) {
   const by = new Map((jobs || []).map((j) => [j.name, j]));
-  const needed = ["unit", ...Array.from({ length: slices }, (_, i) => sliceName(i + 1))];
+  const needed = ["unit", ...Array.from({ length: slices }, (_, i) => sliceName(i + 1)), ...also];
   const failed = [];
   const abandoned = [];
   const missing = needed.filter((n) => !by.has(n));
@@ -193,13 +197,17 @@ const minutes = (ms) => Math.round(ms / 60000);
 // once what GitHub abandoned, and reads the browser count. Resolves with
 //   { ok: true, run: { id, url, attempt }, e2e: { pass, fail, secondTry }, logs }
 //   { ok: false, why, fix, run }
+// webkit: the WebKit slice's cases ("file > case"); given, its job is required
+// and counted like a slice. Left out (older callers), it is not asked for.
 export async function waitForCheck({
-  head, branch, slices, expected, api, before = [],
+  head, branch, slices, expected, webkit = null, api, before = [],
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), log = () => {},
   waitMs = WAIT_MS, rerunWaitMs = RERUN_WAIT_MS, pollMs = POLL_MS,
 }) {
   if (!(slices > 0)) return { ok: false, why: "check.yml does not split the browser tests into slices 1..N with a matching /N.", fix: "Fix .github/workflows/check.yml, or run `npm run gate -- --local`." };
   if (!Array.isArray(expected) || expected.length !== slices) return { ok: false, why: "There is no local list of the cases each slice must run.", fix: "Check `node tests/e2e/cases.cjs`, or run `npm run gate -- --local`." };
+  if (webkit !== null && (!Array.isArray(webkit) || !webkit.length)) return { ok: false, why: "There is no local list of the cases the WebKit slice must run.", fix: "Check `node tests/e2e/cases.cjs --engine webkit`." };
+  const also = webkit ? [WEBKIT_JOB] : [];
   const started = now();
   let deadline = started + waitMs;
   let run = null;
@@ -238,7 +246,7 @@ export async function waitForCheck({
       } catch (e) {
         return fail("GitHub would not list the run's jobs (" + firstLine(e.message) + ").", "Run the gate again, or `npm run gate -- --local`.");
       }
-      const v = judgeJobs(jobs, slices);
+      const v = judgeJobs(jobs, slices, also);
       if (v.state === "abandoned" && !reran) {
         try {
           api.rerun(r.id);
@@ -252,7 +260,7 @@ export async function waitForCheck({
       } else if (v.state !== "success") {
         // The logs of the slices that failed are kept for reading here (GitHub's expire).
         for (const j of jobs) {
-          if (/^browser \(\d+\)$/.test(j.name) && j.conclusion !== "success") {
+          if ((/^browser \(\d+\)$/.test(j.name) || also.includes(j.name)) && j.conclusion !== "success") {
             try {
               logs[j.name] = api.log(j.id);
             } catch {
@@ -265,22 +273,25 @@ export async function waitForCheck({
       } else {
         // Every required job passed: the count comes from each slice's own log.
         const e2e = { pass: 0, fail: 0, secondTry: [] };
-        for (let n = 1; n <= slices; n++) {
-          const job = jobs.find((j) => j.name === sliceName(n));
+        const counted = Array.from({ length: slices }, (_, i) => [sliceName(i + 1), expected[i], "slice " + (i + 1)]);
+        if (webkit) counted.push([WEBKIT_JOB, webkit, "WebKit slice"]);
+        for (const [name, want, what] of counted) {
+          const job = jobs.find((j) => j.name === name);
           let text;
           try {
             text = api.log(job.id);
           } catch (e) {
-            return fail("Could not read the log of " + sliceName(n) + " (" + firstLine(e.message) + "), so there is no browser count.", "Run the gate again, or `npm run gate -- --local`.");
+            return fail("Could not read the log of " + name + " (" + firstLine(e.message) + "), so there is no browser count.", "Run the gate again, or `npm run gate -- --local`.");
           }
-          logs[sliceName(n)] = text;
+          logs[name] = text;
           const s = readSlice(text);
           if (s.secondTry.length) return fail("Passed only on a second try (a fault, not a pass): " + s.secondTry.join("; ") + ".", "See " + r.html_url);
-          const why = checkSlice(s, expected[n - 1]);
-          if (why) return fail(sliceName(n) + " is not this commit's slice " + n + " run and passed: " + why + ".", "See " + r.html_url + ". The gate counts the cases itself; check.yml must run the whole suite.");
+          const why = checkSlice(s, want);
+          if (why) return fail(name + " is not this commit's " + what + " run and passed: " + why + ".", "See " + r.html_url + ". The gate counts the cases itself; check.yml must run the whole suite" + (webkit ? " and the WebKit slice" : "") + ".");
           e2e.pass += s.pass;
           e2e.fail += s.fail;
           e2e.secondTry.push(...s.secondTry);
+          if (name === WEBKIT_JOB) e2e.webkit = s.pass;
         }
         if (e2e.fail || !e2e.pass) return fail("Browser tests on GitHub: " + e2e.pass + " passed, " + e2e.fail + " failed.", "See " + r.html_url);
         if (e2e.secondTry.length) return fail("Passed only on a second try (a fault, not a pass): " + e2e.secondTry.join("; ") + ".", "See " + r.html_url);
