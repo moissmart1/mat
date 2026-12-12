@@ -107,6 +107,8 @@ var MSG_ = {
   photoOwnerOnly: "Only {owner} picks the dump.",
   photoDumpFull: "The dump is full: 19 photos and the daily grid. Remove one first.",
   photoMarksFull: "No more changes can be saved.",
+  // A mark is never queued on the phone (photoBusy says it tries again by itself).
+  photoMarkBusy: "Busy. Try again in a moment.",
   // Look-only links (issue 103).
   viewOnly: "This is a look-only link. It can’t change anything.",
   viewerBusy: "Too many looks just now. It opens again in a few minutes.",

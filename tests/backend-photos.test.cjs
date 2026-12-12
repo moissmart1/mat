@@ -665,26 +665,34 @@ test("the old shape (an index book from version 86/87): photos answers with empt
   const added = await as("Aron", "addPhoto", { photo: p });
   assert.equal(added.ok, true, added.message);
   const busy = await as("Mika", "photoMark", { frame: 2, id: p.id, kind: "star" });
-  assert.deepEqual([busy.error, busy.message], ["busy", "The Photo Desk is busy just now. It tries again by itself."]);
+  assert.deepEqual([busy.error, busy.message], ["busy", "Busy. Try again in a moment."], "a mark is never queued: no 'tries again by itself'");
   delete o.cache.photo_old_shape;
   delete o.cache.photo_index;
   assert.equal((await as("Mika", "photoMark", { frame: 2, id: p.id, kind: "pick" })).error, "busy", "found again without the key");
   assert.equal(o.cache.photo_old_shape, "1");
 });
 
-test("a refusal that is not about the shape (a 429) is not taken for the old shape: not remembered, its answer not kept", async () => {
+test("a refusal that is not about the shape (a 429) is busy: no old-shape read, nothing remembered or kept; a mark's busy says try again", async () => {
   const d = desk();
+  const reads = () => d.fake.sheets.calls.filter((c) => c.op === "batchGet").length;
   let once = true;
   d.fake.sheets.fails = (op, id, range) => op === "batchGet" && range.indexOf("Picks") !== -1 && once && !(once = false);
   const r = await d.as("Aron", "photos");
-  assert.equal(r.ok, true);
+  assert.deepEqual([r.ok, r.error, r.message], [false, "busy", "The Photo Desk is busy just now. It tries again by itself."]);
+  assert.equal(reads(), 1, "the old shape is never read for it");
   assert.equal(d.fake.cache.photo_old_shape, undefined);
   assert.equal(d.fake.cache.photo_index, undefined);
+  // The next asks read the new shape and go on as usual.
+  const again = await d.as("Aron", "photos");
+  assert.deepEqual(again.data.stars, []);
   const p = shot();
   await d.as("Aron", "addPhoto", { photo: p });
   assert.equal((await mark(d, "Tess", 1, p.id)).ok, true, "marks go on");
-  // Both reads refused: busy, as before.
+  // A 429 on a mark's own read: its busy sentence says to try again.
   d.fake.sheets.fails = (op) => op === "batchGet";
+  const m = await mark(d, "Tess", 1, "");
+  assert.deepEqual([m.error, m.message], ["busy", "Busy. Try again in a moment."]);
+  assert.equal(d.fake.cache.photo_old_shape, undefined);
   delete d.fake.cache.photo_index;
   assert.equal((await d.as("Aron", "photos")).error, "busy");
 });
@@ -720,6 +728,30 @@ test("photoGrow_ (migrate): an old index book gains the columns, both tabs and t
   const again = await fake({ key: fake.CHECK_KEY, action: "migrate" });
   assert.equal(again.data.photoDesk, "on, already; tabs ok");
   assert.deepEqual(fake.sheets.calls.filter((c) => c.op !== "batchGet" && c.op !== "get"), []);
+});
+
+test("photoGrow_: a run cut short after the tabs were added is finished by the next (formats and headers wherever a header is blank)", () => {
+  const fake = createFakeBackend({ ...PLAN, photoDesk: { frames: FRAMES, old: true } }, { clock: () => "2037-12-12T04:00:00.000Z" });
+  const b = fake.sheets.books[fake.photoBooks()[0]];
+  // The first run: the columns and both tabs added, then every later request refused.
+  let updates = 0;
+  fake.sheets.fails = (op) => op === "batchUpdate" && ++updates > 1;
+  assert.equal(fake.world.photoGrow_(fake.photoBooks()), "; failed: grow");
+  assert.deepEqual([b.meta.Frames.columnCount, b.tabs.Picks, b.tabs.Quiet, b.formats], [9, [], [], []], "added, but no format and no header");
+  fake.sheets.fails = null;
+  assert.equal(fake.world.photoGrow_(fake.photoBooks()), "; tabs added");
+  assert.deepEqual(b.tabs.Picks, [["frame", "id", "by", "kind", "at"]]);
+  assert.deepEqual(b.tabs.Quiet, [["date", "from", "to", "why"]]);
+  assert.deepEqual(b.tabs.Frames[0], ["n", "date", "daily", "line", "from", "to", "stop", "cue", "tip"]);
+  assert.deepEqual(b.formats.map((f) => [f.tab, f.startColumnIndex, f.type]), [["Frames", 4, "TEXT"], ["Picks", undefined, "TEXT"], ["Quiet", undefined, "TEXT"]]);
+  // Only one header left blank (Quiet's, wiped by hand): only that one is done again.
+  b.tabs.Quiet[0] = [];
+  b.formats.length = 0;
+  fake.sheets.calls.length = 0;
+  assert.equal(fake.world.photoGrow_(fake.photoBooks()), "; tabs added");
+  assert.deepEqual(b.formats.map((f) => f.tab), ["Quiet"]);
+  assert.deepEqual(fake.sheets.calls.filter((c) => c.op === "update").map((c) => c.range), ["Quiet!A1:D1"]);
+  assert.equal(fake.world.photoGrow_(fake.photoBooks()), "; tabs ok");
 });
 
 test("photoGrow_: a header that has anything is kept; a taken sheet id lets Sheets choose; a Sheets error says failed: grow and the desk stays on", async () => {

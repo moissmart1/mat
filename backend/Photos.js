@@ -67,7 +67,8 @@ function photoAction_(action, args, holder, pre) {
     return removePhoto_(args, ctx);
   } catch (e) {
     if (e !== PHOTO_BUSY_) reportError_("photoAction_", e, books);
-    return err_("busy", MSG_.photoBusy);
+    // A mark is never queued on the phone: its sentence says to try again.
+    return err_("busy", action === "photoMark" ? MSG_.photoMarkBusy : MSG_.photoBusy);
   }
 }
 
@@ -106,11 +107,11 @@ function photoBudget_() {
 //
 // Before migrate has grown the index book (photoGrow_) the Picks and Quiet
 // tabs and Frames' columns E to I are not there, and Sheets refuses the whole
-// request. Then the old shape is read in a second request (a second unit of
-// the budget): no stars, picks or quiet times, old: true (photoMark is busy).
-// A refusal that is Sheets saying so (PHOTO_SHAPE_ERR_) is remembered for 10
-// minutes (PHOTO_OLD_SHAPE_), so the old shape is read straight away; one that
-// is not (a 429 that passed) is not remembered, and its answer is not kept.
+// request, saying so (PHOTO_SHAPE_ERR_). Only then is the old shape read, in a
+// second request (a second unit of the budget): no stars, picks or quiet
+// times, old: true (photoMark is busy), remembered for 10 minutes
+// (PHOTO_OLD_SHAPE_) so the old shape is read straight away. Any other
+// refusal (a 429) is busy, as before: never taken for the old shape.
 function photoIndex_(ctx, fresh) {
   if (!fresh) {
     var kept = cacheGet_(PHOTO_INDEX_CACHE_);
@@ -130,7 +131,6 @@ function photoIndex_(ctx, fresh) {
     }, seen);
   };
   var old = cacheGet_(PHOTO_OLD_SHAPE_) === "1";
-  var keep = true;
   var res;
   if (old) res = read(PHOTO_OLD_RANGES_);
   else {
@@ -138,18 +138,17 @@ function photoIndex_(ctx, fresh) {
     try {
       res = read(PHOTO_RANGES_, seen);
     } catch (e) {
-      // The minute's budget spent (no Sheets error): busy, as before.
+      // The minute's budget spent (no Sheets error), or any refusal that is
+      // not about the shape: busy, as before.
       if (e !== PHOTO_BUSY_ || !seen.error) throw e;
+      if (!PHOTO_SHAPE_ERR_.test(String((seen.error && seen.error.message) || seen.error))) throw e;
       res = read(PHOTO_OLD_RANGES_);
       old = true;
-      var said = String((seen.error && seen.error.message) || seen.error);
-      if (PHOTO_SHAPE_ERR_.test(said)) {
-        try {
-          cachePut_(PHOTO_OLD_SHAPE_, "1", PHOTO_OLD_SHAPE_S_);
-        } catch (e2) {
-          // not kept: the next read tries the new shape first again
-        }
-      } else keep = false;
+      try {
+        cachePut_(PHOTO_OLD_SHAPE_, "1", PHOTO_OLD_SHAPE_S_);
+      } catch (e2) {
+        // not kept: the next read tries the new shape first again
+      }
     }
   }
   var vr = (res && res.valueRanges) || [];
@@ -159,12 +158,10 @@ function photoIndex_(ctx, fresh) {
     frames: photoFramesFrom(vr[0] && vr[0].values), rows: rows.rows, total: rows.total,
     stars: marks.stars, picks: marks.picks, marksTotal: marks.total, quiet: old ? [] : photoQuietFrom(vr[3] && vr[3].values), old: old,
   };
-  if (keep) {
-    try {
-      cachePut_(PHOTO_INDEX_CACHE_, JSON.stringify(idx), PHOTO_INDEX_CACHE_S_);
-    } catch (e) {
-      // too big to keep, or no cache: read each time
-    }
+  try {
+    cachePut_(PHOTO_INDEX_CACHE_, JSON.stringify(idx), PHOTO_INDEX_CACHE_S_);
+  } catch (e) {
+    // too big to keep, or no cache: read each time
   }
   return idx;
 }
@@ -214,7 +211,7 @@ function photoMark_(args, ctx) {
   }
   var idx = photoIndex_(ctx, true);
   // Before migrate: nowhere to write it.
-  if (idx.old) return err_("busy", MSG_.photoBusy);
+  if (idx.old) return err_("busy", MSG_.photoMarkBusy);
   if (!idx.frames.some(function (f) { return f.n === frame; })) return err_("bad_input", MSG_.photoNoFrame);
   if (id !== "") {
     var shot = idx.rows.filter(function (r) { return r.id === id && !r.gone; })[0];
@@ -341,12 +338,14 @@ function removePhoto_(args, ctx) {
 
 // migrate, once all ten books are there: grows an index book made before the
 // stars (version 87 and earlier) to today's shape. Frames gains columns E to
-// I (plain text, their header written when E1:I1 is blank), and the Picks
-// and Quiet tabs are added (plain text, a header row) when missing. It writes
-// no frame row, no time and no quiet row, and a header that has anything is
-// never changed. Never throws and never fails a migrate; the answer carries
-// no id. -> "; tabs added" (something was added), "; tabs ok" (nothing to
-// add) or "; failed: grow".
+// I, and the Picks and Quiet tabs are added when missing. Then each of the
+// three (Frames E1:I1, Picks A1:E1, Quiet A1:D1) whose header is blank is
+// made plain text and given its header, the header written last: a run cut
+// short after a tab or the columns were added is finished by the next one.
+// It writes no frame row, no time and no quiet row, and a header that has
+// anything is never changed. Never throws and never fails a migrate; the
+// answer carries no id. -> "; tabs added" (something was added or written),
+// "; tabs ok" (nothing to do) or "; failed: grow".
 function photoGrow_(books) {
   try {
     var id = books[0];
@@ -365,37 +364,43 @@ function photoGrow_(books) {
     var wide = PHOTO_FRAME_COLS_.length;
     var grow = [];
     if (cols < wide) grow.push({ appendDimension: { sheetId: frames.sheetId, dimension: "COLUMNS", length: wide - cols } });
-    var missing = [["Picks", 3, PHOTO_PICK_COLS_], ["Quiet", 4, PHOTO_QUIET_COLS_]].filter(function (t) { return !tabs[t[0]]; });
-    missing.forEach(function (t) {
+    [["Picks", 3, PHOTO_PICK_COLS_], ["Quiet", 4, PHOTO_QUIET_COLS_]].forEach(function (t) {
+      if (tabs[t[0]]) return;
       var props = { title: t[0], gridProperties: { rowCount: 50, columnCount: t[2].length, frozenRowCount: 1 } };
       // A sheet id already taken: Sheets chooses one (nothing depends on the ids).
       if (!taken[t[1]]) props.sheetId = t[1];
       grow.push({ addSheet: { properties: props } });
     });
     var added = false;
-    var text = function (range) {
-      return { repeatCell: { range: range, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } };
-    };
     if (grow.length) {
       var made = Sheets.Spreadsheets.batchUpdate({ requests: grow }, id);
       added = true;
-      var format = [];
-      if (cols < wide) format.push(text({ sheetId: frames.sheetId, startColumnIndex: 4, endColumnIndex: wide }));
       ((made && made.replies) || []).forEach(function (r) {
         var p = r && r.addSheet && r.addSheet.properties;
-        if (p && typeof p.sheetId === "number") format.push(text({ sheetId: p.sheetId }));
-      });
-      if (format.length) Sheets.Spreadsheets.batchUpdate({ requests: format }, id);
-      missing.forEach(function (t) {
-        Sheets.Spreadsheets.Values.update({ values: [t[2]] }, id, t[0] + "!A1", { valueInputOption: "RAW" });
+        if (p && typeof p.title === "string") tabs[p.title] = p;
       });
     }
-    var head = Sheets.Spreadsheets.Values.batchGet(id, { ranges: ["Frames!E1:I1"], valueRenderOption: "UNFORMATTED_VALUE" });
-    var cells = head && head.valueRanges && head.valueRanges[0] && head.valueRanges[0].values ? head.valueRanges[0].values[0] || [] : [];
-    if (!cells.some(function (c) { return photoText_(c) !== ""; })) {
-      Sheets.Spreadsheets.Values.update({ values: [PHOTO_FRAME_COLS_.slice(4)] }, id, "Frames!E1:I1", { valueInputOption: "RAW" });
+    // [range of the header, its words, the range made plain text (null: the sheet id is not known)]
+    var sheetOf = function (title) { return tabs[title] && typeof tabs[title].sheetId === "number" ? tabs[title].sheetId : null; };
+    var parts = [
+      ["Frames!E1:I1", PHOTO_FRAME_COLS_.slice(4), { sheetId: frames.sheetId, startColumnIndex: 4, endColumnIndex: wide }],
+      ["Picks!A1:E1", PHOTO_PICK_COLS_, sheetOf("Picks") === null ? null : { sheetId: sheetOf("Picks") }],
+      ["Quiet!A1:D1", PHOTO_QUIET_COLS_, sheetOf("Quiet") === null ? null : { sheetId: sheetOf("Quiet") }],
+    ];
+    var heads = Sheets.Spreadsheets.Values.batchGet(id, { ranges: parts.map(function (x) { return x[0]; }), valueRenderOption: "UNFORMATTED_VALUE" });
+    var vr = (heads && heads.valueRanges) || [];
+    var blank = parts.filter(function (x, i) {
+      var cells = vr[i] && vr[i].values && vr[i].values[0] ? vr[i].values[0] : [];
+      return !cells.some(function (c) { return photoText_(c) !== ""; });
+    });
+    var format = blank.filter(function (x) { return x[2]; }).map(function (x) {
+      return { repeatCell: { range: x[2], cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } };
+    });
+    if (format.length) Sheets.Spreadsheets.batchUpdate({ requests: format }, id);
+    blank.forEach(function (x) {
+      Sheets.Spreadsheets.Values.update({ values: [x[1]] }, id, x[0], { valueInputOption: "RAW" });
       added = true;
-    }
+    });
     try {
       cacheDrop_(PHOTO_OLD_SHAPE_);
     } catch (e) {
