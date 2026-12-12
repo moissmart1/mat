@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { MEALS, LABEL, ENDS, mealsFor, mealNow, walkShort, boxWords, mapsUrl, boxLabel } from "../js/meals.js";
 
 const D = "2037-12-12";
-const pick = (over = {}) => ({ date: D, meal: "lunch", rank: 1, status: "", time: "", name: "Kiri Soba", nameJp: "霧そば", order: "Ten-zaru", walk: "4 min from the station", note: "Cash only", score: "3.6", mapsQ: "", img: "", credit: "", ...over });
+const pick = (over = {}) => ({ date: D, meal: "lunch", rank: 1, status: "", time: "", name: "Kiri Soba", nameJp: "霧そば", order: "Ten-zaru", walk: "4 min from the station", note: "Cash only", score: "3.6", mapsQ: "", img: "", credit: "", why: "", ...over });
 
 test("the three meals, their words and when each is over", () => {
   assert.deepEqual(MEALS, ["breakfast", "lunch", "dinner"]);
@@ -81,4 +81,11 @@ test("boxLabel: what a screen reader hears", () => {
   const two = mealsFor([pick(), pick({ rank: 2, name: "Tonkatsu Maru" })], D)[1];
   assert.equal(boxLabel(two, true), "Lunch, next meal: Kiri Soba, 4 min, 2 picks");
   assert.equal(boxLabel(two, false), "Lunch: Kiri Soba, 4 min, 2 picks");
+});
+
+test("mealsFor carries why through to the pick, trimmed; blank when unset", () => {
+  assert.equal(mealsFor([pick({ why: "  Locals queue here  " })], D)[1].picks[0].why, "Locals queue here");
+  assert.equal(mealsFor([pick()], D)[1].picks[0].why, "");
+  const { why, ...old } = pick();
+  assert.equal(mealsFor([old], D)[1].picks[0].why, "", "an older row without why");
 });

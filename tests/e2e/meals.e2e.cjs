@@ -11,12 +11,12 @@ const { WITH_PLAN, PLAN, open, until, advance, atRest } = require("./helpers.cjs
 const D = (n) => "2037-12-" + n;
 const at = (d, hm) => Date.parse(`${d}T${hm}:00+09:00`);
 const LONG = "Kissaten Hinode no Atsugiri Toast Honten"; // 40 letters
-const M = (date, meal, rank, name, name_jp, more = {}) => ({ date, meal, rank: String(rank), status: "", time: "", name, name_jp, order: "", walk: "", note: "", score: "", maps_q: "", img: "", credit: "", ...more });
+const M = (date, meal, rank, name, name_jp, more = {}) => ({ date, meal, rank: String(rank), status: "", time: "", name, name_jp, order: "", walk: "", note: "", score: "", maps_q: "", img: "", credit: "", why: "", ...more });
 const S = (date, meal, status, time, name = "") => ({ date, meal, rank: "", status, time, name, name_jp: "", order: "", walk: "", note: "", score: "", maps_q: "", img: "", credit: "" });
 const MEALS = [
   M(D(12), "breakfast", 1, "Kissa Hinode", "喫茶 ひので", { walk: "3 min from the hotel" }),
   M(D(12), "breakfast", 2, "Onigiri Tsubame", "おにぎり つばめ", { walk: "5 min from the hotel" }),
-  M(D(12), "lunch", 1, "Kiri Soba", "霧そば", { order: "Ten-zaru: cold soba with tempura", walk: "4 min from Kumo Stn", note: "Cash only · about ¥1,400", score: "Tabelog 3.6", maps_q: "霧そば 雲駅" }),
+  M(D(12), "lunch", 1, "Kiri Soba", "霧そば", { order: "Ten-zaru: cold soba with tempura", walk: "4 min from Kumo Stn", note: "Cash only · about ¥1,400", score: "Tabelog 3.6", maps_q: "霧そば 雲駅", why: "Locals queue here at noon" }),
   M(D(12), "lunch", 2, "Tonkatsu Maru", "とんかつ まる", { order: "Rosu katsu set", walk: "6 min from Kumo Stn", score: "Tabelog 3.5" }),
   M(D(12), "dinner", 1, "Yakitori Sumika", "焼鳥 すみか", { walk: "5 min from Kumo Stn" }),
   M(D(12), "dinner", 2, "Ramen Kogane", "らーめん こがね", { walk: "7 min from Kumo Stn" }),
@@ -121,7 +121,7 @@ module.exports = [
       }));
       assert.equal(slip.head, "食 Lunch Sat Dec 12 · 2 picks Close");
       assert.equal(slip.picks.length, 2);
-      assert.match(slip.picks[0], /^First pick Tabelog 3\.6 Kiri Soba 霧そば Order Ten-zaru: cold soba with tempura Walk 4 min from Kumo Stn Know Cash only · about ¥1,400 /i);
+      assert.match(slip.picks[0], /^First pick Tabelog 3\.6 Kiri Soba 霧そば Why Locals queue here at noon Order Ten-zaru: cold soba with tempura Walk 4 min from Kumo Stn Know Cash only · about ¥1,400 /i);
       assert.match(slip.picks[1], /^Or Tabelog 3\.5 Tonkatsu Maru とんかつ まる Order Rosu katsu set Walk 6 min from Kumo Stn /i);
       assert.deepEqual(slip.maps[0], ["https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("霧そば 雲駅"), "_blank", "noopener"]);
       assert.equal(slip.maps[1][0], "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("とんかつ まる"), "no Maps words: the Japanese name");

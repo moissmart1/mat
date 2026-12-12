@@ -2,7 +2,7 @@
 // A meal's slip (the meal line, option B): a tap on a box with picks on the
 // day's ticket opens it. The reservation pad's paper (.sheet.ck), read-only:
 // the meal and the day, then each pick (two at most): First pick / Or with
-// its score, the name, the Japanese name, Order, Walk and Know, and the keys
+// its score, the name, the Japanese name, Why, Order, Walk and Know, and the keys
 // 店員 Show staff (only with a Japanese name) and 地図 Map ↗ (a Maps search
 // built on the phone, js/meals.js mapsUrl). An optional Commons photo of a
 // pick beside its name, with its credit; a photo that fails to load (no
@@ -105,7 +105,7 @@ export function mountMealSheet(phone, store, { onStaff = () => {} } = {}) {
       if (pick.credit) credit = el("small", "mls-cr", pick.credit);
     }
     p.append(top);
-    for (const [word, text] of [["Order", pick.order], ["Walk", pick.walk], ["Know", pick.note]]) {
+    for (const [word, text] of [["Why", pick.why], ["Order", pick.order], ["Walk", pick.walk], ["Know", pick.note]]) {
       if (!text) continue;
       const r = el("p");
       r.append(el("b", "", word), el("span", "", text));
