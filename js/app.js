@@ -47,7 +47,7 @@ import { isWide, onWide } from "./shape.js";
 import { createWhere } from "./where.js";
 import { createKeep, fetchMissing, isFetching, ticketMark, stayMark, whoseOf, sameName, fetchesAll, pruneKeep, readKept } from "./tickets.js";
 import { createPhotoKeep } from "./photokeep.js";
-import { createPhotoDesk, INDEX_STALE_MS } from "./photos.js";
+import { createPhotoDesk, INDEX_STALE_MS, PHOTO_BACKGROUND_ACTIONS } from "./photos.js";
 import { mountPhotoDesk } from "./views/photodesk.js";
 import { mountSettingsSeal } from "./views/seal.js";
 import { isPicture } from "./picture.js";
@@ -335,12 +335,18 @@ function start() {
   // The store's own requests (load, rev, money, ticks, tickets), counted while
   // on their way: the Photo Desk sends nothing while any is (money, ticks and
   // tickets go first), and is nudged when they settle.
+  // Ticket picture downloads (and the planner list's reads) are background
+  // work, counted apart (hotfix, Dec 12): they never hold a photo for ever.
   let storeCalls = 0;
+  let backgroundCalls = 0;
   const storeApi = (...args) => {
-    storeCalls++;
+    const bg = PHOTO_BACKGROUND_ACTIONS.has(args[0]);
+    if (bg) backgroundCalls++;
+    else storeCalls++;
     const p = api(...args);
     p.catch(() => {}).finally(() => {
-      storeCalls--;
+      if (bg) backgroundCalls--;
+      else storeCalls--;
       if (photoDesk) photoDesk.nudge();
     });
     return p;
@@ -356,7 +362,11 @@ function start() {
   // Money, ticks, tickets and the plan first: a photo waits while the store
   // has anything waiting or on its way, a load or check is out, or ticket
   // pictures are being fetched.
-  const photoBusy = () => storeCalls > 0 || store.busy() || store.outbox().unsent > 0 || isFetching(store);
+  const photoBusy = () => storeCalls > 0 || backgroundCalls > 0 || store.busy() || store.outbox().unsent > 0 || isFetching(store);
+  // What always holds a photo: money, a tick, a load or a check actually on
+  // its way. The rest of photoBusy (ticket pictures downloading, a line
+  // waiting for its next contact) holds it at most BACKGROUND_WAIT_MS (js/photos.js).
+  const photoHeld = () => storeCalls > 0 || store.busy();
   // Made and started once a person's own link has loaded: never on a
   // look-only link (it never even opens "mat-photos"), never on the shared key.
   function startPhotos() {
@@ -376,6 +386,7 @@ function start() {
       isViewer: () => store.state.viewer === true,
       isOnline: () => store.state.online !== false && !(navigator.onLine === false),
       isBusy: photoBusy,
+      isHeld: photoHeld,
       isVisible: () => document.visibilityState !== "hidden",
       // A refused link: the store's own check hears it and takes the trip off as it does today.
       onBadKey: () => store.checkRev().catch(() => {}),

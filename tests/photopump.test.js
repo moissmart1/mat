@@ -9,7 +9,8 @@
 // the signal is back. Pictures are made-up text.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPhotoDesk, BACKOFF_MS, UPLOAD_TIMEOUT_MS, QUIET_ASK_MS } from "../js/photos.js";
+import { readFileSync } from "node:fs";
+import { createPhotoDesk, BACKOFF_MS, UPLOAD_TIMEOUT_MS, QUIET_ASK_MS, BACKGROUND_WAIT_MS, PHOTO_BACKGROUND_ACTIONS } from "../js/photos.js";
 import { createPhotoKeep } from "../js/photokeep.js";
 import { fakePhotoIDB } from "./photo-idb.mjs";
 
@@ -23,8 +24,9 @@ const tick = async (n = 20) => {
 };
 
 // answers: action -> (args, opts) => value | Promise | throws.
-function world({ answers = {}, online = true, busy = false, viewer = false, idb = fakePhotoIDB(), locks = null } = {}) {
-  const w = { online, busy, viewer, visible: true, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
+// held: undefined leaves isHeld out (everything busy holds, the old rule); a boolean passes isHeld.
+function world({ answers = {}, online = true, busy = false, held, viewer = false, idb = fakePhotoIDB(), locks = null } = {}) {
+  const w = { online, busy, held, viewer, visible: true, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
   const api = async (action, args = {}, opts = {}) => {
     w.calls.push({ action, args, opts });
     if (!w.online) throw fail("network");
@@ -47,6 +49,7 @@ function world({ answers = {}, online = true, busy = false, viewer = false, idb 
     isViewer: () => w.viewer,
     isOnline: () => w.online,
     isBusy: () => w.busy,
+    isHeld: held === undefined ? undefined : () => w.held,
     isVisible: () => w.visible,
     now: () => w.t,
     locks,
@@ -238,6 +241,84 @@ test("it waits while the store is busy (money, ticks, tickets first)", async () 
   w.busy = false;
   await w.advance(5000);
   assert.equal(w.adds().length, 1);
+});
+
+// Hotfix, Dec 12: on Wi-Fi a shot sat behind the phone's ticket picture
+// downloads (busy, never held by money) and was never sent.
+test("background work alone (ticket pictures downloading) holds a shot at most BACKGROUND_WAIT_MS; then it goes beside it", async () => {
+  const w = await started(world({ busy: true, held: false }));
+  await w.desk.add(1, [file()]);
+  await w.advance(BACKGROUND_WAIT_MS - 5000);
+  assert.equal(w.adds().length, 0, "it waits a little for the background work");
+  await w.advance(10000);
+  assert.equal(w.adds().length, 1, "then it goes, though the pictures are still downloading");
+  assert.equal(w.desk.model().photos[0].state, "in");
+});
+
+test("money, a tick or a load on its way (held) holds a shot however long; it goes once that settles", async () => {
+  const w = await started(world({ busy: true, held: true }));
+  await w.desk.add(1, [file()]);
+  await w.advance(5 * 60000);
+  assert.equal(w.adds().length, 0);
+  // Held by money for a while, then only background work: the wait starts again from there.
+  w.held = false;
+  // A second at a time, so every 4-second look runs on time.
+  for (let i = 0; i < (BACKGROUND_WAIT_MS - 5000) / 1000; i++) await w.advance(1000);
+  assert.equal(w.adds().length, 0);
+  // Within BACKGROUND_WAIT_MS and two looks of the money settling.
+  for (let i = 0; i < 13; i++) await w.advance(1000);
+  assert.equal(w.adds().length, 1);
+});
+
+test("a waiting shot says why: offline only with no signal, queued online, failed with the reason and Retry", async () => {
+  const w = await started(world({ busy: true, held: true }));
+  await w.desk.add(1, [file()]);
+  const one = () => w.desk.model().photos[0];
+  assert.deepEqual([one().state, one().why], ["waiting", "queued"], "online and waiting its turn: never offline");
+  w.online = false;
+  assert.deepEqual([one().state, one().why], ["waiting", "offline"]);
+  // It goes and the backend is busy: failed, with the backend's own sentence; it tries again by itself.
+  let answer = () => {
+    throw fail("busy", "The Photo Desk is busy just now. It tries again by itself.");
+  };
+  const w2 = await started(world({ answers: { addPhoto: (...a) => answer(...a) } }));
+  await w2.desk.add(1, [file()]);
+  await tick();
+  const p = w2.desk.model().photos[0];
+  assert.deepEqual([p.state, p.why, p.message], ["waiting", "failed", "The Photo Desk is busy just now. It tries again by itself."]);
+  // A request that never came back: a plain reason.
+  answer = () => {
+    throw fail("network");
+  };
+  await w2.desk.retry(p.id);
+  await tick();
+  assert.deepEqual([w2.desk.model().photos[0].why, w2.desk.model().photos[0].message], ["failed", "Couldn’t reach the Photo Desk."]);
+  assert.equal(w2.adds().length, 2, "Retry sent it again at once, past its pause");
+  answer = (args) => ({ data: { photo: { id: args.photo.id, frame: 1, by: "Mika", at: "2037-12-12T04:00:00.000Z", w: 1080, h: 810 } } });
+  await w2.desk.retry(p.id);
+  await tick();
+  assert.equal(w2.desk.model().photos[0].state, "in");
+});
+
+// The class of bug: a background request (a ticket picture) counted as
+// money, so the photo waits behind it for ever. js/app.js counts the store's
+// requests through PHOTO_BACKGROUND_ACTIONS and hands the desk isHeld.
+test("structure: js/app.js gives the desk isHeld, and ticket pictures and waiting lines never hold a photo", () => {
+  const app = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  assert.match(app, /isHeld:\s*photoHeld/);
+  const held = /const photoHeld = \(\) => ([^;]+);/.exec(app);
+  assert.ok(held, "photoHeld is defined in one line");
+  assert.doesNotMatch(held[1], /isFetching|outbox|backgroundCalls/, "ticket pictures and waiting lines never hold a photo");
+  for (const a of ["ticket", "listTickets", "listTicketFile"]) assert.ok(PHOTO_BACKGROUND_ACTIONS.has(a), a);
+  assert.match(app, /PHOTO_BACKGROUND_ACTIONS\.has\(args\[0\]\)/);
+});
+
+// The view's words: "Waiting for signal." only for why offline.
+test("structure: the desk view says Waiting for signal. only when the shot's why is offline", () => {
+  const view = readFileSync(new URL("../js/views/photodesk.js", import.meta.url), "utf8");
+  const uses = view.split("\n").filter((l) => /WORDS\.waiting\b/.test(l) && !/^\s*\/\//.test(l));
+  assert.equal(uses.length, 1, uses.join("\n"));
+  assert.match(uses[0], /why === "offline" \? WORDS\.waiting/);
 });
 
 test("a look-only viewer's phone never starts it: no request, nothing added", async () => {

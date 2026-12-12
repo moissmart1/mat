@@ -20,6 +20,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { WITH_PLAN, NOON12, makeBackend, open, until, atRest, ownKey, viewerKey, text } = require("./helpers.cjs");
+const { pngBytes } = require("./pictures.cjs");
 
 // [n, date, daily, line, from, to, stop, cue, tip], as typed into the Frames tab (invented).
 // At the test clock (13:20 on the 12th): 2 is open, 3 is to come, 1 and 4 any time.
@@ -460,6 +461,43 @@ module.exports = [
       await openDesk(other);
       await until(() => other.evaluate(() => [...document.querySelectorAll('#photoDesk .pd-fr[data-n="2"] .pd-who:not(.no)')].map((s) => s.textContent).join() === "MI"), "the other phone shows Mika's seal lit");
       await until(() => other.evaluate(() => !!document.querySelector('#photoDesk .pd-fr[data-n="2"] .pd-pic img')), "its thumb draws", 10000);
+    },
+  },
+  // Hotfix, Dec 12: Mo on Wi-Fi added a shot and it said "Waiting for signal."
+  // and never went: the phone was downloading ticket pictures, and the pump
+  // waited behind them (and every queued shot was called no signal).
+  {
+    name: "on Wi-Fi a shot goes up beside ticket pictures still downloading, and never says Waiting for signal",
+    timeout: 60000,
+    async run({ page }) {
+      const be = deskBackend();
+      // A ticket picture on the trip, whose download never answers (a slow line).
+      const t = { id: "tkpd00000001", stop: "planstop1202", who: "", seat: "", page: 1, mime: "image/png", w: 60, h: 60, data: pngBytes(60, 60, 5).toString("base64") };
+      const made = await be.fake({ key: "test-key", actor: "Mika", action: "addTicket", args: { ticket: t } });
+      assert.equal(made.ok, true, made.message);
+      const handle = be.handle;
+      const downloads = [];
+      be.handle = (body) => {
+        if (body && body.action === "ticket") {
+          downloads.push(body.args && body.args.id);
+          return new Promise(() => {});
+        }
+        return handle(body);
+      };
+      await ready(page, be);
+      await until(() => downloads.length >= 1, "the ticket picture is being downloaded");
+      await openDesk(page);
+      await choose(page, "#photoDesk .pd-now .pd-lib");
+      await until(() => page.evaluate(() => globalThis.__matTest.photoDesk().model().photos.length === 1), "the shot is on the phone");
+      const words = () => page.evaluate(() => document.querySelector("#photoDesk .pd-now .pd-st").textContent);
+      assert.equal(sent(be, "addPhoto").length, 0, "it waits a little for the download first");
+      assert.equal(await words(), "Waiting to uploadSafe on this phone.", "online: waiting its turn, not for signal");
+      // The download still hangs (its 30-second limit is never reached here); the shot goes anyway.
+      for (let i = 0; i < 12 && sent(be, "addPhoto").length === 0; i++) await page.clock.fastForward(2000);
+      await until(() => sent(be, "addPhoto").length === 1, "the shot is sent beside the download", 5000);
+      await until(() => indexRows(be).length === 1, "the shot reaches the backend", 10000);
+      await until(() => page.evaluate(() => globalThis.__matTest.photoDesk().model().photos.every((p) => p.state === "in")), "the phone calls it in", 10000);
+      assert.deepEqual(downloads, [t.id], "the one download was still hanging all along");
     },
   },
   {
