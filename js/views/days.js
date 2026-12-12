@@ -823,13 +823,16 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   }
 
   // The day in view follows the rail as it is swiped.
-  rail.addEventListener("scroll", () => {
-    if (!dates.length || resizing()) return;
+  function follow() {
     const i = clamp(Math.round(rail.scrollLeft / step()));
     if (aim === null && i !== cur) {
       setCur(i);
       showDay();
     }
+  }
+  rail.addEventListener("scroll", () => {
+    if (!dates.length || resizing()) return;
+    follow();
     // Swiped by a finger, the rail is also at rest once it has stood still
     // (below): a glide stopped part way may never send scrollend.
     if (!("onscrollend" in rail) || touched) {
@@ -872,6 +875,10 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       aim = null;
       return;
     }
+    // The day is read from where the rail stands now: a rest timed by
+    // stillness can come before the scroll event of the rail's last move
+    // (a busy phone), and the day that event names is the nearer one.
+    if (!resizing()) follow();
     if (toDay()) return;
     aim = null;
     if (cur !== settledOn) settle(false, true);

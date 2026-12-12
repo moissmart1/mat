@@ -526,6 +526,46 @@ module.exports = [
     },
   },
   {
+    // The gate's flake (2026-12-12, release af6be96): the stillness rest fired
+    // before the scroll event of the rail's last move was delivered, so Days
+    // still took the rail to be on Dec 12 and glided back there, the farther day.
+    name: "a rest that comes before the rail's last move is told of still goes to the nearer day",
+    async run({ page }) {
+      await ready(page, { seed: LONG_SHORT_LONG });
+      await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.evaluate(() => window.addEventListener("scrollend", (ev) => ev.stopPropagation(), true));
+      await page.$eval("#rail", (r) => { r.dispatchEvent(new Event("touchstart")); r.dispatchEvent(new Event("touchend")); });
+      const at = await page.evaluate(() => {
+        const rail = document.getElementById("rail");
+        const s = rail.firstElementChild.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0);
+        const from = rail.scrollLeft;
+        // A scroll on Dec 12 starts the stillness wait ...
+        rail.dispatchEvent(new Event("scroll"));
+        // ... then the rail moves three quarters of the way to Dec 11, and the
+        // scroll event of that move has not reached Days when the wait ends.
+        globalThis.__unheard = 0;
+        const hold = (ev) => {
+          if (ev.target !== rail) return;
+          ev.stopPropagation();
+          globalThis.__unheard++;
+          window.removeEventListener("scroll", hold, true);
+        };
+        window.addEventListener("scroll", hold, true);
+        rail.style.scrollSnapType = "none";
+        rail.scrollLeft = from - 0.75 * s;
+        return (rail.scrollLeft - from) / s;
+      });
+      assert.ok(at < -0.5 && at > -1, "past half way to Dec 11: " + at);
+      await until(() => page.evaluate(() => globalThis.__unheard === 1), "the move's scroll event is held back");
+      // The wait ends (150 ms on the page's clock); with reduced motion the
+      // rail is put on the day at once, so this one rest decides which.
+      await page.clock.runFor(200);
+      await until(async () => (await inView(page)) === "2037-12-11", "Dec 11 is squarely in view");
+      await expectText(page, "#dayCount", /^Day 2 of 11/);
+    },
+  },
+  {
     name: "a place half way down a long day comes back after a short day",
     async run({ page }) {
       await ready(page, { seed: LONG_SHORT_LONG });
