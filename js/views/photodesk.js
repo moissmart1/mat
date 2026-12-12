@@ -662,8 +662,8 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     page = { node, n, from: from && from.dataset ? from.dataset.k || "" : "" };
     headTop();
     panel.append(node);
+    // Close stays live: the page sits under the panel's head, Close in sight (hotfix, v90).
     scroll.inert = true;
-    done.inert = true;
     drawFrame();
     askThumbs();
     const back = node.querySelector(".pd-back");
@@ -740,7 +740,6 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     page.node.remove();
     page = null;
     scroll.inert = false;
-    done.inert = false;
     sayTo = say;
     if (restoreFocus) {
       const back = k ? panel.querySelector('[data-k="' + CSS.escape(k) + '"]') : null;
@@ -764,8 +763,8 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     headTop();
     panel.append(node);
     look = { node, id, url: null };
+    // Close stays live: the page sits under the panel's head, Close in sight (hotfix, v90).
     scroll.inert = true;
-    done.inert = true;
     if (page) page.node.inert = true;
     const img = node.querySelector("img");
     const t = d.thumb(id);
@@ -825,7 +824,6 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     if (page) page.node.inert = false;
     else {
       scroll.inert = false;
-      done.inert = false;
     }
     if (restoreFocus) {
       const sq = (page ? page.node : panel).querySelector('.pd-sq[data-id="' + CSS.escape(id) + '"]');
