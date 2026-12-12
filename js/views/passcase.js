@@ -56,7 +56,7 @@
 import { passCase, emptyWindowWords } from "../passcase.js";
 import { span, tripOver, dayBefore } from "../plan.js";
 import { sealFor, photoSig } from "./nextticket.js";
-import { sameName } from "../tickets.js";
+import { sameName, letGoUrls } from "../tickets.js";
 import { rideSay } from "./ridecard.js";
 import { dayHead } from "../format.js";
 import { keyJp } from "../keyjp.js";
@@ -144,8 +144,10 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
   let lastState = "";
   let usedOpen = false; // the back pocket, folded; not stored, shut again on every load
 
+  // Let go only once a picture still loading has finished (letGoUrls): the case redrawn
+  // mid-load would otherwise cancel it.
   const forget = () => {
-    for (const u of urls) URL.revokeObjectURL(u);
+    letGoUrls(urls, document.images);
     urls = [];
   };
 

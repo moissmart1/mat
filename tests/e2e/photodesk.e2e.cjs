@@ -56,9 +56,11 @@ const seeded = async (be, work) => {
   return JSON.parse(JSON.stringify(r));
 };
 // Each shot a minute after the last, so their order is known.
-const addAs = (be, who, frame, pic) => {
+// thumb: its own small JPEG for a big pic (the backend takes a thumb of at most
+// 30,000 characters; WebKit's encoder writes a 1080x1350 one well over that).
+const addAs = (be, who, frame, pic, thumb = pic) => {
   be.now += 60000;
-  return seeded(be, () => be.fake({ key: ownKey(be, who), action: "addPhoto", args: { photo: pic ? shot(frame, pic, pic) : shot(frame) } }));
+  return seeded(be, () => be.fake({ key: ownKey(be, who), action: "addPhoto", args: { photo: pic ? shot(frame, pic, thumb) : shot(frame) } }));
 };
 const markAs = (be, who, frame, id, kind) => seeded(be, () => be.fake({ key: ownKey(be, who), action: "photoMark", args: { frame, id, kind } }));
 
@@ -101,12 +103,14 @@ async function choose(page, selector, files) {
   await c.setFiles(files || (await picture(page)));
   return c;
 }
+// Set-up taps are dispatched (the repo's rule for set-up taps): a real click first scrolls the
+// roll to the tile, and in WebKit one landed on a roll still moving and opened nothing (2026-12-12).
 async function openFrame(page, frame) {
-  await page.click(`#photoDesk .pd-c[data-n="${frame}"]`);
+  await page.dispatchEvent(`#photoDesk .pd-c[data-n="${frame}"]`, "click");
   await until(() => page.evaluate((f) => { const h = document.querySelector("#photoDesk .pd-fp .pd-band"); return !!h && h.textContent.startsWith("FRAME " + String(f).padStart(2, "0")); }, frame), "frame " + frame + " opens on its page");
 }
 async function openShot(page, id) {
-  await page.click(`#photoDesk .pd-fp .pd-sq[data-id="${id}"]`);
+  await page.dispatchEvent(`#photoDesk .pd-fp .pd-sq[data-id="${id}"]`, "click");
   await until(() => page.evaluate(() => !!document.querySelector("#photoDesk .pd-look .pd-lk-who") && document.querySelector("#photoDesk .pd-look .pd-lk-who").textContent !== ""), "the shot opens");
 }
 const sent = (be, action) => be.requests.filter((r) => r.action === action);
@@ -445,7 +449,10 @@ module.exports = [
       const be = deskBackend();
       await ready(page, be);
       const tallPic = await jpegB64(page, ["#2a4a6a", "#e8c070"], 1080, 1350);
-      const mine = (await addAs(be, "Mika", 1, tallPic)).data.photo.id;
+      const tallThumb = await jpegB64(page, ["#2a4a6a", "#e8c070"], 256, 320);
+      const added = await addAs(be, "Mika", 1, tallPic, tallThumb);
+      assert.ok(added.ok && added.data, "the tall picture is taken: " + JSON.stringify(added).slice(0, 200));
+      const mine = added.data.photo.id;
       // Every Close at its centre is the element a tap lands on, and is live.
       const topmost = (sel) => page.evaluate((q) => {
         const b = [...document.querySelectorAll(q)].find((x) => x.getClientRects().length);

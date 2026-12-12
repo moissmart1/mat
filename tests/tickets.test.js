@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures, pictureNumbers, byPageThenId } from "../js/tickets.js";
+import { LIMITS, sniff, shrink, createKeep, keptOrLate, readKept, fetchMissing, toBase64, fromBase64, ticketKinds, ticketMark, whoseOf, lineSeatFor, bookingHolder, openOrder, sameName, isBooking, bookingOf, fetchMode, setFetchMode, fetchesAll, pruneKeep, fetchOrder, aheadPictures, isFetching, paperMark, paperPictures, distinctPictures, pictureNumbers, byPageThenId, letGoUrls } from "../js/tickets.js";
 import { createApi } from "../js/api.js";
 import { createStore, KEY_DOUBT_MS } from "../js/store.js";
 import { changeText } from "../js/format.js";
@@ -1615,4 +1615,23 @@ test("#150 one order: ids opposite to at, openOrder and stayPictures read 1, 2 o
   const pp = paperPictures({ id: "pa1" }, tix.map((t) => ({ ...t, stay: "", paper: "pa1" })), null);
   assert.deepEqual(pp.map((t) => t.id), ["tk0001", "tk0002"]);
   assert.deepEqual([...list].sort(byPageThenId).map((t) => t.id), ["tk0001", "tk0002"]);
+});
+
+test("letGoUrls: an address an <img> is still loading is let go only when that load ends (WebKit logged the failed load)", () => {
+  const img = (src, complete) => {
+    const on = {};
+    return { src, complete, on, addEventListener: (type, fn) => (on[type] = fn) };
+  };
+  const done = img("blob:a", true);
+  const loading = img("blob:b", false);
+  const twice = [img("blob:c", false), img("blob:c", false)];
+  const gone = [];
+  letGoUrls(["blob:a", "blob:b", "blob:c", "blob:d"], [done, loading, ...twice], (u) => gone.push(u));
+  assert.deepEqual(gone, ["blob:a", "blob:d"], "nothing reading a and d: let go at once");
+  loading.on.load();
+  assert.deepEqual(gone, ["blob:a", "blob:d", "blob:b"], "b once its load ended");
+  twice[0].on.error();
+  assert.equal(gone.includes("blob:c"), false, "c is still being read by the second picture");
+  twice[1].on.load();
+  assert.deepEqual(gone, ["blob:a", "blob:d", "blob:b", "blob:c"]);
 });

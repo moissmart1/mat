@@ -55,7 +55,7 @@
 // (js/bulkbatch.js, js/takeback.js), here and from History. Adding by hand
 // keeps its own screens.
 
-import { LIMITS, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate } from "../tickets.js";
+import { LIMITS, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, letGoUrls } from "../tickets.js";
 import { parseList, sortFiles, viewerLoad, factsFor, stayFactsFor, seatFor, stopLabel, placeKey, placeOf, spanOf, monthDay, nightsOf } from "../bulk.js";
 import { newId } from "../time.js";
 import { minutesOf } from "../plan.js";
@@ -1990,7 +1990,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
   // Starts afresh: everything sorted is dropped (nothing was sent).
   function reset() {
     gen += 1;
-    for (const u of urls) URL.revokeObjectURL(u);
+    letGoUrls(urls, document.images); // a preview still loading is let go when it ends
     urls = [];
     files = [];
     for (const l of chgFiles.values()) for (const f of l) f.raw = null;

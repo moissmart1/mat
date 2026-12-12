@@ -44,6 +44,7 @@
 // sends it now; it also tries again by itself).
 
 import { newId } from "./time.js";
+import { letGoUrls } from "./tickets.js";
 
 export const LIMITS = {
   maxW: 1080, maxH: 1350, maxChars: 360000, chunk: 45000, chunks: 8, thumbSide: 320, thumbChars: 30000,
@@ -256,7 +257,7 @@ async function decodeInBrowser(blob) {
     await img.decode();
     return { width: img.naturalWidth, height: img.naturalHeight, source: img, close: () => {} };
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => letGoUrls([url]), 0); // decoded (or refused): nothing is reading it now
   }
 }
 

@@ -17,6 +17,8 @@
 //   a JPEG data address of at most PICTURE_MAX characters whose base64 part
 //   is whole 4-character groups.
 
+import { letGoUrls } from "./tickets.js";
+
 export const PICTURE_MAX = 12000;
 export const PICTURE_SIDE = 128;
 export const PICTURE_BAD = "That picture couldn’t be used. Try another.";
@@ -44,11 +46,11 @@ function decodeImage(file) {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      URL.revokeObjectURL(url);
+      letGoUrls([url]); // loaded: nothing is reading it now
       resolve({ image: img, width: img.naturalWidth, height: img.naturalHeight });
     };
     img.onerror = () => {
-      URL.revokeObjectURL(url);
+      letGoUrls([url]);
       reject(new Error("not a picture"));
     };
     img.src = url;

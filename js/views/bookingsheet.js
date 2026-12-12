@@ -21,7 +21,7 @@
 // - beforeOpen(): app.js closes the other sheets.
 // Every word is set with textContent.
 
-import { bookingOf, isBooking, distinctPictures, pictureNumbers, byPageThenId } from "../tickets.js";
+import { bookingOf, isBooking, distinctPictures, pictureNumbers, byPageThenId, letGoUrls } from "../tickets.js";
 import { dayHead } from "../format.js";
 import { appendDetails, pictureSlot, fetchPictures, missNode, staffLines } from "./stub.js";
 
@@ -69,8 +69,9 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
   const online = () => store.state.online !== false;
   const stopOf = () => (store.state.stops || []).find((s) => s && s.id === stopId && !s.deleted) || null;
   const pagesOf = () => distinctPictures((store.state.tickets || []).filter((t) => t && t.stop === stopId && !t.gone && isBooking(t)), keep.have).sort(byPageThenId);
+  // A page still loading is let go when it ends (letGoUrls): the sheet redrawn mid-load would cancel it.
   const forget = () => {
-    for (const u of urls) URL.revokeObjectURL(u);
+    letGoUrls(urls, document.images);
     urls = [];
   };
 

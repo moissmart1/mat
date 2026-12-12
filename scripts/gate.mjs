@@ -2,9 +2,10 @@
 //
 //   npm run gate            everything, and a receipt for this exact tree; the
 //                           browser tests run on GitHub (the `check` workflow,
-//                           on a ci/release-<sha> branch pushed for the purpose)
+//                           on a ci/release-<sha> branch pushed for the purpose:
+//                           four Chrome slices and the WebKit slice)
 //   npm run gate -- --local the same, with the browser tests on this Mac
-//                           (about 15 minutes, behind the local test queue)
+//                           (Chrome, then the WebKit slice, behind the local test queue)
 //   npm run gate -- --quick everything but the browser tests; no receipt
 //
 // The private-data scan runs here, before anything is pushed. The backend
@@ -115,6 +116,18 @@ if (local) {
     stop("Browser tests: " + e2ePass + " passed, " + e2eFail + " failed.", (fails || "No summary line: the run did not finish.") + "\n      See " + join(dir, "e2e.log"));
   }
   step("browser tests: " + e2ePass + " passed");
+  // Then the WebKit slice (tests/e2e/engines.cjs), counted the same way.
+  const wk = run("e2e-webkit", "node", ["tests/e2e/run.cjs", "--engine", "webkit"]);
+  const wm = wk.text.match(/^(\d+) passed, (\d+) failed$/m);
+  const wkPass = wm ? Number(wm[1]) : 0;
+  const wkFail = wm ? Number(wm[2]) : 0;
+  if (wk.code !== 0 || wkFail || !wkPass) {
+    const fails = wk.text.split("\n").filter((l) => l.startsWith("FAIL ")).slice(0, 12).join("\n      ");
+    stop("Browser tests in WebKit: " + wkPass + " passed, " + wkFail + " failed.", (fails || "No summary line: the run did not finish.") + "\n      See " + join(dir, "e2e-webkit.log"));
+  }
+  secondTry.push(...wk.text.split("\n").filter((l) => l.startsWith("second try: ")).map((l) => "webkit: " + l.slice(12)));
+  e2ePass += wkPass;
+  step("browser tests in WebKit: " + wkPass + " passed");
   if (secondTry.length) step("UNRELIABLE, passed only on a second try (fix these): " + secondTry.join("; "));
   runner = { kind: "local" };
 } else {
@@ -142,7 +155,17 @@ if (local) {
     stop("Could not list the browser-test cases here (" + String(e.message).split("\n")[0] + ").", "Run `node tests/e2e/cases.cjs` to see why.");
   }
   if (expected.some((x) => !x.length)) stop("A slice of " + slices + " would hold no browser tests.", "Fewer slices in check.yml, or run `npm run gate -- --local`.");
-  step("browser tests: " + expected.flat().length + " cases here, in " + slices + " slices");
+  // The WebKit slice (tests/e2e/engines.cjs): its own job in check.yml, counted the same way.
+  const listedWk = spawnSync("node", ["tests/e2e/cases.cjs", "--engine", "webkit"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  let webkit;
+  try {
+    if (listedWk.status !== 0) throw new Error((listedWk.stderr || "").trim().split("\n")[0] || "exit " + listedWk.status);
+    webkit = JSON.parse(listedWk.stdout).flatMap((f) => f.cases.map((c) => f.file.replace(/\.e2e\.cjs$/, "") + " > " + c));
+  } catch (e) {
+    stop("Could not list the WebKit slice's cases here (" + String(e.message).split("\n")[0] + ").", "Run `node tests/e2e/cases.cjs --engine webkit` to see why.");
+  }
+  if (!webkit.length) stop("The WebKit slice would hold no browser tests.", "Check WEBKIT_FILES in tests/e2e/engines.cjs.");
+  step("browser tests: " + expected.flat().length + " cases here, in " + slices + " slices, and " + webkit.length + " in the WebKit slice");
   // Everything the push makes public, not only this commit: each commit's
   // added lines and its message, against the private list.
   let range = [];
@@ -185,8 +208,8 @@ if (local) {
   step("browser tests: pushing " + head.slice(0, 7) + " to " + branch + " for the check run on GitHub");
   const push = spawnSync("git", ["push", "-q", "origin", head + ":refs/heads/" + branch], { cwd: ROOT, stdio: "inherit" });
   if (push.status !== 0) stop("The push to " + branch + " was refused.", "Read the message above. Nothing else was pushed.");
-  step("browser tests: waiting for GitHub (" + slices + " slices, about 15 minutes; asked once a minute, up to 40)");
-  const ci = await waitForCheck({ head, branch, slices, expected, api: gh, before, log: (s) => step(s) });
+  step("browser tests: waiting for GitHub (" + slices + " slices and WebKit, about 15 minutes; asked once a minute, up to 40)");
+  const ci = await waitForCheck({ head, branch, slices, expected, webkit, api: gh, before, log: (s) => step(s) });
   // What was read of the slices' logs is kept here, pass or fail (GitHub's expire).
   writeFileSync(join(dir, "e2e.log"), Object.entries(ci.logs || {}).map(([k, v]) => "=== " + k + "\n" + v).join("\n"));
   if (!ci.ok) stop("Browser tests on GitHub: " + ci.why, ci.fix + "\n      Slice logs: " + join(dir, "e2e.log") + "\n      The branch " + branch + " is left on GitHub to look at; the next gate replaces it.");
@@ -194,7 +217,7 @@ if (local) {
   e2eFail = ci.e2e.fail;
   secondTry = ci.e2e.secondTry;
   runner = { kind: "github", repo, runId: ci.run.id, attempt: ci.run.attempt, url: ci.run.url, branch, headSha: head };
-  step("browser tests: " + e2ePass + " passed on GitHub (" + ci.run.url + (ci.run.attempt > 1 ? ", attempt " + ci.run.attempt : "") + ")");
+  step("browser tests: " + e2ePass + " passed on GitHub, " + (ci.e2e.webkit || 0) + " of them in WebKit (" + ci.run.url + (ci.run.attempt > 1 ? ", attempt " + ci.run.attempt : "") + ")");
 }
 
 // 6. The receipt. The tree must still be the one that was tested.

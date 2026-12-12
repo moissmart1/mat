@@ -100,6 +100,29 @@ export function fromBase64(data, mime) {
   return new Blob([b], { type: mime });
 }
 
+// Lets go of picture addresses (blob: URLs) of a view about to be drawn again.
+// One an <img> is still loading is let go only when that load ends: revoked
+// mid-load, the load fails, and Safari logs it (a stub drawn again as its own
+// pictures arrived did that: the WebKit run, 2026-12-12). images: the page's
+// <img> elements (document.images).
+export function letGoUrls(urls, images = [], revoke = (u) => URL.revokeObjectURL(u)) {
+  for (const u of urls) {
+    const busy = [...images].filter((i) => i && i.src === u && !i.complete);
+    if (!busy.length) {
+      revoke(u);
+      continue;
+    }
+    let left = busy.length;
+    const done = () => {
+      if (--left === 0) revoke(u);
+    };
+    for (const i of busy) {
+      i.addEventListener("load", done, { once: true });
+      i.addEventListener("error", done, { once: true });
+    }
+  }
+}
+
 // ---------- shrinking ----------
 
 async function decodeInBrowser(blob) {
@@ -114,7 +137,7 @@ async function decodeInBrowser(blob) {
     await img.decode();
     return { width: img.naturalWidth, height: img.naturalHeight, source: img, close: () => {} };
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => letGoUrls([url]), 0); // decoded (or refused): nothing is reading it now
   }
 }
 

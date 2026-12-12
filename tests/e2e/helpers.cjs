@@ -323,4 +323,9 @@ function visible(page, selector) {
   }, selector);
 }
 
-module.exports = { PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };
+// The key that moves focus to the next control. Safari's Tab skips buttons and
+// links unless "Press Tab to highlight each item" is on; Option-Tab reaches them,
+// as a Safari keyboard user presses it. Chrome's Tab reaches them by itself.
+const tabKey = (page) => (page.context().browser().browserType().name() === "webkit" ? "Alt+Tab" : "Tab");
+
+module.exports = { tabKey, PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };

@@ -9,7 +9,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { tabKey, WITH_PLAN, NOON12, makeBackend, open, advance, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 const { png } = require("./pictures.cjs");
 
 // Pictures of the case are taken only when MAT_TAB_SHOTS names an output folder.
@@ -152,7 +152,7 @@ cases.push({
     assert.equal(await page.evaluate(() => document.getElementById("ticketsBtn").getAttribute("aria-label")), "Tickets");
     // Reached by keyboard and opened with Enter.
     await page.focus('#nav [data-tab="days"]');
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tabKey(page));
     assert.equal(await page.evaluate(() => document.activeElement.id), "ticketsBtn");
     await page.keyboard.press("Enter");
     await until(() => page.evaluate(() => document.getElementById("vTickets").classList.contains("is-active")), "Enter opens Tickets");
@@ -497,7 +497,8 @@ cases.push({
       const a = [...range.getClientRects()].filter((r) => r.width > 0);
       const c = document.querySelector(".pc-come").getBoundingClientRect();
       const st = [...document.querySelectorAll("#vTickets .pc-st")].filter((e) => e.scrollWidth > e.clientWidth + 1).length;
-      return { apart: a.every((r) => r.right <= c.left + 0.5 || r.top >= c.bottom - 0.5 || r.bottom <= c.top + 0.5), cut: st };
+      // 1 px of slack: WebKit's text boxes stand 0.6 px taller than Chrome's on the same layout (2026-12-12).
+      return { apart: a.every((r) => r.right <= c.left + 1 || r.top >= c.bottom - 1 || r.bottom <= c.top + 1), cut: st };
     });
     assert.deepEqual(head, { apart: true, cut: 0 });
     await shot(page, "phone-320.png");

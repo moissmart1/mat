@@ -79,7 +79,7 @@ import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
-import { manageUrl, ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, flightFacts, whoseOf, detailShown } from "../tickets.js";
+import { manageUrl, ticketKinds, openOrder, lineSeatFor, hasStayFacts, stayPictures, paperPictures, sniff, fromBase64, sameName, isBooking, distinctPictures, pictureNumbers, byPageThenId, ticketMark, isFlightStub, flightTime, flightFacts, whoseOf, detailShown, letGoUrls } from "../tickets.js";
 import { copyText } from "../clip.js";
 import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../staywords.js";
 import { sealFor } from "./nextticket.js";
@@ -264,7 +264,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   };
 
   function forget() {
-    for (const u of urls) URL.revokeObjectURL(u);
+    letGoUrls(urls, document.images);
     urls = [];
   }
 

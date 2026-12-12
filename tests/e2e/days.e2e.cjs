@@ -111,6 +111,10 @@ const watchTop = (page) => page.evaluate(() => {
 // A tap on a square where the view is (Playwright's own click would first
 // scroll the view up to the squares).
 const tapSquare = (page, i) => page.$eval('#pager .sq[data-i="' + i + '"]', (b) => b.click());
+// Playwright's mobile WebKit has no way to make a native touch scroll: the
+// swipe here is Chrome's own (CDP Input.synthesizeScrollGesture), and mobile
+// WebKit refuses mouse.wheel too. The cases that swipe run in Chrome only.
+const NO_TOUCH_SWIPE = "Playwright's mobile WebKit cannot make a native touch swipe (CDP is Chrome's; mouse.wheel is refused in mobile WebKit)";
 // A touch swipe of six tenths of the rail, the finger held still before it
 // lifts (as in "swiping moves one day"): "next" or "back" one day, at rest.
 async function swipe(page, way) {
@@ -386,6 +390,7 @@ module.exports = [
   },
   {
     name: "swiping moves one day",
+    skip: { webkit: NO_TOUCH_SWIPE },
     async run({ page }) {
       await ready(page);
       await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
@@ -413,6 +418,7 @@ module.exports = [
   },
   {
     name: "scrolled to the bottom of a long day, a swipe lands at the bottom of the next day, never at the top",
+    skip: { webkit: NO_TOUCH_SWIPE },
     async run({ page }) {
       await ready(page, { seed: TWO_LONG });
       await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
@@ -468,6 +474,7 @@ module.exports = [
   },
   {
     name: "from the end of a long day, through a short day, to the end of the next long day",
+    skip: { webkit: NO_TOUCH_SWIPE },
     async run({ page }) {
       await ready(page, { seed: LONG_SHORT_LONG });
       await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
@@ -567,6 +574,7 @@ module.exports = [
   },
   {
     name: "a place half way down a long day comes back after a short day",
+    skip: { webkit: NO_TOUCH_SWIPE },
     async run({ page }) {
       await ready(page, { seed: LONG_SHORT_LONG });
       await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
@@ -590,6 +598,7 @@ module.exports = [
   },
   {
     name: "a day opened from the list where the view already is: that is the place a swipe keeps, not the end",
+    skip: { webkit: NO_TOUCH_SWIPE },
     async run({ page }) {
       await ready(page, { seed: THEN_LONGER });
       await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
