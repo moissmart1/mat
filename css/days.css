@@ -22,6 +22,22 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 .bar-all::after{content:"▾";font-size:9px;color:var(--dim)}
 /* On a 320 px phone there is no room for the English: the Japanese alone. */
 @media (max-width:350px){ .bar-all::before{content:"全日程"} }
+/* The Today key (Mo, 2026-12-12; look A): after the 全日程 mark, only while another day is in view. The mark's own box, filled. */
+.bar-today{flex:none;display:inline-flex;align-items:center;min-width:44px;min-height:44px;margin:-4px auto -4px -2px;padding:0;border:0;background:none;color:var(--text);font:inherit;touch-action:manipulation}
+.bar-today[hidden]{display:none}
+.bar-today span{position:relative;top:2.5px;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px 1px;border-radius:2px;background:var(--text);color:#15120F;font-size:12px;font-weight:900;white-space:nowrap}
+.bar-today[data-dir="back"] span::before{content:"←"}
+.bar-today[data-dir="on"] span::after{content:"→"}
+.bar-today:active span{transform:translateY(1px)}
+.bar-today:focus-visible{outline:none}
+.bar-today:focus-visible span{outline:2px solid var(--text);outline-offset:2px}
+/* Room for the key: with a word ("used") the mark is the Japanese alone; at 320 the word is not drawn (it stays in the text). */
+.bar-t.with-key.has-word .bar-all::before{content:"全日程"}
+@media (max-width:350px){
+  .bar-today{margin-left:-5px}
+  .bar-today span{padding:0 6px 1px}
+  .bar-t.with-key i{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 .pager{display:flex;flex:none}
 .sq{width:17px;height:30px;border:0;background:none;padding:0;display:grid;place-items:center}
 .sq::before{content:"";width:10px;height:10px;border:1.5px solid var(--dim);border-radius:1px;transition:transform .2s ease-out,background .2s,border-color .2s,box-shadow .2s}

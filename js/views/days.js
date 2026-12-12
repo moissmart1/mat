@@ -256,6 +256,12 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   count.type = "button";
   count.id = "dayCount";
   count.setAttribute("aria-haspopup", "dialog"); // it opens All days (#190)
+  const todayKey = el("button", "bar-today");
+  todayKey.type = "button";
+  todayKey.id = "todayKey";
+  todayKey.hidden = true;
+  todayKey.setAttribute("aria-label", "Today");
+  todayKey.append(el("span", "", "Today"));
   const pager = el("div", "pager");
   pager.id = "pager";
   // The stamp book's way in: a small ring and how many stamps this person has.
@@ -268,7 +274,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
   stampBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="d" cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="4.2"/></svg>';
   stampBtn.append(stampN);
   const left = el("div", "bar-l");
-  left.append(count, stampBtn);
+  left.append(count, todayKey, stampBtn);
   const bar = el("div", "bar");
   bar.append(left, pager);
   // Settings in the corner (look C, Mo 2026-12-11): the person's seal at the top right of the head
@@ -784,6 +790,15 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     }
     count.replaceChildren(...parts);
     count.hidden = !dates.length;
+    // The Today key (Mo, 2026-12-12, look A): only while some day is today and another day is in view.
+    const t = states.indexOf("today");
+    const away = dates.length > 0 && t >= 0 && t !== cur;
+    const hadFocus = document.activeElement === todayKey;
+    todayKey.hidden = !away;
+    if (away) todayKey.dataset.dir = t < cur ? "back" : "on";
+    count.classList.toggle("with-key", away);
+    count.classList.toggle("has-word", away && !!word);
+    if (!away && hadFocus) count.focus({ preventScroll: true });
     rail.querySelectorAll(".pg[data-date]").forEach(page => {
       page.classList.toggle("is-neighbor", page.dataset.date === dates[cur - 1] || page.dataset.date === dates[cur + 1]);
     });
@@ -926,6 +941,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     if (b) jump(Number(b.dataset.i), true, false);
   });
   count.addEventListener("click", () => onAllDays());
+  todayKey.addEventListener("click", () => { const t = states.indexOf("today"); if (t >= 0) jump(t, true, false); });
   stampBtn.addEventListener("click", () => onStampBook());
   root.addEventListener("keydown", (ev) => {
     if (ev.target.closest("input, textarea, select")) return;
@@ -1185,6 +1201,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     pager.replaceChildren();
     count.replaceChildren();
     count.hidden = true;
+    todayKey.hidden = true;
     stampBtn.hidden = true;
     stampN.textContent = "";
     bar.classList.remove("has-stamp");
@@ -1205,6 +1222,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
       board.update(null);
       if (!dates.length) {
         count.hidden = true;
+        todayKey.hidden = true;
         rail.replaceChildren();
         pager.replaceChildren();
       }
