@@ -47,6 +47,8 @@
 .pd-st b{display:block;font-weight:700}
 .pd-st.is-refused b{color:var(--shu-deep)}
 .pd-st-keys{display:flex;gap:14px;margin-top:2px}
+.pd-st-keys.is-ask{flex-wrap:wrap;align-items:center;column-gap:14px}
+.pd-st-q{flex-basis:100%;margin-top:4px;font-weight:700}
 .pd-st-keys button{min-height:44px;padding:0;border:0;background:none;color:inherit;font-weight:900;font-size:13px;text-decoration:underline;text-underline-offset:3px}
 .pd-fp .pd-st{color:var(--text)}
 .pd-fp .pd-st.is-refused b{color:#ff8a6e}
@@ -60,6 +62,11 @@
 .pd-sheet{margin:0 calc(-1 * var(--gr)) 0 calc(-1 * var(--gl));background:var(--film);padding:10px 12px 14px;border-top:1px solid #000;border-bottom:1px solid #000}
 .pd-edge{display:flex;justify-content:space-between;gap:6px;font-family:var(--dot);font-size:11px;letter-spacing:1.5px;color:var(--edge);white-space:nowrap}
 .pd-edge span{min-width:0;overflow:hidden;text-overflow:clip}
+
+/* The app's focus ring (css/base.css :focus-visible) over the cells' own outlines. */
+.pd .pd-c:focus-visible,.pd .pd-sq:focus-visible,.pd .pd-g:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.pd .pd-fr:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.pd .pd-pr:focus-visible{outline:2px solid var(--print);outline-offset:-4px}
 
 /* B. Today's strip: two across, large. */
 .pd-strip{margin-top:4px}

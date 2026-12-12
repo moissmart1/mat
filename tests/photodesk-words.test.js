@@ -26,7 +26,7 @@ const shown = Object.values(WORDS).map((w) => (typeof w === "function" ? call(w)
 const has = (s) => Object.values(WORDS).some((w) => (typeof w === "function" ? false : w === s));
 
 test("WORDS holds the brief's every string (3.5)", () => {
-  for (const s of ["Photos", "Close", "Back", "Take photo", "Choose from library", "☆ Star", "★ Starred", "Add to dump", "Remove from dump", "Save photo", "Delete", "Delete this photo for everyone?", "Cancel", "Retry", "Today’s strip", "Next strip", "Last strip", "The whole roll", "What this is for", "MAT 400", "TODAY", "Any time today", "Any time that day", "any time today", "Nobody has shot it yet.", "You have 3 on this frame. Delete one to add another.", "A black frame is one we have not shot. Tap a frame to view it or add a photo.", "One Instagram post when we are home: the best 19 and the daily grid. This is it so far.", " · FINAL", "Getting the frames.", "The frames aren’t in yet.", "Sending…", "Sending. Keep MAT open.", "Waiting for signal.", "Safe on this phone.", "毎日", "済", "写真部"]) assert.ok(has(s), s);
+  for (const s of ["Photos", "Close", "Back", "Take photo", "Choose from library", "☆ Star", "★ Starred", "Add to dump", "Remove from dump", "Save photo", "Delete", "Delete this photo for everyone?", "Delete this photo?", "Cancel", "Retry", "Today’s strip", "Next strip", "Last strip", "The whole roll", "What this is for", "MAT 400", "TODAY", "Any time today", "Any time that day", "any time today", "Nobody has shot it yet.", "You have 3 on this frame. Delete one to add another.", "A black frame is one we have not shot. Tap a frame to view it or add a photo.", "One Instagram post when we are home: the best 19 and the daily grid. This is it so far.", " · FINAL", "Getting the frames.", "The frames aren’t in yet.", "Sending…", "Sending. Keep MAT open.", "Waiting for signal.", "Safe on this phone.", "毎日", "済", "写真部"]) assert.ok(has(s), s);
   assert.equal(WORDS.how, "Take photo keeps only the app’s smaller copy, the size Instagram posts. To keep your original, use your camera, then Choose from library.");
   assert.equal(WORDS.grid(2), "The daily grid, 2 of 9");
   assert.equal(WORDS.rollEdge(36), "ROLL 01 · 36 EXP");
@@ -75,6 +75,11 @@ test("no innerHTML but the fixed markup; every line, name and message by textCon
   for (const v of ["f.line", "p.by", "p.message", "r.message"]) {
     for (const m of src.matchAll(new RegExp("innerHTML[^;]*" + v.replace(".", "\\."), "g"))) assert.fail(v + " in " + m[0]);
   }
+});
+
+test("css: the roll's cells, the shots and the prints show the focus ring over their own outlines", () => {
+  for (const sel of [".pd .pd-c:focus-visible", ".pd .pd-sq:focus-visible", ".pd .pd-g:focus-visible", ".pd .pd-fr:focus-visible", ".pd .pd-pr:focus-visible"]) assert.ok(CSS.includes(sel), sel);
+  assert.match(CSS, /\.pd \.pd-c:focus-visible,\.pd \.pd-sq:focus-visible,\.pd \.pd-g:focus-visible\{outline:2px solid var\(--text\)/);
 });
 
 test("css: square printed paper, no drawn props", () => {

@@ -82,6 +82,7 @@ export const WORDS = {
   save: "Save photo",
   del: "Delete",
   delAsk: "Delete this photo for everyone?",
+  delAskMine: "Delete this photo?",
   cancel: "Cancel",
   retry: "Retry",
   stripToday: "Today’s strip",
@@ -203,6 +204,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
   let page = null; // the frame page: { node, n, from }
   let look = null; // one shot: { node, id, url }
   let marking = false;
+  let askRm = null; // the refused shot whose Delete is asking first
   let watched = null;
   let unwatch = null;
   let timer = null;
@@ -312,14 +314,19 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     return { line, room, worst };
   }
 
-  // The words for your shot not yet in; a refusal has Retry and Delete.
-  function stateText(p) {
+  // The words for your shot not yet in; a refusal has Retry and Delete,
+  // and Delete asks first (it is the only copy: it never landed).
+  // at: "now" or "fp", so each place's keys have their own data-k.
+  function stateText(p, at) {
     const box = el("div", "pd-st");
     if (p.state === "refused") {
       box.classList.add("is-refused");
       box.append(el("b", "", WORDS.notAdded(p.message)));
       const keys = el("span", "pd-st-keys");
-      keys.append(key("pd-try", WORDS.retry, { id: p.id, k: "try-" + p.id }), key("pd-rm", WORDS.del, { id: p.id, k: "rm-" + p.id }));
+      if (askRm === p.id) {
+        keys.classList.add("is-ask");
+        keys.append(el("span", "pd-st-q", WORDS.delAskMine), key("pd-rm-yes", WORDS.del, { id: p.id, k: at + "-rmyes-" + p.id }), key("pd-rm-no", WORDS.cancel, { id: p.id, k: at + "-rmno-" + p.id }));
+      } else keys.append(key("pd-try", WORDS.retry, { id: p.id, k: at + "-try-" + p.id }), key("pd-rm", WORDS.del, { id: p.id, k: at + "-rm-" + p.id }));
       box.append(keys);
       return box;
     }
@@ -366,7 +373,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     if (short !== f.line) b.append(el("p", "pd-now-l", f.line));
     const s = statusOf(f, m);
     b.append(el("p", "pd-now-s", s.line));
-    if (s.worst) b.append(stateText(s.worst));
+    if (s.worst) b.append(stateText(s.worst, "now"));
     if (s.room > 0) b.append(addKeys(f.n, true));
     card.append(band, b);
     nowBox.replaceChildren(card);
@@ -572,10 +579,15 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     const nf = nowFrame(m.frames, m.photos, m.me, day, asked);
     const upN = nf ? nf.f.n : 0;
     const keepY = scroll.scrollTop;
+    const row = body.querySelector(".pd-prints");
+    const keepX = row ? row.scrollLeft : 0;
     keepFocus(() => {
       drawNow(m, day, nf, total);
       body.replaceChildren(drawStrip(m, day, upN), drawRoll(m, day, upN, shotCount), drawDump(m, day));
       scroll.scrollTop = keepY;
+      // The prints row keeps its sideways place too (a thumb landing draws it again).
+      const again = body.querySelector(".pd-prints");
+      if (again && keepX) again.scrollLeft = keepX;
       if (page) drawFrame();
       if (look) drawLookInfo();
     });
@@ -696,7 +708,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     }
     const s = statusOf(f, m);
     parts2.push(el("p", "pd-fp-s", s.line));
-    if (s.worst) parts2.push(stateText(s.worst));
+    if (s.worst) parts2.push(stateText(s.worst, "fp"));
     if (s.room > 0) parts2.push(addKeys(f.n, false));
     const sayLine = el("p", "pd-fp-say", msg);
     sayLine.setAttribute("role", "status");
@@ -896,6 +908,8 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       else if (t.closest(".pd-star")) markLook("star");
       else if (t.closest(".pd-pick")) markLook("pick");
       else if (t.closest(".pd-del")) {
+        const p = lastModel && lastModel.photos.find((x) => x.id === look.id);
+        node.querySelector(".pd-lk-ask span").textContent = p && p.state !== "in" ? WORDS.delAskMine : WORDS.delAsk;
         node.querySelector(".pd-lk-ask").hidden = false;
         node.querySelector(".pd-lk-keys").hidden = true;
         node.querySelector(".pd-no").focus({ preventScroll: true });
@@ -924,14 +938,36 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     if (lib) return pick(file, Number(lib.dataset.n), lib);
     const tryB = t.closest(".pd-try");
     if (tryB) {
+      askRm = null;
       d.retry(tryB.dataset.id);
       return;
     }
+    // Delete on a refused shot asks first; Cancel goes back to Retry and Delete.
+    const where = page && page.node.contains(t) ? "fp" : "now";
     const rm = t.closest(".pd-rm");
     if (rm) {
-      const r = await d.remove(rm.dataset.id);
+      askRm = rm.dataset.id;
+      render();
+      const no = panel.querySelector('[data-k="' + CSS.escape(where + "-rmno-" + askRm) + '"]');
+      if (no) no.focus({ preventScroll: true });
+      return;
+    }
+    const rmNo = t.closest(".pd-rm-no");
+    if (rmNo) {
+      const id = rmNo.dataset.id;
+      askRm = null;
+      render();
+      const back = panel.querySelector('[data-k="' + CSS.escape(where + "-rm-" + id) + '"]');
+      if (back) back.focus({ preventScroll: true });
+      return;
+    }
+    const rmYes = t.closest(".pd-rm-yes");
+    if (rmYes) {
+      askRm = null;
+      const r = await d.remove(rmYes.dataset.id);
       const line = page ? page.node.querySelector(".pd-fp-say") : say;
       if (!r.ok && r.message && line) line.textContent = r.message;
+      render();
       return;
     }
     const sq = t.closest(".pd-sq");
