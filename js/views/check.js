@@ -74,7 +74,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
   const roll = el("div", "ck-roll");
   roll.id = "ckRoll";
   roll.setAttribute("role", "table");
-  roll.setAttribute("aria-label", "Roll call");
+  roll.setAttribute("aria-label", "Check-in");
   roll.hidden = true;
   const rollHead = el("div", "ck-rh");
   rollHead.setAttribute("role", "row");
@@ -90,7 +90,7 @@ export function mountCheck(phone, store, { clock, beforeOpen = () => {}, onOpenL
     return c;
   };
   const stampHead = headCell("", "出発", "Stamp", "Stamp");
-  rollHead.append(headCell("ck-rt", "点呼", "Roll call", "Roll call"), stampHead, headCell("", "圏外", "Ready", "Ready"));
+  rollHead.append(headCell("ck-rt", "点呼", "Check-in", "Check-in"), stampHead, headCell("", "圏外", "Ready", "Ready"));
   const rollRows = el("div", "ck-rb");
   rollRows.setAttribute("role", "rowgroup");
   roll.append(rollHead, rollRows);

@@ -169,7 +169,7 @@ module.exports = [
       await page.click("#lnEdit");
       await atRest(page, "#line", { open: false });
       await atRest(page, "#reg");
-      await expectText(page, "#regTitle", "Change this line");
+      await expectText(page, "#regTitle", "Edit expense");
       await expectText(page, "#xConv", "≈ C$27.03 · C$9.01 each");
       await page.click("#kGo");
       await atRest(page, "#reg", { open: false, message: "the register closes after Save" });

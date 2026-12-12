@@ -17,7 +17,7 @@
 //   line its first act that does not take a picture off on its own.
 // - toAnswers({ base, picks, outs, extras }) -> { answers, lanswers }.
 // - extrasOf(base, result) -> [{ key, card }]: cards a moved dot brought up
-//   (a stop now full), shown under the others with "Leave it out" filled.
+//   (a stop now full), shown under the others with "Skip" filled.
 // - slipModel({ base, picks, outs, state, listAt, rows, result, extras, aside })
 //   -> { cells, will, questions, check, notes, now, after, add, off, button, canAdd, none, say, at }.
 // - addedSlip({ items, state, at }) -> the read-only slip on the added screen.
@@ -119,7 +119,7 @@ function headOf(card, rows, state) {
   return { head: [ids.join(" "), [l.d, l.when].filter(Boolean).join(" ")].filter(Boolean).join(" · "), name: lineName(row) || fileName || ids.join(" "), row, id: ids.join(" ") };
 }
 
-const outOption = (id, small) => ({ id: "out", label: "Leave it out", small: small || (id ? "nothing is added for " + id : "nothing is added") });
+const outOption = (id, small) => ({ id: "out", label: "Skip", small: small || (id ? "nothing is added for " + id : "nothing is added") });
 
 // A choice of a file's card as an option.
 function choiceOption(card, ch, i, state, row) {
@@ -134,13 +134,13 @@ function choiceOption(card, ch, i, state, row) {
   const l = labelOf(ch, state);
   const forWho = ch.who ? " · for " + ch.who : "";
   if (card.kind === "limit") return { id, label: "Add the first " + plural(ch.pages || 0, "page", "pages"), small: where(ch, state) + forWho };
-  if (l.stay) return { id, label: "Put it on " + l.title, small: l.when + forWho };
+  if (l.stay) return { id, label: "Add to " + l.title, small: l.when + forWho };
   if (card.kind === "far") {
     const st = (state.stops || []).find((x) => x && x.id === ch.stop);
-    return { id, label: "Yes, put it on " + where(ch, state), small: "the list says " + str(row && row.start_time) + ", the stop is at " + str(st && st.time) + forWho };
+    return { id, label: "Yes, add to " + where(ch, state), small: "the list says " + str(row && row.start_time) + ", the stop is at " + str(st && st.time) + forWho };
   }
   if (card.kind === "stranger") return { id, label: "Add it for everyone, on " + where(ch, state), small: l.when };
-  return { id, label: "Put it on " + where(ch, state), small: l.when + forWho };
+  return { id, label: "Add to " + where(ch, state), small: l.when + forWho };
 }
 
 // The question of a file's card: one sentence, its options.
@@ -213,7 +213,7 @@ function listQuestion(card, rows, state) {
   switch (card.slip) {
     case "placeGone":
       title = "its " + word + " is no longer on the trip";
-      options = [opt("keep", "Leave it", "add its new file by hand if you need it")];
+      options = [opt("keep", "Skip", "add its new file by hand if you need it")];
       break;
     case "replace":
     case "first":
@@ -231,7 +231,7 @@ function listQuestion(card, rows, state) {
       break;
     case "another":
       title = "the list has one more file";
-      options = (card.lchoices.some((c) => c.act === "add") ? [opt("add", "Add it too", plural(card.newPages, "page", "pages") + "; the other pictures stay")] : []).concat([opt("keep", "Leave it out", "nothing changes")]);
+      options = (card.lchoices.some((c) => c.act === "add") ? [opt("add", "Add it too", plural(card.newPages, "page", "pages") + "; the other pictures stay")] : []).concat([opt("keep", "Skip", "nothing changes")]);
       break;
     case "cancelled":
       title = (str(card.status) || "not active").toLowerCase() + " in the list";
@@ -308,7 +308,7 @@ export function skipsOf({ base, picks = new Map(), outs = new Set(), extras = []
 
 // ---------- the slip ----------
 
-export const SAVE = "Save my choices";
+export const SAVE = "Save";
 export const SAVED = "Saved. These won’t ask again.";
 
 // The button's first line, by the review's counts; open: questions with no dot yet.

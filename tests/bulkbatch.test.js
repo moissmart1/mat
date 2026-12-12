@@ -97,14 +97,14 @@ test("no signal: nothing tried once anything was sent; pictures only waiting on 
 });
 
 test("the words: the result, and the row on the added screen and in History", () => {
-  assert.equal(resultText({ total: 10, back: 10 }), "Taken back: 10 tickets.");
-  assert.equal(resultText({ total: 1, back: 1 }), "Taken back: 1 ticket.");
-  assert.equal(resultText({ total: 10, back: 8, done: false }), "Taken back 8 of 10. Try again for the rest.");
-  assert.equal(resultText({ total: 10, back: 10, put: 1, done: false }), "Taken back: 10 tickets. 1 old picture put back. Try again for the rest.");
-  assert.equal(resultText({ total: 10, back: 10, put: 2 }), "Taken back: 10 tickets. 2 old pictures put back.");
-  assert.equal(resultText({ total: 10, back: 10, put: 1, lost: 1 }), "Taken back: 10 tickets. 1 old picture put back. The rest have their own line in History.");
-  assert.equal(resultText({ total: 3, back: 3, stays: 1 }), "Taken back: 3 tickets. The stay it added is left on.");
-  assert.equal(NO_SIGNAL, "No signal. Take it back from History when there is signal.");
+  assert.equal(resultText({ total: 10, back: 10 }), "Undone: 10 tickets.");
+  assert.equal(resultText({ total: 1, back: 1 }), "Undone: 1 ticket.");
+  assert.equal(resultText({ total: 10, back: 8, done: false }), "Undone 8 of 10. Retry for the rest.");
+  assert.equal(resultText({ total: 10, back: 10, put: 1, done: false }), "Undone: 10 tickets. 1 old picture put back. Retry for the rest.");
+  assert.equal(resultText({ total: 10, back: 10, put: 2 }), "Undone: 10 tickets. 2 old pictures put back.");
+  assert.equal(resultText({ total: 10, back: 10, put: 1, lost: 1 }), "Undone: 10 tickets. 1 old picture put back. The rest have their own line in History.");
+  assert.equal(resultText({ total: 3, back: 3, stays: 1 }), "Undone: 3 tickets. The stay it added is left on.");
+  assert.equal(NO_SIGNAL, "No signal. Undo it from History when there is signal.");
   const b = batchOf(fields({ n: 10 }));
   const r = rowText(b, "sheet");
   assert.match(r.time, /^\d\d:\d\d$/);
@@ -114,7 +114,7 @@ test("the words: the result, and the row on the added screen and in History", ()
   assert.equal(rowText(batchOf(fields({ n: 1 }))).title, "1 ticket from the list");
   assert.equal(rowText(batchOf(fields({ n: 0, off: 2 }))).title, "2 pictures taken off, from the list");
   const back = rowText({ ...b, back: "2037-12-12T00:20:00.000Z" });
-  assert.match(back.small, /^taken back at \d\d:\d\d$/);
+  assert.match(back.small, /^undone at \d\d:\d\d$/);
   assert.equal(back.undone, true);
 });
 
@@ -198,7 +198,7 @@ test("the runner: the old pictures looked up first, then one step at a time, in 
   const seen = [];
   tb.subscribe(() => seen.push(tb.running(AT)));
   const text = await tb.run(AT);
-  assert.equal(text, "Taken back: 3 tickets. 2 old pictures put back.");
+  assert.equal(text, "Undone: 3 tickets. 2 old pictures put back.");
   assert.deepEqual(store.calls, ["historyFor:" + id(8), "historyFor:" + id(9), "removeTicket:" + id(1), "removeTicket:" + id(2), "removeTicket:" + id(3), "undoEntry:6", "undoEntry:7", "deleteStop:" + STOP.id, "idle", "notify:" + text]);
   assert.deepEqual(seen, [true, false]);
   assert.equal(tb.list()[0].back, "2037-12-12T00:20:00.000Z");
@@ -212,7 +212,7 @@ test("the runner counts tickets, not pages: a 3-page PDF is one ticket", async (
   const store = world({ tickets: [{ id: id(1), stop: "s" }, { id: id(2), stop: "s" }, { id: id(3), stop: "s" }, { id: id(4), stop: "s" }], log: [] });
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ n: 2, items: [[id(1), id(2), id(3)], [id(4)]], removed: [], stops: [], stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back: 2 tickets.");
+  assert.equal(await tb.run(AT), "Undone: 2 tickets.");
 });
 
 test("the runner: signal drops part way; the row keeps its button, and the second run does only what is left", async () => {
@@ -221,14 +221,14 @@ test("the runner: signal drops part way; the row keeps its button, and the secon
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ stays: [] }));
   const first = await tb.run(AT);
-  assert.equal(first, "Taken back 2 of 3. Try again for the rest.");
+  assert.equal(first, "Undone 2 of 3. Retry for the rest.");
   assert.equal(tb.list()[0].back, "", "not marked taken back");
   assert.ok(store.calls.includes("deleteStop:" + STOP.id), "the stop whose picture surely came off goes");
   // Signal back: the same button again.
   cutOff = false;
   store.calls.length = 0;
   const second = await tb.run(AT);
-  assert.equal(second, "Taken back: 3 tickets. 2 old pictures put back.");
+  assert.equal(second, "Undone: 3 tickets. 2 old pictures put back.");
   assert.deepEqual(store.calls.filter((c) => !c.startsWith("notify")), ["historyFor:" + id(8), "historyFor:" + id(9), "removeTicket:" + id(3), "undoEntry:6", "undoEntry:7"], "nothing done twice");
   assert.notEqual(tb.list()[0].back, "");
 });
@@ -237,7 +237,7 @@ test("the runner: the first remove fails while the phone still thinks it is onli
   const store = world({ cut: (c) => c === "removeTicket:" + id(1) });
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back 2 of 3. 2 old pictures put back. Try again for the rest.");
+  assert.equal(await tb.run(AT), "Undone 2 of 3. 2 old pictures put back. Retry for the rest.");
   assert.equal(tb.list()[0].back, "");
   assert.equal(store.calls.includes("deleteStop:" + STOP.id), false, "never a stop whose picture is still on");
 });
@@ -249,7 +249,7 @@ test("the runner: a batch older than 200 History lines still finds its old pictu
   assert.equal(store.state.history.entries.some((e) => e.kind === "ticket"), false, "not on History's first page");
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back: 3 tickets. 2 old pictures put back.");
+  assert.equal(await tb.run(AT), "Undone: 3 tickets. 2 old pictures put back.");
 });
 
 test("the runner: an old picture's lookup fails: nothing is taken back, and it is said", async () => {
@@ -279,7 +279,7 @@ test("the runner: an old picture History can no longer put back is said, and the
   const store = fakeStore({ tickets: [{ id: id(1), stop: "s" }, { id: id(8), stop: "s", gone: true }], log: [{ id: 3, kind: "ticket", ref: id(8), action: "remove", canUndo: false }] });
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ n: 1, items: [[id(1)]], removed: [id(8)], stops: [], stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back: 1 ticket. The rest have their own line in History.");
+  assert.equal(await tb.run(AT), "Undone: 1 ticket. The rest have their own line in History.");
   assert.notEqual(tb.list()[0].back, "");
 });
 
@@ -287,9 +287,9 @@ test("fix round 2, R3: a picture the backend refuses to take off for good is sai
   const store = world({ cut: (c) => c === "refuse:" + id(2) });
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back 2 of 3. 2 old pictures put back. 1 picture couldn’t be taken off.");
+  assert.equal(await tb.run(AT), "Undone 2 of 3. 2 old pictures put back. 1 picture couldn’t be taken off.");
   assert.notEqual(tb.list()[0].back, "", "the button does not stay for ever");
-  assert.equal(resultText({ total: 3, back: 1, stuck: 2 }), "Taken back 1 of 3. 2 pictures couldn’t be taken off.");
+  assert.equal(resultText({ total: 3, back: 1, stuck: 2 }), "Undone 1 of 3. 2 pictures couldn’t be taken off.");
 });
 
 test("fix round 2, R4: an Add that only added a stop keeps a row; Take all back removes the stop if unchanged, else says it is left on", async () => {
@@ -299,16 +299,16 @@ test("fix round 2, R4: an Add that only added a stop keeps a row; Take all back 
   assert.equal(tb.record({ at: AT, n: 0, off: 0, stops: [], items: [] }), null, "nothing at all: no row");
   const b = tb.record({ at: AT, n: 0, off: 0, items: [], removed: [], stops: [STOP.id], stays: [], prints: { [STOP.id]: printOf(STOP) } });
   assert.equal(rowText(b).title, "1 stop added from the list");
-  assert.equal(await tb.run(AT), "Taken back.");
+  assert.equal(await tb.run(AT), "Undone.");
   assert.deepEqual(store.calls.filter((c) => c.startsWith("deleteStop")), ["deleteStop:" + STOP.id]);
   // Changed since: left on, said, and the batch is done.
   const store2 = fakeStore({ tickets: [], stops: [{ ...STOP, note: "bring cash" }] });
   const tb2 = createTakeBack(store2, { storage: memory(), wait: noWait });
   tb2.record({ at: AT, n: 0, off: 0, items: [], stops: [STOP.id], prints: { [STOP.id]: printOf(STOP) } });
-  assert.equal(await tb2.run(AT), "Taken back. The stop it added is left on: it changed since.");
+  assert.equal(await tb2.run(AT), "Undone. The stop it added is left on: it changed since.");
   assert.notEqual(tb2.list()[0].back, "");
   assert.equal(store2.calls.some((c) => c.startsWith("deleteStop")), false);
-  assert.equal(resultText({ total: 2, back: 2, stopsKept: 2 }), "Taken back: 2 tickets. The stops it added are left on: they changed since.");
+  assert.equal(resultText({ total: 2, back: 2, stopsKept: 2 }), "Undone: 2 tickets. The stops it added are left on: they changed since.");
 });
 
 test("S1: a refused take-off is tried once more after a moment; a passing refusal (busy) then goes through", async () => {
@@ -317,14 +317,14 @@ test("S1: a refused take-off is tried once more after a moment; a passing refusa
   const store = world({ cut: (c) => c === "refuse:" + id(2) && ++refusals === 1 });
   const tb = createTakeBack(store, { storage: memory(), wait: async (ms) => { waits.push(ms); } });
   tb.record(fields({ stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back: 3 tickets. 2 old pictures put back.");
+  assert.equal(await tb.run(AT), "Undone: 3 tickets. 2 old pictures put back.");
   assert.deepEqual(waits, [2000]);
   assert.equal(store.calls.filter((c) => c === "removeTicket:" + id(2)).length, 2);
   // Refused both times: stuck, said, the batch done.
   const store2 = world({ cut: (c) => c === "refuse:" + id(2) });
   const tb2 = createTakeBack(store2, { storage: memory(), wait: noWait });
   tb2.record(fields({ stays: [] }));
-  assert.equal(await tb2.run(AT), "Taken back 2 of 3. 2 old pictures put back. 1 picture couldn’t be taken off.");
+  assert.equal(await tb2.run(AT), "Undone 2 of 3. 2 old pictures put back. 1 picture couldn’t be taken off.");
   assert.equal(store2.calls.filter((c) => c === "removeTicket:" + id(2)).length, 2, "tried twice, not more");
 });
 
@@ -332,7 +332,7 @@ test("S2: a new stop left on because its own picture couldn't be taken off says 
   const store = world({ cut: (c) => c === "refuse:" + id(1) });
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ stays: [] }));
-  assert.equal(await tb.run(AT), "Taken back 2 of 3. 2 old pictures put back. 1 picture couldn’t be taken off. The stop it added is left on: its picture couldn’t be taken off.");
+  assert.equal(await tb.run(AT), "Undone 2 of 3. 2 old pictures put back. 1 picture couldn’t be taken off. The stop it added is left on: its picture couldn’t be taken off.");
   assert.equal(store.calls.some((c) => c.startsWith("deleteStop")), false);
   assert.notEqual(tb.list()[0].back, "");
 });
@@ -357,12 +357,12 @@ test("review I1 (#95): Take all back leaves on a bulk-added stop given its Japan
   const kept = fakeStore({ tickets: [], stops: [{ ...STOP, nameJp: "灯籠舟", addressJp: "架空県湖畔郡湖畔町1-2-3", lat: "", lng: "" }] });
   const tb = createTakeBack(kept, { storage: memory(), wait: noWait });
   tb.record({ at: AT, n: 0, off: 0, items: [], stops: [STOP.id], prints: { [STOP.id]: printOf(STOP) } });
-  assert.equal(await tb.run(AT), "Taken back. The stop it added is left on: it changed since.");
+  assert.equal(await tb.run(AT), "Undone. The stop it added is left on: it changed since.");
   assert.equal(kept.calls.some((c) => c.startsWith("deleteStop")), false);
   // Untouched (the load gives both fields as ""): taken back, as before.
   const gone = fakeStore({ tickets: [], stops: [{ ...STOP, nameJp: "", addressJp: "" }] });
   const tb2 = createTakeBack(gone, { storage: memory(), wait: noWait });
   tb2.record({ at: AT, n: 0, off: 0, items: [], stops: [STOP.id], prints: { [STOP.id]: printOf(STOP) } });
-  assert.equal(await tb2.run(AT), "Taken back.");
+  assert.equal(await tb2.run(AT), "Undone.");
   assert.deepEqual(gone.calls.filter((c) => c.startsWith("deleteStop")), ["deleteStop:" + STOP.id]);
 });

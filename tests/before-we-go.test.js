@@ -99,8 +99,8 @@ test("a tick on a Status the planner computes is done and never pending, and its
   assert.equal(isDone(t), true);
   assert.equal(plannerPending(t), false);
   // Fix round 6a: past tense, true even after the formula is replaced (was: "The planner works this one out itself.").
-  assert.equal(tickedLine(t), "Ticked by Mika. The planner worked this one out itself, so the app left it as it was.");
-  assert.equal(tickedLine({ ...t, status: "Booked" }), "Ticked by Mika. The planner worked this one out itself, so the app left it as it was.");
+  assert.equal(tickedLine(t), "Marked done by Mika. The planner worked this one out itself, so the app left it as it was.");
+  assert.equal(tickedLine({ ...t, status: "Booked" }), "Marked done by Mika. The planner worked this one out itself, so the app left it as it was.");
 });
 
 test("the done line: who ticked it and the day (the phone's own calendar), or booked in the planner", () => {
@@ -134,22 +134,22 @@ test("the Before tab shows: always before the trip once the list has loaded, fro
 });
 
 test("the Before tab's accessible name carries the open count, and none at 0", () => {
-  assert.equal(tabName(18), "Before we go, 18 open");
-  assert.equal(tabName(1), "Before we go, 1 open");
-  assert.equal(tabName(0), "Before we go");
+  assert.equal(tabName(18), "To-do, 18 open");
+  assert.equal(tabName(1), "To-do, 1 open");
+  assert.equal(tabName(0), "To-do");
   // #91: with the items waiting on this phone's person.
-  assert.equal(tabName(5, 2), "Before we go, 5 open, 2 yours");
-  assert.equal(tabName(5, 0), "Before we go, 5 open");
-  assert.equal(tabName(0, 0), "Before we go");
+  assert.equal(tabName(5, 2), "To-do, 5 open, 2 yours");
+  assert.equal(tabName(5, 0), "To-do, 5 open");
+  assert.equal(tabName(0, 0), "To-do");
 });
 
 test("the undo bar's line for each change to an item", async () => {
   const { changeText } = await import("../js/format.js");
   const it = { item: "Tea class" };
-  assert.equal(changeText({ kind: "todo", action: "tick", item: it }), "Ticked off Tea class.");
+  assert.equal(changeText({ kind: "todo", action: "tick", item: it }), "Marked Tea class done.");
   assert.equal(changeText({ kind: "todo", action: "claim", item: it }), "You’re on Tea class.");
   assert.equal(changeText({ kind: "todo", action: "takeover", item: it }), "Took over Tea class.");
-  assert.equal(changeText({ kind: "todo", action: "unclaim", item: it }), "Handed back Tea class.");
+  assert.equal(changeText({ kind: "todo", action: "unclaim", item: it }), "Unassigned Tea class.");
   assert.equal(changeText({ kind: "todo", action: "undo", item: it }), "Undone.");
 });
 

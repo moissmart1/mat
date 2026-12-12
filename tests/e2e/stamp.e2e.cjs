@@ -109,7 +109,7 @@ module.exports = [
       assert.equal(await page.getAttribute("#stampAmt", "inputmode"), "decimal");
       const size = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById("stampAmt")).fontSize));
       assert.ok(size >= 16, "no zoom on focus: " + size);
-      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-sub', "Did it land? Tap again to stamp.");
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-sub', "Did it land? Tap again to mark paid.");
       assert.equal(await page.locator("#sendTo").count(), 0, "Mika has no e-Transfer address");
       assert.deepEqual(await armed(page), ["Aron>Mika"], "only one row armed");
       await idle(page);
@@ -289,7 +289,7 @@ module.exports = [
 
       // Keep it: nothing changes.
       await page.click(row + " .s-amt");
-      await expectText(page, row + " [data-rm]", "Remove this stamp");
+      await expectText(page, row + " [data-rm]", "Undo");
       await page.click(row + " [data-keep]");
       assert.equal(await page.locator(row + " [data-rm]").count(), 0);
 
@@ -431,7 +431,7 @@ module.exports = [
       await waitOpen(page, 2);
       assert.deepEqual((await openRows(page)).map((r) => r.who), ["Tess → Mika", "You → Mika"]);
       await arm(page, "Tess>Mika");
-      await expectText(page, '#slip .s-row[data-key="Tess>Mika"] .s-sub', "Did Mika get it? Tap again to stamp.");
+      await expectText(page, '#slip .s-row[data-key="Tess>Mika"] .s-sub', "Did Mika get it? Tap again to mark paid.");
       await page.click(spot("Tess>Mika"));
       await idle(page);
       const [row] = saved(backend);

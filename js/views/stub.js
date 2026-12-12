@@ -532,7 +532,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     ov.setAttribute("aria-modal", "true");
     ov.setAttribute("aria-label", "Booking: " + name);
     const top = el("div", "oa-top");
-    const back = el("button", "", "Put it back");
+    const back = el("button", "", "Close");
     back.type = "button";
     back.dataset.close = "";
     top.append(el("span", "", "予約票 Booking" + (now.date ? " · " + dayHead(now.date, []).en : "")), back);
@@ -730,7 +730,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   // The dim line beside "Put it back" (#169 B): out of the case, then used from 2 hours after the stop's time.
   function topLine(stop) {
     const top = el("div", "oa-top");
-    const back = el("button", "", "Put it back");
+    const back = el("button", "", "Close");
     back.type = "button";
     back.dataset.close = "";
     const used = stubUsed(store.state, stop, Date.now());
@@ -775,7 +775,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       p.append(r);
     }
     appendDetails(p, stop);
-    const add = el("button", "stub-add", "＋ Add a screenshot of it, so it’s here too");
+    const add = el("button", "stub-add", "＋ Add screenshot");
     add.type = "button";
     add.dataset.add = "";
     p.append(add);
@@ -880,7 +880,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   }
 
   // A paper for the whole trip, taken out: its pictures by person on an indigo band.
-  const PAPER_KIND = { insurance: ["保険", "Insurance"], esim: ["通信", "eSIM"], pass: ["周遊券", "Rail pass"], passport: ["旅券", "Passport copy"], other: ["書類", "Paper"] };
+  const PAPER_KIND = { insurance: ["保険", "Insurance"], esim: ["通信", "eSIM"], pass: ["周遊券", "Rail pass"], passport: ["旅券", "Passport copy"], other: ["書類", "Document"] };
   function paintPaper(again) {
     const paper = paperOf();
     const pics = picsOf();
@@ -897,12 +897,12 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const ov = el("div", "ov oa");
     ov.setAttribute("role", "dialog");
     ov.setAttribute("aria-modal", "true");
-    ov.setAttribute("aria-label", "Paper: " + str(paper.title));
+    ov.setAttribute("aria-label", "Document: " + str(paper.title));
     const top = el("div", "oa-top");
-    const back = el("button", "", "Put it back");
+    const back = el("button", "", "Close");
     back.type = "button";
     back.dataset.close = "";
-    top.append(el("span", "", "書類 Paper · whole trip"), back);
+    top.append(el("span", "", "書類 Document · whole trip"), back);
     const was = again ? host.querySelector(".tstub") : null;
     const tearing = was && typeof was.getAnimations === "function" ? was.getAnimations().find((a) => a.animationName === "tear" && a.playState === "running") : null;
     const tearAt = tearing ? tearing.currentTime : null;
@@ -924,12 +924,12 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const foot = el("div", "stub-foot");
     foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "旅行中有効"));
     const ed = el("div", "stub-ed");
-    const edit = el("button", "", "Edit this paper");
+    const edit = el("button", "", "Edit");
     edit.type = "button";
     edit.dataset.editPaper = "";
     ed.append(edit);
     stub.append(band, sh, b.node, el("div", "stub-perf"), foot, ed);
-    const wl = el("span", "oa-x", "Screen stays on while the paper is up.");
+    const wl = el("span", "oa-x", "Screen stays on while the document is up.");
     wl.hidden = !locked;
     ov.append(top, stub, wl);
     host.replaceChildren(ov);

@@ -188,7 +188,7 @@ module.exports = [
     },
   },
   {
-    name: "the switch off: load says so, so no Photos key, no 設定 You tag and You in the bar; the hook opened by hand says the frames aren't in",
+    name: "the switch off: load says so, so no Photos key, Settings in the bar and the seal in the corner as ever; the hook opened by hand says the frames aren't in",
     async run({ page }) {
       const be = deskBackend({ off: true });
       await ready(page, be);
@@ -197,7 +197,7 @@ module.exports = [
       assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.trip.photoDesk), "off", "load says off");
       assert.equal(await page.evaluate(() => document.getElementById("photosBtn").hidden), true, "no Photos key");
       assert.equal(await page.evaluate(() => document.getElementById("youBtn").getClientRects().length > 0), true, "You is in the bar");
-      assert.equal(await page.evaluate(() => document.getElementById("youTag").getClientRects().length), 0, "no 設定 You tag");
+      assert.equal(await page.evaluate(() => { const s = document.getElementById("sealDays"); return !!s && s.getClientRects().length > 0 && s.textContent.endsWith("Settings"); }), true, "the Settings seal does not depend on the desk");
       await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
       await atRest(page, "#photoDesk");
       await until(() => sent(be, "photos").length === 1, "opening asks once");

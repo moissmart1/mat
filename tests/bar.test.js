@@ -21,7 +21,7 @@ const PHONE_BAR = "@media (orientation:portrait) and (max-width:999px), (orienta
 // Every block under that query in a stylesheet, joined.
 const phoneBar = (css) => css.split(PHONE_BAR).slice(1).map((b) => b.slice(0, b.indexOf("\n}"))).join("\n");
 
-test("the bar holds exactly Days, Before, Tickets, Money, Photos, You and Ring up, in that order", () => {
+test("the bar holds exactly Days, To-do, Tickets, Money, Photos, Settings and Add, in that order", () => {
   const nav = html.match(/<nav class="nav" id="nav">([\s\S]*?)<\/nav>/);
   assert.ok(nav, "the bar is in index.html");
   const keys = [...nav[1].matchAll(/<button\b([^>]*)>/g)].map(([, a]) => (a.match(/\bid="([^"]+)"/) || a.match(/data-tab="([^"]+)"/))[1]);
@@ -31,7 +31,7 @@ test("the bar holds exactly Days, Before, Tickets, Money, Photos, You and Ring u
   assert.equal(photos[1], "Photos<small>写真部</small>", "the word and 写真部, no icon, no pill");
 });
 
-test("You leaves the phone's bar only while Photos is in it; the rail keeps it", () => {
+test("Settings leaves the phone's bar only while Photos is in it; the rail keeps it", () => {
   assert.match(phoneBar(money), /\.nav\.has-photos #youBtn\{display:none\}/);
   assert.ok(money.includes(RAIL), "the rail's query is unchanged");
   // The two queries never both hold: no rule in the rail hides You.
@@ -47,12 +47,29 @@ test("no rule gives the Photos key its own width, height, background or font", (
   }
 });
 
-test("the 設定 You tags show only in the phone's bar while Photos is in it", () => {
-  assert.match(days, /\.bar-you\{[^}]*display:none/, "hidden by default");
-  assert.match(phoneBar(days), /\.phone\.has-photos \.bar-you\{display:inline-flex\}/);
-  assert.match(days, /\.bar-you::after\{content:"";position:absolute;inset:-4px -8px -18px\}/, "a hit area 44 px tall (22 + 4 + 18)");
-  assert.match(money, /#youHist\{margin-left:8px;display:none\}/);
-  assert.match(phoneBar(money), /\.phone\.has-photos #youHist:not\(\[hidden\]\)\{display:inline-flex\}/);
+test("Settings in the corner (look C): the seals show only where the bar is at the foot, with a trip and not on a view-only link; v87's tags are gone", () => {
+  const base = read("css/base.css");
+  assert.match(base, /\.set-seal\{display:none;[^}]*min-width:44px;min-height:44px/, "hidden by default, a 44 px target");
+  assert.match(phoneBar(base), /\.phone\.has-seal \.set-seal\{display:flex\}/);
+  // The rail's query never shows a seal: the Settings key stands in the rail there.
+  for (const css of [base, money, days]) {
+    for (const block of css.split(RAIL).slice(1)) assert.doesNotMatch(block.slice(0, block.indexOf("\n}")), /set-seal|has-seal/);
+  }
+  // One seal per screen, each opening Settings; class has-seal only with a trip loaded and not on a view-only link.
+  for (const id of ["sealDays", "sealBefore", "sealTickets", "sealMoney"]) assert.match(app, new RegExp('settingsSeal\\("' + id + '"\\)'), id);
+  assert.match(app, /const settingsSeal = \(id\) => mountSettingsSeal\(store, \{ id, onOpen: \(b\) => openYou\(b\) \}\);/);
+  assert.match(app, /const sealsOn = \(\) => store\.state\.status === "ready" && !viewer\(\);/);
+  // Version 87's 設定 You tag on Days, its key on Money and its one-time tag are gone.
+  for (const [name, src] of [["css/days.css", days], ["css/money.css", money], ["js/app.js", app], ["js/views/days.js", read("js/views/days.js")], ["js/views/money.js", read("js/views/money.js")]]) {
+    assert.doesNotMatch(src, /bar-you|youTag|youHist|tip\("youMoved"/, name);
+  }
+});
+
+test("focus comes back to the seal of the screen showing before the bar's Settings key", () => {
+  const at = app.indexOf("function youKey() {");
+  const body = app.slice(at, app.indexOf("\n  }", at));
+  assert.match(body, /if \(usableKey\(youFrom\)\) return youFrom;/);
+  assert.match(body, /\["sealDays", "sealBefore", "sealTickets", "sealMoney", "youBtn"\]/);
 });
 
 test("the Photos key needs the load's word: trip.photoDesk \"on\", never a look-only link; no test-only way round it", () => {

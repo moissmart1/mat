@@ -123,7 +123,7 @@ const TICKET_LABEL = "券 Ticket";
 const FLIGHT_LABEL = "航空券 Flight";
 const PLACE_LABEL = "行先 Place";
 const NOTE_LABEL = "備考 Note";
-const PAPERS_LABEL = "書類 Papers";
+const PAPERS_LABEL = "書類 Documents";
 const ENTRY_LABEL = "入室 Entry";
 const PAY_LABEL = "振込先 e-Transfer";
 // The order of one date's lines: the day's papers and stays', then the stops'.
@@ -331,8 +331,8 @@ export function missing(s, nowMs) {
           date,
           time: "",
           label: PAPERS_LABEL,
-          title: "No arrival papers in MAT for " + nameList(without),
-          why: "The arrival form QR can go in Papers.",
+          title: "No arrival documents in MAT for " + nameList(without),
+          why: "The arrival form QR can go in Documents.",
           open: { type: "papers" },
         });
       }
@@ -349,7 +349,7 @@ export function missing(s, nowMs) {
       time: "",
       label: PAY_LABEL,
       title: l.name + " is owed " + dollars(l.cents) + " and has no e-Transfer address",
-      why: l.name === s.me ? "Add it in You." : "Only " + l.name + " can add it, in You on their phone.",
+      why: l.name === s.me ? "Add it in Settings." : "Only " + l.name + " can add it, in Settings on their phone.",
       open: { type: l.name === s.me ? "you-mail" : "money" },
     });
   }

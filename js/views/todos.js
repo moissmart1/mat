@@ -64,16 +64,16 @@ import { homeToday, slipNo, dueLine, byBookBy, doneTodos, isDone, plannerPending
 
 // How long a just-ticked row stays stamped in place, at the least.
 const HOLD_MS = 1600;
-// How long the Fetch control says how a fetch went.
+// How long the Refresh control says how a refresh went.
 const SAID_MS = 4000;
-const FETCH = "Fetch";
-const FETCHING = "Fetching…";
+const FETCH = "Refresh";
+const FETCHING = "Refreshing…";
 const FETCHED = "Up to date ✓";
-const MORE = "More to fetch";
-const NOT_FETCHED = "Not fetched";
+const MORE = "More to refresh";
+const NOT_FETCHED = "Not refreshed";
 const PROBLEMS = "Not read from the planner";
 const PENDING = "The planner hasn’t been updated yet.";
-const AUTO_FAILED = "Couldn’t fetch the list from the planner.";
+const AUTO_FAILED = "Couldn’t refresh the list from the planner.";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -285,17 +285,17 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
       ctl.append(a);
     }
     const mine = t.claimedBy && t.claimedBy === me;
-    const word = mine ? "Hand it back" : t.claimedBy ? "Take it over" : "I’ll do it";
+    const word = mine ? "Unassign" : t.claimedBy ? "Take over" : "Assign to me";
     const claim = button("r-edit bw-claim", word);
     claim.dataset.act = "claim";
     claim.dataset.on = mine ? "0" : "1";
     claim.setAttribute("aria-label", word + ": " + t.item);
     const tick = button("bw-tick");
     tick.dataset.act = "tick";
-    tick.setAttribute("aria-label", "Tick it off: " + t.item);
+    tick.setAttribute("aria-label", "Mark done: " + t.item);
     const spot = el("span", "bw-spot");
     spot.append(el("span", "ghost", "済"));
-    tick.append(el("span", "bw-tick-t", "Tick it off"), spot);
+    tick.append(el("span", "bw-tick-t", "Mark done"), spot);
     // On your own link someone else's claim is theirs: no Take it over.
     if (personal && t.claimedBy && !mine) ctl.append(tick);
     else ctl.append(claim, tick);
@@ -320,7 +320,7 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     const spot = el("span", "bw-tick is-stamped");
     spot.tabIndex = -1;
     spot.setAttribute("role", "img");
-    spot.setAttribute("aria-label", "Ticked off: " + t.item);
+    spot.setAttribute("aria-label", "Done: " + t.item);
     const box = el("span", "bw-spot");
     const stamp = el("div", hitId === t.id && !calm() ? "stamp hit" : "stamp");
     stamp.style.setProperty("--rot", rotOf(t.id) + "deg");
@@ -417,7 +417,7 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
   function fetchedText(s) {
     const ms = Date.parse(typeof s.todosPulledAt === "string" ? s.todosPulledAt : "");
     if (!isFinite(ms)) return "From the planner";
-    return "From the planner · fetched " + whenText(ms);
+    return "From the planner · refreshed " + whenText(ms);
   }
 
   // The items the last pull could not read. Planner text is untrusted:
@@ -519,7 +519,7 @@ export function mountTodos(root, store, { clock, now = () => Date.now(), onState
     const done = doneTodos(todos.filter((t) => !landed.has(t.id)));
     doneB.hidden = !done.length;
     perf.hidden = !done.length;
-    doneB.textContent = "済 Torn off and done (" + done.length + ")";
+    doneB.textContent = "済 Done (" + done.length + ")";
     doneB.setAttribute("aria-expanded", String(doneOpen && done.length > 0));
     doneBox.hidden = !(doneOpen && done.length);
     patch(doneBox, done.map((t, i) => doneRow(t, i)));

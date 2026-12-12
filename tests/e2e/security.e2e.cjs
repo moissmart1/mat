@@ -72,15 +72,15 @@ module.exports = [
       await openYou(page);
       const ids = await page.evaluate(() => [...document.querySelectorAll("#you .set > *")].map((e) => e.id).filter(Boolean));
       assert.equal(ids.at(-1), "setForget", "the last row");
-      assert.equal(await text(page, "#setForget > span"), "Forget this phoneTakes the trip and your link off this phone");
-      assert.equal(await text(page, "#setForgetV"), "Forget");
+      assert.equal(await text(page, "#setForget > span"), "Sign outTakes the trip and your link off this phone");
+      assert.equal(await text(page, "#setForgetV"), "Sign out");
       await page.dispatchEvent("#setForget", "click");
-      assert.equal(await text(page, "#setForgetV"), "Tap again");
+      assert.equal(await text(page, "#setForgetV"), "Confirm");
       assert.equal(await text(page, "#setForgetS"), "Tap again to take everything off this phone");
       assert.ok((await matKeys(page)).includes("mat.key"), "nothing is forgotten on the first tap");
       // Left alone, the row goes back to how it was.
       await page.clock.fastForward(5100);
-      assert.equal(await text(page, "#setForgetV"), "Forget");
+      assert.equal(await text(page, "#setForgetV"), "Sign out");
       assert.ok((await matKeys(page)).includes("mat.cache"));
 
       await page.dispatchEvent("#setForget", "click");
@@ -196,7 +196,7 @@ module.exports = [
       await page.dispatchEvent("#setForget", "click");
       await page.dispatchEvent("#setForget", "click");
       await until(() => visible(page, "#gate"), "the no-key screen shows");
-      assert.equal(await text(page, "#setForgetV"), "Forgetting…");
+      assert.equal(await text(page, "#setForgetV"), "Signing out…");
       const fresh = backend.fake.personKey("Mika");
       await page.fill("#keyPaste", "https://example.test/mat/#k=" + fresh);
       await page.dispatchEvent("#keyGo", "click");
@@ -205,7 +205,7 @@ module.exports = [
       // (The page's clock is paused: moved on in steps until Forget's own limit has passed.)
       let moved = 0;
       await until(async () => {
-        if ((await text(page, "#setForgetV")) !== "Forgetting…") return true;
+        if ((await text(page, "#setForgetV")) !== "Signing out…") return true;
         await page.clock.fastForward(500);
         moved += 500;
         return false;
@@ -215,7 +215,7 @@ module.exports = [
       await until(async () => !(await visible(page, "#gate")), "the trip opens on the pasted link");
       assert.equal(await store(page, () => localStorage.getItem("mat.key")), fresh, "the pasted link stays on the phone");
       assert.ok((await matKeys(page)).includes("mat.cache"));
-      assert.equal(await text(page, "#setForgetV"), "Forget");
+      assert.equal(await text(page, "#setForgetV"), "Sign out");
     },
   },
   {
@@ -263,7 +263,7 @@ module.exports = [
       await page.goto("about:blank");
       await page.goto(ORIGIN + "/#k=" + tess);
       await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.me === "Tess"), "the phone is Tess at once");
-      await expectText(page, "#ubarT", "1 line by Aron is kept on this phone, not sent. You → Forget this phone drops it.");
+      await expectText(page, "#ubarT", "1 line by Aron is kept on this phone, not sent. Settings → Sign out drops it.");
       await store(page, () => globalThis.__matTest.store.idle());
       assert.equal(backend.fake.tables.Expenses.some((e) => e.title === "Held taxi"), false, "never written as Tess");
       assert.equal(adds(), addsBefore, "never sent under Tess's link");

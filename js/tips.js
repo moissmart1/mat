@@ -15,8 +15,8 @@ export const TIPS = {
   nosignal: { id: "nosignal", text: "No signal is fine. Everything is on this phone, and what you add is sent when it’s back." },
   findStop: { id: "findStop", text: "Type part of a name or place to find a stop on any day." },
   findItem: { id: "findItem", text: "Type part of an item here to find what we paid for it." },
-  // Once the Photos key stands in You's place in the bar (look A, Mo 2026-12-11), beside the 設定 You tag on Days.
-  youMoved: { id: "youMoved", text: "You moved up here." },
+  // Version 87's youMoved ("You moved up here.") is retired with the 設定 You tag (look C, Mo
+  // 2026-12-11): a mark kept for it is read as nothing (parseKept), never offered again.
 };
 
 // What was stored, as an object; anything that is not that is nothing kept.

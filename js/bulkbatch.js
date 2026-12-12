@@ -140,8 +140,8 @@ export function ticketsBack(batch, isOn) {
   return batch.items.filter((one) => one.every((id) => !isOn(id))).length;
 }
 
-export const NO_SIGNAL = "No signal. Take it back from History when there is signal.";
-export const NOT_LOOKED_UP = "The old pictures couldn’t be looked up, so nothing was taken back. Try again.";
+export const NO_SIGNAL = "No signal. Undo it from History when there is signal.";
+export const NOT_LOOKED_UP = "The old pictures couldn’t be looked up, so nothing was undone. Retry.";
 
 // back: the batch's tickets now off the trip, of total (tickets, not pages);
 // put: old pictures put back; lost: old pictures History can no longer put
@@ -149,12 +149,12 @@ export const NOT_LOOKED_UP = "The old pictures couldn’t be looked up, so nothi
 // stuck: pictures the backend refused to take off for good (said, not tried again).
 export function resultText({ total = 0, back = 0, put = 0, lost = 0, stays = 0, done = true, stuck = 0, stopsKept = 0, stopsStuck = 0 } = {}) {
   let t;
-  if (!total) t = "Taken back.";
-  else if (back >= total) t = "Taken back: " + plural(total, "ticket", "tickets") + ".";
-  else t = "Taken back " + back + " of " + total + ".";
+  if (!total) t = "Undone.";
+  else if (back >= total) t = "Undone: " + plural(total, "ticket", "tickets") + ".";
+  else t = "Undone " + back + " of " + total + ".";
   if (put) t += " " + plural(put, "old picture", "old pictures") + " put back.";
   if (stuck) t += " " + plural(stuck, "picture", "pictures") + " couldn’t be taken off.";
-  if (!done) return t + " Try again for the rest.";
+  if (!done) return t + " Retry for the rest.";
   if (lost) t += " The rest have their own line in History.";
   if (stopsStuck) t += stopsStuck === 1 ? " The stop it added is left on: its picture couldn’t be taken off." : " The stops it added are left on: their pictures couldn’t be taken off.";
   if (stopsKept) t += stopsKept === 1 ? " The stop it added is left on: it changed since." : " The stops it added are left on: they changed since.";
@@ -167,7 +167,7 @@ export function rowText(batch, where = "history") {
   const at = Date.parse(batch.at);
   const title = batch.n ? plural(batch.n, "ticket", "tickets") + " from the list" : batch.off ? plural(batch.off, "picture", "pictures") + " taken off, from the list" : plural(batch.stops.length, "stop", "stops") + " added from the list";
   let small;
-  if (batch.back) small = "taken back at " + clock(Date.parse(batch.back));
+  if (batch.back) small = "undone at " + clock(Date.parse(batch.back));
   else if (where === "sheet") small = "also in History";
   else small = "added from this phone · " + dayHead(localDay(at), []).en;
   return { time: isFinite(at) ? clock(at) : "", title, small, undone: !!batch.back };

@@ -174,11 +174,11 @@ export function usdFigure(note) {
   return m ? m[1] : "";
 }
 
-// The question for a line found by dupOf: "Already rung up: Sandwiches
+// The question for a line found by dupOf: "Already added: Sandwiches
 // C$41.85 by Mika. Add another?" ("by you" for this phone's person). Pure.
 export function dupText(e, me) {
   const who = e.addedBy || e.paidBy || "";
-  return "Already rung up: " + e.title + " " + (usdFigure(e.note) || typed(e)) + " by " + (who && who === me ? "you" : who) + ". Add another?";
+  return "Already added: " + e.title + " " + (usdFigure(e.note) || typed(e)) + " by " + (who && who === me ? "you" : who) + ". Add another?";
 }
 
 // The note a US$ line is saved with (issue #144): "US$41.85 → C$57.30".
@@ -241,7 +241,7 @@ export function smallYenAsk(d) {
 
 // Fixed markup only: names and titles go in later with textContent.
 const MARKUP = `
-<div class="reg-top"><span id="regTitle">Ring up</span><button type="button" id="regDone">Done</button></div>
+<div class="reg-top"><span id="regTitle">Add expense</span><button type="button" id="regDone">Done</button></div>
 <div class="lcd">
   <div class="lcd-1"><input id="xWhat" type="text" maxlength="80" placeholder="what was it?" autocomplete="off" enterkeyhint="done" aria-label="What was it"><span id="xAmt">C$0</span></div>
   <div class="lcd-2">
@@ -260,19 +260,19 @@ const MARKUP = `
 <div class="pad" id="pad">
   <button type="button" class="key" data-k="7">7</button><button type="button" class="key" data-k="8">8</button><button type="button" class="key" data-k="9">9</button><button type="button" class="key" data-k="del" aria-label="Delete">⌫</button>
   <button type="button" class="key" data-k="4">4</button><button type="button" class="key" data-k="5">5</button><button type="button" class="key" data-k="6">6</button><button type="button" class="key" data-k="cur" id="kCur">C$ → ¥</button>
-  <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button><button type="button" class="key go" data-k="go" id="kGo" disabled>Ring<br>it up</button>
+  <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button><button type="button" class="key go" data-k="go" id="kGo" disabled>Add</button>
   <button type="button" class="key" data-k="0">0</button><button type="button" class="key" data-k="00">00</button><button type="button" class="key" data-k=".">.</button>
 </div>
 <div class="ask" id="xAsk" role="group" aria-label="Yen or dollars?" tabindex="-1" hidden>
   <button type="button" class="ask-y" id="askYen"><b></b><span></span></button>
   <button type="button" class="ask-d" id="askCad"><b></b><span></span></button>
   <div class="go-off" id="askOff" aria-hidden="true"></div>
-  <button type="button" class="ask-b" id="askBack">‹ Back to the keys</button>
+  <button type="button" class="ask-b" id="askBack">‹ Back</button>
 </div>
 <div class="ask dup" id="xDup" role="group" aria-labelledby="xDupQ" tabindex="-1" hidden>
   <p id="xDupQ"></p>
-  <button type="button" class="ask-d" id="dupAdd">Add it</button>
-  <button type="button" class="ask-b" id="dupNo">Don’t</button>
+  <button type="button" class="ask-d" id="dupAdd">Add</button>
+  <button type="button" class="ask-b" id="dupNo">Cancel</button>
 </div>`;
 
 function el(tag, cls, text) {
@@ -322,7 +322,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
   const reg = el("div", "reg");
   reg.id = "reg";
   reg.setAttribute("role", "dialog");
-  reg.setAttribute("aria-label", "Ring up an expense");
+  reg.setAttribute("aria-label", "Add expense");
   reg.inert = true;
   reg.innerHTML = MARKUP;
   root.append(reg);
@@ -577,9 +577,9 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     const sayText = nodes.map((n) => n.textContent).join("");
     if (say.textContent !== sayText || !say.firstChild) say.replaceChildren(...nodes);
 
-    $("regTitle").textContent = draft.editId ? "Change this line" : "Ring up";
+    $("regTitle").textContent = draft.editId ? "Edit expense" : "Add expense";
     if (draft.editId) go.textContent = "Save";
-    else go.replaceChildren("Ring", el("br"), "it up");
+    else go.textContent = "Add";
     go.disabled = !canGo();
     uneven.render(draft);
     drawAsk(shown);
@@ -605,7 +605,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     const r = draft.rate;
     const asYen = r > 0 ? "about " + dollars(Math.round((n / r) * 100)) : "";
     const asCad = r > 0 ? "about " + yen(Math.round(n * r)) : "";
-    const verb = draft.editId ? "Save as " : "Ring up ";
+    const verb = draft.editId ? "Save as " : "Add ";
     const fill = (b, figure, word, about) => {
       b.querySelector("b").textContent = figure;
       const words = b.querySelector("span");
@@ -618,7 +618,7 @@ export function mountRegister(root, store, { now = () => Date.now(), storage = d
     fill($("askCad"), dollars(n * 100).replace(/\.00$/, ""), "dollars", asCad);
     const off = $("askOff");
     if (draft.editId) off.textContent = "Save";
-    else off.replaceChildren("Ring", el("br"), "it up");
+    else off.textContent = "Add";
   }
 
   // Everything about the entry stands still while it asks, so the rule cannot

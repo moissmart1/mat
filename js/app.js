@@ -49,6 +49,7 @@ import { createKeep, fetchMissing, isFetching, ticketMark, stayMark, whoseOf, sa
 import { createPhotoKeep } from "./photokeep.js";
 import { createPhotoDesk, INDEX_STALE_MS } from "./photos.js";
 import { mountPhotoDesk } from "./views/photodesk.js";
+import { mountSettingsSeal } from "./views/seal.js";
 import { isPicture } from "./picture.js";
 import { mountReady } from "./views/ready.js";
 import { readyAnswer } from "./ready.js";
@@ -565,7 +566,7 @@ function start() {
     const s = store.state;
     const words = s.online === false ? "No signal" : typeof s.checkedAt === "number" ? freshText(s.checkedAt) : "";
     if (vwFresh.textContent !== words) vwFresh.textContent = words;
-    const label = "Look-only link" + (words ? ". " + words : "");
+    const label = "View-only link" + (words ? ". " + words : "");
     if (vwLine.getAttribute("aria-label") !== label) vwLine.setAttribute("aria-label", label);
   };
   store.subscribe(markViewer);
@@ -690,6 +691,16 @@ function start() {
   };
   store.subscribe(() => startPhotos());
   startPhotos();
+  // Settings in the corner (look C, Mo 2026-12-11): the person's seal with the word Settings at the
+  // top right of each screen's head (js/views/seal.js): Days, To-do, Tickets and Money (the Photos
+  // panel has none for now: its head is being redrawn). Each opens Settings and is where focus goes
+  // back to. The phone's class has-seal says whether they show: a trip loaded and not a view-only
+  // link (css/base.css; in the rail, held sideways or on a computer, the Settings key stands in the
+  // rail instead).
+  const settingsSeal = (id) => mountSettingsSeal(store, { id, onOpen: (b) => openYou(b) });
+  const sealsOn = () => store.state.status === "ready" && !viewer();
+  phone.classList.toggle("has-seal", sealsOn());
+  store.subscribe(() => phone.classList.toggle("has-seal", sealsOn()));
   // The stamp that comes up on open: stamp zero (the roll call) until it is pressed, each trip
   // day's stamp until pressed or dismissed (js/views/stamppop.js). Never over anything else: while a sheet,
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
@@ -882,13 +893,14 @@ function start() {
   });
   const you = mountYou(phone, store, {
     storage: raw,
-    // Done gives focus back to the way in that is on screen (the bar's You key, or the 設定 You tag).
+    // Done gives focus back to the way in that is on screen (the seal it was opened from, the seal of
+    // the screen showing, or the Settings key in the bar or the rail).
     youKey: () => youKey(),
     demo: clock,
     where,
     getKey: () => storage.getItem("mat.key"),
     // A computer's window shows Days and Money side by side (Before takes the Days pane while it is the tab).
-    screen: () => (tabs.tab() === "before" ? "Before we go" : tabs.tab() === "tickets" ? "Tickets" : isWide() ? "Days and Money" : tabs.tab() === "days" ? "Days" : "Money"),
+    screen: () => (tabs.tab() === "before" ? "To-do" : tabs.tab() === "tickets" ? "Tickets" : isWide() ? "Days and Money" : tabs.tab() === "days" ? "Days" : "Money"),
     // Try another day: Days follows the demo clock from the picked day's
     // 07:00. Nothing is stored, so a reload ends it.
     onDemo: (date) => {
@@ -1073,14 +1085,14 @@ function start() {
     const to = daysBtn && daysBtn.getClientRects().length ? daysBtn : keys.find((k) => k.getClientRects().length);
     if (to) to.focus({ preventScroll: true });
   };
-  // The way back to You that is on screen now, for a sheet opened from You to give focus back
-  // to: the key You was opened from, else the You key in the bar, else (Photos in its place)
-  // the 設定 You tag of the screen showing, else the Days key.
-  let youFrom = null; // the key You was last opened from (openYou)
+  // The way back to Settings that is on screen now, for Settings and a sheet opened from it to give
+  // focus back to: the key Settings was opened from, else the seal of the screen showing (look C,
+  // Mo 2026-12-11), else the Settings key in the bar or the rail, else the Days key.
+  let youFrom = null; // the key Settings was last opened from (openYou)
   const usableKey = (b) => !!b && b.isConnected && !b.hidden && b.getClientRects().length > 0 && !b.closest("[inert]");
   function youKey() {
     if (usableKey(youFrom)) return youFrom;
-    for (const id of ["youBtn", "youTag", "youHist"]) {
+    for (const id of ["sealDays", "sealBefore", "sealTickets", "sealMoney", "youBtn"]) {
       const b = document.getElementById(id);
       if (usableKey(b)) return b;
     }
@@ -1152,13 +1164,18 @@ function start() {
   const sheetTop = document.createElement("div");
   sheetTop.className = "sheet-top bs-top";
   const sheetName = document.createElement("span");
-  sheetName.textContent = "Before we go";
+  sheetName.textContent = "To-do";
   const sheetDone = document.createElement("button");
   sheetDone.type = "button";
   sheetDone.id = "beforeDone";
   sheetDone.textContent = "Done";
   sheetTop.append(sheetName, sheetDone);
   vBefore.prepend(sheetTop);
+  // The To-do tab's head: only the seal, at the right, above the pad (not while the pad is a sheet).
+  const beforeHead = document.createElement("div");
+  beforeHead.className = "set-head";
+  beforeHead.append(settingsSeal("sealBefore"));
+  sheetTop.after(beforeHead);
   const beforeScrim = document.createElement("div");
   beforeScrim.className = "scrim";
   beforeScrim.id = "beforeScrim";
@@ -1222,6 +1239,9 @@ function start() {
       layBar();
     },
   });
+  // The Tickets tab's seal: outside the pass case's own drawing (it redraws its head), laid at the
+  // top right of the head line by css/base.css.
+  document.getElementById("vTickets").prepend(settingsSeal("sealTickets"));
   layBar(); // the handle exists now: the slip's count and the badge catch up
   // The Photos key follows the load's word and the desk (made, let go, switched off, frames known or not).
   photoView.subscribe(() => layBar());
@@ -1327,7 +1347,7 @@ function start() {
   // A look-only link (issue 103): every callback but All days does nothing (the keys are not drawn; this is the guard behind).
   const days = mountDays(document.getElementById("vDays"), store, {
     clock,
-    onYou: (from) => openYou(from),
+    seal: settingsSeal("sealDays"),
     where,
     storage: raw,
     ready: { slip: () => (viewer() ? null : ready.slip()), subscribe: (fn) => ready.subscribe(fn) },
@@ -1591,7 +1611,7 @@ function start() {
     },
     // Owed money with no e-Transfer address (#166): You, at the address field.
     onAddress: () => openYou(null, { to: "mail" }),
-    onYou: (from) => openYou(from),
+    seal: settingsSeal("sealMoney"),
   });
   // Your next ticket in the slot above the bar, on Days (js/views/nextticket.js):
   // the same stub the pass case and the stop open.
@@ -1708,31 +1728,12 @@ function start() {
     }
   });
   ready.subscribe(noSignalNow);
-  // You has moved (look A of the bar, Mo 2026-12-11): the first time this phone's bar has the
-  // Photos key in You's place, a tag beside the 設定 You tag on Days. Tapping either way into You ends it.
-  let youMovedTimer = 0;
-  const youMovedSoon = () => {
-    if (youMovedTimer || !phone.classList.contains("has-photos")) return;
-    youMovedTimer = setTimeout(() => {
-      youMovedTimer = 0;
-      if (!still(1000)) return youMovedSoon();
-      const t = document.getElementById("youTag");
-      if (phone.classList.contains("has-photos") && tabs.tab() === "days" && t && t.getClientRects().length) tip("youMoved", t, "below");
-    }, 1200);
-  };
-  photoView.subscribe(youMovedSoon);
-  store.subscribe(youMovedSoon);
-  // Days opens on the next stop, with its head scrolled away: the tag waits until the 設定 You tag is in view.
-  if (typeof IntersectionObserver === "function") {
-    new IntersectionObserver((seen) => {
-      if (seen.some((e) => e.isIntersecting)) youMovedSoon();
-    }, { threshold: 1 }).observe(document.getElementById("youTag"));
-  }
+  // (Version 87's "You moved up here." tag is gone with the 設定 You tag, look C: a phone that kept
+  // its seen-mark under mat.tips is not troubled by it, js/tips.js parseKept reads known tags only.)
   tabs.onShown(() => {
     net.update();
     squaresSoon();
     findItemSoon();
-    youMovedSoon();
   });
   phone.addEventListener("click", (ev) => {
     if (ev.target.closest("#pager .sq, #dayCount")) tips.used("squares");
@@ -1779,9 +1780,9 @@ function start() {
   // Click-through tests reach the register and the store here; only when the
   // fake backend is in the page, never in the real app.
   if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk };
-  // You (設定): the You key in the bar, or, while the Photos key stands in its place in the
-  // phone's bar (look A, Mo 2026-12-11), the 設定 You tag at the head of Days or the key beside
-  // History on Money. from: the key tapped (focus goes back to it), or null (a line elsewhere).
+  // Settings (設定): the seal at the top right of each screen (look C, Mo 2026-12-11), or the
+  // Settings key in the bar (while the Photos key is not in its place) and in the rail.
+  // from: the key tapped (focus goes back to it), or null (a line elsewhere).
   function openYou(from = null, opts = undefined) {
     if (viewer()) return; // issue 103
     youFrom = from;
@@ -1790,8 +1791,6 @@ function start() {
     history.close(false);
     closeDaySheets();
     bulk.close(false);
-    // Found it: the tag saying You has moved is not needed any more.
-    if (from && from.id !== "youBtn") tips.used("youMoved");
     you.open(opts);
   }
   document.getElementById("youBtn").addEventListener("click", (ev) => openYou(ev.currentTarget));

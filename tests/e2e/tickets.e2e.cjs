@@ -397,7 +397,7 @@ cases.push({
     await shot(page, "you-tix-all-393");
     await page.dispatchEvent("#setTix", "click");
     await expectText(page, "#setTixV", "Only when I open one");
-    await expectText(page, "#setTixS", "Fetched when you open one. Each needs signal once.");
+    await expectText(page, "#setTixS", "Downloaded when you open one. Each needs signal once.");
     assert.equal(await page.evaluate(() => localStorage.getItem("mat.tixFetch")), "open");
     await shot(page, "you-tix-open-393");
     await page.dispatchEvent("#setTix", "click");

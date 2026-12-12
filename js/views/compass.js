@@ -15,7 +15,7 @@ const MSG = {
   unpinFailed: "Couldn’t remove the pin on this phone.",
   pinFailed: "Couldn’t save the pin on this phone.",
   start: "Tap Start, then hold the phone flat in front of you.",
-  noSpot: "This phone doesn’t know where the hotel is yet. When you’re there, tap Pin it here.",
+  noSpot: "This phone doesn’t know where the hotel is yet. When you’re there, tap Pin location.",
   finding: "Finding where you are…",
   pinning: "Pinning…",
   flat: "Approximate heading. Hold the phone flat, away from metal.",
@@ -24,8 +24,8 @@ const MSG = {
   locOff: "Location is off for this app. Allow it in the phone’s settings for this browser, then tap Start.",
   noLoc: "This phone can’t share its location here.",
   // #138: worded for each case. Only declined in MAT (Not now) has no line: Use my location takes its place.
-  whereOff: "Location is off in You. Turn it on there to use the compass.",
-  whereRefused: "This phone said no to Location for MAT. Location in You says how to allow it.",
+  whereOff: "Location is off in Settings. Turn it on there to use the compass.",
+  whereRefused: "This phone said no to Location for MAT. Location in Settings says how to allow it.",
   lost: "Can’t find where you are right now. Try again in the open.",
   noStays: "No hotel tonight",
 };
@@ -55,18 +55,18 @@ const MARKUP = `
   <div class="lcd cp-lcd" id="cpLcd">
     <div class="cp-far" id="cpFar">– – –</div>
     <div class="cp-way" id="cpWay" aria-live="polite"></div>
-    <div class="cp-door" id="cpDoor" hidden>Standing at the door? <button type="button" id="cpDoorPin">Pin it here</button></div>
+    <div class="cp-door" id="cpDoor" hidden>Standing at the door? <button type="button" id="cpDoorPin">Pin location</button></div>
   </div>
   <p class="cp-msg" id="cpMsg"></p>
   <button type="button" class="cp-go" id="cpGo">Start</button>
   <div class="cp-pin" id="cpPinRow">
     <span id="cpPinT"></span>
-    <span class="cp-pin-b"><button type="button" id="cpPin">Pin it here</button><button type="button" id="cpUnpin" hidden>Unpin</button></span>
+    <span class="cp-pin-b"><button type="button" id="cpPin">Pin location</button><button type="button" id="cpUnpin" hidden>Unpin</button></span>
   </div>
 
 </div>`;
 
-// The spot pinned on this phone for a stay (Pin it here), or null.
+// The spot pinned on this phone for a stay (Pin location), or null.
 export function pinOn(storage, id) {
   try {
     return storage ? JSON.parse(storage.getItem(PIN_KEY + id)) : null;
@@ -289,7 +289,7 @@ export function mountCompass(root, store, { clock, storage, where } = {}) {
     // The pin: always on offer, so a hotel whose plan link is off can be put right.
     pinRow.hidden = false;
     pinT.textContent = pin ? "Pinned on this phone" : t ? "Not where the plan says?" : "Standing at the hotel?";
-    pinBtn.textContent = pinning ? "Pinning…" : pin ? "Move pin here" : "Pin it here";
+    pinBtn.textContent = pinning ? "Pinning…" : pin ? "Move pin here" : "Pin location";
     pinBtn.disabled = pinning;
     unpinBtn.hidden = !pin;
 

@@ -87,7 +87,7 @@ async function hashOf(blob) {
   }
 }
 
-const NOTHING_SENT = "Nothing is sent until 入鋏.";
+const NOTHING_SENT = "Nothing is sent until you press Add.";
 
 const SKIP_KEY = "mat.listSkip";
 const LIST_GAP_MS = 10 * 60 * 1000;
@@ -301,7 +301,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       if (c.reset && got.length < c.add.length) continue; // a file not fetched: never take the pictures off with nothing put back
       const base = { kind: "changed", key: c.key, label, file: got[0] || null, onList: true, rowIds: [c.tid], who: c.who, ...at, places, drop: c.drop, got, newPages, keyPage: !!c.keyPage, reset: !!c.reset, choices: [] };
       if (stopGone) {
-        out.push({ ...base, slip: "placeGone", row: c.row, ask: c.tid + "’s " + word + " is no longer on the trip.", hint: "Add its new file from Add tickets by hand.", short: "its " + word + " was removed", lchoices: [{ act: "keep", label: "Leave it", sub: "nothing changes" }] });
+        out.push({ ...base, slip: "placeGone", row: c.row, ask: c.tid + "’s " + word + " is no longer on the trip.", hint: "Add its new file from Add tickets by hand.", short: "its " + word + " was removed", lchoices: [{ act: "keep", label: "Skip", sub: "nothing changes" }] });
         continue;
       }
       if (got.length && c.reset) {
@@ -313,7 +313,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         out.push({ ...base, slip: fits ? "replace" : "first", row: c.row, ask: c.tid + "’s file changed in the list: replace " + pics + " on " + here + "?", hint: fits ? "The old ones come off afterwards and can be put back from History." : "Adding first would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "file changed", lchoices: [fits ? { act: "replace", label: "Replace them", sub: plural(newPages, "new page", "new pages") + " in, then the old off" } : { act: "first", label: "Take the old ones off first", sub: "then add the new " + plural(newPages, "page", "pages") }, { act: "keep", label: "Keep the old ones", sub: "the new file stays out" }] });
       } else if (got.length) {
         const fits = fitsAll();
-        out.push({ ...base, slip: "another", row: c.row, ask: c.tid + " has another file in the list: add it to " + here + "?", hint: fits ? "Its other pictures stay." : "It would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "another file", lchoices: (fits ? [{ act: "add", label: "Add it", sub: plural(newPages, "page", "pages") }] : []).concat([{ act: "keep", label: "Leave it out", sub: "nothing changes" }]) });
+        out.push({ ...base, slip: "another", row: c.row, ask: c.tid + " has another file in the list: add it to " + here + "?", hint: fits ? "Its other pictures stay." : "It would pass " + LIMITS.perStop + " pictures on the " + word + ".", short: "another file", lchoices: (fits ? [{ act: "add", label: "Add it", sub: plural(newPages, "page", "pages") }] : []).concat([{ act: "keep", label: "Skip", sub: "nothing changes" }]) });
       } else {
         const pics = c.drop.length === 1 ? "its picture" : "its " + c.drop.length + " pictures";
         out.push({ ...base, slip: "filegone", row: c.row, ask: "A file of " + c.tid + " is gone from the list: take " + pics + " off " + here + "?", hint: "They can be put back from History.", short: "file gone from the list", lchoices: [{ act: "off", label: "Take them off", sub: plural(c.drop.length, "picture", "pictures") }, { act: "keep", label: "Leave them", sub: "nothing changes" }] });
@@ -596,7 +596,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     }
     if (phase === "empty") topI.textContent = "一括";
     else if (phase === "fetching") topI.textContent = "from the list";
-    else if (phase === "adding" || phase === "added") topI.textContent = "punched";
+    else if (phase === "adding" || phase === "added") topI.textContent = "added";
     else if (mode === "list") topI.textContent = "from the list · " + plural(files.length + [...chgFiles.values()].reduce((n, l) => n + l.length, 0), "file", "files");
     else topI.textContent = plural(files.length, "file", "files") + (list && !list.error ? " · list of " + list.rows.length : "");
     topB.textContent = phase === "adding" || phase === "added" ? "Done" : "Cancel";
@@ -776,20 +776,20 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       // A stay is never moved to a stop: only Leave it out beside its choices.
       const soft = btn("is-soft");
       soft.dataset.out = card.key;
-      soft.append(el("span", "", "Leave it out"), el("i", "", "›"));
+      soft.append(el("span", "", "Skip"), el("i", "", "›"));
       opts.append(soft);
     } else if (!showOther) {
       const soft = btn("is-soft");
       soft.dataset.other = card.key;
-      soft.append(el("span", "", "Another stop, or leave it out"), el("i", "", "›"));
+      soft.append(el("span", "", "Pick another stop or skip"), el("i", "", "›"));
       opts.append(soft);
     } else {
       const box = el("div", "ba-other");
       const pick = stopPicker("");
       pick.dataset.pickFor = card.key;
-      const put = btn("ba-put", "Put it on this stop");
+      const put = btn("ba-put", "Add to this stop");
       put.dataset.put = card.key;
-      const out = btn("ba-out", "Leave it out");
+      const out = btn("ba-out", "Skip");
       out.dataset.out = card.key;
       box.append(pick, put, out);
       opts.append(box);
@@ -890,7 +890,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
           if (v) w.setAttribute("aria-label", "For " + v);
           fr.append(w);
         }
-        const out = btn("ba-out", "Leave it out");
+        const out = btn("ba-out", "Skip");
         out.dataset.out = it.key;
         ed.append(pick, fr, out);
         line.append(ed);
@@ -915,7 +915,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         band: sure.length + " sorted",
         small: [lo ? (lo === hi ? "D" + lo : "D" + lo + " to D" + hi) : "", stops || !onStays ? plural(stops, "stop", "stops") : ""].filter(Boolean).join(" · ") + (each ? " · " + each + " one each" : "") + (onStays ? " · " + onStays + " on stays" : ""),
         action: "untie",
-        actionLabel: untied ? "Tie ‹" : "Untie ›",
+        actionLabel: untied ? "Group ‹" : "Ungroup ›",
         expanded: untied,
       }));
       if (untied) nodes.push(untiedList(sure));
@@ -968,7 +968,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         if (bits.length) nodes.push(aside("表", "", "On the list: " + bits.join(", ") + "."));
         if (qd.skipped) {
           const a = aside("除", "", plural(qd.skipped, "line", "lines") + " left out before on this phone. ");
-          const b = btn("ba-link", "Bring them back");
+          const b = btn("ba-link", "Restore");
           b.id = "bulkUnskip";
           a.lastChild.append(b);
           nodes.push(a);
@@ -1037,7 +1037,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         const sure = ok.filter((i) => i.from === "sure").length;
         // The list's slip again, read only (bulk C), in place of the punched bundle.
         if (mode === "list") nodes.push(doneSlip(a));
-        else nodes.push(bundle(ok, { punched: true, band: ok.length + " punched in", small: sure + " sorted + " + (ok.length - sure) + " you checked", action: "seeall", actionLabel: seeAll ? "Hide ‹" : "See all ›", expanded: seeAll }));
+        else nodes.push(bundle(ok, { punched: true, band: ok.length + " added", small: sure + " sorted + " + (ok.length - sure) + " you checked", action: "seeall", actionLabel: seeAll ? "Hide ‹" : "See all ›", expanded: seeAll }));
         if (seeAll && mode !== "list") {
           const box = el("div", "ba-list");
           for (const it of ok) {
@@ -1189,9 +1189,9 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
   // The stop picker as a choice: its ring fills when a stop is chosen in it.
   function pickerRow(q) {
     const row = el("div", "sl-o sl-pick" + (q.pickOn ? " is-on" : ""));
-    const pick = stopPicker(q.picked, "Put it on another stop…");
+    const pick = stopPicker(q.picked, "Add to another stop…");
     pick.dataset.pickFor = q.key;
-    pick.setAttribute("aria-label", "Put it on another stop");
+    pick.setAttribute("aria-label", "Add to another stop");
     row.append(dot(q.pickOn), pick);
     return row;
   }
@@ -1231,7 +1231,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     for (const n of m.notes) {
       const p = el("span", n.warn ? "is-warn" : "", n.text);
       if (n.unskip) {
-        const b = btn("ba-link", "Bring them back");
+        const b = btn("ba-link", "Restore");
         b.id = "bulkUnskip";
         p.append(b);
       }
@@ -1273,7 +1273,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     row.append(el("time", "", t.time), said);
     if (!t.undone) {
       const run = takeBack.running(b.at);
-      const u = btn("tp-undo", run ? "Taking back…" : "Take all back");
+      const u = btn("tp-undo", run ? "Undoing…" : "Undo all");
       u.id = "bulkTakeBack";
       u.disabled = run;
       row.append(u);
@@ -1388,7 +1388,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     // Fix round 1, M7: what is added is what was shown; a trip changed since is drawn again first.
     if (sigOf(r) !== lastSig) {
       draw();
-      say.textContent = "The trip changed while you looked. Check it again, then 入鋏.";
+      say.textContent = "The trip changed while you looked. Check it again, then press Add.";
       return;
     }
     const mine = gen;

@@ -422,7 +422,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       }
       const sub = el("div", "s-sub");
       if (ui.err) sub.append(el("span", "s-err", typeof ui.err === "string" ? ui.err : ENTER));
-      else sub.textContent = "Did " + (t.to === v.me ? "it land" : t.to + " get it") + "? Tap again to stamp.";
+      else sub.textContent = "Did " + (t.to === v.me ? "it land" : t.to + " get it") + "? Tap again to mark paid.";
       left.append(sub);
     } else {
       const amt = button("s-amt");
@@ -439,7 +439,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     }
     const spot = button("spot" + (armed ? " is-armed" : ""));
     spot.dataset.key = t.key;
-    spot.setAttribute("aria-label", armed ? "Tap again to stamp it paid" : "Stamp " + t.from + " to " + t.to + " as paid");
+    spot.setAttribute("aria-label", armed ? "Tap again to mark paid" : "Mark " + t.from + " to " + t.to + " as paid");
     spot.append(el("span", "ghost", "済"));
     row.append(left, spot);
 
@@ -484,7 +484,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     left.append(el("div", "s-sub", paidSub(v, p)));
     const spot = button("spot");
     spot.dataset.pid = p.id;
-    spot.setAttribute("aria-label", "Stamped paid. Remove this stamp?");
+    spot.setAttribute("aria-label", "Paid. Undo paid?");
     const stamp = el("div", hit ? "stamp hit" : "stamp");
     const rot = Number(p.rot);
     stamp.style.setProperty("--rot", (isFinite(rot) ? rot : 0) + "deg");
@@ -495,9 +495,9 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     row.append(left, spot);
     if (ui.rm === p.id) {
       const rm = el("div", "s-rm");
-      const yes = button("rm-yes", "Remove this stamp");
+      const yes = button("rm-yes", "Undo");
       yes.dataset.rm = p.id;
-      const keep = button("rm-keep", "Keep it");
+      const keep = button("rm-keep", "Cancel");
       keep.dataset.keep = "";
       rm.append(yes, keep);
       row.append(rm);
@@ -543,9 +543,9 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     const ask = el("div", "simp-ask");
     ask.id = "simpAsk";
     ask.hidden = !ui.ask;
-    const keep = button("simp-keep", "Keep it on");
+    const keep = button("simp-keep", "Keep on");
     keep.id = "simpKeep";
-    const off = button("simp-off", "Turn it off");
+    const off = button("simp-off", "Turn off");
     off.id = "simpOff";
     const btns = el("div", "simp-b");
     btns.append(keep, off);

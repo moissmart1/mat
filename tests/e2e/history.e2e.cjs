@@ -158,7 +158,7 @@ module.exports = [
       const id = await page.evaluate(() => [...document.querySelectorAll("#rc .rc-row")].find((r) => r.querySelector(".rc-t").firstChild.textContent === "Tempura").dataset.id);
       await page.click('#rc .rc-row[data-id="' + id + '"]');
       await atRest(page, "#line", { message: "the line sheet opens" });
-      await expectText(page, "#lnBy", "Rung up by Aron, Fri Dec 11");
+      await expectText(page, "#lnBy", "Added by Aron, Fri Dec 11");
       await until(() => page.evaluate(() => /Fri Dec 11/.test(document.getElementById("lnLog").textContent)), "its history date");
     },
   },

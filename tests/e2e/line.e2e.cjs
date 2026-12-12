@@ -82,7 +82,7 @@ module.exports = [
       assert.ok(body.includes("¥14,500"), body);
       assert.ok(body.includes("Tess paid"), body);
       assert.equal(SEEDED_DAY, "Fri Nov 20");
-      await expectText(page, "#lnBy", "Rung up by Tess, " + SEEDED_DAY);
+      await expectText(page, "#lnBy", "Added by Tess, " + SEEDED_DAY);
       // Focus moves to the sheet (not the note field), which is a modal dialog.
       assert.equal(await page.evaluate(() => document.activeElement.id), "lnDone");
       assert.equal(await page.evaluate(() => [document.getElementById("line").getAttribute("role"), document.getElementById("line").getAttribute("aria-modal")].join()), "dialog,true");
@@ -97,7 +97,7 @@ module.exports = [
       await ready(page);
       await openLine(page, "Taxi back");
       await expectText(page, "#lnShare", "You’re not in this one.");
-      await expectText(page, "#lnBy", "Rung up by Aron, " + SEEDED_DAY);
+      await expectText(page, "#lnBy", "Added by Aron, " + SEEDED_DAY);
       const fonts = await page.evaluate(() =>
         ["#lineBody .ln-t", "#lineBody .ln-a", "#lnLog span", "#lnShare"].map((s) => {
           const el = document.querySelector(s);
@@ -121,7 +121,7 @@ module.exports = [
       await page.click("#lnEdit");
       await waitSheetClosed(page);
       await waitRegOpen(page);
-      await expectText(page, "#regTitle", "Change this line");
+      await expectText(page, "#regTitle", "Edit expense");
       assert.equal(await page.inputValue("#xWhat"), "Shibuya dinner");
       await keys(page, "del del del del del 1 5 0 0 0");
       await expectText(page, "#xAmt", "¥15,000");
@@ -215,7 +215,7 @@ module.exports = [
       await page.click("#lnEdit");
       await waitSheetClosed(page);
       await waitRegOpen(page);
-      await expectText(page, "#regTitle", "Change this line");
+      await expectText(page, "#regTitle", "Edit expense");
       assert.equal(await page.inputValue("#xWhat"), "Taxi back");
       await expectText(page, "#xAmt", "¥3,600");
       assert.equal(await page.evaluate(() => document.querySelector('#xSplit .seal[data-p="Mika"]').classList.contains("is-on")), false, "Mika is not in this one");
@@ -295,7 +295,7 @@ module.exports = [
       await page.click('.rc-row[data-id="' + row.id + '"]');
       await waitSheet(page);
       assert.ok(await visible(page, "#lnRetry"), "Try again shows");
-      assert.equal(await text(page, "#lnRetry"), "Try again");
+      assert.equal(await text(page, "#lnRetry"), "Retry");
       assert.equal(await visible(page, "#lnEdit"), false, "an unsaved line cannot be edited");
       assert.equal(await visible(page, "#lnNote"), false, "or noted");
       await expectText(page, "#lnLog", "Not saved yet.");

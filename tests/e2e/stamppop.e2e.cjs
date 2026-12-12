@@ -107,8 +107,8 @@ module.exports = [
       await phone(page, be);
       await up(page);
       assert.equal(await focusId(page), "spop", "focus is on the dialog, so no ring is drawn round the press button");
-      assert.equal(await page.getAttribute("#spop", "aria-label"), "Roll call");
-      assert.equal(await text(page, ".rcc-top"), "点呼Roll callNot now");
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Check-in");
+      assert.equal(await text(page, ".rcc-top"), "点呼Check-inNot now");
       assert.equal(await text(page, "#spopNo"), "No. 0 · before we go");
       assert.equal(await text(page, "#spopPress"), "出発PRESSDeparture stamp");
       assert.equal(await text(page, "#spopCap"), "The first stamp in your bookPress it and Mika knows you’re in.");
@@ -162,7 +162,7 @@ module.exports = [
       assert.match(drawn, /出発/);
       assert.match(drawn, /JAPAN 2037/);
       assert.equal(await text(page, "#spopCap"), "Stamped Nov 28The first stamp in your book. Eleven more wait in Japan.");
-      await expectText(page, "#spopSay", "You’re in, Aron. Mika’s roll call shows your stamp, and this won’t come up again.This phone is ready for no signal.");
+      await expectText(page, "#spopSay", "You’re in, Aron. Mika’s check-in shows your stamp, and this won’t come up again.This phone is ready for no signal.");
       assert.equal(await text(page, ".rcc-top button"), "Done");
       assert.equal(await text(page, ".rcc-done"), "Done");
       assert.equal(await focusId(page), "");
@@ -274,7 +274,7 @@ module.exports = [
       const be = backendWith({ nowMs: AT_HOME });
       await phone(page, be, { nowMs: AT_HOME });
       await up(page);
-      assert.equal(await page.getAttribute("#spop", "aria-label"), "Roll call");
+      assert.equal(await page.getAttribute("#spop", "aria-label"), "Check-in");
       await page.click("#spopPress");
       await until(() => stampsDrawn(page).then((n) => n === 1), "the stamp is drawn");
       await idle(page);

@@ -363,7 +363,7 @@ cases.push({
     await goTickets(page);
     await until(() => visible(page, "#pcSlip"), "the slip is tucked behind the case");
     await expectText(page, "#pcSlip", "予約票2 still to bookOpen");
-    assert.equal(await page.evaluate(() => document.getElementById("pcSlip").getAttribute("aria-label")), "Before we go: 2 still to book. Open");
+    assert.equal(await page.evaluate(() => document.getElementById("pcSlip").getAttribute("aria-label")), "To-do: 2 still to book. Open");
     await page.click("#pcSlip");
     await until(() => sheetUp(page), "the pad shows");
     await torn(page);
@@ -681,7 +681,7 @@ cases.push({
     await expectText(page, "#tix .stub-k", "搭乗券Boarding pass14:00");
     await expectText(page, "#tix .stub-else", "航空会社アプリOpen the airline’s appYour boarding pass is there once you’ve checked in. Show that at the gate. Nothing to scan here.");
     await expectText(page, "#tix .stub-ref", "予約番号 Booking ref, to check in · name MIKA KTEST-Q7RMCopy");
-    await expectText(page, "#tix .stub-add", "＋ Add a screenshot of it, so it’s here too");
+    await expectText(page, "#tix .stub-add", "＋ Add screenshot");
     await expectText(page, "#tix .stub-foot", "文字Text only, always on this phone.当日限り有効");
     assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("#tix .stub-code, #tix img").length, !!document.querySelector("#tix .oa-x")]), [0, false], "no picture, and no screen kept on");
     await torn(page);

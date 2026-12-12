@@ -241,7 +241,7 @@ test("the owner's phone, a friend's valid link opened: key, person and trip unch
   assert.equal(p.storage.getItem("mat.key"), w.keys.Mika);
   assert.equal(p.storage.getItem("mat.me"), "Mika");
   assert.deepEqual([s.status, s.me, s.personal, s.links], ["ready", "Mika", true, true]);
-  assert.equal(s.notice, "That is Aron’s link. This phone stays on yours. To change it: You → Forget this phone.");
+  assert.equal(s.notice, "That is Aron’s link. This phone stays on yours. To change it: Settings → Sign out.");
   assert.equal(JSON.parse(p.storage.getItem("mat.cache")).data.me, "Mika", "the saved trip is still the owner's");
   assert.equal(p.storage.writes.some(([, v]) => v !== null && v.includes(w.keys.Aron)), false, "the friend's key was never stored");
   // Every request after it is the owner's.
@@ -314,7 +314,7 @@ test("I1: Aron's phone lent to Mika with Aron's unsent line: Aron's own link tak
   assert.deepEqual([p.store.state.held, JSON.parse(p.storage.getItem("mat.queue"))], [null, []]);
 });
 
-const KEPT = (n, who) => (n === 1 ? "1 line" : n + " lines") + " by " + who + (n === 1 ? " is" : " are") + " kept on this phone, not sent. You → Forget this phone drops " + (n === 1 ? "it." : "them.");
+const KEPT = (n, who) => (n === 1 ? "1 line" : n + " lines") + " by " + who + (n === 1 ? " is" : " are") + " kept on this phone, not sent. Settings → Sign out drops " + (n === 1 ? "it." : "them.");
 
 test("R1: the sentence that lines are kept, not sent, goes when they are sent, not before, and counts only what is left", async () => {
   const w = await trip();
@@ -416,7 +416,7 @@ for (const kind of ["nothing saved", "a silent IndexedDB"]) {
     await p.store.idle();
     assert.equal(p.storage.getItem("mat.key"), w.keys.Mika);
     assert.deepEqual([p.store.state.status, p.store.state.me], ["ready", "Mika"]);
-    assert.equal(p.store.state.notice, "That is Aron’s link. This phone stays on yours. To change it: You → Forget this phone.");
+    assert.equal(p.store.state.notice, "That is Aron’s link. This phone stays on yours. To change it: Settings → Sign out.");
   });
   test("M1, " + kind + ": a friend's phone, a refused stored key and the owner's own link are taken as before; no answer takes nothing", async () => {
     const w = await trip();

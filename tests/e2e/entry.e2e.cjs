@@ -92,8 +92,8 @@ module.exports = [
         head: "入室方法 How to get inSelf check-in · tonight",
         big: "Entry code: not in MAT",
         how: "See the host’s message in the booking app.",
-        foot: "Not typed in yet.Type it in",
-        key: "Type it in",
+        foot: "Not typed in yet.Enter code",
+        key: "Enter code",
       });
       assert.equal(await page.evaluate(() => Math.round(document.querySelector("#stay .en-type").getBoundingClientRect().height)), 44);
       await shot(page, "136C-empty-390");
@@ -127,8 +127,8 @@ module.exports = [
         head: "入室方法 How to get inSelf check-in · from Sun Dec 13",
         big: "Entry code not in MAT yet",
         how: null,
-        foot: "Not typed in yet.Type it in",
-        key: "Type it in",
+        foot: "Not typed in yet.Enter code",
+        key: "Enter code",
       });
       await shot(page, "136C-before-390");
       await page.click("#stayDone");

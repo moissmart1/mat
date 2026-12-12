@@ -74,7 +74,7 @@ test("sentence", () => {
 
 test("changeText", () => {
   const dinner = { title: "Dinner", amount: 14500, currency: "JPY" };
-  assert.equal(changeText({ action: "add", kind: "expense", item: dinner }), "Rang up Dinner ¥14,500.");
+  assert.equal(changeText({ action: "add", kind: "expense", item: dinner }), "Added Dinner ¥14,500.");
   assert.equal(changeText({ action: "edit", kind: "expense", item: dinner }), "Changed Dinner.");
   assert.equal(changeText({ action: "delete", kind: "expense", item: dinner }), "Deleted Dinner.");
   assert.equal(changeText({ action: "restore", kind: "expense", item: dinner }), "Brought back Dinner.");
@@ -109,7 +109,7 @@ test("changeText: a stay's booking edited or a stay added says the stay's name",
 
 test("#94: the undo bar's line for a paper for the whole trip", () => {
   const item = { id: "paper0000001", title: "eSIM" };
-  assert.equal(changeText({ kind: "paper", action: "add", item }), "Added a paper: eSIM.");
+  assert.equal(changeText({ kind: "paper", action: "add", item }), "Added a document: eSIM.");
   assert.equal(changeText({ kind: "paper", action: "edit", item }), "Changed eSIM.");
   assert.equal(changeText({ kind: "paper", action: "delete", item }), "Removed eSIM.");
   assert.equal(changeText({ kind: "paper", action: "undo", item }), "Undone.");

@@ -163,7 +163,7 @@ cases.push({
     await page.click("#stay .bk-key");
     await until(() => tixUp(page), "the booking is held up");
     assert.equal(await page.getAttribute("#tix .ov", "aria-label"), "Booking: Tsubame-so Guest House");
-    await expectText(page, "#tix .oa-top", "予約票 Booking · Thu Dec 10Put it back");
+    await expectText(page, "#tix .oa-top", "予約票 Booking · Thu Dec 10Close");
     await expectText(page, "#tix .stub-band", "宿泊StayD 01–03");
     await expectText(page, "#tix .stub-k", "予約票BookingNight 1 of 3 · 1 / 3泊");
     await expectText(page, "#tix .stub-t", "Tsubame-so Guest House");
@@ -357,13 +357,13 @@ cases.push({
       return !!t && t.textContent.startsWith("2 files") && !document.querySelector("#bulk .ba-prog");
     }), "2 files sorted", 20000);
     assert.equal(calls(backend, "addTicket").length + calls(backend, "saveStay").length, 0, "nothing is sent before 入鋏");
-    await expectText(page, "#bulk .ba-band", "帯1 sortedD1 · 1 on staysUntie ›");
+    await expectText(page, "#bulk .ba-band", "帯1 sortedD1 · 1 on staysUngroup ›");
     // The card: a stay with no card yet.
     await expectText(page, "#bulk .ba-card .ba-q", "宿泊 A STAYT030 · lodging");
     await expectText(page, "#bulk .ba-card .ba-fn", "Lakeside Airport Inn · Dec 8");
     await expectText(page, "#bulk .ba-card .ba-ask", "A stay with no card yet: add it?");
     await expectText(page, "#bulk .ba-card .ba-hint", "The list dates it Dec 8, one night. No stay in MAT has that night.");
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#bulk .ba-card .ba-opts > button")].map((b) => b.textContent)), ["宿Add the stay and its bookingLakeside Airport Inn · night of Dec 8›", "Leave it out›"]);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#bulk .ba-card .ba-opts > button")].map((b) => b.textContent)), ["宿Add the stay and its bookingLakeside Airport Inn · night of Dec 8›", "Skip›"]);
     // Untied: the stays first, under 宿泊.
     await page.click('#bulk [data-act="untie"]');
     await expectText(page, "#bulk .ba-list .ba-lh", "On a stay 宿泊");

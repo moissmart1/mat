@@ -109,10 +109,10 @@ export function mountPlanTake(entry, panel, store, storage) {
       if (mine !== session || !owner()) return;
       if (out?.saved) {
         taken.set(key, { ...p, id: out.item.id });
-        message = "Taken. Undo from History.";
+        message = "Applied. Undo from History.";
       } else message = out?.message || "The change was not saved.";
     } catch {
-      if (mine === session && owner()) message = "The change could not be confirmed. Check again.";
+      if (mine === session && owner()) message = "The change could not be confirmed. Refresh.";
     } finally {
       busy = false;
       if (!panel.hidden) draw();
@@ -142,12 +142,12 @@ export function mountPlanTake(entry, panel, store, storage) {
     grid.append(cell("Planner", planner), cell("App", app));
     r.append(heading, grid);
     const p = proposal(date, diff, store.state);
-    if (stillTaken(key)) r.append(el("p", "sl-key", "Taken"));
+    if (stillTaken(key)) r.append(el("p", "sl-key", "Applied"));
     else {
-      if (p.action) r.append(button("Take it", () => take(date, diff, key, p), busy));
+      if (p.action) r.append(button("Apply", () => take(date, diff, key, p), busy));
       else r.append(el("p", "sl-key", p.reason));
-      if (left.has(key)) r.append(el("p", "sl-key", "Left on this phone"));
-      else r.append(button("Leave it", () => leave(key), busy));
+      if (left.has(key)) r.append(el("p", "sl-key", "Skipped"));
+      else r.append(button("Skip", () => leave(key), busy));
     }
     return r;
   }
@@ -161,7 +161,7 @@ export function mountPlanTake(entry, panel, store, storage) {
       nodes.push(status);
     }
     if (report) {
-      const toggleLeft = button("Show the ones left", () => { showLeft = !showLeft; draw(); }, busy);
+      const toggleLeft = button("Show skipped", () => { showLeft = !showLeft; draw(); }, busy);
       toggleLeft.setAttribute("role", "switch");
       toggleLeft.setAttribute("aria-checked", String(showLeft));
       toggleLeft.append(el("small", "", showLeft ? "On" : "Off"));
@@ -188,7 +188,7 @@ export function mountPlanTake(entry, panel, store, storage) {
       if (!count) nodes.push(el("p", "sl-key", "No differences to show."));
       if (report.leftOut.length) nodes.push(el("p", "sl-key", "Left out of the check: " + report.leftOut.join(", ")));
     }
-    if (report || message !== "Checking the planner…") nodes.push(button("Check again", () => load(true), busy));
+    if (report || message !== "Checking the planner…") nodes.push(button("Refresh", () => load(true), busy));
     panel.replaceChildren(...nodes);
   }
 

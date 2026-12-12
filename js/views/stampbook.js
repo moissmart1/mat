@@ -34,7 +34,7 @@ import { inPlace, tripNow } from "../plan.js";
 
 export const RULE = "One stamp a day, pressed on the day, in the place.";
 const STAMPED = "Stamped.";
-const LOOK_BACK = "Tap to put it back";
+const LOOK_BACK = "Tap to close";
 // How often an open book asks again which stamps are open (the clock moves on).
 const LOOK_MS = 20000;
 // The landing's bump on the page, in ms.
@@ -280,7 +280,7 @@ export function mountStampBook(root, store, { now = () => Date.now(), where = nu
     held = d.id;
     const b = el("button", "bk-look");
     b.type = "button";
-    b.setAttribute("aria-label", "Put the stamp back");
+    b.setAttribute("aria-label", "Close");
     const card = el("span", "bk-card");
     const well = el("span", "bk-well");
     well.innerHTML = stampSVG(store.state, d, usableDefs(store.state.stampDefs), stamp); // escaped by bookStampSVG

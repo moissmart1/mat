@@ -22,11 +22,6 @@
 .hist-btn{margin-top:12px;height:38px;padding:0 15px;border:1.5px solid var(--key-hi);border-radius:19px;background:none;color:var(--text);
   font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:8px;transition:transform .15s ease-out}
 .hist-btn:active{transform:scale(.97)}
-/* 設定 You beside History: only while the Photos key stands in You's place in the bar (css/days.css .bar-you, the same rule). */
-#youHist{margin-left:8px;display:none}
-@media (orientation:portrait) and (max-width:999px), (orientation:portrait) and (max-height:520px), (min-height:521px) and (max-width:999px){
-  .phone.has-photos #youHist:not([hidden]){display:inline-flex}
-}
 .hist-n{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--shu);color:#fff;
   font-weight:900;font-size:12px;line-height:20px;text-align:center;font-variant-numeric:tabular-nums}
 
@@ -432,10 +427,11 @@ button.s-wl > span{text-decoration:underline dotted rgba(21,18,15,.5) 1.5px;text
 .phone.reg-open .nav{opacity:0;pointer-events:none}
 /* The Photo Desk's key (写真部 Photos, look A, Mo 2026-12-11) takes You's place in the
    phone's bar while the desk can be opened: four keys and Ring up in the middle, as
-   before. Its look is the bar's own (.nav button). You is then reached from the
-   設定 You tag at the head of Days and the key beside History on Money. The
-   queries are exactly "not the rail" (the rail's two below): held sideways and in
-   WIDE there is room for one more key, so You stays there and no tag shows. */
+   before. Its look is the bar's own (.nav button). Settings (the key's id is still
+   youBtn) is then reached from the seal at the top right of each screen (look C,
+   css/base.css .set-seal). The queries are exactly "not the rail" (the rail's two
+   below): held sideways and in WIDE there is room for one more key, so Settings
+   stays there and no seal shows. */
 @media (orientation:portrait) and (max-width:999px), (orientation:portrait) and (max-height:520px), (min-height:521px) and (max-width:999px){
   .nav.has-photos #youBtn{display:none}
 }

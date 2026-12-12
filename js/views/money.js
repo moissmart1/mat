@@ -225,10 +225,10 @@ function drawDay(day, lines, ctx) {
   group.append(head);
   if (!lines.length) {
     const empty = el("div", "rc-empty");
-    const add = el("button", "", "Ring up");
+    const add = el("button", "", "Add expense");
     add.type = "button";
     add.dataset.addday = day;
-    empty.append(el("span", "", "Nothing rung up yet"), add);
+    empty.append(el("span", "", "No expenses yet"), add);
     group.append(empty);
   } else {
     for (const e of lines) group.append(drawLine(e, ctx));
@@ -335,7 +335,7 @@ function drawReceipt(rc, s, live, ctx, parts, query) {
   return { shown: matches.length, total: all.length };
 }
 
-export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, onHistory = () => {}, onAddress = () => {}, onYou = () => {}, now = () => Date.now() } = {}) {
+export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, onHistory = () => {}, onAddress = () => {}, seal = null, now = () => Date.now() } = {}) {
   const say = el("h1");
   say.id = "say";
   const sayP = el("p");
@@ -355,13 +355,6 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   histN.id = "histN";
   histN.hidden = true;
   histBtn.append(histN);
-  // 設定 You beside History (look A of the bottom bar, Mo 2026-12-11): shown by css/money.css
-  // only while the Photos key stands in You's place in the phone's bar.
-  const youHist = el("button", "hist-btn");
-  youHist.append(keyJp("設定", true), " You");
-  youHist.type = "button";
-  youHist.id = "youHist";
-  youHist.setAttribute("aria-haspopup", "dialog");
   const top = el("div", "say");
   // Plain warnings about the figures, under the trip summary: a stand-in rate,
   // and Sheet rows left out of the totals.
@@ -376,7 +369,10 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   provisionalNote.id = "moneyProvisional";
   provisionalNote.setAttribute("role", "status");
   provisionalNote.hidden = true;
-  top.append(say, provisionalNote, sayP, sayPre, rateNote, asideNote, histBtn, youHist);
+  top.append(say, provisionalNote, sayP, sayPre, rateNote, asideNote, histBtn);
+  // Settings in the corner (look C, Mo 2026-12-11): the person's seal at the top right, floated so
+  // the sentence wraps beside it (js/views/seal.js, made by js/app.js; css/base.css).
+  if (seal) top.prepend(seal);
   const slip = el("div", "slip cf");
   slip.id = "slip";
   const rc = el("div", "rc");
@@ -475,7 +471,6 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   mountSlip(slip, store, { onAddress });
 
   histBtn.addEventListener("click", () => onHistory());
-  youHist.addEventListener("click", () => onYou(youHist));
   preGo.addEventListener("click", () => {
     const group = rc.querySelector('.rc-group[data-day="pre"]');
     if (group) group.scrollIntoView({ block: "start" });
@@ -520,7 +515,6 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
       rateNote.hidden = true;
       asideNote.hidden = true;
       histBtn.hidden = true;
-      youHist.hidden = true;
       slip.hidden = true;
       summary.hidden = true;
       content.textContent = "";
@@ -531,7 +525,6 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
       return;
     }
     histBtn.hidden = false;
-    youHist.hidden = false;
     slip.hidden = false;
     // The same reading the slip shows (one source: viewerOwed).
     const { live, list, bal, provisional } = viewerOwed(s);

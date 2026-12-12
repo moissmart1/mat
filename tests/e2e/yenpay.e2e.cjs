@@ -58,7 +58,7 @@ module.exports = [
       await page.click(ROW + " .spot");
       assert.deepEqual(await armed(page), {
         cur: "C$", value: "221.73", label: "Amount sent, in dollars", mode: "decimal",
-        key: "C$ → ¥", keyLabel: "Enter it in yen", conv: null, sub: "Did Mika get it? Tap again to stamp.",
+        key: "C$ → ¥", keyLabel: "Enter it in yen", conv: null, sub: "Did Mika get it? Tap again to mark paid.",
       });
       await shot(page, "100-dollars");
 
@@ -68,7 +68,7 @@ module.exports = [
         cur: "¥", value: "24,612", label: "Amount handed over, in yen", mode: "numeric",
         key: "¥ → C$", keyLabel: "Enter it in dollars",
         conv: "Stamps C$221.73¥24,612 at ¥111.00 to the dollar, today’s rate.",
-        sub: "Did Mika get it? Tap again to stamp.",
+        sub: "Did Mika get it? Tap again to mark paid.",
       });
       // Back and forth keeps the figure.
       await page.click(ROW + " .s-curk");

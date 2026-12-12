@@ -72,7 +72,7 @@ const shows = (page, v) => until(async () => (await view(page)) === v, "the shee
 async function toMade(page, name) {
   await tap(page, name, "New link");
   await tap(page, name, "New link");
-  await tap(page, name, "Make it");
+  await tap(page, name, "Create");
   await shows(page, "made");
 }
 // Everywhere this phone could hold text, as one string, with the owner's own stored key blanked.
@@ -147,7 +147,7 @@ cases.push({
     const be = await owner(page);
     await page.click("#youBtn");
     await atRest(page, "#you");
-    assert.equal(await text(page, "#setLinks"), "合鍵LinksA new link for someone, or cancel oneOpen");
+    assert.equal(await text(page, "#setLinks"), "合鍵LinksA new link for someone, or revoke oneOpen");
     await page.keyboard.press("Escape");
     await atRest(page, "#you", { open: false });
     await openSheet(page);
@@ -155,8 +155,8 @@ cases.push({
     assert.equal(await page.evaluate(() => document.getElementById("phone").classList.contains("links-open")), true);
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#links .lk-rows:not(.lk-home) .lk-row")].map((r) => r.dataset.name)), ["Mika", "Aron", "Tess"]);
     assert.deepEqual(await buttons(page, "Mika"), []);
-    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
-    assert.deepEqual(await buttons(page, "Tess"), ["New link", "Cancel"]);
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Revoke"]);
+    assert.deepEqual(await buttons(page, "Tess"), ["New link", "Revoke"]);
     assert.match(await rowText(page, "Mika"), /MikaYours\. This phone is on it\.Changed from the script editor only\./);
     assert.match(await rowText(page, "Aron"), /Made Dec 12 · opened Dec 12/);
     assert.match(await rowText(page, "Tess"), /Made Dec 12 · not opened yet/);
@@ -187,36 +187,36 @@ cases.push({
     await shows(page, "failed");
     assert.match(await text(page, "#lkBody"), /^Couldn’t read the links\. Couldn’t reach the trip sheet\./);
     be.failWith = null;
-    await page.locator("#lkBody button", { hasText: "Try again" }).click();
+    await page.locator("#lkBody button", { hasText: "Retry" }).click();
     await shows(page, "list");
   },
 });
 
 cases.push({
-  name: "New link and Cancel each ask twice; Keep it and Not now go back with no request sent",
+  name: "New link and Revoke each ask twice; Cancel at either step goes back with no request sent",
   async run({ page }) {
     const be = await owner(page);
     await openSheet(page);
     const before = be.requests.length;
     await tap(page, "Aron", "New link");
-    assert.match(await rowText(page, "Aron"), /Give Aron a new link\? The one they have stops working at once\.Keep itNew link/);
-    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Keep it", "focus stands on the answer that changes nothing");
+    assert.match(await rowText(page, "Aron"), /Give Aron a new link\? The one they have stops working at once\.CancelNew link/);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Cancel", "focus stands on the answer that changes nothing");
     await shot(page, "ask1");
-    await tap(page, "Aron", "Keep it");
-    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    await tap(page, "Aron", "Cancel");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Revoke"]);
     await tap(page, "Aron", "New link");
     await tap(page, "Aron", "New link");
-    assert.match(await rowText(page, "Aron"), /Aron’s phone will sign out until they open the new one\. Make it now\?Not nowMake it/);
-    await tap(page, "Aron", "Not now");
-    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    assert.match(await rowText(page, "Aron"), /Aron’s phone will sign out until they open the new one\. Create it now\?CancelCreate/);
     await tap(page, "Aron", "Cancel");
-    assert.match(await rowText(page, "Aron"), /Cancel Aron’s link\? Their phone signs out\.Keep itCancel link/);
-    await tap(page, "Aron", "Keep it");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Revoke"]);
+    await tap(page, "Aron", "Revoke");
+    assert.match(await rowText(page, "Aron"), /Revoke Aron’s link\? Their phone signs out\.CancelRevoke link/);
     await tap(page, "Aron", "Cancel");
-    await tap(page, "Aron", "Cancel link");
-    assert.match(await rowText(page, "Aron"), /Aron will have no way in until you make a new link\. Cancel it now\?Not nowCancel it/);
-    await tap(page, "Aron", "Not now");
-    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    await tap(page, "Aron", "Revoke");
+    await tap(page, "Aron", "Revoke link");
+    assert.match(await rowText(page, "Aron"), /Aron will have no way in until you make a new link\. Revoke it now\?CancelRevoke/);
+    await tap(page, "Aron", "Cancel");
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Revoke"]);
     assert.deepEqual(be.requests.slice(before).filter((r) => /Link$/.test(r.action)), []);
   },
 });
@@ -230,7 +230,7 @@ cases.push({
     await tap(page, "Aron", "New link");
     await page.clock.fastForward(600);
     await page.evaluate((s) => {
-      const b = [...document.querySelectorAll(s + " button")].find((x) => x.textContent === "Make it");
+      const b = [...document.querySelectorAll(s + " button")].find((x) => x.textContent === "Create");
       b.click();
       b.click();
     }, rowSel("Aron"));
@@ -258,7 +258,7 @@ cases.push({
     };
     await tap(page, "Aron", "New link");
     await tap(page, "Aron", "New link");
-    await tap(page, "Aron", "Make it");
+    await tap(page, "Aron", "Create");
     await expectText(page, rowSel("Aron") + " .lk-acts", "Changing…");
     assert.equal(await page.evaluate(() => [...document.querySelectorAll("#links button")].every((b) => b.disabled)), true);
     await page.keyboard.press("Escape");
@@ -283,18 +283,18 @@ cases.push({
     };
     await tap(page, "Aron", "New link");
     await tap(page, "Aron", "New link");
-    await tap(page, "Aron", "Make it");
+    await tap(page, "Aron", "Create");
     await until(async () => /No answer\. Aron’s old link may already be off\./.test(await rowText(page, "Aron")), "unsure");
     assert.equal(await page.evaluate((s) => [...document.querySelectorAll(s + " button")].every((b) => b.disabled), rowSel("Tess")), true);
     await noKey(page, be, "the key it holds is nowhere on the phone");
     await page.keyboard.press("Escape");
-    assert.match(await rowText(page, "Aron"), /No answer yet\. Close anyway\? Aron may have no working link until you make another\.StayClose/);
+    assert.match(await rowText(page, "Aron"), /No answer yet\. Close anyway\? Aron may have no working link until you make another\.CancelClose/);
     await shot(page, "unsure-close");
-    await tap(page, "Aron", "Stay");
+    await tap(page, "Aron", "Cancel");
     // A busy lock says nothing about the try before: the key stays.
     const busyOnce = be.handle;
     be.handle = async (b) => (b.action === "setLink" ? { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." } : busyOnce(b));
-    await tap(page, "Aron", "Try again");
+    await tap(page, "Aron", "Retry");
     await until(async () => {
       await page.clock.fastForward(400);
       return (await text(page, "#lkSay")) === "Someone else is saving right now. Try again in a moment.";
@@ -302,7 +302,7 @@ cases.push({
     assert.match(await rowText(page, "Aron"), /No answer\. Aron’s old link may already be off\./);
     be.handle = busyOnce;
     lose = false;
-    await tap(page, "Aron", "Try again");
+    await tap(page, "Aron", "Retry");
     await shows(page, "made");
     const [a, b] = sent(be, "setLink");
     assert.deepEqual(a.args, b.args);
@@ -327,10 +327,10 @@ cases.push({
     };
     await tap(page, "Aron", "New link");
     await tap(page, "Aron", "New link");
-    await tap(page, "Aron", "Make it");
+    await tap(page, "Aron", "Create");
     await until(async () => /No answer/.test(await rowText(page, "Aron")), "unsure");
     be.handle = handle;
-    await tap(page, "Aron", "Leave it");
+    await tap(page, "Aron", "Cancel");
     await shows(page, "list");
     assert.match(await rowText(page, "Aron"), /opened Dec 12/);
     // The next one for someone else is that person's, not the one left.
@@ -348,7 +348,7 @@ cases.push({
     be.fake.world.newLinkForPerson2();
     await tap(page, "Aron", "New link");
     await tap(page, "Aron", "New link");
-    await tap(page, "Aron", "Make it");
+    await tap(page, "Aron", "Create");
     await expectText(page, "#lkSay", "That link was changed somewhere else just now. Look again.");
     await shows(page, "list");
     assert.equal(sent(be, "links").length, 2);
@@ -356,9 +356,9 @@ cases.push({
     be.fake.props.LINK_CHANGES = JSON.stringify(Array(12).fill(new Date(be.now).toISOString()));
     await tap(page, "Aron", "New link");
     await tap(page, "Aron", "New link");
-    await tap(page, "Aron", "Make it");
+    await tap(page, "Aron", "Create");
     await expectText(page, "#lkSay", "That’s enough link changes for one day. Use the script editor for more.");
-    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Cancel"]);
+    assert.deepEqual(await buttons(page, "Aron"), ["New link", "Revoke"]);
   },
 });
 
@@ -474,7 +474,7 @@ cases.push({
       await go();
       await until(() => visible(page, "#lkClose"), "it asks");
       assert.equal(await text(page, "#lkClose .lk-q"), "Not handed over yet. Close anyway? Aron has no working link until you make another.");
-      await page.locator("#lkClose button", { hasText: "Stay" }).click();
+      await page.locator("#lkClose button", { hasText: "Cancel" }).click();
       assert.equal(await visible(page, "#lkCopy"), true);
       assert.equal(await text(page, ".lk-end .lk-dot"), tail);
     }
@@ -520,7 +520,7 @@ cases.push({
 });
 
 cases.push({
-  name: "Cancel: the row says No link and is stamped void; the friend's phone shows the refused screen and keeps its unsent line",
+  name: "Revoke: the row says No link and is stamped void; the friend's phone shows the refused screen and keeps its unsent line",
   async run(ctx) {
     const { page } = ctx;
     const be = await owner(page);
@@ -536,9 +536,9 @@ cases.push({
       return s.idle();
     });
     await openSheet(page);
-    await tap(page, "Aron", "Cancel");
-    await tap(page, "Aron", "Cancel link");
-    await tap(page, "Aron", "Cancel it");
+    await tap(page, "Aron", "Revoke");
+    await tap(page, "Aron", "Revoke link");
+    await tap(page, "Aron", "Revoke");
     await until(async () => /No link/.test(await rowText(page, "Aron")), "No link");
     assert.equal(await text(page, rowSel("Aron") + " .lk-mk.is-void"), "無効");
     assert.deepEqual(await buttons(page, "Aron"), ["New link"]);
@@ -578,7 +578,7 @@ cases.push({
     await page.goto("about:blank");
     await page.goto(ORIGIN + "/#k=" + ownKey(be, "Aron"));
     await ready(page);
-    await expectText(page, "#ubarT", "That is Aron’s link. This phone stays on yours. To change it: You → Forget this phone.");
+    await expectText(page, "#ubarT", "That is Aron’s link. This phone stays on yours. To change it: Settings → Sign out.");
     assert.equal(await page.evaluate(() => localStorage.getItem("mat.key")), ownKey(be, "Mika"));
     assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.me), "Mika");
     assert.equal(await page.evaluate(() => location.hash), "", "the address was cleaned");
@@ -632,7 +632,7 @@ for (const [w, big] of [[320, false], [320, true], [390, false], [390, true]]) {
       await look("ask1");
       await tap(page, "Aron", "New link");
       await look("ask2");
-      await tap(page, "Aron", "Make it");
+      await tap(page, "Aron", "Create");
       await shows(page, "made");
       await look("made");
       await page.click("#lkDone");
@@ -641,9 +641,9 @@ for (const [w, big] of [[320, false], [320, true], [390, false], [390, true]]) {
       await page.locator("#lkClose button", { hasText: "Close" }).click();
       await atRest(page, "#links", { open: false });
       await openSheet(page);
-      await tap(page, "Aron", "Cancel");
-      await tap(page, "Aron", "Cancel link");
-      await tap(page, "Aron", "Cancel it");
+      await tap(page, "Aron", "Revoke");
+      await tap(page, "Aron", "Revoke link");
+      await tap(page, "Aron", "Revoke");
       await until(async () => /No link/.test(await rowText(page, "Aron")), "No link");
       await look("cancelled");
     },

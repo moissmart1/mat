@@ -407,7 +407,7 @@ module.exports = [
       assert.equal(await value(page, "#stWhat"), "Shibuya Sky");
       assert.equal(await page.evaluate(() => document.getElementById("stFixed").checked), true, "the time can’t slip is on");
       assert.equal(await text(page, "#stSave"), "Save");
-      assert.equal(await text(page, "#stDel"), "Remove");
+      assert.equal(await text(page, "#stDel"), "Delete");
       await page.fill("#stTime", "15:00");
       await page.fill("#stMin", "20");
       await page.click("#stSave");

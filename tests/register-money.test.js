@@ -112,9 +112,9 @@ test("#148: another day, amount or currency, or a deleted line, is not the same"
 });
 
 test("#148: the question names the line, its amount and who rang it up", () => {
-  assert.equal(dupText(line(), "Aron"), "Already rung up: Sandwiches C$57.24 by Mika. Add another?");
-  assert.equal(dupText(line(), "Mika"), "Already rung up: Sandwiches C$57.24 by you. Add another?");
-  assert.equal(dupText(line({ currency: "JPY", amount: 9600, title: "Taxi", addedBy: "" , paidBy: "Tess" }), "Mika"), "Already rung up: Taxi ¥9,600 by Tess. Add another?");
+  assert.equal(dupText(line(), "Aron"), "Already added: Sandwiches C$57.24 by Mika. Add another?");
+  assert.equal(dupText(line(), "Mika"), "Already added: Sandwiches C$57.24 by you. Add another?");
+  assert.equal(dupText(line({ currency: "JPY", amount: 9600, title: "Taxi", addedBy: "" , paidBy: "Tess" }), "Mika"), "Already added: Taxi ¥9,600 by Tess. Add another?");
 });
 
 // ---- the small-yen question ----
@@ -156,7 +156,7 @@ test("#148 (I1): a US$ receipt is the same line on another phone with another US
 });
 
 test("#148 (M1): the question shows the US$ figure for a US$ receipt", () => {
-  assert.equal(dupText(line({ amount: 57.3, note: "US$41.85 → C$57.30" }), "Aron"), "Already rung up: Sandwiches US$41.85 by Mika. Add another?");
+  assert.equal(dupText(line({ amount: 57.3, note: "US$41.85 → C$57.30" }), "Aron"), "Already added: Sandwiches US$41.85 by Mika. Add another?");
 });
 
 test("#144: changing a converted US$ line keeps amount and note consistent", () => {

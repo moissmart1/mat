@@ -87,7 +87,7 @@ const MARKUP = `
   <div id="stTix" hidden></div>
   <p class="st-msg" id="stMsg" role="status"></p>
   <button type="button" id="stDiscard" hidden>Discard draft</button>
-  <div class="st-btns"><button type="button" id="stDel" hidden>Remove</button><button type="button" id="stSave" disabled>Add stop</button></div>
+  <div class="st-btns"><button type="button" id="stDel" hidden>Delete</button><button type="button" id="stSave" disabled>Add stop</button></div>
 </div>`;
 
 function el(tag, cls, text) {

@@ -81,7 +81,7 @@ test("the missing list names a paper whose pictures are not here, once", () => {
   const papers = [{ id: "paperPASS001", kind: "pass", title: "Rail pass" }];
   const tickets = [T("pp1", { stop: "", stay: "", paper: "paperPASS001" }), T("pp2", { stop: "", stay: "", paper: "paperPASS001" }, { page: 2 })];
   const m = phoneReady(state({ papers, tickets }), WEEKS, env({ have: () => false }));
-  assert.deepEqual(m.items, ["Papers · Rail pass"]);
+  assert.deepEqual(m.items, ["Documents · Rail pass"]);
   assert.equal(m.n, 2);
 });
 
@@ -113,12 +113,12 @@ test("every line string, plural and singular", () => {
   assert.deepEqual(line({ tickets: [T("m1", { stop: "meiji001" })] }, {}), ["圏外OK", "Ready for no signal", "trip · 1 ticket", ""]);
   assert.deepEqual(line({ tickets: [] }, {}), ["圏外OK", "Ready for no signal", "the trip", ""]);
   assert.deepEqual(line({ online: false }, {}), ["圏外", "No signal · everything is on this phone", "", ""]);
-  assert.deepEqual(line({}, { have: three }), ["", "3 tickets not saved for no signal yet", "", "Fetch now"]);
-  assert.deepEqual(line({}, { have: one }), ["", "1 ticket not saved for no signal yet", "", "Fetch now"]);
-  assert.deepEqual(line({}, { have: three, mode: "open" }), ["", "3 tickets not saved for no signal yet", "", "Fetch now"]);
+  assert.deepEqual(line({}, { have: three }), ["", "3 tickets not saved for no signal yet", "", "Download now"]);
+  assert.deepEqual(line({}, { have: one }), ["", "1 ticket not saved for no signal yet", "", "Download now"]);
+  assert.deepEqual(line({}, { have: three, mode: "open" }), ["", "3 tickets not saved for no signal yet", "", "Download now"]);
   assert.deepEqual(line({}, { have: three, fetching: true, progress: { at: 2, of: 3, left: 2 } }), ["保存中", "Saving tickets for no signal · 2 of 3", "", ""]);
-  assert.deepEqual(line({}, { have: three, failed: true }), ["", "3 pictures could not be fetched", "", "Try again"]);
-  assert.deepEqual(line({}, { have: one, failed: true }), ["", "1 picture could not be fetched", "", "Try again"]);
+  assert.deepEqual(line({}, { have: three, failed: true }), ["", "3 pictures could not be downloaded", "", "Retry"]);
+  assert.deepEqual(line({}, { have: one, failed: true }), ["", "1 picture could not be downloaded", "", "Retry"]);
   assert.deepEqual(line({ online: false }, { have: three }), ["", "3 pictures come when signal is back", "", ""]);
   assert.deepEqual(line({ online: false }, { have: one }), ["", "1 picture comes when signal is back", "", ""]);
   assert.deepEqual(line({ online: false }, { have: three, mode: "open" }), ["", "3 pictures need signal once", "", ""]);
@@ -136,7 +136,7 @@ test("what a screen reader hears", () => {
   assert.equal(m({}, { standalone: true }).aria, "Ready for no signal. The trip and all 9 tickets are on this phone, in the Home Screen app. Details");
   assert.equal(m({}, { have: lacking("s1", "s2", "s3") }).aria, "3 ticket pictures are not on this phone yet. Details");
   assert.equal(m({}, { have: lacking("s1") }).aria, "1 ticket picture is not on this phone yet. Details");
-  assert.equal(m({}, { have: lacking("s1", "s2", "s3") }).keyAria, "Fetch 3 ticket pictures now");
+  assert.equal(m({}, { have: lacking("s1", "s2", "s3") }).keyAria, "Download 3 ticket pictures now");
   assert.equal(m({}, { have: lacking("s1", "s2", "s3"), fetching: true, progress: { at: 2, of: 9, left: 8 } }).aria, "Saving ticket pictures so they work with no signal, 2 of 9. Details");
 });
 
@@ -148,11 +148,11 @@ test("where: Safari or the Home Screen app", () => {
 test("soon: only two days and one day before, with signal, and missing, failed or fetching; the sheet's key", () => {
   const three = lacking("s1", "s2", "s3");
   const soon = (now, s, e) => phoneReady(state(s), now, env({ have: three, ...e })).soon;
-  assert.deepEqual(soon(TWO, {}, {}), { key: "Fetch all 3 now" });
-  assert.deepEqual(soon(ONE, {}, {}), { key: "Fetch all 3 now" });
-  assert.deepEqual(soon(TWO, {}, { have: lacking("s1") }), { key: "Fetch it now" });
-  assert.deepEqual(soon(TWO, {}, { mode: "open" }), { key: "Fetch all 3 now" });
-  assert.deepEqual(soon(TWO, {}, { failed: true }), { key: "Try again" });
+  assert.deepEqual(soon(TWO, {}, {}), { key: "Download all 3" });
+  assert.deepEqual(soon(ONE, {}, {}), { key: "Download all 3" });
+  assert.deepEqual(soon(TWO, {}, { have: lacking("s1") }), { key: "Download now" });
+  assert.deepEqual(soon(TWO, {}, { mode: "open" }), { key: "Download all 3" });
+  assert.deepEqual(soon(TWO, {}, { failed: true }), { key: "Retry" });
   assert.deepEqual(soon(TWO, {}, { fetching: true, progress: { at: 2, of: 3, left: 2 } }), { key: "Saving 2 of 3" });
   assert.equal(soon(THREE, {}, {}), null, "three days before");
   assert.equal(soon(DAY12, {}, {}), null, "on the trip: never");
@@ -160,7 +160,7 @@ test("soon: only two days and one day before, with signal, and missing, failed o
   assert.equal(soon(TWO, {}, { kept: false }), null, "nokeep");
   assert.equal(phoneReady(state(), TWO, env({ shell: false })).soon, null, "setup");
   assert.equal(phoneReady(state(), TWO, env()).toGo, 2);
-  assert.equal(sheetFor(phoneReady(state(), TWO, env({ have: three }))).key, "Fetch all 3 now");
+  assert.equal(sheetFor(phoneReady(state(), TWO, env({ have: three }))).key, "Download all 3");
 });
 
 test("the strip: green with no signal when ready, the red sentence when missing, amber from two days before", () => {
@@ -169,8 +169,8 @@ test("the strip: green with no signal when ready, the red sentence when missing,
   assert.deepEqual(strip(DAY12, { online: false }, {}), { tone: "green", jp: "圏外", text: "No signal · everything is on this phone" });
   assert.deepEqual(strip(DAY12, { online: false }, { have: three }), { tone: "red", text: "No signal. 3 ticket pictures are not on this phone." });
   assert.deepEqual(strip(DAY12, { online: false }, { have: lacking("s1") }), { tone: "red", text: "No signal. 1 ticket picture is not on this phone." });
-  assert.deepEqual(strip(DAY12, {}, { have: three }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" });
-  assert.deepEqual(strip(TWO, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be fetched", right: "", key: "Try again" });
+  assert.deepEqual(strip(DAY12, {}, { have: three }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Download now" });
+  assert.deepEqual(strip(TWO, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be downloaded", right: "", key: "Retry" });
   assert.equal(strip(THREE, {}, { have: three }), null, "earlier than two days before: the line on Days only");
   assert.equal(strip(DAY12, {}, {}), null, "signal and ready: nothing");
   assert.equal(strip(DAY12, { online: false }, { shell: false }), null, "setup: the strip as today");
@@ -186,8 +186,8 @@ test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only wh
   // wait: red, as today.
   assert.equal(strip(DAY12, { online: false }, { have: three }).tone, "red");
   // missing, failed with signal, two days before and on the trip, mode all: amber with its key.
-  assert.deepEqual(strip(TWO, {}, { have: three }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" });
-  assert.deepEqual(strip(DAY12, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be fetched", right: "", key: "Try again" });
+  assert.deepEqual(strip(TWO, {}, { have: three }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Download now" });
+  assert.deepEqual(strip(DAY12, {}, { have: three, failed: true }), { tone: "amber", text: "3 pictures could not be downloaded", right: "", key: "Retry" });
   // fetching: amber, its progress and Keep MAT open.
   assert.deepEqual(strip(DAY12, {}, { have: three, fetching: true, progress: { at: 3, of: 7, left: 5 } }), { tone: "amber", jp: "保存中", text: "Saving tickets for no signal · 3 of 7", right: "", key: "" });
   // nokeep, two days before or on the trip: amber, the line's own words, no key.
@@ -200,8 +200,8 @@ test("the strip, row by row: ready-off, wait, missing, fetching, nokeep, Only wh
   assert.equal(strip(DAY12, {}, { have: three, mode: "open" }), null, "missing, on the trip");
   assert.equal(strip(DAY12, {}, { have: three, mode: "open", failed: true }), null, "failed");
   assert.equal(strip(DAY12, {}, { have: three, mode: "open", fetching: true }), null, "fetching");
-  assert.deepEqual(strip(TWO, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" }, "two days before");
-  assert.deepEqual(strip(ONE, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Fetch now" }, "one day before");
+  assert.deepEqual(strip(TWO, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Download now" }, "two days before");
+  assert.deepEqual(strip(ONE, {}, { have: three, mode: "open" }), { tone: "amber", text: "3 tickets not saved for no signal yet", right: "", key: "Download now" }, "one day before");
   assert.equal(strip(THREE, {}, { have: three, mode: "open" }), null, "three days before");
   // setup, ready, and anything three days out: no strip.
   assert.equal(strip(DAY12, {}, { shell: false }), null, "setup");
@@ -238,22 +238,22 @@ test("the sheet: verdict, rows, notes and key for each kind", () => {
   const miss = sh(WEEKS, {}, { have: lacking("s1", "s2", "s3"), mode: "open" });
   assert.equal(miss.verdict, "Not ready for no signal yet.");
   assert.deepEqual(miss.rows[1], { id: "tix", label: "Tickets", value: "6 of 9 pictures on this phone", lines: ["Sat Dec 12 · Shibuya Sky"] });
-  assert.equal(miss.notes[1], "Ticket pictures are set to “Only when I open one”. Change it in You, Ticket pictures.");
-  assert.equal(miss.key, "Fetch now");
+  assert.equal(miss.notes[1], "Ticket pictures are set to “Only when I open one”. Change it in Settings, Ticket pictures.");
+  assert.equal(miss.key, "Download now");
   // Up to five lines, then "and N more".
   const many = Array.from({ length: 8 }, (_, i) => ({ id: "x" + i, date: "2037-12-1" + (i + 1 > 9 ? 9 : i + 1), time: "10:00", title: "Made-up stop " + i }));
   const lots = sh(WEEKS, { stops: many, tickets: many.map((x) => T("t" + x.id, { stop: x.id })) }, { have: () => false });
   assert.deepEqual(lots.rows[1].lines, ["Fri Dec 11 · Made-up stop 0", "Sat Dec 12 · Made-up stop 1", "Sun Dec 13 · Made-up stop 2", "Mon Dec 14 · Made-up stop 3", "Tue Dec 15 · Made-up stop 4", "and 3 more"]);
 
-  assert.equal(sh(WEEKS, {}, { have: lacking("s1"), failed: true }).notes[1], "Some pictures would not fetch. This phone may be full, or the signal dropped. Try again on Wi‑Fi.");
-  assert.equal(sh(WEEKS, {}, { have: lacking("s1"), failed: true }).key, "Try again");
+  assert.equal(sh(WEEKS, {}, { have: lacking("s1"), failed: true }).notes[1], "Some pictures would not download. This phone may be full, or the signal dropped. Retry on Wi‑Fi.");
+  assert.equal(sh(WEEKS, {}, { have: lacking("s1"), failed: true }).key, "Retry");
   assert.equal(sh(WEEKS, {}, { kept: false, noStore: true }).notes[1], "This window keeps nothing after it is closed (a private window, or storage is off). Open your link in an ordinary Safari window.");
   assert.equal(sh(WEEKS, {}, { lasting: false }).notes[1], "Pictures can’t be saved on this phone right now. Close MAT and open it again.");
   assert.equal(sh(WEEKS, {}, { kept: false, noStore: true, standalone: true }).notes[1], "Pictures can’t be saved on this phone right now. Close MAT and open it again.", "never Safari in the Home Screen app");
   assert.equal(sh(WEEKS, {}, { shell: false }).notes[1], "The app is still saving itself to this phone. It takes a moment with signal.");
   assert.equal(sh(WEEKS, { online: false }, { have: lacking("s1") }).notes[1], "No signal now. The missing pictures come by themselves when it is back.");
-  assert.equal(sh(WEEKS, { online: false }, { have: lacking("s1"), mode: "open" }).notes[2], "No signal now. Fetch them when it is back.");
-  assert.equal(sh(TWO, {}, { have: lacking("s1", "s2", "s3") }).key, "Fetch all 3 now", "two days before, the sheet's key says what the board's does");
+  assert.equal(sh(WEEKS, { online: false }, { have: lacking("s1"), mode: "open" }).notes[2], "No signal now. Download them when it is back.");
+  assert.equal(sh(TWO, {}, { have: lacking("s1", "s2", "s3") }).key, "Download all 3", "two days before, the sheet's key says what the board's does");
   assert.equal(sh(WEEKS, { online: false }, { have: lacking("s1") }).key, "", "no key with no signal");
 });
 
@@ -329,7 +329,7 @@ test("the sheet's last note tells a friend what the organiser can see; the owner
   assert.equal(seenNote({ owner: "", mine: "Aron" }), "", "no organiser known: nothing");
   // The note comes last, after a kind's own note.
   const miss = sheetFor(phoneReady(state(), WEEKS, env({ have: lacking("s1"), failed: true })), { owner: "Mika", mine: "Aron" });
-  assert.equal(miss.notes[1], "Some pictures would not fetch. This phone may be full, or the signal dropped. Try again on Wi‑Fi.");
+  assert.equal(miss.notes[1], "Some pictures would not download. This phone may be full, or the signal dropped. Retry on Wi‑Fi.");
   assert.match(miss.notes[2], /^Mika can see/);
 });
 

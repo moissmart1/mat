@@ -211,7 +211,7 @@ export function changeText(c, who = null) {
   // A paper for the whole trip (issue #94).
   if (c.kind === "paper") {
     switch (c.action) {
-      case "add": return "Added a paper: " + item.title + ".";
+      case "add": return "Added a document: " + item.title + ".";
       case "edit": return "Changed " + item.title + ".";
       case "delete": return "Removed " + item.title + ".";
       case "restore": return "Put back " + item.title + ".";
@@ -228,10 +228,10 @@ export function changeText(c, who = null) {
   }
   if (c.kind === "todo") {
     switch (c.action) {
-      case "tick": return "Ticked off " + item.item + ".";
+      case "tick": return "Marked " + item.item + " done.";
       case "claim": return "You’re on " + item.item + ".";
       case "takeover": return "Took over " + item.item + ".";
-      case "unclaim": return "Handed back " + item.item + ".";
+      case "unclaim": return "Unassigned " + item.item + ".";
       // An undone tick, with what it left in the planner (js/todos.js untickOutcome).
       default:
         if (c.planner === "pending") return "Undone. The planner couldn’t be changed back, so it may still say Booked.";
@@ -242,7 +242,7 @@ export function changeText(c, who = null) {
   switch (c.action) {
     case "add": {
       const words = who ? ringWords(item, who.me, who.names) : "";
-      return "Rang up " + item.title + " " + typed(item) + (words ? " · " + words : "") + ".";
+      return "Added " + item.title + " " + typed(item) + (words ? " · " + words : "") + ".";
     }
     case "edit": return "Changed " + item.title + ".";
     case "delete": return "Deleted " + item.title + ".";

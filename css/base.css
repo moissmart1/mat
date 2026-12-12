@@ -122,6 +122,45 @@ i{font-style:normal}
 .seal.has-pic.is-on img{filter:none;opacity:1}
 .mini.has-pic{border-width:2px}
 
+/* ---------- Settings in the corner (look C, Mo 2026-12-11; js/views/seal.js) ---------- */
+/* The person's seal (picture, else initials, on paper in a vermilion ring) with the word Settings
+   under it, at the top right of each screen's head: Days, To-do, Tickets and Money (not yet the
+   Photos panel). It is in each head's own flow (under the top inset and the no-signal strip, scrolling away
+   with the head), so it never floats over a ticket. Shown only with a trip loaded and not on a
+   view-only link (.phone.has-seal), and only where the bar is at the foot: in the rail (held
+   sideways, a computer) the Settings key stands in the rail, so no seal shows and no room is kept. */
+.set-seal{display:none;flex-direction:column;align-items:center;gap:3px;flex:none;box-sizing:border-box;min-width:44px;min-height:44px;padding:0;border:0;background:none;
+  color:var(--text);font:inherit;font-weight:900;font-size:11.5px;line-height:1.15;white-space:nowrap}
+.set-seal .seal-r{display:grid;place-items:center;box-sizing:border-box;width:30px;height:30px;border-radius:50%;border:2px solid var(--shu);background:var(--paper);
+  color:var(--shu);font-size:11px;font-weight:900;letter-spacing:.02em;overflow:hidden;transition:transform .12s ease-out}
+.set-seal .seal-r.has-pic{background:none}
+.set-seal .seal-r img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;pointer-events:none;-webkit-user-select:none;user-select:none}
+.set-seal .seal-r.is-none{border:1.7px dashed var(--dim);background:none}
+.set-seal:active .seal-r{transform:scale(.94)}
+.set-head{display:none}
+@media (orientation:portrait) and (max-width:999px), (orientation:portrait) and (max-height:520px), (min-height:521px) and (max-width:999px){
+  .phone.has-seal .set-seal{display:flex}
+  /* Days: over the counter's line and the squares' line; the stamp button and the squares keep to its left.
+     The counter keeps its line to itself, so 全日程 All days stays beside the number (#190 B) with the
+     seal there: the stamp button goes to the end of the squares' line (the ::after is the line break). */
+  .phone.has-seal #vDays .bar{position:relative;padding-right:calc(var(--gr) + 62px)}
+  .phone.has-seal #vDays .bar-l{display:contents}
+  .phone.has-seal #vDays .bar::after{content:"";order:1;flex-basis:100%}
+  .phone.has-seal #vDays .bar .pager{order:2}
+  .phone.has-seal #vDays .bar .bar-stamp{order:3;margin-left:auto}
+  #vDays .bar > .set-seal{position:absolute;top:12px;right:var(--gr)}
+  /* Money: floated at the top of the sentence, which wraps beside it. */
+  .phone.has-seal #vMoney .say{display:flow-root}
+  #vMoney .say > .set-seal{float:right;margin:-4px 0 6px 12px}
+  /* Tickets: the pass case draws its own head, so the seal stands beside it, at the head line's right. */
+  /* Its top is the view's own (css/base.css .view padding-top); the head line is made tall enough that the case starts under the word. */
+  .phone.has-seal #vTickets .pc-bar{box-sizing:border-box;min-height:66px;padding-right:calc(var(--gr) + 62px)}
+  #vTickets > .set-seal{position:absolute;top:calc(env(safe-area-inset-top, 0px) + var(--net-h, 0px) + 12px);right:var(--gr);z-index:1}
+  /* To-do: a head of its own above the pad, the seal at its right (not while the pad is a sheet over Tickets). */
+  .phone.has-seal #vBefore .set-head{display:flex;justify-content:flex-end;padding:10px var(--gr) 2px var(--gl)}
+  .phone.has-seal #vBefore.as-sheet .set-head{display:none}
+}
+
 /* ---------- first open: the gate, which one are you, how this works ---------- */
 /* A dimmed table under the sheet: nothing behind can be tapped until you choose. */
 .veil{position:absolute;inset:0;z-index:40;background:rgba(13,11,10,.72)}
