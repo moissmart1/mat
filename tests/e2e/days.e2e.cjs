@@ -303,13 +303,20 @@ module.exports = [
         globalThis.__counts = [];
         rail.addEventListener("scroll", () => globalThis.__counts.push(document.querySelector("#dayCount span").textContent));
       });
-      await tapSquare(page, 5);
-      await page.waitForTimeout(60);
-      const second = await page.$eval('#pager .sq[data-i="5"]', (b) => {
-        const at = document.getElementById("rail").scrollLeft;
-        b.click();
-        return at;
-      });
+      // The second click is sent from the first scroll event past a tenth of the way, never after a fixed time: a slow runner draws the glide's frames late.
+      const second = await page.evaluate(() => new Promise((done) => {
+        const rail = document.getElementById("rail");
+        const far = 5 * (rail.firstElementChild.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0));
+        const on = () => {
+          if (rail.scrollLeft < far * 0.1) return;
+          rail.removeEventListener("scroll", on);
+          const at = rail.scrollLeft;
+          document.querySelector('#pager .sq[data-i="5"]').click();
+          done(at);
+        };
+        rail.addEventListener("scroll", on);
+        document.querySelector('#pager .sq[data-i="5"]').click();
+      }));
       await until(async () => (await inView(page)) === "2037-12-15", "the chosen day comes into view");
       const glide = await page.evaluate(() => {
         const rail = document.getElementById("rail");
@@ -518,6 +525,8 @@ module.exports = [
       assert.ok(at > 0.5 && at < 1, "stopped past half way to Dec 13: " + at);
       // The phone then says the rail is at rest (in the recording the view
       // then glided to the top, the rail still between Dec 10 and Dec 11).
+      // Its scroll events have been heard first, as on a phone: the counter has followed to the nearer day.
+      await expectText(page, "#dayCount", /^Day 4 of 11/);
       await page.$eval("#rail", (r) => r.dispatchEvent(new Event("scrollend")));
       // The nearer day, squarely, and the reader at the end of it.
       const shortEnd = await endOf(page, "2037-12-13");
