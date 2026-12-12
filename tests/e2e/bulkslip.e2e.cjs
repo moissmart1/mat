@@ -461,16 +461,26 @@ cases.push({
 cases.push({
   name: "no signal at Add, a keep in memory only: the slip says to keep MAT open, not that it waits on this phone",
   async run({ page }) {
+    // An IndexedDB that never answers (a known WebKit fault). Set on the object and on
+    // IDBFactory's prototype: the WebKit slice on GitHub's macOS 15 build opened a lasting
+    // keep anyway twice (v93 gate, 2026-12-12), so the case now checks the app asked this one.
     await page.addInitScript(() => {
-      const hung = () => ({ result: null, error: null, onsuccess: null, onerror: null, onblocked: null, onupgradeneeded: null });
-      try {
-        Object.defineProperty(indexedDB, "open", { value: hung, configurable: true });
-      } catch {
-        // nothing to do
+      globalThis.__hungOpens = 0;
+      const hung = () => {
+        globalThis.__hungOpens++;
+        return { result: null, error: null, onsuccess: null, onerror: null, onblocked: null, onupgradeneeded: null };
+      };
+      for (const target of [globalThis.indexedDB, globalThis.IDBFactory && globalThis.IDBFactory.prototype]) {
+        try {
+          if (target) Object.defineProperty(target, "open", { value: hung, configurable: true, writable: true });
+        } catch {
+          // the other one may hold
+        }
       }
     });
     const backend = await tripWith({ old: false, lines: [LINES[3]], folder: [FOLDER()[3]] });
     await ready(page, backend);
+    assert.ok(await page.evaluate(() => globalThis.__hungOpens > 0), "the app asked the IndexedDB that never answers");
     await addTickets(page);
     await slipUp(page);
     await expectText(page, "#bulkPunch", "Add 1 ticketUndo from History");
