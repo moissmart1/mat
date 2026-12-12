@@ -102,6 +102,51 @@ for (const [w, h] of [[390, 844], [320, 568]]) {
   });
 }
 
+// iPhone audit, Dec 12: the circle stood over rows and keys (Show ticket, Copy meeting details, Simplify,
+// Settlement summary), and a tap meant for them went to it. Each screen's end now stands above it: scrolled
+// to the end, nothing tappable is under any of nine points of the circle. The check is the class's: any
+// row or key, on the real content (no test padding), on Days with the slot and on Money, at 390 and 320.
+const TAPPABLE = "button, a[href], input, select, textarea, label, summary, [role=button], [tabindex]:not([tabindex='-1']), .r[data-id], .rc-row";
+async function clearAtEnd(page, tab, label) {
+  const r = await page.evaluate(([sel, tappable]) => {
+    const v = document.querySelector(sel);
+    v.scrollTop = v.scrollHeight;
+    const b = document.querySelector(".to-top");
+    b.classList.add("is-on"); // shown whatever the screen's length, so the check always runs
+    const q = b.getBoundingClientRect();
+    b.style.pointerEvents = "none";
+    const hit = [];
+    for (const fx of [0.05, 0.5, 0.95]) for (const fy of [0.05, 0.5, 0.95]) {
+      const e = document.elementFromPoint(q.left + q.width * fx, q.top + q.height * fy);
+      const t = e && e.closest(tappable);
+      if (t && v.contains(t)) hit.push((t.id ? "#" + t.id : t.tagName.toLowerCase() + "." + [...t.classList].join(".")) + " " + (t.textContent || "").trim().slice(0, 30));
+    }
+    b.style.pointerEvents = "";
+    return { hit: [...new Set(hit)], top: v.scrollTop, scrolls: v.scrollHeight > v.clientHeight };
+  }, [view(tab), TAPPABLE]);
+  assert.deepEqual(r.hit, [], label + ": under the circle at the end of the screen: " + r.hit.join(" | "));
+  return r;
+}
+for (const [w, h] of [[390, 844], [320, 568]]) {
+  cases.push({
+    name: "audit 1212: scrolled to the end of Days (the slot standing), nothing tappable is under the circle at " + w,
+    viewport: { width: w, height: h },
+    async run({ page }) {
+      await ready(page, { tab: "days", slot: true });
+      await clearAtEnd(page, "days", "Days " + w);
+    },
+  });
+  cases.push({
+    name: "audit 1212: scrolled to the end of Money, nothing tappable is under the circle at " + w,
+    viewport: { width: w, height: h },
+    async run({ page }) {
+      await ready(page, { tab: "money" });
+      const r = await clearAtEnd(page, "money", "Money " + w);
+      assert.ok(r.scrolls, "Money is long enough to scroll at " + w);
+    },
+  });
+}
+
 module.exports = [
   ...cases,
   {

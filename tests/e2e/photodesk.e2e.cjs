@@ -530,6 +530,61 @@ module.exports = [
       await until(() => other.evaluate(() => !!document.querySelector('#photoDesk .pd-fr[data-n="2"] .pd-pic img')), "its thumb draws", 10000);
     },
   },
+  // iPhone audit, Dec 12: a phone that never had the frames, opened with no
+  // signal, said "Getting the frames." for ever, and up to a minute after
+  // the signal came back.
+  {
+    name: "audit 1212: never had the frames and no signal: it says so; signal back with Photos open, the frames draw at once",
+    timeout: 50000,
+    async run({ page }) {
+      const be = deskBackend();
+      // The index never reached this phone (a fresh Home Screen app): every ask for it gets no answer.
+      const handle = be.handle;
+      let block = true;
+      be.handle = (body) => (block && body && body.action === "photos" ? Promise.reject(new Error("network")) : handle(body));
+      await ready(page, be);
+      assert.equal(await page.evaluate(() => globalThis.__matTest.photoDesk().available()), false, "no frames on this phone");
+      be.failWith = "network";
+      await page.context().setOffline(true);
+      await page.evaluate(() => globalThis.__matTest.openPhotoDesk(null));
+      await atRest(page, "#photoDesk");
+      await until(async () => (await text(page, "#photoDesk .pd-empty")) === "No signal. The frames load when you’re back online.", "it says the frames need signal");
+      block = false;
+      be.failWith = null;
+      await page.context().setOffline(false);
+      await until(() => page.evaluate(() => !!document.querySelector("#photoDesk .pd-roll")), "the frames draw at once, not at the next minute", 8000);
+    },
+  },
+  // iPhone audit, Dec 12: a shot added just as the signal dropped said
+  // "Upload failed ... Retry" for seconds, the phone still calling itself
+  // online, before "Waiting for signal.".
+  {
+    name: "audit 1212: a shot added as the signal drops (the phone still says online) says Waiting for signal at once, never Upload failed",
+    timeout: 50000,
+    async run({ page }) {
+      const be = deskBackend();
+      await ready(page, be);
+      await openDesk(page);
+      const handle = be.handle;
+      let tries = 0;
+      be.handle = (body) => {
+        if (body && body.action === "addPhoto") tries++;
+        return handle(body);
+      };
+      // No answer from anywhere, but no offline event: the phone has not noticed yet.
+      be.failWith = "network";
+      await choose(page, "#photoDesk .pd-now .pd-lib");
+      await until(() => tries >= 1, "the shot's try goes and gets no answer", 10000);
+      const seen = [];
+      for (let i = 0; i < 25; i++) {
+        seen.push(await page.evaluate(() => { const st = document.querySelector("#photoDesk .pd-now .pd-st"); return st ? st.textContent : ""; }));
+        await page.waitForTimeout(150);
+      }
+      assert.ok(!seen.some((t) => /Upload failed/.test(t)), "never Upload failed: " + JSON.stringify([...new Set(seen)]));
+      assert.ok(/Waiting for signal\.Safe on this phone\./.test(seen[seen.length - 1]), "Waiting for signal: " + JSON.stringify([...new Set(seen)]));
+      assert.equal(await page.locator("#photoDesk .pd-now .pd-try").count(), 0, "no Retry while there is no signal");
+    },
+  },
   // Hotfix, Dec 12: Mo on Wi-Fi added a shot and it said "Waiting for signal."
   // and never went: the phone was downloading ticket pictures, and the pump
   // waited behind them (and every queued shot was called no signal).

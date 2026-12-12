@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 /* The back-to-top button (#189 D1; js/views/totop.js): a round, dark, see-through
    circle (a solid see-through ground: no backdrop-filter, scrolling stays cheap) with a hairline and a thin arrow, centred just above Your next ticket
-   on Days and just above the bar on the other screens. */
+   on Days and just above the bar on the other screens. Each screen's end stands above it (css/base.css .view,
+   css/nextticket.css #vDays): scrolled to the end, nothing tappable is under it (iPhone audit, Dec 12). */
 .to-top{position:absolute;left:50%;margin:0 0 0 -22px;padding:0;z-index:6;display:grid;place-items:center;width:44px;height:44px;
   bottom:calc(82px + env(safe-area-inset-bottom, 0px) + var(--slot-h, 0px) + 12px);
   border:1px solid rgba(244,240,234,.34);border-radius:50%;background:rgba(26,22,20,.78);color:var(--text);

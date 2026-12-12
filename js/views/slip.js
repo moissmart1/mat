@@ -290,9 +290,20 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     ui.err = false;
   }
 
+  // The armed row is left alone for ARM_MS, then disarmed. Never while the
+  // amount is being edited (it has focus), holds a figure the person typed,
+  // or the page is hidden (they went to the bank app to check): the amount
+  // is money they are entering, so it never closes or clears under them
+  // (iPhone audit, Dec 12). Then it only looks again ARM_MS later.
+  function editing() {
+    const a = document.activeElement;
+    return ui.typed || (!!a && a.id === "stampAmt" && slip.contains(a)) || document.visibilityState === "hidden";
+  }
+
   function startTimer() {
     clearTimeout(armTimer);
     armTimer = setTimeout(() => {
+      if (editing()) return startTimer();
       disarm();
       draw();
     }, ARM_MS);

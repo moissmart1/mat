@@ -255,6 +255,51 @@ module.exports = [
       await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "C$221.73");
     },
   },
+  // iPhone audit, Dec 12: the amount field went 8 s after the last keystroke
+  // while the person was still in it (checking the bank app, or thinking):
+  // the typed amount was lost and the keyboard dropped.
+  {
+    name: "audit 1212: the amount being typed stays armed past 8 s, keeps its figure and focus, and Enter stamps that figure",
+    async run({ page }) {
+      const backend = await ready(page);
+      await waitOpen(page, 2);
+      await arm(page, "Aron>Mika");
+      await page.focus("#stampAmt");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"], "in the field, untouched: still armed at 9 s");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "stampAmt", "the field keeps focus");
+      await page.fill("#stampAmt", "200");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"], "typed, still in it: still armed 9 s after the last keystroke");
+      assert.equal(await page.inputValue("#stampAmt"), "200", "the typed figure is kept");
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), "stampAmt");
+      // Away to the bank app and back (the field loses focus): a typed figure is never thrown away.
+      await page.evaluate(() => document.activeElement.blur());
+      await advance(page, backend, 20000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"], "a typed figure holds the row armed");
+      assert.equal(await page.inputValue("#stampAmt"), "200");
+      await page.focus("#stampAmt");
+      await page.keyboard.press("Enter");
+      await until(() => saved(backend).length === 1, "the stamp is saved");
+      await idle(page);
+      assert.equal(saved(backend)[0].cad, 200);
+    },
+  },
+  {
+    name: "audit 1212: an untouched amount, left by tapping away from it, disarms 8 s later as before",
+    async run({ page }) {
+      const backend = await ready(page);
+      await waitOpen(page, 2);
+      await arm(page, "Aron>Mika");
+      await page.focus("#stampAmt");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await armed(page), ["Aron>Mika"]);
+      await page.evaluate(() => document.activeElement.blur());
+      await advance(page, backend, 8100);
+      await until(async () => (await armed(page)).length === 0, "disarmed once left alone");
+      await expectText(page, '#slip .s-row[data-key="Aron>Mika"] .s-amt', "C$221.73");
+    },
+  },
   {
     name: "after a reload the stamp has the same rotation and the same drawing",
     async run({ page }) {

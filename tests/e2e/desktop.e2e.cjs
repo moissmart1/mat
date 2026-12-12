@@ -582,10 +582,11 @@ cases.push(
   },
 );
 
-// The two phone shapes compute what they did before this task.
+// The two phone shapes compute what they did before this task (the views' end
+// padding since raised to stand above the back-to-top circle, iPhone audit Dec 12).
 for (const [size, want] of [
-  [PHONE, { phone: [0, 0, 390, 844], radius: "0px", shadow: "none", views: [0, 0, 390, 844], nav: [0, 762, 390, 82], pad: "96px" }],
-  [SIDEWAYS, { phone: [90, 0, 664, 390], radius: "0px", shadow: "none", views: [90, 0, 560, 390], nav: [650, 0, 104, 390], pad: "24px" }],
+  [PHONE, { phone: [0, 0, 390, 844], radius: "0px", shadow: "none", views: [0, 0, 390, 844], nav: [0, 762, 390, 82], pad: "150px" }],
+  [SIDEWAYS, { phone: [90, 0, 664, 390], radius: "0px", shadow: "none", views: [90, 0, 560, 390], nav: [650, 0, 104, 390], pad: "70px" }],
 ]) {
   cases.push({
     name: "a phone at " + size.width + "x" + size.height + " is laid out as before",
