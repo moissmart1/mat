@@ -45,7 +45,7 @@ module.exports = [
         const box = b.getBoundingClientRect();
         return { text: b.innerText.replace(/\s+/g, " ").trim(), row: getComputedStyle(row).opacity, name: getComputedStyle(row.querySelector(".r-n")).opacity, h: Math.round(box.height), done: row.classList.contains("is-done"), other: getComputedStyle(document.querySelector('.r[data-id="tenstop00006"]')).opacity };
       });
-      assert.equal(r.text, "支払 Who paid? Ring it up");
+      assert.equal(r.text, "支払 Who paid? Add expense");
       assert.equal(r.done, true, "the row is a past one");
       assert.equal(r.row, "1", "the ask prints at full strength");
       assert.equal(r.name, "0.45", "its own name stays dim");

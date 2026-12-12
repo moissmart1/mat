@@ -147,7 +147,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
         pressed
           ? offline
             ? "You’re in, " + s.me + ". " + owner0 + " sees it when this phone next has signal."
-            : "You’re in, " + s.me + ". " + owner0 + "’s roll call shows your stamp, and this won’t come up again."
+            : "You’re in, " + s.me + ". " + owner0 + "’s check-in shows your stamp, and this won’t come up again."
           : owner0 + " is checking that everyone has MAT working" + (started() ? "." : " before the trip."),
       ),
     );
@@ -217,9 +217,9 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
   function draw() {
     const day = cur.kind === "day";
     panel.classList.toggle("is-day", day);
-    panel.setAttribute("aria-label", day ? "Today’s stamp" : "Roll call");
+    panel.setAttribute("aria-label", day ? "Today’s stamp" : "Check-in");
     $("spopJp").textContent = day ? "今日" : "点呼";
-    $("spopTitle").textContent = day ? "Today’s stamp" : "Roll call";
+    $("spopTitle").textContent = day ? "Today’s stamp" : "Check-in";
     $("spopNo").textContent = day
       ? "No. " + cur.no + " · " + weekdayOf(cur.def.date) + " " + monthDay(cur.def.date)
       : "No. 0 · " + (started() ? "the book" : "before we go");

@@ -34,7 +34,8 @@ async function measure(page) {
       popup: c.getAttribute("aria-haspopup"),
       sameLine: Math.abs((r(wordEl || n).top + r(wordEl || n).bottom) / 2 - (r(m).top + r(m).bottom) / 2) < 3,
       inside: r(m).left >= 0 && r(m).right <= innerWidth,
-      clearOfRing: ring.hidden ? true : r(c).right <= r(ring).left + 0.5 && r(m).right <= r(ring).left,
+      // Beside the ring on one line, or (with the Settings seal at the corner, look C) the ring on the squares' line: never over it.
+      clearOfRing: ring.hidden ? true : [c, m].every((e) => { const a = r(e), b = r(ring); return a.right <= b.left + 0.5 || a.bottom <= b.top + 0.5 || b.right <= a.left + 0.5 || b.bottom <= a.top + 0.5; }),
       // The squares never sit under the counter: on a line of their own, or beside it.
       clearOfSquares: r(document.getElementById("pager")).top >= r(c).bottom - 1 || r(document.getElementById("pager")).left >= r(c).right,
       high: Math.round(r(m).height),

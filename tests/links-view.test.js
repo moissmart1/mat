@@ -106,7 +106,7 @@ function world(t) {
     w.reply.push(...reply);
     w.tap("New link", name);
     w.tap("New link", name);
-    w.tap("Make it", name);
+    w.tap("Create", name);
     await settle();
   };
   w.open = async () => { w.sheet.open(null); await settle(); };
@@ -162,7 +162,7 @@ test("M5: ten minutes: the key goes and the owner is told; nothing is said when 
   assert.equal(w.made(), false);
   assert.equal(w.say(), "That link is gone from this phone. Make another.");
   await w.make("Aron");
-  w.tap("Copy the link");
+  w.tap("Copy link");
   await settle();
   due();
   await settle();
@@ -183,13 +183,13 @@ test("I3: after a lost answer, busy, a switch turned off, another fault: the key
   w.has("No answer. Aron’s old link may already be off.");
   for (const err of [fault("busy"), fault("bad_input", "Links are changed from the script editor only."), fault("server"), fault("network"), fault("teapot")]) {
     w.reply.push(err);
-    w.tap("Try again", "Aron");
+    w.tap("Retry", "Aron");
     await settle();
     w.has("No answer. Aron’s old link may already be off.");
     assert.equal(w.say(), ["server", "network"].includes(err.code) ? "" : err.message);
     assert.equal(w.row("Aron").textContent.includes("Made Nov 18"), true);
   }
-  w.tap("Try again", "Aron");
+  w.tap("Retry", "Aron");
   await settle();
   assert.equal(w.made(), true);
   assert.equal(new Set(w.calls.map((c) => JSON.stringify(c))).size, 1, "the same three values, seven times");
@@ -204,7 +204,7 @@ test("I3: a final answer after a lost one ends it: the key is dropped, the links
     await w.make("Aron", fault("network"));
     const lists = w.lists;
     w.reply.push(fault(code));
-    w.tap("Try again", "Aron");
+    w.tap("Retry", "Aron");
     await settle();
     w.not("No answer");
     assert.deepEqual([w.lists, w.say()], [lists + 1, "words of " + code]);
@@ -228,15 +228,15 @@ test("I3: an unsure cancel keeps asking through busy; an answer with another mar
   const w = world(t);
   await w.open();
   w.reply.push(fault("network"), fault("busy"));
-  w.tap("Cancel", "Aron");
-  w.tap("Cancel link", "Aron");
-  w.tap("Cancel it", "Aron");
+  w.tap("Revoke", "Aron");
+  w.tap("Revoke link", "Aron");
+  w.tap("Revoke", "Aron");
   await settle();
   w.has("No answer.");
-  w.tap("Try again", "Aron");
+  w.tap("Retry", "Aron");
   await settle();
   w.has("No answer.");
-  w.tap("Try again", "Aron");
+  w.tap("Retry", "Aron");
   await settle();
   w.has("No link");
   assert.deepEqual(w.calls, Array(3).fill(["cancel", "Aron", M("b")]));
@@ -250,16 +250,16 @@ test("I3: Done, Escape and the scrim on an unsure new link ask first; Stay keeps
     go();
     assert.equal(w.sheet.isOpen(), true);
     w.has("No answer yet. Close anyway? Aron may have no working link until you make another.");
-    w.tap("Stay", "Aron");
+    w.tap("Cancel", "Aron");
     w.has("No answer. Aron’s old link may already be off.");
   }
   w.tap("Done");
-  w.tap("Stay", "Aron");
-  w.tap("Try again", "Aron");
+  w.tap("Cancel", "Aron");
+  w.tap("Retry", "Aron");
   await settle();
   assert.equal(w.made(), true);
   assert.deepEqual(w.calls[0], w.calls[1]);
-  w.tap("Copy the link");
+  w.tap("Copy link");
   await settle();
   w.tap("Done");
   await w.open();
@@ -270,9 +270,9 @@ test("I3: Done, Escape and the scrim on an unsure new link ask first; Stay keeps
   // An unsure cancel holds no key: it closes.
   await w.open();
   w.reply.push(fault("network"));
-  w.tap("Cancel", "Tess");
-  w.tap("Cancel link", "Tess");
-  w.tap("Cancel it", "Tess");
+  w.tap("Revoke", "Tess");
+  w.tap("Revoke link", "Tess");
+  w.tap("Revoke", "Tess");
   await settle();
   w.tap("Done");
   assert.equal(w.sheet.isOpen(), false);
@@ -283,7 +283,7 @@ test("an unsure row: the others wait, and Leave it never sends its key for anoth
   await w.open();
   await w.make("Aron", fault("network"));
   assert.equal(w.row("Tess").querySelectorAll("button").every((b) => b.disabled), true);
-  w.tap("Leave it", "Aron");
+  w.tap("Cancel", "Aron");
   await settle();
   await w.make("Tess");
   assert.equal(w.calls[1][1], "Tess");
@@ -293,17 +293,17 @@ test("an unsure row: the others wait, and Leave it never sends its key for anoth
 test("M2: a second tap within half a second never passes a question", async (t) => {
   const w = world(t);
   await w.open();
-  w.tap("Cancel", "Aron");
-  w.tap("Cancel link", "Aron", 100);
-  w.has("Cancel Aron’s link? Their phone signs out.");
-  w.tap("Cancel link", "Aron", 500);
-  w.has("Cancel it now?");
-  w.tap("Cancel it", "Aron", 100);
+  w.tap("Revoke", "Aron");
+  w.tap("Revoke link", "Aron", 100);
+  w.has("Revoke Aron’s link? Their phone signs out.");
+  w.tap("Revoke link", "Aron", 500);
+  w.has("Revoke it now?");
+  w.tap("Revoke", "Aron", 100);
   await settle();
-  w.tap("Cancel it", "Aron", 300);
+  w.tap("Revoke", "Aron", 300);
   await settle();
   assert.equal(w.calls.length, 0);
-  w.tap("Cancel it", "Aron", 200);
+  w.tap("Revoke", "Aron", 200);
   w.sheet; // the request is on its way: nothing more can be tapped
   assert.equal(root.querySelector("#links").querySelectorAll("button").every((b) => b.disabled), true);
   await settle();
@@ -315,13 +315,13 @@ test("M6: what is sent says nothing of an old link to someone who had none", asy
   await w.open();
   await w.make("Riko");
   w.not("stopped working");
-  w.tap("Send it to Riko");
+  w.tap("Send to Riko");
   await settle();
   assert.match(w.shared[0].text, /^Here’s your link for MAT\. Open it in Safari on your phone\.\nhttps:\/\/example\.test\/mat\/#k=[0-9a-f]{64}$/);
   w.tap("Done");
   await w.open();
   await w.make("Aron");
-  w.tap("Send it to Aron");
+  w.tap("Send to Aron");
   await settle();
   assert.match(w.shared[1].text, /^Here’s your new link for MAT\. The old one doesn’t work any more\./);
   assert.deepEqual(Object.keys(w.shared[1]), ["text"]);
@@ -336,7 +336,7 @@ test("M8: a question names its answers; a change on its way and the new link are
   let release;
   w.reply.push({ wait: new Promise((r) => (release = r)) });
   w.tap("New link", "Aron");
-  w.tap("Make it", "Aron");
+  w.tap("Create", "Aron");
   await settle();
   const hear = () => root.querySelector("#lkHear").textContent;
   assert.equal(hear(), "Changing…");
@@ -358,7 +358,7 @@ test("issue 103: At home: its head, a row per look-only link (入, 発行済, ne
   assert.equal(gran.querySelector(".seal").textContent, "入");
   assert.match(gran.textContent, /Made Dec 1 · Days only, no money, no tickets/);
   assert.ok(gran.textContent.includes("発行済") && !gran.textContent.includes("未開封"));
-  assert.deepEqual(gran.querySelectorAll("button").map((b) => b.at["aria-label"]), ["New link for Gran", "Cancel Gran’s link"]);
+  assert.deepEqual(gran.querySelectorAll("button").map((b) => b.at["aria-label"]), ["New link for Gran", "Revoke Gran’s link"]);
   w.has("Someone else at home");
   w.has("They see Days. They can change nothing.");
   const field = el.querySelector("#lkHomeName");
@@ -387,14 +387,14 @@ test("issue 103: Make link goes through the friend's flow with setViewer, the at
   w.has("Give Nana a new link?");
   w.not("The one they have stops working");
   w.homeTap("New link", "Nana");
-  w.homeTap("Make it", "Nana");
+  w.homeTap("Create", "Nana");
   await settle();
   assert.equal(w.calls.length, 1);
   assert.deepEqual([w.calls[0][0], w.calls[0][1], w.calls[0][3]], ["setViewer", "Nana", ""]);
   assert.match(w.calls[0][2], /^[0-9a-f]{64}$/);
   w.has("Nana has a new link.");
   w.has("At-home link");
-  w.tap("Send it to Nana");
+  w.tap("Send to Nana");
   await settle();
   assert.match(w.shared[0].text, /^Here’s a link to follow our trip\. It shows the plan for each day, and nothing in it can be changed by accident\. Open it on your phone\.\nhttps:\/\/example\.test\/mat\/#k=[0-9a-f]{64}$/);
   assert.equal(w.shared[0].text.includes(w.calls[0][2]), false, "the hash is never the link");
@@ -405,17 +405,17 @@ test("issue 103: Make link goes through the friend's flow with setViewer, the at
   const nana = () => el.querySelectorAll(".lk-row").find((r) => r.dataset.home === "Nana");
   w.homeTap("New link", "Nana");
   w.homeTap("New link", "Nana");
-  w.homeTap("Make it", "Nana");
+  w.homeTap("Create", "Nana");
   await settle();
   assert.deepEqual([w.calls[1][0], w.calls[1][1], w.calls[1][3]], ["setViewer", "Nana", M("d")]);
-  w.tap("Copy the link");
+  w.tap("Copy link");
   await settle();
   assert.match(w.copied[0], /^Here’s a new link to follow our trip\. The old one doesn’t work any more\.\nhttps:/);
   w.tap("Done");
   await w.open();
-  w.homeTap("Cancel", "Nana");
-  w.homeTap("Cancel link", "Nana");
-  w.homeTap("Cancel it", "Nana");
+  w.homeTap("Revoke", "Nana");
+  w.homeTap("Revoke link", "Nana");
+  w.homeTap("Revoke", "Nana");
   await settle();
   assert.deepEqual(w.calls[2], ["cancelViewer", "Nana", M("d")]);
   assert.equal(nana(), undefined, "gone from the list");
@@ -428,7 +428,7 @@ test("issue 103: four at-home links: no add row, the line that says why", async 
   await w.open();
   const el = root.querySelector("#links");
   assert.equal(el.querySelector("#lkHomeName"), null);
-  w.has("Four at-home links is the most. Cancel one to add another.");
+  w.has("Four at-home links is the most. Revoke one to add another.");
   w.not("Someone else at home");
 });
 

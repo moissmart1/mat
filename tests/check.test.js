@@ -401,14 +401,14 @@ test("(#139, fix round 1 M6) Japan's zone however it is spelt: \"Japan\" or asia
 test("(#139, fix round 1 I2) only a paper of kind other is an arrival paper: insurance, eSIM, rail pass and passport copy never hide the line", () => {
   const at = "2037-12-08";
   const title = (kind) => (papersAt(at, { papers: [pp("p1", { kind })], tickets: [pic("t1", "p1", "Aron")] })[0] || { title: "" }).title;
-  for (const kind of ["insurance", "esim", "pass", "passport"]) assert.equal(title(kind), "No arrival papers in MAT for Mika, Aron and Tess", kind + " is never the arrival form");
-  assert.equal(title("other"), "No arrival papers in MAT for Mika and Tess");
-  assert.equal(title("arrival"), "No arrival papers in MAT for Mika and Tess", "a kind this phone does not know is read as other, as Papers shows it");
-  assert.equal(title(undefined), "No arrival papers in MAT for Mika and Tess", "no kind: other");
+  for (const kind of ["insurance", "esim", "pass", "passport"]) assert.equal(title(kind), "No arrival documents in MAT for Mika, Aron and Tess", kind + " is never the arrival form");
+  assert.equal(title("other"), "No arrival documents in MAT for Mika and Tess");
+  assert.equal(title("arrival"), "No arrival documents in MAT for Mika and Tess", "a kind this phone does not know is read as other, as Papers shows it");
+  assert.equal(title(undefined), "No arrival documents in MAT for Mika and Tess", "no kind: other");
   // Each person's eSIM QR in Papers, nobody's arrival QR: the line still names everyone.
   const esims = papersAt(at, { papers: [pp("e1", { kind: "esim" })], tickets: [pic("t1", "e1", "Mika"), pic("t2", "e1", "Aron"), pic("t3", "e1", "Tess")] });
   assert.equal(esims.length, 1);
-  assert.equal(esims[0].title, "No arrival papers in MAT for Mika, Aron and Tess");
+  assert.equal(esims[0].title, "No arrival documents in MAT for Mika, Aron and Tess");
 });
 
 test("(#139) from 3 days before the arrival day to the day itself: one line naming everyone missing, opening Papers", () => {
@@ -419,9 +419,9 @@ test("(#139) from 3 days before the arrival day to the day itself: one line nami
       kind: "papers",
       date: "2037-12-10",
       time: "",
-      label: "書類 Papers",
-      title: "No arrival papers in MAT for Mika, Aron and Tess",
-      why: "The arrival form QR can go in Papers.",
+      label: "書類 Documents",
+      title: "No arrival documents in MAT for Mika, Aron and Tess",
+      why: "The arrival form QR can go in Documents.",
       open: { type: "papers" },
     },
   ]);
@@ -437,13 +437,13 @@ test("(#139) from 3 days before the arrival day to the day itself: one line nami
 test("(#139) a person with their own paper picture is not named; a picture for everyone, a gone one or a deleted paper does not count", () => {
   const at = "2037-12-08";
   const names = (papers, tickets) => (papersAt(at, { papers, tickets })[0] || { title: "" }).title;
-  assert.equal(names([pp("p1")], [pic("t1", "p1", "Aron")]), "No arrival papers in MAT for Mika and Tess");
-  assert.equal(names([pp("p1")], [pic("t1", "p1", "aron "), pic("t2", "p1", "Tess")]), "No arrival papers in MAT for Mika", "names match as elsewhere");
+  assert.equal(names([pp("p1")], [pic("t1", "p1", "Aron")]), "No arrival documents in MAT for Mika and Tess");
+  assert.equal(names([pp("p1")], [pic("t1", "p1", "aron "), pic("t2", "p1", "Tess")]), "No arrival documents in MAT for Mika", "names match as elsewhere");
   assert.equal(names([pp("p1"), pp("p2")], [pic("t1", "p1", "Aron"), pic("t2", "p2", "Tess"), pic("t3", "p2", "Mika")]), "", "everyone has one: no line");
-  assert.equal(names([pp("p1")], [pic("t1", "p1", "")]), "No arrival papers in MAT for Mika, Aron and Tess", "a picture for everyone is nobody's own QR");
-  assert.equal(names([pp("p1")], [{ ...pic("t1", "p1", "Aron"), gone: true }]), "No arrival papers in MAT for Mika, Aron and Tess", "a gone picture");
-  assert.equal(names([pp("p1", { deleted: true })], [pic("t1", "p1", "Aron")]), "No arrival papers in MAT for Mika, Aron and Tess", "a deleted paper");
-  assert.equal(names([], [{ id: "t1", stop: "s1", who: "Aron", page: 1 }]), "No arrival papers in MAT for Mika, Aron and Tess", "a stop's ticket is not a paper");
+  assert.equal(names([pp("p1")], [pic("t1", "p1", "")]), "No arrival documents in MAT for Mika, Aron and Tess", "a picture for everyone is nobody's own QR");
+  assert.equal(names([pp("p1")], [{ ...pic("t1", "p1", "Aron"), gone: true }]), "No arrival documents in MAT for Mika, Aron and Tess", "a gone picture");
+  assert.equal(names([pp("p1", { deleted: true })], [pic("t1", "p1", "Aron")]), "No arrival documents in MAT for Mika, Aron and Tess", "a deleted paper");
+  assert.equal(names([], [{ id: "t1", stop: "s1", who: "Aron", page: 1 }]), "No arrival documents in MAT for Mika, Aron and Tess", "a stop's ticket is not a paper");
   // Not known until the tickets and the papers are loaded: no line (fix round 1, M7).
   assert.equal(papersAt(at, { ticketsReady: false }).length, 0);
   assert.equal(papersAt(at, { papersReady: false }).length, 0);

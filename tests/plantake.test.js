@@ -66,6 +66,6 @@ test("a desk difference finds its app stop by the desk's rules", () => {
 });
 
 test("a day cut at twelve says how many more", () => {
-  assert.equal(moreLine(3), "And 3 more on this day. Check again after these.");
+  assert.equal(moreLine(3), "And 3 more on this day. Refresh after these.");
   for (const n of [0, -1, undefined, "3", 1.5]) assert.equal(moreLine(n), "");
 });

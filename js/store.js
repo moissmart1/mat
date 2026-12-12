@@ -193,9 +193,9 @@ function plannerNotice(d) {
   else if (d.changed) said = "Changed " + d.changed + plural(d.changed, " payment", " payments") + " to match the planner.";
   else said = "Nothing new in the planner.";
   const bad = Array.isArray(d.problems) ? d.problems.length : 0;
-  if (bad) said += " " + bad + plural(bad, " payment needs a look in the planner.", " payments need a look in the planner.") + " See You for which.";
+  if (bad) said += " " + bad + plural(bad, " payment needs a look in the planner.", " payments need a look in the planner.") + " See Settings for which.";
   if (d.capped) said += " Only the first 300 payments were read.";
-  if (d.more) said += " More to bring in: tap Fetch again.";
+  if (d.more) said += " More to bring in: tap Import again.";
   return said;
 }
 
@@ -205,8 +205,8 @@ function isData(d) {
 
 // A look-only link (issue 103): what a write would have said, and the notice when such a
 // link is opened on a phone that already has its own (it is not taken).
-const VIEW_ONLY = "This is a look-only link. It can’t change anything.";
-const ADDRESS_KEY_LOOK_ONLY = "That is a look-only link. This phone stays on its own link.";
+const VIEW_ONLY = "This is a view-only link. It can’t change anything.";
+const ADDRESS_KEY_LOOK_ONLY = "That is a view-only link. This phone stays on its own link.";
 // A key that came in the address and the trip refused (the phone keeps its own).
 const ADDRESS_KEY_REFUSED = "That link didn’t work. This phone stays on the link it already had.";
 // An address key that could not be checked (no answer, or the trip sheet
@@ -229,7 +229,7 @@ export function heldLine(n, who) {
   return (n === 1 ? "1 line" : n + " lines") + " by " + (who || "someone else") + (n === 1 ? " is" : " are") + " kept on this phone, not sent.";
 }
 export function heldNotice(n, who) {
-  return heldLine(n, who) + " You → Forget this phone drops " + (n === 1 ? "it." : "them.");
+  return heldLine(n, who) + " Settings → Sign out drops " + (n === 1 ? "it." : "them.");
 }
 
 // ticketData(id) -> Promise<base64 | null>: a ticket picture's data from the
@@ -1668,7 +1668,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   async function ownersPhone(data) {
     const first = Array.isArray(data.people) && data.people[0] ? data.people[0].name : null;
     if (typeof first !== "string" || first === "" || typeof data.me !== "string" || data.me === first) return null;
-    const stays = "That is " + data.me + "’s link. This phone stays on yours. To change it: You → Forget this phone.";
+    const stays = "That is " + data.me + "’s link. This phone stays on yours. To change it: Settings → Sign out.";
     if (base) return keyPerson() === first ? stays : null;
     try {
       const mine = await api("load", { peek: true }, { key: heldKey });

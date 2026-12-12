@@ -310,7 +310,7 @@ module.exports = [
       await until(async () => (await view()) === "list", "the links are read");
       const tap = async () => {
         await page.clock.fastForward(600);
-        await page.locator('#links .lk-row[data-name="Aron"] .lk-acts button', { hasText: /New link|Make it/ }).first().click();
+        await page.locator('#links .lk-row[data-name="Aron"] .lk-acts button', { hasText: /New link|Create/ }).first().click();
       };
       await tap();
       await tap();

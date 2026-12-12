@@ -282,7 +282,7 @@ module.exports = [
       await until(() => page.locator("#stampAmt").count(), "armed");
       assert.equal(await page.locator(k + " .s-pay").count(), 1);
       assert.equal(await page.locator(k + " .s-send").count(), 0);
-      await expectText(page, k + " .s-sub", "Did Mika get it? Tap again to stamp.");
+      await expectText(page, k + " .s-sub", "Did Mika get it? Tap again to mark paid.");
       await shot(page, "pay-to-armed-390.png");
       await page.click('#slip button.spot[data-key="Aron>Mika"]');
       await until(async () => (await page.locator("#slip .s-row.is-paid").count()) === 1, "a stamped row");

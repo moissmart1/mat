@@ -57,13 +57,13 @@ cases.push({
     await boot(page, backend, 0);
     await review(page);
     const row = page.locator(panel + " .sl-q");
-    await row.nth(1).getByText("Leave it").click();
+    await row.nth(1).getByText("Skip").click();
     assert.equal(await row.count(), 1);
-    const showLeft = page.getByRole("switch", { name: /Show the ones left/ });
+    const showLeft = page.getByRole("switch", { name: /Show skipped/ });
     await showLeft.click();
-    await row.nth(1).getByText("Left on this phone").waitFor();
-    await row.first().getByText("Take it").click();
-    await row.first().getByText("Taken", { exact: true }).waitFor();
+    await row.nth(1).getByText("Skipped").waitFor();
+    await row.first().getByText("Apply").click();
+    await row.first().getByText("Applied", { exact: true }).waitFor();
     assert.equal(backend.requests.filter(r => r.action === "updateStop").length, 1);
     await page.locator("#youDone").dispatchEvent("click");
     await expectText(page, stopTime, "15:30");

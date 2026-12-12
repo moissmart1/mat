@@ -191,7 +191,7 @@ for (const size of [...SIZES, TAB]) {
           return { over: r.scrollWidth - r.clientWidth, text: r.innerText.replace(/\s+/g, " ").trim(), name: r.getAttribute("aria-label") };
         });
         assert.ok(ring.over <= 0, "Ring up's words fit inside it: " + JSON.stringify(ring));
-        assert.deepEqual([ring.text, ring.name], ["＋ Ring up", "Ring up"]);
+        assert.deepEqual([ring.text, ring.name], ["＋ Add", "Add expense"]);
         await page.click('#nav [data-tab="money"]');
         await until(async () => (await activeView(page)) === "vMoney", "Money shows");
         assert.equal(await page.evaluate(() => document.querySelector('#nav [data-tab="money"]').classList.contains("is-active")), true, "Money is marked");

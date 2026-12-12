@@ -382,7 +382,7 @@ module.exports = [
       assert.ok(await visible(page, "#keyPaste"));
       assert.equal(await page.locator('label[for="keyPaste"]').count(), 0, "no label: the sentence says what the field is for");
       assert.equal(await page.getAttribute("#keyPaste", "aria-label"), "Trip link");
-      assert.equal(await text(page, "#keyGo"), "Open");
+      assert.equal(await text(page, "#keyGo"), "Sign in");
       const field = await page.evaluate(() => {
         const f = document.getElementById("keyPaste");
         return { cap: f.getAttribute("autocapitalize"), cor: f.getAttribute("autocorrect"), size: parseFloat(getComputedStyle(f).fontSize) };

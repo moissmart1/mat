@@ -43,11 +43,11 @@ export function mountPapers(phone, store, keep, { clock = null, onPaper = () => 
   sheet.id = "papers";
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-modal", "true");
-  sheet.setAttribute("aria-label", "Papers for the whole trip");
+  sheet.setAttribute("aria-label", "Documents for the whole trip");
   sheet.inert = true;
   const top = el("div", "sheet-top");
   const title = el("span");
-  title.append(deco("i", "ck-h", "書類入れ"), el("i", "", "Papers"));
+  title.append(deco("i", "ck-h", "書類入れ"), el("i", "", "Documents"));
   const done = el("button", "", "Done");
   done.type = "button";
   done.id = "papersDone";
@@ -88,11 +88,11 @@ export function mountPapers(phone, store, keep, { clock = null, onPaper = () => 
     b.type = "button";
     b.dataset.id = p.id;
     const st = p.status;
-    b.setAttribute("aria-label", "Paper: " + p.title + (st ? ", " + st.label + (st.kind === "have" ? ", on this phone" : ", needs signal once") : ", no picture yet. Add it") + whoseWords(p.whose));
+    b.setAttribute("aria-label", "Document: " + p.title + (st ? ", " + st.label + (st.kind === "have" ? ", on this phone" : ", needs signal once") : ", no picture yet. Add it") + whoseWords(p.whose));
     const d = el("span", "ck-d");
     d.append(deco("i", "", p.jp));
     const m = el("span", "ck-b");
-    m.append(el("b", "", p.title || "Paper"), el("span", "ck-w", line(p)));
+    m.append(el("b", "", p.title || "Document"), el("span", "ck-w", line(p)));
     b.append(d, m, whoseCol(p.whose));
     return b;
   }
@@ -108,7 +108,7 @@ export function mountPapers(phone, store, keep, { clock = null, onPaper = () => 
     const rows = el("div", "ck-rows");
     rows.hidden = !list.length;
     rows.append(...list.map(row));
-    const add = el("button", "pp-new", "＋ Add a paper");
+    const add = el("button", "pp-new", "＋ Add document");
     add.type = "button";
     add.id = "papersAdd";
     const foot = el("p", "ck-foot", "Kept on this phone like any ticket. Opens with no signal.");

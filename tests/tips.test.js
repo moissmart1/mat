@@ -3,16 +3,22 @@ import assert from "node:assert/strict";
 import { TIPS, KEY, MAX_SHOWN, parseKept, due, shown, finish } from "../js/tips.js";
 
 test("the four tags and their words (the draft wordings, the owner's pick B, 2026-11-30)", () => {
-  assert.deepEqual(Object.keys(TIPS), ["squares", "dayCount", "nosignal", "findStop", "findItem", "youMoved"]);
+  assert.deepEqual(Object.keys(TIPS), ["squares", "dayCount", "nosignal", "findStop", "findItem"]);
   assert.equal(TIPS.squares.text, "Tap a square to jump to that day.");
   assert.equal(TIPS.nosignal.text, "No signal is fine. Everything is on this phone, and what you add is sent when it’s back.");
   assert.equal(TIPS.findStop.text, "Type part of a name or place to find a stop on any day.");
   assert.equal(TIPS.dayCount.text, "Tap the day number to see every day in a list, and search them.");
   assert.equal(TIPS.findItem.text, "Type part of an item here to find what we paid for it.");
-  // You moved (the Photos key in You's place, look A of the bar, 2026-12-11): words wait on the owner's yes.
-  assert.equal(TIPS.youMoved.text, "You moved up here.");
   for (const [id, t] of Object.entries(TIPS)) assert.equal(t.id, id);
   assert.equal(KEY, "mat.tips");
+});
+
+test("version 87's “You moved up here.” is retired (look C): its kept mark is read as nothing, it is never due, the rest is kept", () => {
+  assert.equal("youMoved" in TIPS, false);
+  const kept = parseKept(JSON.stringify({ youMoved: { n: 1, done: true }, squares: { n: 1, done: false } }));
+  assert.deepEqual(kept, { squares: { n: 1, done: false } });
+  assert.equal(due("youMoved", kept), false);
+  assert.equal(due("youMoved", parseKept(JSON.stringify({ youMoved: { n: 0, done: false } }))), false);
 });
 
 test("a tag is due until it is done, and a tag only looked past comes twice, then never", () => {

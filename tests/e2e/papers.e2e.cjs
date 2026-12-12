@@ -82,8 +82,8 @@ module.exports = [
     async run({ page }) {
       const backend = await ready(page, { backend: await papersBackend() });
       await goTickets(page);
-      await expectText(page, "#ppSlip", "書類Papers for the whole tripOpen");
-      assert.equal(await page.getAttribute("#ppSlip", "aria-label"), "Papers for the whole trip, none yet. Open");
+      await expectText(page, "#ppSlip", "書類Documents for the whole tripOpen");
+      assert.equal(await page.getAttribute("#ppSlip", "aria-label"), "Documents for the whole trip, none yet. Open");
       // Not a pocket in the case (look B): the papers live behind it.
       assert.equal(await page.evaluate(() => !!document.querySelector('#vTickets [data-pocket="papers"]')), false);
       await openPapers(page);
@@ -115,11 +115,11 @@ module.exports = [
       // Its row in the papers sheet, still open under it.
       await until(async () => /^通信eSIMScan it when we land · 1 code/.test((await rows(page))[0]), "the row's words");
       await expectText(page, "#papers .ck-sec em", "1 on this phone", 10000);
-      assert.equal(await page.getAttribute("#papers .pp-r", "aria-label"), "Paper: eSIM, 1 code, on this phone, none for you yet");
+      assert.equal(await page.getAttribute("#papers .pp-r", "aria-label"), "Document: eSIM, 1 code, on this phone, none for you yet");
       await shot(page, "94-list.png");
       await page.click("#papersDone");
       await atRest(page, "#papers", { open: false });
-      await expectText(page, "#ppSlip", "書類Papers for the whole trip · 1Open");
+      await expectText(page, "#ppSlip", "書類Documents for the whole trip · 1Open");
       assert.equal(await page.evaluate(() => document.activeElement.id), "ppSlip", "focus back on the slip");
       // Held up with no signal: the picture is on this phone.
       backend.failWith = "network";
@@ -127,7 +127,7 @@ module.exports = [
       await openPapers(page);
       await page.click("#papers .pp-r");
       await stubUp(page);
-      await expectText(page, "#tix .oa-top span", "書類 Paper · whole trip");
+      await expectText(page, "#tix .oa-top span", "書類 Document · whole trip");
       // Aron's code alone, on Mika's phone: the band says whose (#142, the owner's pick A).
       await expectText(page, "#tix .stub-band", "ARON’S CODE他人の券Not yours");
       await expectText(page, "#tix .stub-k", "通信eSIM");
@@ -151,7 +151,7 @@ module.exports = [
       const backend = await papersBackend({ papers: [{ id: "paperESIM001", kind: "esim", title: "eSIM", note: "Scan it when we land", pics: [{ who: "Mika" }] }, { id: "paperINS0001", kind: "insurance", title: "Travel insurance", note: "Policy TEST-2048", pics: [{ page: 1 }, { page: 2 }] }] });
       await ready(page, { backend });
       await goTickets(page);
-      await expectText(page, "#ppSlip", "書類Papers for the whole trip · 2Open");
+      await expectText(page, "#ppSlip", "書類Documents for the whole trip · 2Open");
       await openPapers(page);
       await until(async () => (await rows(page)).length === 2, "two rows");
       await until(async () => (await rows(page))[0].includes("Yours") && (await rows(page))[1].includes("All of us"), "whose each is", 10000);
@@ -181,7 +181,7 @@ module.exports = [
       await page.click("#tix .stub-ed button");
       await atRest(page, "#paperSheet");
       await page.click("#ppDel");
-      await expectText(page, "#ppDel", "Tap again to remove it");
+      await expectText(page, "#ppDel", "Tap again to delete");
       assert.equal(backend.requests.filter((b) => b.action === "removePaper").length, 0);
       await page.click("#ppDel");
       await atRest(page, "#paperSheet", { open: false });
@@ -203,7 +203,7 @@ module.exports = [
       assert.equal(await visible(page, "#ticketsBtn"), false);
       await page.click("#youBtn");
       await until(() => visible(page, "#setPapers"), "You shows the Papers row");
-      await expectText(page, "#setPapers", "書類Papersinsurance, eSIM, rail passOpen");
+      await expectText(page, "#setPapers", "書類Documentsinsurance, eSIM, rail passOpen");
       const ids = await page.$$eval("#you .set-r", (els) => els.map((e) => e.id));
       // Papers sits in the add group under Add tickets; the owner's Take from the planner (#157) may sit between them.
       const between = ids.slice(ids.indexOf("setBulk") + 1, ids.indexOf("setPapers"));

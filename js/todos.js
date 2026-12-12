@@ -103,7 +103,7 @@ export function tickedLine(t) {
   const who = str(t && t.tickedBy);
   if (!who) return "Booked in the planner";
   // True for as long as the row stays so, formula or not by now: nothing writes it later (ruling 6a).
-  if (t.plannerComputes === true) return "Ticked by " + who + ". The planner worked this one out itself, so the app left it as it was.";
+  if (t.plannerComputes === true) return "Marked done by " + who + ". The planner worked this one out itself, so the app left it as it was.";
   const day = localDay(Date.parse(t.tickedAt));
   if (!day) return "済 " + who;
   return "済 " + who + " · " + dayHead(day, []).en.split(" ").slice(1).join(" ");
@@ -158,10 +158,10 @@ export function showBeforeTab({ loaded = false, beforeTrip = false, openCount = 
   return beforeTrip || openCount > 0;
 }
 
-// The tab button's accessible name: "Before we go, 5 open, 2 yours".
+// The tab button's accessible name: "To-do, 5 open, 2 yours" (its key says To-do).
 export function tabName(openCount, mineCount = 0) {
-  if (!(openCount > 0)) return "Before we go";
-  return "Before we go, " + openCount + " open" + (mineCount > 0 ? ", " + mineCount + " yours" : "");
+  if (!(openCount > 0)) return "To-do";
+  return "To-do, " + openCount + " open" + (mineCount > 0 ? ", " + mineCount + " yours" : "");
 }
 
 // ---- who each booking waits on (#91): the planner's Who column ----

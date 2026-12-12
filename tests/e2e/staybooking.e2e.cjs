@@ -184,7 +184,7 @@ cases.push({
     // The booking, open.
     await page.click("#vTickets .pc-stay-b");
     await until(() => tixUp(page), "the booking is held up");
-    await expectText(page, "#tix .oa-top", "予約票 Booking · Thu Dec 10Put it back");
+    await expectText(page, "#tix .oa-top", "予約票 Booking · Thu Dec 10Close");
     await expectText(page, "#tix .stub-band", "宿泊StayD 01–03");
     await expectText(page, "#tix .stub-k", "予約票BookingNight 1 of 3 · 1 / 3泊");
     await expectText(page, "#tix .stub-t", "Tsubame Stay Akebonocho");

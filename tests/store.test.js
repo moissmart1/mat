@@ -4146,7 +4146,7 @@ test("syncPayments pulls, reloads so the lines are there, says what came in, and
   const before = p.store.state.expenses.length;
   const r = await p.store.syncPayments();
   assert.deepEqual(r, { added: 2, changed: 0, same: 0, removed: 0, notCounted: [], problems: [{ id: "P5", message: "Only payments split equally can be brought in.", row: 4, what: "Rail pass" }], more: false, capped: false });
-  assert.equal(p.store.state.notice, "Added 2 payments from the planner. 1 payment needs a look in the planner. See You for which.");
+  assert.equal(p.store.state.notice, "Added 2 payments from the planner. 1 payment needs a look in the planner. See Settings for which.");
   assert.deepEqual(p.store.state.paymentProblems.list, [{ id: "P5", message: "Only payments split equally can be brought in.", row: 4, what: "Rail pass" }], "the list comes in with the reload");
   assert.equal(p.store.state.expenses.length, before + 2);
   assert.ok(p.store.state.expenses.some((e) => e.title === "Rail pass" && e.amount === 221.52 && !e.pending));
@@ -4155,7 +4155,7 @@ test("syncPayments pulls, reloads so the lines are there, says what came in, and
   assert.equal(JSON.stringify(p.storage.map.get("mat.cache")).includes(PLANNER_ID), false);
 
   await p.store.syncPayments();
-  assert.equal(p.store.state.notice, "Nothing new in the planner. 1 payment needs a look in the planner. See You for which.");
+  assert.equal(p.store.state.notice, "Nothing new in the planner. 1 payment needs a look in the planner. See Settings for which.");
 });
 
 test("syncPayments: each sentence it says", async () => {
@@ -4166,11 +4166,11 @@ test("syncPayments: each sentence it says", async () => {
     [{ added: 0, changed: 1 }, "Changed 1 payment to match the planner."],
     [{ added: 0, changed: 4 }, "Changed 4 payments to match the planner."],
     [{ added: 2, changed: 1 }, "Added 2 and changed 1 to match the planner."],
-    [{ added: 1, changed: 0, problems: [{ id: "", message: "x" }] }, "Added 1 payment from the planner. 1 payment needs a look in the planner. See You for which."],
-    [{ added: 0, changed: 0, problems: [{ id: "a", message: "x" }, { id: "b", message: "y" }] }, "Nothing new in the planner. 2 payments need a look in the planner. See You for which."],
-    [{ added: 10, changed: 0, more: true }, "Added 10 payments from the planner. More to bring in: tap Fetch again."],
+    [{ added: 1, changed: 0, problems: [{ id: "", message: "x" }] }, "Added 1 payment from the planner. 1 payment needs a look in the planner. See Settings for which."],
+    [{ added: 0, changed: 0, problems: [{ id: "a", message: "x" }, { id: "b", message: "y" }] }, "Nothing new in the planner. 2 payments need a look in the planner. See Settings for which."],
+    [{ added: 10, changed: 0, more: true }, "Added 10 payments from the planner. More to bring in: tap Import again."],
     [{ added: 0, changed: 0, capped: true }, "Nothing new in the planner. Only the first 300 payments were read."],
-    [{ added: 7, changed: 3, problems: [{ id: "a", message: "x" }], capped: true, more: true }, "Added 7 and changed 3 to match the planner. 1 payment needs a look in the planner. See You for which. Only the first 300 payments were read. More to bring in: tap Fetch again."],
+    [{ added: 7, changed: 3, problems: [{ id: "a", message: "x" }], capped: true, more: true }, "Added 7 and changed 3 to match the planner. 1 payment needs a look in the planner. See Settings for which. Only the first 300 payments were read. More to bring in: tap Import again."],
   ];
   for (const [counts, said] of cases) {
     const p = phone({ seed: SEED });
@@ -6429,7 +6429,7 @@ test("Forget in tab 1 with mat.key removed BEFORE mat.queue: tab 2 hears only th
 
 // ---------- wave C2 (#7): the phone side of the security minor items ----------
 
-const HELD = (n, who) => (n === 1 ? "1 line" : n + " lines") + " by " + who + (n === 1 ? " is" : " are") + " kept on this phone, not sent. You → Forget this phone drops " + (n === 1 ? "it." : "them.");
+const HELD = (n, who) => (n === 1 ? "1 line" : n + " lines") + " by " + who + (n === 1 ? " is" : " are") + " kept on this phone, not sent. Settings → Sign out drops " + (n === 1 ? "it." : "them.");
 const notices = (p) => {
   const seen = [];
   p.store.subscribe((s) => { if (s.notice && seen.at(-1) !== s.notice) seen.push(s.notice); });

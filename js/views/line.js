@@ -18,7 +18,7 @@ const HISTORY_FAILED = "Couldn’t load the history.";
 const MARKUP = `
 <div class="sheet-top"><span>This line</span><button type="button" id="lnDone">Done</button></div>
 <div class="ln" id="lineBody"></div>
-<div class="ln-btns"><button type="button" id="lnRetry" hidden>Try again</button><button type="button" id="lnEdit">Edit</button><button type="button" id="lnDel" class="danger">Delete</button></div>`;
+<div class="ln-btns"><button type="button" id="lnRetry" hidden>Retry</button><button type="button" id="lnEdit">Edit</button><button type="button" id="lnDel" class="danger">Delete</button></div>`;
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -149,7 +149,7 @@ export function mountLine(root, store, { onEdit = () => {} } = {}) {
     }
 
     const when = dateOf(e.addedAt);
-    by.textContent = "Rung up" + (e.addedBy ? " by " + e.addedBy : "") + (when ? ", " + when : "");
+    by.textContent = "Added" + (e.addedBy ? " by " + e.addedBy : "") + (when ? ", " + when : "");
 
     // An unsaved line cannot be edited or noted: it can be sent again or dropped.
     const unsaved = store.unsaved(e.id);

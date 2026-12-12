@@ -45,12 +45,12 @@ const GONE = "That link is gone from this phone. Make another.";
 const NO_CRYPTO = "This phone can’t make a link. Use the script editor.";
 const SENT = "Sent on from this phone.";
 const COPIED = "Copied. It stays on the clipboard until you copy something else.";
-const NOT_SENT = "That didn’t go. Copy the link instead.";
+const NOT_SENT = "That didn’t go. Copy link instead.";
 const NOT_COPIED = "Couldn’t copy that.";
 // The at-home look-only links (issue 103): plain, first person, no browser named.
 const HOME_FIRST = "Here’s a link to follow our trip. It shows the plan for each day, and nothing in it can be changed by accident. Open it on your phone.";
 const HOME_AGAIN = "Here’s a new link to follow our trip. The old one doesn’t work any more.";
-const HOME_FULL = "Four at-home links is the most. Cancel one to add another.";
+const HOME_FULL = "Four at-home links is the most. Revoke one to add another.";
 const HOME_MAX_NAME = 24;
 
 const MARKUP = `
@@ -217,17 +217,17 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     };
     if (!row || keyOf(row) !== keyOf(p)) {
       if (!gone) acts.append(button("lk-b is-go", "New link", () => ask(p, "new")));
-      if (p.mark !== "") acts.append(button("lk-b", "Cancel", () => ask(p, "cancel")));
-      for (const b of acts.children) b.setAttribute("aria-label", b.textContent === "Cancel" ? "Cancel " + p.name + "’s link" : "New link for " + p.name);
+      if (p.mark !== "") acts.append(button("lk-b", "Revoke", () => ask(p, "cancel")));
+      for (const b of acts.children) b.setAttribute("aria-label", b.textContent === "Revoke" ? "Revoke " + p.name + "’s link" : "New link for " + p.name);
     } else if (row.step === "working") acts.append(el("p", "lk-q", "Changing…"));
-    else if (row.step === "unsure" && asking) pair("No answer yet. Close anyway? " + p.name + " may have no working link until you make another.", "Stay", stay, "Close", () => close());
-    else if (row.step === "unsure") pair("No answer. " + p.name + "’s old link may already be off.", "Leave it", leave, "Try again", () => run());
+    else if (row.step === "unsure" && asking) pair("No answer yet. Close anyway? " + p.name + " may have no working link until you make another.", "Cancel", stay, "Close", () => close());
+    else if (row.step === "unsure") pair("No answer. " + p.name + "’s old link may already be off.", "Cancel", leave, "Retry", () => run());
     else if (row.kind === "new") {
       // Someone with no link has none to lose: the words about the old one are left out.
-      if (row.step === 1) pair("Give " + p.name + " a new link?" + (row.was ? " The one they have stops working at once." : ""), "Keep it", back, "New link", next);
-      else pair((row.was ? p.name + "’s phone will sign out until they open the new one. " : "") + "Make it now?", "Not now", back, "Make it", () => run());
-    } else if (row.step === 1) pair("Cancel " + p.name + "’s link? Their phone signs out.", "Keep it", back, "Cancel link", next);
-    else pair(p.name + " will have no way in until you make a new link. Cancel it now?", "Not now", back, "Cancel it", () => run());
+      if (row.step === 1) pair("Give " + p.name + " a new link?" + (row.was ? " The one they have stops working at once." : ""), "Cancel", back, "New link", next);
+      else pair((row.was ? p.name + "’s phone will sign out until they open the new one. " : "") + "Create it now?", "Cancel", back, "Create", () => run());
+    } else if (row.step === 1) pair("Revoke " + p.name + "’s link? Their phone signs out.", "Cancel", back, "Revoke link", next);
+    else pair(p.name + " will have no way in until you make a new link. Revoke it now?", "Cancel", back, "Revoke", () => run());
     return acts;
   }
 
@@ -289,7 +289,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
       field.placeholder = "Name";
       field.setAttribute("aria-label", "Name of the person at home");
       field.value = typed;
-      const make = button("lk-b is-go", "Make link", () => {
+      const make = button("lk-b is-go", "Create link", () => {
         const name = typed.trim();
         if (nameFree(name)) ask({ name, mark: "", home: true }, "new");
       });
@@ -328,7 +328,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     rows.setAttribute("role", "list");
     rows.append(...list.map(personRow), ...left.map(leftRow));
     const foot = el("p", "lk-foot");
-    foot.append(el("b", "", "New link"), " stops the old one at once. ", el("b", "", "Cancel"), " leaves them with none. Either way their phone signs out and keeps the lines it had not sent. An at-home link shows Days only and can change nothing.");
+    foot.append(el("b", "", "New link"), " stops the old one at once. ", el("b", "", "Revoke"), " leaves them with none. Either way their phone signs out and keeps the lines it had not sent. An at-home link shows Days only and can change nothing.");
     // At home (issue 103): the look-only links, between the people and the foot.
     const homeHead = el("div", "lk-sec");
     const ht = el("span", "");
@@ -367,11 +367,11 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     const go = el("div", "lk-go");
     const how = share();
     if (how) {
-      const send = button("is-send", "Send it to " + name, () => handOver((text) => how({ text }), SENT, NOT_SENT));
+      const send = button("is-send", "Send to " + name, () => handOver((text) => how({ text }), SENT, NOT_SENT));
       send.id = "lkSend";
       go.append(send);
     }
-    const cp = button("is-copy", "Copy the link", () => handOver((text) => copy(text), COPIED, NOT_COPIED));
+    const cp = button("is-copy", "Copy link", () => handOver((text) => copy(text), COPIED, NOT_COPIED));
     cp.id = "lkCopy";
     go.append(cp);
     body.replaceChildren(lead, tk, go,
@@ -383,7 +383,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
       q.setAttribute("role", "group");
       q.setAttribute("aria-label", "Close anyway?");
       q.append(el("p", "lk-q", "Not handed over yet. Close anyway? " + name + " has no working link until you make another."),
-        button("lk-b", "Stay", stay),
+        button("lk-b", "Cancel", stay),
         button("lk-b is-go", "Close", () => close()));
       go.replaceWith(q);
     }
@@ -394,7 +394,7 @@ export function mountLinks(phone, store, { beforeOpen = () => {}, share = shareH
     if (view === "loading") body.replaceChildren(el("p", "lk-foot", "Reading the links…"));
     else if (view === "failed") {
       body.replaceChildren(el("p", "lk-lead", "Couldn’t read the links. " + failedWith), el("div", "lk-acts"));
-      body.lastChild.append(button("lk-b is-go", "Try again", () => load()));
+      body.lastChild.append(button("lk-b is-go", "Retry", () => load()));
     } else if (view === "made") drawMade();
     else drawList();
     sheet.dataset.view = view;

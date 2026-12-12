@@ -94,11 +94,11 @@ export function mountHistory(root, store, { takeBack = null } = {}) {
       row.append(el("time", "", t.time), said);
       if (!t.undone) {
         const run = takeBack.running(b.at);
-        const u = el("button", "tp-undo", run ? "Taking back…" : "Take all back");
+        const u = el("button", "tp-undo", run ? "Undoing…" : "Undo all");
         u.type = "button";
         u.dataset.batch = b.at;
         u.disabled = run;
-        u.setAttribute("aria-label", "Take all back: " + t.title);
+        u.setAttribute("aria-label", "Undo all: " + t.title);
         row.append(u);
       }
       return row;

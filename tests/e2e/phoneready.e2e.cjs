@@ -336,9 +336,9 @@ module.exports = [
         // In the order they are fetched (hotfix, Dec 8): all of us's first, then Tess's Shibuya Sky code.
         "Tickets Thu Dec 10 · Asakusa hotel, booking Sun Dec 13 · Niseko lodge, booking Sat Dec 12 · Shibuya Sky 9 of 12 pictures on this phone",
         "Here in Safari. Safari can clear a site it has not seen for a week, so open MAT now and then. The Home Screen app keeps its own copy: open it once with signal too.",
-        "Ticket pictures are set to “Only when I open one”. Change it in You, Ticket pictures.",
+        "Ticket pictures are set to “Only when I open one”. Change it in Settings, Ticket pictures.",
       ]);
-      assert.equal(await text(page, "#rdyGo"), "取込Fetch now");
+      assert.equal(await text(page, "#rdyGo"), "取込Download now");
       await shot(page, "sheet-missing");
       // The key in the sheet fetches; the sheet redraws while open.
       await page.click("#rdyGo");
@@ -359,9 +359,9 @@ module.exports = [
       await waitKind(page, "failed");
       await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
       await until(() => amberStrip(page), "the amber strip shows at scroll 0");
-      assert.equal(await text(page, "#netWords"), "1 picture could not be fetched");
-      assert.equal(await text(page, "#netKey"), "取込Try again");
-      assert.equal(await page.getAttribute("#netKey", "aria-label"), "Try again: fetch 1 ticket picture");
+      assert.equal(await text(page, "#netWords"), "1 picture could not be downloaded");
+      assert.equal(await text(page, "#netKey"), "取込Retry");
+      assert.equal(await page.getAttribute("#netKey", "aria-label"), "Retry: download 1 ticket picture");
       assert.equal(await colorOf(page, "#net"), AMBER);
       assert.deepEqual(await calmTop(page), { ...CALM, strip: true }, "the strip alone: no line on Days");
       assert.ok(await touch44(page, "#netKey"), "the key is 44 px to touch");
@@ -376,7 +376,7 @@ module.exports = [
       // On Money it says the same.
       await page.click('#nav button[data-tab="money"]');
       assert.equal(await amberStrip(page), true, "on Money the strip says it");
-      assert.equal(await text(page, "#netWords"), "1 picture could not be fetched");
+      assert.equal(await text(page, "#netWords"), "1 picture could not be downloaded");
       await page.click('#nav button[data-tab="days"]');
       // The 20-second store check: the refused one is backing off, nothing is asked, and the strip and its focus stay as they are.
       await page.focus("#netKey");
@@ -443,8 +443,8 @@ module.exports = [
       await until(() => amberStrip(page), "the amber strip");
       assert.equal(await page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), true, "on Days");
       assert.equal(await text(page, "#netWords"), "12 tickets not saved for no signal yet");
-      assert.equal(await text(page, "#netKey"), "取込Fetch now");
-      assert.equal(await page.getAttribute("#netKey", "aria-label"), "Fetch 12 ticket pictures now");
+      assert.equal(await text(page, "#netKey"), "取込Download now");
+      assert.equal(await page.getAttribute("#netKey", "aria-label"), "Download 12 ticket pictures now");
       assert.deepEqual(await calmTop(page), { ...CALM, strip: true }, "the strip alone: nothing of it on Days itself");
       assert.equal(await page.$("#rdyNote, #rdyBigKey, #vDays .rdy"), null, "no face, no foot");
       assert.ok(await touch44(page, "#netKey"), "the key is 44 px to touch");
@@ -453,7 +453,7 @@ module.exports = [
       await page.click("#netWords");
       await sheetAtRest(page);
       assert.equal(await text(page, "#rdyVerdict"), "Not ready for no signal yet.");
-      assert.equal(await text(page, "#rdyGo"), "取込Fetch all 12 now");
+      assert.equal(await text(page, "#rdyGo"), "取込Download all 12");
       await page.click("#rdyDone");
       await sheetAtRest(page, false);
       assert.equal(await page.evaluate(() => document.activeElement.id), "netWords");
@@ -480,8 +480,8 @@ module.exports = [
       await openDays(page, { backend, nowMs: TWO });
       await waitKind(page, "failed");
       await until(() => amberStrip(page), "the amber strip");
-      assert.equal(await text(page, "#netWords"), "12 pictures could not be fetched");
-      assert.equal(await text(page, "#netKey"), "取込Try again");
+      assert.equal(await text(page, "#netWords"), "12 pictures could not be downloaded");
+      assert.equal(await text(page, "#netKey"), "取込Retry");
       assert.deepEqual(await calmTop(page), { ...CALM, strip: true });
       await shot(page, "two-days-strip");
       back();
@@ -513,9 +513,9 @@ module.exports = [
       const back = refuse(backend, [ids[0]]);
       await page.click("#netKey");
       await waitKind(page, "failed");
-      await until(async () => (await text(page, "#netWords")) === "1 picture could not be fetched", "the strip says so");
-      assert.equal(await text(page, "#netKey"), "取込Try again");
-      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "1 picture could not be fetched");
+      await until(async () => (await text(page, "#netWords")) === "1 picture could not be downloaded", "the strip says so");
+      assert.equal(await text(page, "#netKey"), "取込Retry");
+      assert.equal(await page.evaluate(() => document.querySelector("#rdySay").textContent), "1 picture could not be downloaded");
       // Refused again: still failed, no toast, no alert, no sheet opened by itself.
       await page.click("#netKey");
       await waitKind(page, "failed");
@@ -1011,7 +1011,7 @@ module.exports = [
       const backend = await nineThenThree(page, WEEKS);
       await page.click("#youBtn");
       await atRest(page, "#you");
-      assert.equal(await text(page, "#setPhone"), "端末This phone3 pictures are not on this phone yet3 to fetch");
+      assert.equal(await text(page, "#setPhone"), "端末This phone3 pictures are not on this phone yet3 to download");
       assert.equal(await page.evaluate(() => document.getElementById("setPhone").classList.contains("is-not")), true);
       assert.equal(await colorOf(page, "#setPhoneV"), AMBER);
       await shot(page, "you-row-missing");
@@ -1034,7 +1034,7 @@ module.exports = [
       // While You stays open: another picture arrives, and the row changes without closing You.
       await addPic(backend, { stop: MEIJI }, "", 2, 61);
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
-      await expectText(page, "#setPhoneV", /to fetch/);
+      await expectText(page, "#setPhoneV", /to download/);
       assert.equal(await page.evaluate(() => document.getElementById("you").classList.contains("is-open")), true, "You stayed open");
     },
   },

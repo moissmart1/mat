@@ -108,7 +108,7 @@ cases.push({
     assert.equal(await page.getAttribute("#bulk", "role"), "dialog");
     await expectText(page, "#bulk .sheet-top", "Add tickets一括Cancel");
     await expectText(page, "#bulk .ba-empty", "Drop the ticket files here.PDFs and pictures, all at once. Add the list (.csv) too if you have it: fewer to check by hand.Choose filesPDF · PNG · JPGChoose list.csv, optional");
-    await expectText(page, "#bulk .ba-say", /Nothing is sent until 入鋏\.$/);
+    await expectText(page, "#bulk .ba-say", /Nothing is sent until you press Add\.$/);
     assert.equal(await page.evaluate(() => document.activeElement.id), "bulkTop");
     await shot(page, "phone-empty.png");
 
@@ -119,7 +119,7 @@ cases.push({
     await sorted(page, 9);
     assert.equal(backend.requests.slice(before).some((b) => b.action === "addTicket" || b.action === "updateStop"), false, "nothing is sent before 入鋏");
     await expectText(page, "#bulk .sheet-top i", "9 files · list of 9");
-    await expectText(page, "#bulk .ba-band", "帯5 sortedD2 to D3 · 3 stops · 3 one eachUntie ›");
+    await expectText(page, "#bulk .ba-band", "帯5 sortedD2 to D3 · 3 stops · 3 one eachUngroup ›");
     // The top ticket of the bundle: the stop with one each, three seals.
     await expectText(page, "#bulk .ba-bundle .ba-k", "D3 Sat 09:00 · one each");
     await expectText(page, "#bulk .ba-bundle .ba-n", "Meiji Shrine");
@@ -165,10 +165,10 @@ cases.push({
     // 入鋏: through the same path as a stop's Edit sheet.
     await page.click("#bulkPunch");
     await added(page);
-    await expectText(page, "#bulk .sheet-top", "Add ticketspunchedDone");
+    await expectText(page, "#bulk .sheet-top", "Add ticketsaddedDone");
     await expectText(page, "#bulk .ba-done-h", "6 tickets added to 4 stops.");
     await expectText(page, "#bulk .ba-done-s", "7 pictures, kept in the trip. Every phone shows them on its stubs the next time it opens MAT with signal.");
-    await expectText(page, "#bulk .ba-band", "済6 punched in5 sorted + 1 you checkedSee all ›");
+    await expectText(page, "#bulk .ba-band", "済6 added5 sorted + 1 you checkedSee all ›");
     assert.equal(calls(backend, "addTicket").length, 7);
     const rows = backend.fake.tables.Tickets.map((r) => [r.stop, r.who, r.seat, String(r.page)]).sort();
     assert.deepEqual(rows, [

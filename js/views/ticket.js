@@ -498,7 +498,7 @@ function row(stop, model) {
     const jp = el("b", "", "支払");
     jp.setAttribute("aria-hidden", "true");
     const words = el("span", "", "Who paid? ");
-    words.append(el("u", "", "Ring it up"));
+    words.append(el("u", "", "Add expense"));
     ask.append(jp, words);
     body.append(ask);
   }

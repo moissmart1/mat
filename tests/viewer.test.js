@@ -13,8 +13,8 @@ const require = createRequire(import.meta.url);
 const { createFakeBackend } = require("./fake-backend.cjs");
 const SEED = require("./fixtures/seed.json");
 
-const VIEW_ONLY = "This is a look-only link. It can’t change anything.";
-const LOOK_ONLY_NOTICE = "That is a look-only link. This phone stays on its own link.";
+const VIEW_ONLY = "This is a view-only link. It can’t change anything.";
+const LOOK_ONLY_NOTICE = "That is a view-only link. This phone stays on its own link.";
 
 function memStorage(init = {}) {
   const map = new Map(Object.entries(init));

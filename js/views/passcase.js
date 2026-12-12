@@ -576,7 +576,7 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       const slip = button("pc-slip");
       slip.id = "pcSlip";
       slip.dataset.act = "before";
-      slip.setAttribute("aria-label", "Before we go: " + beforeOpen + " still to book. Open");
+      slip.setAttribute("aria-label", "To-do: " + beforeOpen + " still to book. Open");
       slip.append(deco("b", "", "予約票"), el("span", "", beforeOpen + " still to book"), el("u", "", "Open"));
       foot.append(slip);
     }
@@ -585,8 +585,8 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       const pp = button("pc-slip pp-tab");
       pp.id = "ppSlip";
       pp.dataset.act = "papers";
-      pp.setAttribute("aria-label", "Papers for the whole trip" + (n ? ": " + n : ", none yet") + ". Open");
-      pp.append(deco("b", "", "書類"), el("span", "", "Papers for the whole trip" + (n ? " · " + n : "")), el("u", "", "Open"));
+      pp.setAttribute("aria-label", "Documents for the whole trip" + (n ? ": " + n : ", none yet") + ". Open");
+      pp.append(deco("b", "", "書類"), el("span", "", "Documents for the whole trip" + (n ? " · " + n : "")), el("u", "", "Open"));
       foot.append(pp);
     }
     if (foot.children.length) box.append(foot);

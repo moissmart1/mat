@@ -125,7 +125,7 @@ test("a pick and an out change add, off, after, the heading and the button", () 
   assert.equal(m.button, "Add 6 tickets, take 2 pictures off");
   ({ m } = slip({ outs: new Set(["stay:y-1", "stop:s-aq", "stop:s-mu"]), picks: new Map([["chg:T009", "keep"], ["f10#0", "out"]]) }));
   // Nothing to add, but cells and choices he tapped: the key saves them (fix round 2, R1).
-  assert.equal(m.button, "Save my choices");
+  assert.equal(m.button, "Save");
   assert.equal(m.canAdd, true);
 });
 
@@ -192,7 +192,7 @@ test("the questions word for word: the newer file and the stop to add, as C2", (
   assert.equal(q1.title, "Lantern boat: Day 7 has no stop for it");
   assert.deepEqual(q1.options.map((o) => [o.id, o.label, o.small, o.on]), [
     ["c0", "Add a stop for it", "Day 7, 16:30, “Lantern boat”", true],
-    ["out", "Leave it out", "nothing is added for T010", false],
+    ["out", "Skip", "nothing is added for T010", false],
   ]);
   assert.equal(q1.hasPicker, true);
   assert.equal(q1.pickOn, false);
@@ -219,47 +219,47 @@ test("the questions word for word: every other kind", () => {
   const q = (card) => questionOf(card, { rows, state: st });
   const far = q({ kind: "far", key: "k#0", rowIds: ["T020"], choices: [{ stop: "s-tw", who: "", rowIds: ["T020"] }], short: "check the stop on D8", file: { name: "T020 deck.png" } });
   assert.equal(far.title, "Tower deck: is it this stop?");
-  assert.deepEqual(far.options.map((o) => [o.label, o.small]), [["Yes, put it on D8 · Tsukimi Tower", "the list says 16:30, the stop is at 17:45"], ["Leave it out", "nothing is added for T020"]]);
+  assert.deepEqual(far.options.map((o) => [o.label, o.small]), [["Yes, add to D8 · Tsukimi Tower", "the list says 16:30, the stop is at 17:45"], ["Skip", "nothing is added for T020"]]);
   assert.equal(far.hasPicker, true);
   const close = q({ kind: "close", key: "k#0", rowIds: ["T020"], choices: [{ stop: "s-tw", who: "A", rowIds: ["T020"] }, { stop: "s-fr", who: "", rowIds: ["T020"] }], short: "2 stops on D8", file: { name: "x.png" } });
   assert.equal(close.title, "Tower deck: which stop is it for?");
-  assert.deepEqual(close.options.map((o) => [o.label, o.small]), [["Put it on D8 · Tsukimi Tower", "Thu 17:45 · for A"], ["Put it on D9 · Harbour ferry", "Fri 09:40"], ["Leave it out", "nothing is added for T020"]]);
+  assert.deepEqual(close.options.map((o) => [o.label, o.small]), [["Add to D8 · Tsukimi Tower", "Thu 17:45 · for A"], ["Add to D9 · Harbour ferry", "Fri 09:40"], ["Skip", "nothing is added for T020"]]);
   const norow = q({ kind: "norow", key: "k#0", rowIds: [], choices: [], short: "not on the list", file: { name: "ropeway.png" } });
   assert.equal(norow.head, "ropeway.png");
   assert.equal(norow.title, "ropeway.png: which stop is it for?");
-  assert.deepEqual(norow.options.map((o) => [o.label, o.small]), [["Leave it out", "nothing is added"]]);
+  assert.deepEqual(norow.options.map((o) => [o.label, o.small]), [["Skip", "nothing is added"]]);
   const stranger = q({ kind: "stranger", key: "k#0", rowIds: ["T022"], choices: [{ stop: "s-mu", who: "", rowIds: ["T022"] }], short: "for Zed", file: { name: "T022.png" } });
   assert.equal(stranger.title, "Museum pass: it is for Zed, who isn’t on the trip");
-  assert.deepEqual(stranger.options.map((o) => o.label), ["Add it for everyone, on D3 · Aonami Museum", "Leave it out"]);
+  assert.deepEqual(stranger.options.map((o) => o.label), ["Add it for everyone, on D3 · Aonami Museum", "Skip"]);
   assert.equal(stranger.hasPicker, false);
   const outside = q({ kind: "outside", key: "k#0", rowIds: ["T021"], choices: [], short: "not in the trip’s days", file: { name: "T021.png" } });
   assert.equal(outside.title, "Before it all: not in the trip’s days");
-  assert.deepEqual(outside.options.map((o) => [o.label, o.small]), [["Leave it out", "the list dates it Dec 8"]]);
+  assert.deepEqual(outside.options.map((o) => [o.label, o.small]), [["Skip", "the list dates it Dec 8"]]);
   assert.equal(outside.hasPicker, true);
   assert.equal(defaultPick({ kind: "outside", choices: [] }), "out");
   const some = q({ kind: "limit", key: "k#0", rowIds: ["T020"], place: { stop: "s-tw" }, pages: 9, room: 6, choices: [{ stop: "s-tw", who: "", rowIds: ["T020"], pages: 6, cut: "stop" }], short: "9 pages, 6 fit", file: { name: "T020.pdf" } });
   assert.equal(some.title, "Tower deck: 9 pages, 6 fit on the stop");
-  assert.deepEqual(some.options.map((o) => [o.label, o.small]), [["Add the first 6 pages", "D8 · Tsukimi Tower"], ["Leave it out", "nothing is added for T020"]]);
+  assert.deepEqual(some.options.map((o) => [o.label, o.small]), [["Add the first 6 pages", "D8 · Tsukimi Tower"], ["Skip", "nothing is added for T020"]]);
   const full = q({ kind: "limit", key: "k#0", rowIds: ["T020"], place: { stop: "s-tw" }, pages: 2, room: 0, choices: [], short: "stop full, 8 of 8", file: { name: "T020.pdf" } });
   assert.equal(full.title, "Tower deck: D8 · Tsukimi Tower is full (8 pictures)");
-  assert.deepEqual(full.options.map((o) => o.label), ["Leave it out"]);
+  assert.deepEqual(full.options.map((o) => o.label), ["Skip"]);
   const trip = q({ kind: "limit", key: "k#0", rowIds: ["T020"], place: { stop: "s-tw" }, pages: 2, room: 0, choices: [], short: "trip full, 120 of 120", file: { name: "T020.pdf" } });
   assert.equal(trip.title, "Tower deck: the trip is full (120 pictures)");
   const stays = q({ kind: "stays", key: "k#0", rowIds: ["T004"], choices: [{ stay: "y-1", who: "", rowIds: ["T004"] }], short: "2 stays start Dec 10", file: { name: "T004.png" } });
   assert.equal(stays.title, "Mizuumi lodge: two stays start that night".replace("two", "1"));
-  assert.deepEqual(stays.options.map((o) => [o.label, o.small]), [["Put it on Mizuumi lodge", "Dec 10 to 13"], ["Leave it out", "nothing is added for T004"]]);
+  assert.deepEqual(stays.options.map((o) => [o.label, o.small]), [["Add to Mizuumi lodge", "Dec 10 to 13"], ["Skip", "nothing is added for T004"]]);
   assert.equal(stays.hasPicker, false);
   const two = q({ kind: "stays", key: "k#0", rowIds: ["T004"], choices: [{ stay: "y-1" }, { stay: "y-1" }], short: "2 stays start Dec 10", file: { name: "T004.png" } });
   assert.equal(two.title, "Mizuumi lodge: two stays start that night");
   const ns = q({ kind: "newstay", key: "k#0", rowIds: ["T004"], choices: [{ newStay: { name: "Lakeside Inn", firstNight: "2037-12-14", lastNight: "2037-12-14" } }], short: "a stay with no card", file: { name: "T004.png" } });
   assert.equal(ns.title, "Mizuumi lodge: no stay in MAT has that night");
-  assert.deepEqual(ns.options.map((o) => [o.label, o.small]), [["Add the stay and its booking", "Lakeside Inn · night of Dec 14"], ["Leave it out", "nothing is added for T004"]]);
+  assert.deepEqual(ns.options.map((o) => [o.label, o.small]), [["Add the stay and its booking", "Lakeside Inn · night of Dec 14"], ["Skip", "nothing is added for T004"]]);
   const ns2 = q({ kind: "newstay", key: "k#0", rowIds: ["T004"], choices: [{ newStay: { name: "Lakeside Inn", firstNight: "2037-12-13", lastNight: "2037-12-14" } }], short: "", file: { name: "T004.png" } });
   assert.equal(ns2.options[0].small, "Lakeside Inn · Dec 13 to 15");
   // The list's lines.
   const another = q(chg({ slip: "another", drop: [], newPages: 2, lchoices: [{ act: "add" }, { act: "keep" }] }));
   assert.equal(another.title, "Kogane Garden night walk: the list has one more file");
-  assert.deepEqual(another.options.map((o) => [o.id, o.label, o.small]), [["add", "Add it too", "2 pages; the other pictures stay"], ["keep", "Leave it out", "nothing changes"]]);
+  assert.deepEqual(another.options.map((o) => [o.id, o.label, o.small]), [["add", "Add it too", "2 pages; the other pictures stay"], ["keep", "Skip", "nothing changes"]]);
   const first = q(chg({ slip: "first", lchoices: [{ act: "first" }, { act: "keep" }] }));
   assert.deepEqual(first.options.map((o) => [o.id, o.label, o.small]), [["first", "Take the old pictures off, then add the new file", "the stop holds 8 pictures; the old ones can be put back from History"], ["keep", "Keep the old pictures", "the new file stays out"]]);
   const one = q(chg({ drop: [{ id: "old1", from: "x" }] }));
@@ -275,7 +275,7 @@ test("the questions word for word: every other kind", () => {
   assert.equal(offList.title, "T012: no longer on the list");
   const placeGone = q(chg({ slip: "placeGone", lchoices: [{ act: "keep" }] }));
   assert.equal(placeGone.title, "Kogane Garden night walk: its stop is no longer on the trip");
-  assert.deepEqual(placeGone.options.map((o) => [o.id, o.label, o.small]), [["keep", "Leave it", "add its new file by hand if you need it"]]);
+  assert.deepEqual(placeGone.options.map((o) => [o.id, o.label, o.small]), [["keep", "Skip", "add its new file by hand if you need it"]]);
 });
 
 test("a question that appears only because a dot moved: a stop now full, under the others, Leave it out filled", () => {
@@ -441,7 +441,7 @@ test("fix round 2, R1: nothing to add but a choice he tapped: the key saves it; 
   assert.equal(untouched.canAdd, false);
   assert.equal(untouched.save, false);
   const kept = run(new Map([["off:T011", "keep"]]));
-  assert.equal(kept.button, "Save my choices");
+  assert.equal(kept.button, "Save");
   assert.equal(kept.canAdd, true);
   assert.equal(kept.save, true);
   // Something to add: Add as before (it remembers the tapped keep too).

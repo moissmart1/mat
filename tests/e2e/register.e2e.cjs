@@ -98,7 +98,7 @@ module.exports = [
       await ready(page);
       assert.equal(await isOpen(page), false);
       await ringOpen(page);
-      await expectText(page, "#regTitle", "Ring up");
+      await expectText(page, "#regTitle", "Add expense");
       await expectText(page, "#xDay", "Sat 12");
       await expectText(page, "#xAmt", "¥0");
       await expectText(page, "#kCur", "¥ → C$");
@@ -155,7 +155,7 @@ module.exports = [
       );
 
       // The undo bar.
-      await expectText(page, "#ubarT", "Rang up Dinner ¥14,500.");
+      await expectText(page, "#ubarT", "Added Dinner ¥14,500.");
       assert.ok(await visible(page, "#ubar"));
       assert.ok(await visible(page, "#ubarU"));
       await page.click("#ubarU");
@@ -168,7 +168,7 @@ module.exports = [
       // Left alone, the bar goes after 6 seconds. (The next entry is in yen again: Dec 12 is in Japan, #141.)
       await expectText(page, "#xAmt", "¥0");
       await ringUp(page, { chip: "Lunch", seq: "9 0 0" });
-      await expectText(page, "#ubarT", "Rang up Lunch ¥900.");
+      await expectText(page, "#ubarT", "Added Lunch ¥900.");
       await advance(page, backend, 5900);
       assert.ok(await visible(page, "#ubar"), "still there at 5.9 s");
       await advance(page, backend, 100);
@@ -181,11 +181,11 @@ module.exports = [
       const backend = await ready(page);
       await ringOpenYen(page);
       await ringUp(page, { chip: "Lunch", seq: "9 0 0" });
-      await expectText(page, "#ubarT", "Rang up Lunch ¥900.");
+      await expectText(page, "#ubarT", "Added Lunch ¥900.");
       await advance(page, backend, 4000);
       await expectText(page, "#xAmt", "¥0");
       await ringUp(page, { chip: "Coffee", seq: "4 5 0" });
-      await expectText(page, "#ubarT", "Rang up Coffee ¥450.");
+      await expectText(page, "#ubarT", "Added Coffee ¥450.");
       await advance(page, backend, 4000);
       assert.ok(await visible(page, "#ubar"), "the newer change has its own 6 seconds");
       await advance(page, backend, 2000);
@@ -550,7 +550,7 @@ module.exports = [
       await page.fill('#un .un-row[data-p="Tess"] .un-val', "10");
       await expectText(page, "#unLeft", "");
       await waitGo(page, true);
-      await expectText(page, "#unDone", "Set split");
+      await expectText(page, "#unDone", "Done");
       await page.click("#unDone");
       await page.click("#kGo");
       await waitRow(page, "Hotel bar");
@@ -646,7 +646,7 @@ module.exports = [
       const sayBefore = await text(page, "#say");
       await page.evaluate(() => globalThis.__matTest.register.edit("seedexp006"));
       await waitOpen(page);
-      await expectText(page, "#regTitle", "Change this line");
+      await expectText(page, "#regTitle", "Edit expense");
       await expectText(page, "#kGo", "Save");
       assert.equal(await page.inputValue("#xWhat"), "Shibuya dinner");
       await expectText(page, "#xAmt", "¥14,500");
@@ -669,7 +669,7 @@ module.exports = [
 
       // After an edit the register opens fresh again, in yen on a day in Japan.
       await ringOpen(page);
-      await expectText(page, "#regTitle", "Ring up");
+      await expectText(page, "#regTitle", "Add expense");
       await expectText(page, "#xAmt", "¥0");
       assert.equal(await page.inputValue("#xWhat"), "");
       await expectText(page, "#xDay", "Sat 12");
@@ -898,8 +898,8 @@ module.exports.push(
       assert.deepEqual(await askShown(page), {
         amt: "?12,000", conv: "Yen or dollars?",
         yen: ["¥12,000", "yen", "about C$108.11"], cad: ["C$12,000", "dollars", "about ¥1,332,000"],
-        yenLabel: "Ring up 12,000 yen, about C$108.11", cadLabel: "Ring up 12,000 dollars, about ¥1,332,000",
-        back: "‹ Back to the keys", off: "Ringit up",
+        yenLabel: "Add 12,000 yen, about C$108.11", cadLabel: "Add 12,000 dollars, about ¥1,332,000",
+        back: "‹ Back", off: "Add",
       });
       assert.equal(await visible(page, "#pad"), false, "the keys are put away");
       assert.equal(await page.evaluate(() => document.activeElement.id), "xAsk", "focus on the question, not on an answer");
@@ -910,7 +910,7 @@ module.exports.push(
       );
       await expectText(page, "#xDay", "Sat 12");
       assert.equal(await page.inputValue("#xWhat"), "Dinner");
-      await expectText(page, "#regTitle", "Ring up");
+      await expectText(page, "#regTitle", "Add expense");
       await idle(page);
       assert.equal(backend.requests.length, sent, "no request to the backend: " + JSON.stringify(backend.requests.map((r, i) => (i >= sent ? "NEW " : "") + r.action)));
       assert.equal(await rowOf(page, "Dinner"), null, "nothing on the receipt");
@@ -930,7 +930,7 @@ module.exports.push(
       const d = await until(() => savedTitled(backend, "Dinner")[0], "Dinner saved");
       assert.deepEqual([d.amount, d.currency, d.rate, d.paidBy, d.day, d.kind, d.splitMode], [12000, "JPY", 111, "Aron", "2037-12-12", "food", "equal"]);
       assert.equal(adds(backend).length, 1);
-      await expectText(page, "#ubarT", "Rang up Dinner ¥12,000.");
+      await expectText(page, "#ubarT", "Added Dinner ¥12,000.");
       assert.ok(await visible(page, "#ubarU"), "Undo is offered");
       // The next entry is new, on Sat 12, a day in Japan: yen (#141, fix round 1).
       await expectText(page, "#xAmt", "¥0");
@@ -1207,7 +1207,7 @@ module.exports.push(
       await atRest(page, "#reg", { message: "the register at rest" });
       const shown = await askShown(page);
       assert.deepEqual([shown.off, shown.yenLabel, shown.cadLabel], ["Save", "Save as 12,000 yen, about C$108.11", "Save as 12,000 dollars, about ¥1,332,000"]);
-      await expectText(page, "#regTitle", "Change this line");
+      await expectText(page, "#regTitle", "Edit expense");
       await shot(page, "ask-edit-390.png");
       await advance(page, backend, 400);
       await page.click("#askYen");
@@ -1219,7 +1219,7 @@ module.exports.push(
       await expectText(page, '.rc-row[data-id="seedexp012"] .rc-amt', "¥12,000");
       // The next opening is a new entry, in dollars.
       await ringOpen(page);
-      await expectText(page, "#regTitle", "Ring up");
+      await expectText(page, "#regTitle", "Add expense");
       await expectText(page, "#xAmt", "C$0");
       await noAsk(page);
     },
@@ -1362,7 +1362,7 @@ module.exports.push(
       await waitAsk(page);
       await atRest(page, "#reg", { message: "the register at rest" });
       const shown = await askShown(page);
-      assert.deepEqual([shown.yen, shown.cad, shown.yenLabel, shown.cadLabel], [["¥12,000", "yen", null], ["C$12,000", "dollars", null], "Ring up 12,000 yen", "Ring up 12,000 dollars"]);
+      assert.deepEqual([shown.yen, shown.cad, shown.yenLabel, shown.cadLabel], [["¥12,000", "yen", null], ["C$12,000", "dollars", null], "Add 12,000 yen", "Add 12,000 dollars"]);
       await shot(page, "ask-no-rate-390.png");
       // Dollars (a yen line with no rate at all cannot be totalled on the receipt, before and after this change).
       await advance(page, backend, 400);

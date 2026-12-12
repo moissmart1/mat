@@ -179,9 +179,9 @@ module.exports = [
       assert.ok((await text(page, row(2) + " .bw-seal")).length > 0);
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-empty"), row(1) + " .bw-seal"), true);
       await expectText(page, row(2) + " .bw-b", /Aron is on it/);
-      await expectText(page, "#bwDoneB", "済 Torn off and done (1)");
+      await expectText(page, "#bwDoneB", "済 Done (1)");
       assert.equal(await visible(page, "#bwDone"), false, "done is folded");
-      await expectText(page, "#bwAt", /^From the planner · fetched \d\d:\d\d$/);
+      await expectText(page, "#bwAt", /^From the planner · refreshed \d\d:\d\d$/);
       // Fetched 5 minutes ago: no fetch of its own.
       assert.equal(sent(backend, "syncTodos").length, 0);
       // Nothing opens by itself; the controls are out of reach while closed.
@@ -214,14 +214,14 @@ module.exports = [
           };
         });
       let b = await bar();
-      assert.deepEqual({ ...b }, { pill: "4", name: "Before we go, 4 open", current: "page", active: true, order: "days,before,money", rows: 4, band: "4open", small: "出発前" });
+      assert.deepEqual({ ...b }, { pill: "4", name: "To-do, 4 open", current: "page", active: true, order: "days,before,money", rows: 4, band: "4open", small: "出発前" });
       assert.equal(await page.evaluate(() => document.getElementById("vDays").inert), true, "Days is inert while Before shows");
       await openRow(page, "3");
       await tapTick(page, "3");
       await until(() => stored(backend, "3").ticked_by === "Mika", "ticked");
       b = await bar();
       assert.equal(b.pill, "3");
-      assert.equal(b.name, "Before we go, 3 open");
+      assert.equal(b.name, "To-do, 3 open");
       assert.equal(b.rows, 3, "the pill and the open rows agree");
       assert.equal(b.band, "3open");
       // Back on Days the tab is still there, and Days has no list.
@@ -238,7 +238,7 @@ module.exports = [
     async run({ page, newPhone }) {
       // Before the trip, everything done: still there, count 0 and no pill.
       await ready(page, { items: [ITEMS[4]] });
-      assert.equal(await page.evaluate(() => document.getElementById("beforeBtn").getAttribute("aria-label")), "Before we go");
+      assert.equal(await page.evaluate(() => document.getElementById("beforeBtn").getAttribute("aria-label")), "To-do");
       assert.equal(await visible(page, "#beforeN"), false, "no pill at 0");
       // Never loaded (no planner): no tab.
       const other = await newPhone();
@@ -307,8 +307,8 @@ module.exports = [
       assert.deepEqual(link, { href: "https://rail.example.test/book?leg=1", target: "_blank", rel: "noopener", text: "Open the booking ↗", name: "Open the booking for Rail pass seat reservations" });
       const names = await page.$$eval(row(1) + " button", (b) => b.map((x) => x.getAttribute("aria-label") || x.textContent.trim()));
       assert.ok(names.every((n) => n.includes("Rail pass seat reservations")), names.join(" | "));
-      await expectText(page, row(1) + " .bw-claim", "I’ll do it");
-      await expectText(page, row(1) + " .bw-tick", "Tick it off済");
+      await expectText(page, row(1) + " .bw-claim", "Assign to me");
+      await expectText(page, row(1) + " .bw-tick", "Mark done済");
       // Weight: the link is outlined like I’ll do it; the stamp spot alone is a solid vermilion ring.
       const look = await page.evaluate((s) => {
         const cs = (q) => getComputedStyle(document.querySelector(s + " " + q));
@@ -322,7 +322,7 @@ module.exports = [
       await openRow(page, "3");
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-open"), row(1)), false, "opening one closes the other");
       assert.equal(await page.$(row(3) + " a"), null);
-      await expectText(page, row(2) + " .bw-claim", "Take it over");
+      await expectText(page, row(2) + " .bw-claim", "Take over");
       // The link opens its address in a new tab.
       await openRow(page, "1");
       const [tab] = await Promise.all([context.waitForEvent("page"), page.click(row(1) + " a.bw-link")]);
@@ -342,12 +342,12 @@ module.exports = [
       await expectText(page, "#ubarT", "You’re on Snow park day trip.");
       await until(() => stored(backend, "3").claimed_by === "Mika", "saved as Mika's");
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-empty"), row(3) + " .bw-seal"), false);
-      await expectText(page, row(3) + " .bw-claim", "Hand it back");
+      await expectText(page, row(3) + " .bw-claim", "Unassign");
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-open"), row(3)), true, "still open");
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.act), "claim", "focus stays on the control");
 
       await page.click(row(3) + " .bw-claim");
-      await expectText(page, "#ubarT", "Handed back Snow park day trip.");
+      await expectText(page, "#ubarT", "Unassigned Snow park day trip.");
       await until(() => stored(backend, "3").claimed_by === "", "handed back");
       assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains("is-empty"), row(3) + " .bw-seal"), true);
 
@@ -355,7 +355,7 @@ module.exports = [
       await page.click(row(2) + " .bw-claim");
       await expectText(page, "#ubarT", "Took over Tea ceremony class.");
       await until(() => stored(backend, "2").claimed_by === "Mika", "taken over");
-      await expectText(page, row(2) + " .bw-claim", "Hand it back");
+      await expectText(page, row(2) + " .bw-claim", "Unassign");
       assert.deepEqual(sent(backend, "claimTodo").map((r) => r.args), [{ id: "3", on: true }, { id: "3", on: false }, { id: "2", on: true }]);
 
       // History: each kind of entry, the newest of each item with its Undo.
@@ -386,7 +386,7 @@ module.exports = [
       assert.deepEqual(await rowIds(page), ["1", "2", "3", "4"], "still where it was");
       await until(() => page.evaluate(() => window.__thuds === 1), "the thud, once the tick is taken");
       await expectText(page, row(3) + " .bw-due", "済 Mika · " + phoneDay(BEFORE));
-      await expectText(page, "#ubarT", "Ticked off Snow park day trip.");
+      await expectText(page, "#ubarT", "Marked Snow park day trip done.");
       await until(() => stored(backend, "3").ticked_by === "Mika" && stored(backend, "3").planner_written === "yes", "ticked and written to the planner");
       assert.deepEqual(backend.fake.planner.writes.map((w) => [w.kind, w.tab, w.cell || "", w.value || ""]), [["cell", "Book Now", "E5", "Booked"], ["append", "Change Log", "", ""]]);
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains("bw-tick")), true, "focus on the stamp");
@@ -395,7 +395,7 @@ module.exports = [
       await advance(page, backend, 1700);
       await until(async () => !(await rowIds(page)).includes("3"), "it moves to the done group");
       assert.ok(await visible(page, "#bwDone"), "the done group opens to show it");
-      await expectText(page, "#bwDoneB", "済 Torn off and done (2)");
+      await expectText(page, "#bwDoneB", "済 Done (2)");
       assert.deepEqual(await rowIds(page, "#bwDone"), ["3", "5"], "newest first");
       await expectText(page, '#bwDone .bw-d[data-id="3"] .bw-n', "Snow park day trip");
       await expectText(page, '#bwDone .bw-d[data-id="3"] .bw-due', "済 Mika · " + phoneDay(BEFORE));
@@ -413,7 +413,7 @@ module.exports = [
       await until(() => stored(backend, "3").ticked_by === "", "undone on the backend");
       await page.click("#histDone");
       await until(async () => (await rowIds(page)).includes("3"), "back among the open items");
-      await expectText(page, "#bwDoneB", "済 Torn off and done (1)");
+      await expectText(page, "#bwDoneB", "済 Done (1)");
       assert.ok(await visible(page, "#bwDone"), "still open while the Before tab stays the screen");
       // It does not stay open: the next time the Before tab is shown it is folded again.
       await page.click('#nav button[data-tab="money"]');
@@ -470,7 +470,7 @@ module.exports = [
     async run({ page, newPhone }) {
       await ready(page, { items: [ITEMS[4]] });
       await expectText(page, "#bwOpen", "済 All done. Nothing left to book.");
-      await expectText(page, "#bwDoneB", "済 Torn off and done (1)");
+      await expectText(page, "#bwDoneB", "済 Done (1)");
       await expectText(page, "#bwCard .bw-band .num", "0open");
 
       const other = await newPhone();
@@ -489,12 +489,12 @@ module.exports = [
       await ready(page, { backend: stale });
       await until(() => sent(stale, "syncTodos").length === 1, "one fetch on start");
       assert.deepEqual(sent(stale, "syncTodos")[0].args, { force: false });
-      await until(() => page.evaluate(() => /fetched/.test(document.getElementById("bwAt").textContent)), "fetched line");
+      await until(() => page.evaluate(() => /refreshed/.test(document.getElementById("bwAt").textContent)), "fetched line");
       await page.click('#nav button[data-tab="money"]');
       await page.click('#nav button[data-tab="before"]');
       await page.evaluate(() => window.__matTest.store.idle());
       assert.equal(sent(stale, "syncTodos").length, 1, "fresh now: not again");
-      assert.equal(await text(page, "#bwFetch"), "Fetch", "quietly: Fetch never said Fetching");
+      assert.equal(await text(page, "#bwFetch"), "Refresh", "quietly: Refresh never said Refreshing");
 
       const other = await newPhone();
       const fresh = await listBackend({ ago: 59 * MIN });
@@ -530,21 +530,21 @@ module.exports = [
       await ready(page, { backend });
       await advance(page, backend, 3 * MIN);
       await page.click("#bwFetch");
-      await expectText(page, "#bwFetch", "Fetching…");
+      await expectText(page, "#bwFetch", "Refreshing…");
       assert.equal(await page.evaluate(() => document.getElementById("bwFetch").disabled), true);
       release();
       await expectText(page, "#bwFetch", "Up to date ✓");
       assert.deepEqual(sent(backend, "syncTodos").map((r) => r.args), [{ force: true }]);
       const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(BEFORE + 3 * MIN));
-      await expectText(page, "#bwAt", "From the planner · fetched " + clock);
+      await expectText(page, "#bwAt", "From the planner · refreshed " + clock);
       await advance(page, backend, 4000);
-      await expectText(page, "#bwFetch", "Fetch");
+      await expectText(page, "#bwFetch", "Refresh");
 
       // A forced fetch within 30 seconds of the last answers the stored list (R49 M3): go past that.
       await advance(page, backend, 30 * 1000);
       backend.fake.planner.fails = true;
       await page.click("#bwFetch");
-      await expectText(page, "#bwFetch", "Not fetched");
+      await expectText(page, "#bwFetch", "Not refreshed");
       await expectText(page, "#ubarT", /planner/);
 
       // Quiet: an hour later, two failed fetches in a row before anything is said.
@@ -669,7 +669,7 @@ module.exports = [
       await ready(page, { backend });
       await until(() => held === 1, "the quiet fetch is out");
       await page.click("#bwFetch");
-      await expectText(page, "#bwFetch", "Fetching…");
+      await expectText(page, "#bwFetch", "Refreshing…");
       release();
       // Within 30 seconds of the last pull the backend answers the stored list: the line shows when that was,
       // and (wave A item 2) so does Fetch, in place of "Up to date ✓".
@@ -678,7 +678,7 @@ module.exports = [
       const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.parse(pulled)));
       await expectText(page, "#bwFetch", "Read " + clock);
       assert.deepEqual(sent(backend, "syncTodos").map((r) => r.args), [{ force: false }, { force: true }]);
-      await expectText(page, "#bwAt", "From the planner · fetched " + clock);
+      await expectText(page, "#bwAt", "From the planner · refreshed " + clock);
     },
   },
   {
@@ -884,8 +884,8 @@ function checkBar(shape, where, five, ids = null) {
   assert.deepEqual(shape.cover, [], "the pill covers a word " + where);
   assert.equal(shape.pageWide, true, "page wider than the screen " + where);
   assert.equal(shape.navScroll[0], shape.navScroll[1], "the bar scrolls sideways " + where);
-  assert.equal(shape.ringName, "Ring up");
-  assert.equal(shape.ringText, "＋ Ring up", "Ring up reads ＋ over Ring up " + where);
+  assert.equal(shape.ringName, "Add expense");
+  assert.equal(shape.ringText, "＋ Add", "the add key reads ＋ over Add " + where);
   assert.ok(shape.gaps.every((g) => Math.abs(g - 6) <= 0.5), "6 px gaps " + where + " " + shape.gaps);
   assert.ok(shape.edges.every((e) => Math.abs(e - 10) <= 0.5), "10 px side padding " + where + " " + shape.edges);
   assert.ok(shape.tabHeights.every((h) => h === 56) && shape.ringHeight === 64, "key heights " + where);
@@ -1131,7 +1131,7 @@ module.exports.push({
     assert.equal(await page.$(row(2) + " .bw-claim"), null, "no Take it over");
     assert.ok(await page.$(row(2) + " .bw-tick"), "Tick it off is still there");
     await page.dispatchEvent(row(1) + " .bw-b", "click");
-    await expectText(page, row(1) + " .bw-claim", "I’ll do it");
+    await expectText(page, row(1) + " .bw-claim", "Assign to me");
     const r = await backend.handle({ key: backend.ownKeys.Mika, action: "claimTodo", args: { id: "2", on: true } });
     assert.equal(r.ok, false, "the backend refuses it too");
   },

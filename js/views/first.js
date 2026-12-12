@@ -17,7 +17,7 @@
 
 import { fillSeal } from "../picture.js";
 
-export const HOW_LINES = ["Ring up what you paid.", "The slip says who pays whom.", "Stamp it the moment you send."];
+export const HOW_LINES = ["Add what you paid.", "The slip says who pays whom.", "Stamp it the moment you send."];
 const NO_KEY = "This phone needs the trip link. Open it from your email again, or paste it here.";
 // The Home Screen app keeps its own storage, so opening the link elsewhere never signs it in.
 const HOME_STEPS = "Find the email with your own MAT link, press and hold the link, tap Copy Link, then paste it here.";
@@ -156,7 +156,7 @@ export function mountFirst(root, store, { connected = true, onKey = () => {} } =
   for (const [k, v] of Object.entries({ autocapitalize: "none", autocorrect: "off", autocomplete: "off", spellcheck: "false", enterkeyhint: "go", inputmode: "url" })) {
     pasteField.setAttribute(k, v);
   }
-  const pasteGo = el("button", "", "Open");
+  const pasteGo = el("button", "", "Sign in");
   pasteGo.type = "button";
   pasteGo.id = "keyGo";
   const pasteMsg = el("div", "gate-key-m");

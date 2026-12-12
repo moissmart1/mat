@@ -10,8 +10,8 @@
 // onCheck(): Trip check was tapped (js/views/check.js); checkCount() is how many things the trip is
 // still missing, or null when this is not the owner's phone (the row is then hidden: it is not in use there).
 // phone: { model(), subscribe(fn) } says the line "This phone" (js/ready.js youRow); onPhone(): its row was tapped, to open the sheet.
-// youKey(): the way back to You on screen (the bar's You key, or the 設定 You tag while the
-// Photos key stands in its place; js/app.js): Done gives focus back to it.
+// youKey(): the way back to Settings on screen (the seal of the screen showing, look C, or the
+// Settings key in the bar or the rail; js/app.js): Done gives focus back to it.
 // onBulk(): 一括 Add tickets was tapped (js/views/bulkadd.js); its row is there once the trip has the ticket tabs.
 // onPapers(): 書類 Papers was tapped (issue #94 fix round 1, the owner 2026-11-30): the
 // papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
@@ -66,8 +66,9 @@ const COPY = "Copy";
 const COPIED = "Copied ✓";
 const NOT_COPIED = "Not copied";
 const GETTING = "Getting…";
-const FETCH = "Fetch";
-const FETCHING = "Fetching…";
+const IMPORT = "Import";
+const IMPORTING = "Importing…";
+const REFRESHING = "Refreshing…";
 const FETCHED = "Up to date ✓";
 const NO_SIGNAL_WORD = "No signal";
 const SAID_MS = 2000; // how long a row says it worked
@@ -79,7 +80,7 @@ const FAILED_MS = 3000; // how long a row says it did not
 const PULLED_MS = 4000; // how long Planner payments says what came in
 
 const MARKUP = `
-<div class="sheet-top"><span>You<i>設定</i></span><button type="button" id="youDone">Done</button></div>
+<div class="sheet-top"><span>Settings<i>設定</i></span><button type="button" id="youDone">Done</button></div>
 <div class="set">
   <div class="set-h" id="setWhoH">Which one are you?</div>
   <div class="set-who" id="setWho"></div>
@@ -102,16 +103,16 @@ const MARKUP = `
   <button type="button" class="set-r" id="setSound"><span>Stamp sound</span><b id="setSoundV">On</b></button>
   <button type="button" class="set-r set-where" id="setWhere" hidden><span><span class="set-where-l"><span class="here">現在地</span>Location</span><small id="setWhereS"></small><small id="setWhereWhy" hidden></small></span><b id="setWhereV" data-w="Phone said no"></b></button>
   <button type="button" class="set-r" id="setBulk" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">一括</span>Add tickets</span><small>Many ticket files at once, yours or anyone’s on the trip</small></span><b>Open</b></button>
-  <button type="button" class="set-r" id="setPlanTake" aria-expanded="false" aria-controls="plannerReview" hidden><span>Take from the planner</span><b>Open</b></button>
+  <button type="button" class="set-r" id="setPlanTake" aria-expanded="false" aria-controls="plannerReview" hidden><span>Import from planner</span><b>Open</b></button>
   <div id="plannerReview" class="sl" hidden></div>
-  <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Papers</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
+  <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Documents</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
   <button type="button" class="nt" id="setListNt" hidden><span class="nt-k" aria-hidden="true">検札</span><span class="nt-t" id="setListNtT"></span><u>Check ›</u></button>
   <button type="button" class="set-r" id="setCheck" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">点検</span>Trip check</span><small id="setCheckS">What the trip is still missing, and who has opened</small></span><b id="setCheckV">Open</b></button>
-  <button type="button" class="set-r" id="setLinks" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">合鍵</span>Links</span><small>A new link for someone, or cancel one</small></span><b>Open</b></button>
+  <button type="button" class="set-r" id="setLinks" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">合鍵</span>Links</span><small>A new link for someone, or revoke one</small></span><b>Open</b></button>
   <button type="button" class="set-r" id="setPhone" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">端末</span>This phone</span><small id="setPhoneS"></small></span><b id="setPhoneV"></b></button>
   <button type="button" class="set-r" id="setTix" hidden><span>Ticket pictures<small id="setTixS"></small></span><b id="setTixV">On Wi‑Fi and mobile</b></button>
   <button type="button" class="set-r" id="setHist"><span>History<small>Every change, with undo</small></span><b>Open</b></button>
-  <button type="button" class="set-r" id="setFreshRow"><span>Last updated<small>Tap to fetch the latest</small></span><b id="setFresh" data-w="Up to date 00:00"></b></button>
+  <button type="button" class="set-r" id="setFreshRow"><span>Last updated<small>Tap to refresh</small></span><b id="setFresh" data-w="Up to date 00:00"></b></button>
   <span class="set-vh" id="setFreshSay" role="status"></span>
   <button type="button" class="set-r" id="setDemo" aria-expanded="false" aria-controls="setDemoDays"><span>Try another day<small>See how a day will look before you go</small></span><b id="setDemoV">Pick</b></button>
   <div class="set-days" id="setDemoDays" hidden></div>
@@ -121,11 +122,11 @@ const MARKUP = `
   <button type="button" class="set-r" id="setInstall" aria-expanded="false"><span>Add to Home Screen<small>Opens like an app, full screen</small><span class="set-steps" id="setInstallHow" hidden><span>1. Tap Share, then Add to Home Screen.</span><span>2. If it asks for your trip link, paste: it’s already copied.</span></span></span><b>Set up</b></button>
   <button type="button" class="set-r" id="setInvite"><span>Invite link<small>For the others. Keep it between&nbsp;you.</small></span><b id="setInviteV" aria-live="polite" data-w="Not copied">Copy</b></button>
   <button type="button" class="set-r" id="setClaude"><span>Claude link<small>Lets your Claude add stops and expenses. Keep it to yourself.</small></span><b id="setClaudeV" aria-live="polite" data-w="Not copied">Copy</b></button>
-  <button type="button" class="set-r" id="setPlanner" hidden><span>Planner payments<small>Brings in what’s been paid from the planner sheet</small></span><b id="setPlannerV" aria-live="polite" data-w="Needs a look">Fetch</b></button>
+  <button type="button" class="set-r" id="setPlanner" hidden><span>Planner payments<small>Brings in what’s been paid from the planner sheet</small></span><b id="setPlannerV" aria-live="polite" data-w="Needs a look">Import</b></button>
   <div class="set-pp" id="setPlannerP" hidden></div>
   <a class="set-r" id="setSheet" target="_blank" rel="noopener" hidden><span>Google Sheet<small>Where all of this is kept</small></span><b>Open ↗</b></a>
   <button type="button" class="set-r" id="setReport"><span>Report a problem<small id="setReportS">Copies a short note to paste to the organiser or Claude</small></span><b id="setReportV" aria-live="polite" data-w="Not copied">Copy</b></button>
-  <button type="button" class="set-r" id="setForget"><span>Forget this phone<small id="setForgetS">Takes the trip and your link off this phone</small></span><b id="setForgetV" aria-live="polite" data-w="Tap again">Forget</b></button>
+  <button type="button" class="set-r" id="setForget"><span>Sign out<small id="setForgetS">Takes the trip and your link off this phone</small></span><b id="setForgetV" aria-live="polite" data-w="Signing out…">Sign out</b></button>
 </div>`;
 
 function el(tag, cls, text) {
@@ -154,7 +155,7 @@ export function reportText({ me, screen, version, when, sentences, setAside = []
 // store.syncPayments resolved with (null: it did not go through). The full
 // sentence goes to the notice.
 export function plannerWord(r) {
-  if (!r) return "Not fetched";
+  if (!r) return "Not imported";
   if (r.added) return "Added " + r.added;
   if (r.changed) return "Changed " + r.changed;
   if (Array.isArray(r.problems) && r.problems.length) return "Needs a look";
@@ -659,7 +660,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
   const tixV = $("setTixV");
   const tixS = $("setTixS");
   const TIX_ALL = "Every phone keeps every ticket, so they open with no signal. Up to about 50 MB in all.";
-  const TIX_OPEN = "Fetched when you open one. Each needs signal once.";
+  const TIX_OPEN = "Downloaded when you open one. Each needs signal once.";
   function drawTix() {
     tixRow.hidden = store.state.ticketsReady !== true;
     const all = fetchMode() === "all";
@@ -684,7 +685,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
   $("setFreshRow").addEventListener("click", async () => {
     if (fetching) return;
     fetching = true;
-    say(fresh, FETCHING);
+    say(fresh, REFRESHING);
     let ok = false;
     try {
       ok = (await store.refresh()) === true;
@@ -800,7 +801,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     if (pulling) return;
     pulling = true;
     planner.disabled = true;
-    say(plannerV, FETCHING);
+    say(plannerV, IMPORTING);
     let r = null;
     try {
       r = await store.syncPayments();
@@ -810,7 +811,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
       pulling = false;
       planner.disabled = false;
     }
-    say(plannerV, plannerWord(r), PULLED_MS, () => FETCH);
+    say(plannerV, plannerWord(r), PULLED_MS, () => IMPORT);
   });
 
   // ---- Add to Home Screen ----
@@ -856,7 +857,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     forgetArmed = null;
     forget.classList.remove("is-sure");
     forgetS.textContent = forgetFor(store.state);
-    forgetV.textContent = "Forget";
+    forgetV.textContent = "Sign out";
   };
   forget.addEventListener("click", async () => {
     if (forgetting) return;
@@ -865,7 +866,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
       // Say what would be lost: lines not sent yet go with everything else.
       const unsent = typeof store.unsentCount === "function" ? store.unsentCount() : 0;
       forgetS.textContent = FORGET_SURE + (unsent === 1 ? ". 1 entry not sent yet will be lost." : unsent > 1 ? ". " + unsent + " entries not sent yet will be lost." : "");
-      forgetV.textContent = "Tap again";
+      forgetV.textContent = "Confirm";
       forgetArmed = setTimeout(disarmForget, FORGET_MS);
       return;
     }
@@ -873,7 +874,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     forgetArmed = null;
     forgetting = true;
     forget.disabled = true;
-    forgetV.textContent = "Forgetting…";
+    forgetV.textContent = "Signing out…";
     try {
       await onForget();
     } finally {

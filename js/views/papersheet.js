@@ -30,18 +30,18 @@ const KINDS = [
 ];
 const nameOf = (kind) => (KINDS.find((k) => k[0] === kind) || KINDS[4])[2];
 
-const NO_SIGNAL = "No signal. Papers need a connection.";
+const NO_SIGNAL = "No signal. Documents need a connection.";
 const SAVING = "Saving…";
 const CHECKING = "No answer from the trip sheet yet. Checking whether it was saved…";
 const NO_SIGNAL_UNSAVED = "No signal. That wasn’t saved.";
 const NOT_SAVED = "That wasn’t saved. Tap Save to try again.";
-const LEFT_UNSAVED = "That paper wasn’t saved.";
-const NEEDS_NAME = "Give the paper a name.";
-const REMOVE = "Remove this paper";
-const REMOVE_AGAIN = "Tap again to remove it";
+const LEFT_UNSAVED = "That document wasn’t saved.";
+const NEEDS_NAME = "Give the document a name.";
+const REMOVE = "Delete";
+const REMOVE_AGAIN = "Tap again to delete";
 
 const MARKUP = `
-<div class="sheet-top"><span id="ppHead">Paper<i>書類</i></span><button type="button" id="ppDone">Done</button></div>
+<div class="sheet-top"><span id="ppHead">Document<i>書類</i></span><button type="button" id="ppDone">Done</button></div>
 <div class="st">
   <div class="file-for pp-kinds" id="ppKinds" role="group" aria-label="What kind of paper"></div>
   <label class="st-f"><span>Name</span><input id="ppTitle" maxlength="60" autocomplete="off" enterkeyhint="next"></label>
@@ -69,7 +69,7 @@ export function mountPaperSheet(root, store, keep, { onClose = () => {} } = {}) 
   sheet.id = "paperSheet";
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-modal", "true");
-  sheet.setAttribute("aria-label", "Paper");
+  sheet.setAttribute("aria-label", "Document");
   sheet.inert = true;
   sheet.innerHTML = MARKUP;
   root.append(scrim, sheet);
@@ -176,8 +176,8 @@ export function mountPaperSheet(root, store, keep, { onClose = () => {} } = {}) 
     note.value = "";
     part.fill({});
     was = { kind, title: title.value, note: "" };
-    head.firstChild.textContent = "Add a paper";
-    sheet.setAttribute("aria-label", "Add a paper");
+    head.firstChild.textContent = "Add document";
+    sheet.setAttribute("aria-label", "Add document");
     show();
     return true;
   }
@@ -196,8 +196,8 @@ export function mountPaperSheet(root, store, keep, { onClose = () => {} } = {}) 
     note.value = str(p.note);
     part.fill(p);
     was = fieldsOf(p);
-    head.firstChild.textContent = "Paper";
-    sheet.setAttribute("aria-label", "Paper: " + str(p.title));
+    head.firstChild.textContent = "Document";
+    sheet.setAttribute("aria-label", "Document: " + str(p.title));
     show();
     return true;
   }

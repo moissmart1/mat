@@ -129,7 +129,7 @@ cases.push({
       window.dispatchEvent(new StorageEvent("storage", { key: "mat.where", newValue: "off", storageArea: localStorage }));
       gps.fix(0);
     });
-    await expectText(page, "#cpMsg", "Location is off in You. Turn it on there to use the compass.");
+    await expectText(page, "#cpMsg", "Location is off in Settings. Turn it on there to use the compass.");
     await page.click("#cpPin");
     assert.deepEqual(await page.evaluate(() => [gps.clears, gps.fixes.length]), [[0], 1]);
   },
@@ -137,8 +137,8 @@ cases.push({
 
 // #138: each case worded plainly; Off in You and the phone's no keep a message.
 const BLOCKED = {
-  off: "Location is off in You. Turn it on there to use the compass.",
-  refused: "This phone said no to Location for MAT. Location in You says how to allow it.",
+  off: "Location is off in Settings. Turn it on there to use the compass.",
+  refused: "This phone said no to Location for MAT. Location in Settings says how to allow it.",
 };
 for (const choice of ["off", "refused"]) cases.push({
   name: "Location " + choice + " blocks Start and Pin before either permission prompt",
@@ -310,7 +310,7 @@ for (const [width, height] of [[390, 844], [320, 568]]) cases.push({
     await fixAt(page, 0, 1.0405, 2); // about 4.5 km, 5 m
     await expectText(page, "#cpFar", /km/);
     await until(() => page.locator("#cpDoor").isVisible(), "the door line shows");
-    assert.equal(await page.locator("#cpDoor").textContent(), "Standing at the door? Pin it here");
+    assert.equal(await page.locator("#cpDoor").textContent(), "Standing at the door? Pin location");
     const fit = await page.evaluate(() => {
       const d = document.getElementById("cpDoor").getBoundingClientRect();
       const lcd = document.getElementById("cpLcd").getBoundingClientRect();

@@ -195,7 +195,7 @@ module.exports = [
       assert.match(t, /試3 Testville Charlie/);
       assert.match(t, /Place Charlie/);
       assert.match(t, /Sat Dec 12 · stamped 12:20/);
-      assert.equal(await text(page, ".bk-lx"), "Tap to put it back");
+      assert.equal(await text(page, ".bk-lx"), "Tap to close");
       assert.equal(await page.evaluate(() => document.activeElement.className), "bk-look");
       assert.equal(await page.evaluate(() => document.getElementById("bookScroll").inert), true, "the page behind is not reachable");
       await page.click(".bk-look");

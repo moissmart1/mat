@@ -145,7 +145,7 @@ module.exports = [
       await keys(page, "7 7 4 0");
       await ringUp(page, "Train");
       await until(() => dupShows(page), "the question shows");
-      await expectText(page, "#xDupQ", "Already rung up: Skyliner ¥7,740 by Tess. Add another?");
+      await expectText(page, "#xDupQ", "Already added: Skyliner ¥7,740 by Tess. Add another?");
       assert.equal(await visible(page, "#pad"), false, "the keys are put away");
       await advance(page, backend, GUARD);
       await page.click("#dupNo");
@@ -178,7 +178,7 @@ module.exports = [
       await keys(page, "1 2 0 0");
       await ringUp(page, "Snacks again");
       await until(() => dupShows(page), "the question shows");
-      await expectText(page, "#xDupQ", "Already rung up: Snacks ¥1,200 by you. Add another?");
+      await expectText(page, "#xDupQ", "Already added: Snacks ¥1,200 by you. Add another?");
       await advance(page, backend, GUARD);
       await page.click("#dupAdd");
       await idle(page);
@@ -197,7 +197,7 @@ module.exports = [
       await keys(page, "7 7 7");
       await ringUp(page, "Gum");
       await until(() => dupShows(page), "the question shows");
-      await expectText(page, "#xDupQ", "Already rung up: Gum ¥777 by you. Add another?");
+      await expectText(page, "#xDupQ", "Already added: Gum ¥777 by you. Add another?");
       assert.equal(titled(backend, "Gum").length, 0, "nothing reached the backend");
       assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.expenses.find((e) => e.title === "Gum").pending), true, "queued");
     },

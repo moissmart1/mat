@@ -40,11 +40,11 @@ test("#163 ringWords: another payer, a partial split, both: the words line's wor
 test("#163 changeText: the ring-up note says the payer and split only when they are not the usual", () => {
   const gift = { title: "Gift", amount: 3300, currency: "JPY", paidBy: "Aron", split: ["Mika"], splitMode: "equal" };
   const who = { me: "Mika", names: NAMES };
-  assert.equal(changeText({ action: "add", kind: "expense", item: gift }, who), "Rang up Gift ¥3,300 · Aron paid · for Mika only.");
+  assert.equal(changeText({ action: "add", kind: "expense", item: gift }, who), "Added Gift ¥3,300 · Aron paid · for Mika only.");
   const own = { ...gift, paidBy: "Mika", split: NAMES };
-  assert.equal(changeText({ action: "add", kind: "expense", item: own }, who), "Rang up Gift ¥3,300.");
+  assert.equal(changeText({ action: "add", kind: "expense", item: own }, who), "Added Gift ¥3,300.");
   // Without the people (an older caller): the plain note, as before.
-  assert.equal(changeText({ action: "add", kind: "expense", item: gift }), "Rang up Gift ¥3,300.");
+  assert.equal(changeText({ action: "add", kind: "expense", item: gift }), "Added Gift ¥3,300.");
   // Only a ring-up says it: a change keeps its own words.
   assert.equal(changeText({ action: "edit", kind: "expense", item: gift }, who), "Changed Gift.");
 });
@@ -97,7 +97,7 @@ test("#166 the owner's trip check lists anyone owed money with no address", () =
   // Aron paid instead: he is owed and has no address; a tap opens Money.
   const aron = STATE({ state: { expenses: [{ ...STATE().expenses[0], paidBy: "Aron" }] }, people: { Mika: { etransfer: "m@example.com" } } });
   const l2 = missing(aron, now).filter((l) => l.kind === "etransfer");
-  assert.deepEqual(l2.map((l) => [l.title, l.why, l.open.type]), [["Aron is owed C$60.00 and has no e-Transfer address", "Only Aron can add it, in You on their phone.", "money"]]);
+  assert.deepEqual(l2.map((l) => [l.title, l.why, l.open.type]), [["Aron is owed C$60.00 and has no e-Transfer address", "Only Aron can add it, in Settings on their phone.", "money"]]);
 });
 
 // ---- #165: one Simplify for the whole trip, the owner's ----

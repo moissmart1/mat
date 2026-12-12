@@ -161,7 +161,7 @@ module.exports = [
       const before = requests(backend, "load");
       const h = hold(backend, "load");
       await page.click("#setFreshRow");
-      await expectText(page, "#setFresh", "Fetching…");
+      await expectText(page, "#setFresh", "Refreshing…");
       await page.evaluate(() => document.getElementById("setFreshRow").click());
       h.release();
       await expectText(page, "#setFresh", "Up to date ✓");
@@ -185,7 +185,7 @@ module.exports = [
       assert.equal(await page.getAttribute("#setPlannerV", "aria-live"), "polite");
       const h = hold(backend, "syncPayments");
       await page.click("#setPlanner");
-      await expectText(page, "#setPlannerV", "Fetching…");
+      await expectText(page, "#setPlannerV", "Importing…");
       await page.evaluate(() => document.getElementById("setPlanner").click());
       h.release();
       await expectText(page, "#setPlannerV", "Added 2");
@@ -195,19 +195,19 @@ module.exports = [
       await advance(page, backend, 3900);
       assert.equal(await text(page, "#setPlannerV"), "Added 2");
       await advance(page, backend, 200);
-      await expectText(page, "#setPlannerV", "Fetch");
+      await expectText(page, "#setPlannerV", "Import");
 
       await page.click("#setPlanner");
       await expectText(page, "#setPlannerV", "Nothing new");
       await advance(page, backend, 4000);
-      await expectText(page, "#setPlannerV", "Fetch");
+      await expectText(page, "#setPlannerV", "Import");
 
       backend.failWith = "network";
       await page.click("#setPlanner");
-      await expectText(page, "#setPlannerV", "Not fetched");
+      await expectText(page, "#setPlannerV", "Not imported");
       backend.failWith = null;
       await advance(page, backend, 4000);
-      await expectText(page, "#setPlannerV", "Fetch");
+      await expectText(page, "#setPlannerV", "Import");
     },
   },
   {
@@ -219,11 +219,11 @@ module.exports = [
         globalThis.__matTest.store.refresh = () => Promise.reject(new Error("test"));
       });
       await page.click("#setPlanner");
-      await expectText(page, "#setPlannerV", "Not fetched");
+      await expectText(page, "#setPlannerV", "Not imported");
       await page.click("#setFreshRow");
       await expectText(page, "#setFresh", "No signal");
       await advance(page, backend, 4000);
-      await expectText(page, "#setPlannerV", "Fetch");
+      await expectText(page, "#setPlannerV", "Import");
       await expectText(page, "#setFresh", /^Up to date \d\d:\d\d$/);
       assert.equal(await page.isDisabled("#setPlanner"), false);
     },

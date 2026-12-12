@@ -83,8 +83,8 @@ module.exports = [
       assert.equal(m.map, "地図 Map ↗");
       assert.match(m.href, /^https:\/\/www\.google\.com\/maps\/search\//);
       assert.equal(m.card, "Phone, booking: Hotel card");
-      assert.equal(m.inKey, "済We’re in");
-      assert.equal(m.inLabel, "We are in. Put this away");
+      assert.equal(m.inKey, "済Done");
+      assert.equal(m.inLabel, "Done");
       assert.ok(m.keysRow && m.beforeRail && m.sw <= m.vw && m.scrollY === 0, JSON.stringify(m));
       for (const h of m.heights) assert.ok(h >= 44, "a key a finger can hit: " + m.heights);
       for (const s of [".en-box", ".door-ad", ".door-k1", ".door-k2", ".door-in"]) assert.ok(await inView(page, SLIP + " " + s), s + " is on the first screen");

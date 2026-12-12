@@ -64,7 +64,7 @@ cases.push({
     const offer = page.locator('#bulk [data-cell^="details:' + stop + '"]');
     await offer.waitFor();
     await offer.click();
-    assert.equal(await page.locator("#bulkPunch").innerText(), "Save my choices");
+    assert.equal(await page.locator("#bulkPunch").innerText(), "Save");
     await offer.click();
     assert.equal(backend.requests.filter((r) => r.action === "updateStop").length, 0);
     await page.locator("#bulkPunch").click();

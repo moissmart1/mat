@@ -197,7 +197,7 @@ module.exports = [
         ["4", "blue AR + red TE", "", "Waiting on you · Tess’s doing it"],
         ["5", "empty", "", ""],
       ]);
-      assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "Before we go, 5 open, 2 yours", pill: "5" });
+      assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "To-do, 5 open, 2 yours", pill: "5" });
       // The inks: the form's blue for the planner, red for a stamp; 全 in the seal face; the red one on top, turned.
       const ink = await page.evaluate(() => {
         const c = (s) => getComputedStyle(document.querySelector(s));
@@ -254,7 +254,7 @@ module.exports = [
         ["4", "blue AR + red TE", "", "Waiting on Aron · Tess’s doing it"],
         ["5", "empty", "", ""],
       ]);
-      assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "Before we go, 5 open, 2 yours", pill: "5" });
+      assert.deepEqual(await bandCounts(page), { open: "5 open", mine: "2 yours", said: "5open, 2yours", key: "To-do, 5 open, 2 yours", pill: "5" });
       assert.ok((await text(page, row(1) + " .bw-b")).endsWith(", waiting on Aron"));
     },
   },
@@ -264,7 +264,7 @@ module.exports = [
       await pictureReady(page, { me: "Aron", head, items, claims: { 2: "Mika", 4: "Tess", 5: "Aron" } });
       // Aron is on slip 5 himself: still no "yours" without the planner naming anyone.
       assert.deepEqual(await counterfoils(page), [["1", "empty", "", ""], ["2", "red MI", "", ""], ["3", "empty", "", ""], ["4", "red TE", "", ""], ["5", "red AR", "", ""]]);
-      assert.deepEqual(await bandCounts(page), { open: "5 open", mine: null, said: "5open", key: "Before we go, 5 open", pill: "5" });
+      assert.deepEqual(await bandCounts(page), { open: "5 open", mine: null, said: "5open", key: "To-do, 5 open", pill: "5" });
       // Today's counterfoil: the number and one seal, nothing else.
       assert.equal(await page.$$eval("#bwOpen .rv-stub", (n) => n.every((s) => s.children.length === 2 && s.children[0].matches(".rv-no") && s.children[1].matches(".bw-seal"))), true);
       assert.equal(await page.$("#bwCard .is-asg, #bwCard .rv-who, #bwCard .rv-two, #bwCard .bw-on"), null);
@@ -332,7 +332,7 @@ module.exports = [
         return { line: p.borderTopStyle + " " + p.borderTopWidth, below: b.top >= rows.bottom - 0.5 };
       });
       assert.deepEqual(tear, { line: "dashed 2px", below: true });
-      await expectText(page, "#bwDoneB", "済 Torn off and done (3)");
+      await expectText(page, "#bwDoneB", "済 Done (3)");
     },
   },
   {

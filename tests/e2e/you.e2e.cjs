@@ -58,7 +58,7 @@ module.exports = [
       await openYou(page);
       assert.equal(await page.getAttribute("#you", "role"), "dialog");
       assert.equal(await page.getAttribute("#you", "aria-modal"), "true");
-      assert.equal(await text(page, "#you .sheet-top span"), "You設定");
+      assert.equal(await text(page, "#you .sheet-top span"), "Settings設定");
       assert.equal(await page.evaluate(() => document.getElementById("you").contains(document.activeElement)), true, "focus moves into the sheet");
       const order = await page.evaluate(() => {
         const ids = ["setWho", "setMail", "setSound", "setHist", "setFresh", "setDemo", "setHow", "setInstall", "setInvite", "setClaude", "setPlanner", "setSheet", "setReport", "setForget"];
@@ -280,7 +280,7 @@ module.exports = [
       const lines = await page.$$eval("#setHowLines .how-l", (els) => els.map((e) => e.textContent));
       const { HOW_LINES } = await import("../../js/views/first.js");
       assert.deepEqual(lines, HOW_LINES);
-      assert.deepEqual(lines, ["Ring up what you paid.", "The slip says who pays whom.", "Stamp it the moment you send."]);
+      assert.deepEqual(lines, ["Add what you paid.", "The slip says who pays whom.", "Stamp it the moment you send."]);
       await page.click("#setHow");
       assert.equal(await visible(page, "#setHowLines"), false);
     },
@@ -601,7 +601,7 @@ module.exports = [
       assert.equal(await page.isVisible("#setPlanner"), true);
       assert.equal(await page.evaluate(() => document.querySelector("#setPlanner > span").firstChild.textContent), "Planner payments");
       assert.equal(await text(page, "#setPlanner small"), "Brings in what’s been paid from the planner sheet");
-      assert.equal(await text(page, "#setPlanner b"), "Fetch");
+      assert.equal(await text(page, "#setPlanner b"), "Import");
 
       // While the pull runs: Fetching…, and a second tap does nothing.
       let release;
@@ -612,10 +612,10 @@ module.exports = [
         return handle(body);
       };
       await page.click("#setPlanner");
-      await expectText(page, "#setPlanner b", "Fetching…");
+      await expectText(page, "#setPlanner b", "Importing…");
       await page.evaluate(() => document.getElementById("setPlanner").click());
       release();
-      await expectText(page, "#ubarT", "Added 2 payments from the planner. 1 payment needs a look in the planner. See You for which.");
+      await expectText(page, "#ubarT", "Added 2 payments from the planner. 1 payment needs a look in the planner. See Settings for which.");
       await expectText(page, "#setPlanner b", "Added 2");
       assert.equal(backend.requests.filter((r) => r.action === "syncPayments").length, 1, "one pull for two taps");
       backend.handle = handle;
@@ -628,7 +628,7 @@ module.exports = [
       await page.evaluate(() => globalThis.__matTest.store.clearNotice());
       await openYou(page);
       await page.click("#setPlanner");
-      await expectText(page, "#ubarT", "Nothing new in the planner. 1 payment needs a look in the planner. See You for which.");
+      await expectText(page, "#ubarT", "Nothing new in the planner. 1 payment needs a look in the planner. See Settings for which.");
       assert.equal(backend.fake.primitives.readTable_("Expenses").filter((e) => e.note.startsWith("X7 · ")).length, 1, "nothing added twice");
 
       await page.click("#youDone");
@@ -650,10 +650,10 @@ module.exports = [
       const backend = await ready(page, { own: "Mika", seed: { ...SEED, planner: rows, plannerId: PLANNER_ID, paymentsPulledAt: JUST_PULLED } });
       await openYou(page);
       await page.click("#setPlanner");
-      await expectText(page, "#ubarT", "Added 10 payments from the planner. More to bring in: tap Fetch again.");
+      await expectText(page, "#ubarT", "Added 10 payments from the planner. More to bring in: tap Import again.");
       await expectText(page, "#setPlanner b", "Added 10");
       await advance(page, backend, 4000);
-      await expectText(page, "#setPlanner b", "Fetch");
+      await expectText(page, "#setPlanner b", "Import");
       await page.evaluate(() => globalThis.__matTest.store.clearNotice());
       await page.click("#setPlanner");
       await expectText(page, "#ubarT", "Added 2 payments from the planner.");

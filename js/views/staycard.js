@@ -153,7 +153,7 @@ export function entryBox(w, owner, door = false) {
   if (w.none) {
     foot.append(el("span", "", w.foot));
     if (owner) {
-      const key = el("button", "en-type", "Type it in");
+      const key = el("button", "en-type", "Enter code");
       key.type = "button";
       foot.append(key);
     }
@@ -204,10 +204,10 @@ export function doorPaper(stay, entry, owner = false) {
   card.append("Phone, booking: ", el("u", "", "Hotel card"));
   const inKey = el("button", "door-in");
   inKey.type = "button";
-  inKey.setAttribute("aria-label", "We are in. Put this away");
+  inKey.setAttribute("aria-label", "Done");
   const seal = el("i", "", "済");
   seal.setAttribute("aria-hidden", "true");
-  inKey.append(seal, "We’re in");
+  inKey.append(seal, "Done");
   foot.append(card, inKey);
   p.append(foot);
   return p;

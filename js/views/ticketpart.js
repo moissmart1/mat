@@ -313,7 +313,7 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
       x.type = "button";
       x.dataset.drop = p.key;
       x.disabled = busy;
-      x.setAttribute("aria-label", "Take off " + p.name);
+      x.setAttribute("aria-label", "Remove " + p.name);
       if (!p.url) p.url = url(p.blob);
       r.append(thumb(null, p.url), n, x);
       // A booking is for everyone: no For row and no seat.

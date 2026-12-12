@@ -61,7 +61,7 @@ async function nothingOf(page, label) {
   for (const sel of NEVER) assert.equal(await visible(page, sel), false, label + ": " + sel + " shows");
 }
 const fromKey = (be, key) => be.requests.filter((r) => r.key === key).map((r) => r.action);
-const LOOK_ONLY = "That is a look-only link. This phone stays on its own link.";
+const LOOK_ONLY = "That is a view-only link. This phone stays on its own link.";
 
 const cases = [];
 
@@ -75,7 +75,7 @@ cases.push({
     assert.equal(await visible(page, "#nav"), false, "no bar");
     assert.equal(await visible(page, "#vwLine"), true);
     assert.equal(await text(page, "#vwLine .vw-mk"), "入場券");
-    assert.equal(await text(page, "#vwLine .vw-w"), "Look-only link");
+    assert.equal(await text(page, "#vwLine .vw-w"), "View-only link");
     await expectText(page, "#vwFresh", /^Up to date \d\d:\d\d$/);
     await page.clock.runFor(3000);
     await nothingOf(page, "on open");
@@ -200,7 +200,7 @@ cases.push({
     await page.clock.fastForward(600);
     await page.click("#lkHomeMake");
     await homeTap(page, "Nana", "New link");
-    await homeTap(page, "Nana", "Make it");
+    await homeTap(page, "Nana", "Create");
     await until(() => page.evaluate(() => document.getElementById("links").dataset.view === "made"), "the new link");
     assert.match(await text(page, "#links"), /Nana has a new link\./);
     await page.click("#lkCopy");
@@ -219,9 +219,9 @@ cases.push({
     await atRest(page, "#links", { open: false });
     await openLinks(page);
     assert.match(await text(page, '#links .lk-row[data-home="Nana"]'), /NanaMade Dec 12 · Days only, no money, no tickets/);
-    await homeTap(page, "Nana", "Cancel");
-    await homeTap(page, "Nana", "Cancel link");
-    await homeTap(page, "Nana", "Cancel it");
+    await homeTap(page, "Nana", "Revoke");
+    await homeTap(page, "Nana", "Revoke link");
+    await homeTap(page, "Nana", "Revoke");
     await until(() => page.evaluate(() => !document.querySelector('#links .lk-row[data-home="Nana"]')), "Nana's row goes");
     await nana.evaluate(() => globalThis.__matTest.store.checkRev());
     await until(() => visible(nana, "#gate"), "the refused screen");

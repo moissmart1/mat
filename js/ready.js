@@ -76,11 +76,11 @@ function lineWords(kind, n, mode, total, progress, ext = false) {
     case "ready-off":
       return { jp: "圏外", l1: ext ? OFF_EXT : "No signal · everything is on this phone", right: "" };
     case "missing":
-      return { jp: "", l1: n === 1 ? "1 ticket not saved for no signal yet" : n + " tickets not saved for no signal yet", right: "", key: "Fetch now" };
+      return { jp: "", l1: n === 1 ? "1 ticket not saved for no signal yet" : n + " tickets not saved for no signal yet", right: "", key: "Download now" };
     case "fetching":
       return { jp: "保存中", l1: "Saving tickets for no signal · " + progress.at + " of " + progress.of, right: "" };
     case "failed":
-      return { jp: "", l1: pics(n) + " could not be fetched", right: "", key: "Try again" };
+      return { jp: "", l1: pics(n) + " could not be downloaded", right: "", key: "Retry" };
     case "wait":
       return mode === "open"
         ? { jp: "", l1: n === 1 ? "1 picture needs signal once" : n + " pictures need signal once", right: "" }
@@ -112,7 +112,7 @@ function ariaFor(kind, n, total, where, progress, l1, ext = false) {
     case "fetching":
       return "Saving ticket pictures so they work with no signal, " + progress.at + " of " + progress.of + ". Details";
     case "failed":
-      return tickets(n) + " could not be fetched. Details";
+      return tickets(n) + " could not be downloaded. Details";
     default:
       return l1 + ". Details";
   }
@@ -128,11 +128,11 @@ export function youRow(m) {
     case "ready-off":
       return { small: m.ext ? "No signal now. The plan and tickets are saved here; the next boarding pass is in the airline’s app" : "No signal now. Everything is on this phone", value: "Ready", not: false };
     case "missing":
-      return { small: m.n === 1 ? "1 picture is not on this phone yet" : m.n + " pictures are not on this phone yet", value: m.n + " to fetch", not: true };
+      return { small: m.n === 1 ? "1 picture is not on this phone yet" : m.n + " pictures are not on this phone yet", value: m.n + " to download", not: true };
     case "fetching":
       return { small: "Saving tickets for no signal", value: m.progress.at + " of " + m.progress.of, not: true };
     case "failed":
-      return { small: m.l1, value: "Try again", not: true };
+      return { small: m.l1, value: "Retry", not: true };
     case "wait":
       return { small: m.l1, value: "Needs signal", not: true };
     case "setup":
@@ -147,8 +147,8 @@ export function youRow(m) {
 // One and two days before (section 5): what the sheet's key says.
 function soonKey(kind, n, progress) {
   if (kind === "fetching") return "Saving " + progress.at + " of " + progress.of;
-  if (kind === "failed") return "Try again";
-  return n === 1 ? "Fetch it now" : "Fetch all " + n + " now";
+  if (kind === "failed") return "Retry";
+  return n === 1 ? "Download now" : "Download all " + n;
 }
 
 // How long a pass has to go, in a fixed phrase (never seconds: they would jump).
@@ -181,7 +181,7 @@ function missingItems(s, missing) {
     seen.add(k);
     if (t.paper) {
       const pp = papers.get(t.paper);
-      if (pp) out.push("Papers · " + (String(pp.title || "").trim() || "Paper"));
+      if (pp) out.push("Documents · " + (String(pp.title || "").trim() || "Document"));
     } else if (t.stay) {
       const sy = stays.get(t.stay);
       if (sy) out.push(dayHead(sy.firstNight).en + " · " + (String(sy.name || "").trim() || "Stay") + ", booking");
@@ -255,7 +255,7 @@ export function phoneReady(s, nowMs, env) {
     key: w.key || "",
     ext: kind === "ready-off" && ext,
     aria: ariaFor(kind, n, total, where, progress, w.l1, ext),
-    keyAria: w.key ? (kind === "failed" ? "Try again: fetch " + tickets(n) : "Fetch " + tickets(n) + " now") : "",
+    keyAria: w.key ? (kind === "failed" ? "Retry: download " + tickets(n) : "Download " + tickets(n) + " now") : "",
     items: missingItems(s, missing),
   };
 }
@@ -301,8 +301,8 @@ export function sheetFor(m, who = {}) {
       ? "Here in the Home Screen app. Safari keeps its own copy."
       : "Here in Safari. Safari can clear a site it has not seen for a week, so open MAT now and then. The Home Screen app keeps its own copy: open it once with signal too.",
   );
-  if (m.mode === "open") notes.push("Ticket pictures are set to " + ONLY_OPEN + ". Change it in You, Ticket pictures.");
-  if (m.kind === "failed") notes.push("Some pictures would not fetch. This phone may be full, or the signal dropped. Try again on Wi‑Fi.");
+  if (m.mode === "open") notes.push("Ticket pictures are set to " + ONLY_OPEN + ". Change it in Settings, Ticket pictures.");
+  if (m.kind === "failed") notes.push("Some pictures would not download. This phone may be full, or the signal dropped. Retry on Wi‑Fi.");
   if (m.kind === "nokeep")
     notes.push(
       m.why === "queue"
@@ -314,11 +314,11 @@ export function sheetFor(m, who = {}) {
         : "Pictures can’t be saved on this phone right now. Close MAT and open it again.",
     );
   if (m.kind === "setup") notes.push("The app is still saving itself to this phone. It takes a moment with signal.");
-  if (m.kind === "wait") notes.push(m.mode === "open" ? "No signal now. Fetch them when it is back." : "No signal now. The missing pictures come by themselves when it is back.");
+  if (m.kind === "wait") notes.push(m.mode === "open" ? "No signal now. Download them when it is back." : "No signal now. The missing pictures come by themselves when it is back.");
   const seen = seenNote(who);
   if (seen) notes.push(seen);
   // The key: only when the line has one. One and two days before it spells out how many.
-  const key = !m.key ? "" : m.kind === "failed" ? "Try again" : m.soon ? m.soon.key : "Fetch now";
+  const key = !m.key ? "" : m.kind === "failed" ? "Retry" : m.soon ? m.soon.key : "Download now";
   return { verdict: ready ? "Ready for no signal." : "Not ready for no signal yet.", rows, notes, key };
 }
 

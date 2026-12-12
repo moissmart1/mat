@@ -484,8 +484,8 @@ cases.push({
     await openSheet(page);
     assert.equal(await visible(page, "#ckRoll"), true);
     assert.equal(await page.getAttribute("#ckRoll", "role"), "table");
-    assert.equal(await page.getAttribute("#ckRoll", "aria-label"), "Roll call");
-    await expectText(page, "#ckRoll .ck-rh", "点呼Roll call出発Stamp圏外Ready");
+    assert.equal(await page.getAttribute("#ckRoll", "aria-label"), "Check-in");
+    await expectText(page, "#ckRoll .ck-rh", "点呼Check-in出発Stamp圏外Ready");
     assert.equal(await page.getAttribute("#ckRoll .ck-rh [role=columnheader]:nth-child(2)", "aria-label"), "Stamp");
     // The roll call sits above the missing list, the note under its last person.
     assert.deepEqual(await page.evaluate(() => [...document.getElementById("check").children].map((n) => n.id || n.className)), ["sheet-top", "ckRoll", "ckRollNote", "ckMissH", "ckRows", "ckNone", "ck-foot"]);
@@ -606,7 +606,7 @@ cases.push({
       ["Aron", "!No link yet", "No stamp yet", "empty 印", "Nothing said yet", "empty"],
       ["Tess", "!No link yet", "No stamp yet", "empty 印", "Nothing said yet", "empty"],
     ]);
-    await expectText(page, "#ckRoll .ck-rh", "点呼Roll call点呼Stamp圏外Ready");
+    await expectText(page, "#ckRoll .ck-rh", "点呼Check-in点呼Stamp圏外Ready");
     await closeSheet(page);
     await page.click("#youBtn");
     await atRest(page, "#you");
@@ -625,7 +625,8 @@ cases.push({
     assert.equal(await aron.evaluate(() => globalThis.__matTest.store.state.roll), null);
     assert.equal(await aron.evaluate(() => JSON.parse(localStorage.getItem("mat.cache")).data.roll === undefined), true, "not in the saved copy");
     assert.equal(await aron.evaluate(() => document.querySelectorAll("#ckRoll, .ck-roll, .ck-rf, #check").length), 0);
-    assert.equal(await aron.evaluate(() => /Roll call|点呼/.test(document.body.innerText)), false);
+    assert.equal(await aron.evaluate(() => /点呼/.test(document.body.innerText)), false, "no check-in: its 点呼 sits beside every one of its words");
+    assert.equal(await aron.evaluate(() => document.querySelectorAll('[aria-label="Check-in"]').length), 0, "nothing named Check-in");
     // Opened as the strip's words open it (all is well here, so they do not show).
     await aron.evaluate(() => globalThis.__matTest.ready.open());
     await atRest(aron, "#rdy");
@@ -709,7 +710,7 @@ cases.push({
     assert.deepEqual(ids.slice(0, 2), ["papers:2037-12-12", "stay-booking:" + INN], "the papers line first on its day");
     assert.ok(ids.includes("note:planstop1204"), ids.join());
     const words = (id) => page.evaluate((i) => document.querySelector('#ckRows .ck-r[data-id="' + i + '"] .ck-b').textContent, id);
-    assert.equal(await words("papers:2037-12-12"), "書類 PapersNo arrival papers in MAT for Mika, Aron and TessThe arrival form QR can go in Papers.");
+    assert.equal(await words("papers:2037-12-12"), "書類 DocumentsNo arrival documents in MAT for Mika, Aron and TessThe arrival form QR can go in Documents.");
     assert.equal(await words("note:planstop1204"), "備考 NoteDinner, 19:00The note still says ‘not confirmed’. Still true?");
     // The papers line opens Papers; the note's, the stop.
     await page.click('#ckRows .ck-r[data-id="papers:2037-12-12"]');

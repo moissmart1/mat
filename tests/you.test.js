@@ -59,8 +59,8 @@ test("plannerWord: the few words the Planner payments row shows after a pull", (
   assert.equal(plannerWord(r({ same: 4, problems: [{ id: "P5" }] })), "Needs a look");
   assert.equal(plannerWord(r({ same: 4 })), "Nothing new");
   assert.equal(plannerWord(r({})), "Nothing new");
-  assert.equal(plannerWord(null), "Not fetched");
-  assert.equal(plannerWord(undefined), "Not fetched");
+  assert.equal(plannerWord(null), "Not imported");
+  assert.equal(plannerWord(undefined), "Not imported");
 });
 
 test("problemHead: id, row and description, each left out when missing; all three missing is A payment row", () => {

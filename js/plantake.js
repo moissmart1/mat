@@ -46,7 +46,7 @@ export function diffKey(date, d) {
 // "" when none were (#157 minor 1).
 export function moreLine(n) {
   if (!Number.isInteger(n) || n <= 0) return "";
-  return "And " + n + " more on this day. Check again after these.";
+  return "And " + n + " more on this day. Refresh after these.";
 }
 
 // { action, id?, patch?, was? } or { reason }. was: the stop as it stood when

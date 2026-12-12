@@ -162,7 +162,7 @@ cases.push({
     })));
     const nostop = qs[0].key;
     assert.deepEqual(qs.map((q) => q.head), ["T010 · D7 Wed 16:30Lantern boat: Day 7 has no stop for it", "T009 · D4 Sun 18:00Kogane Garden night walk: the list has a newer file"]);
-    assert.deepEqual(qs[0].opts, [["Add a stop for itDay 7, 16:30, “Lantern boat”", true], ["Put it on another stop…", false], ["Leave it outnothing is added for T010", false]]);
+    assert.deepEqual(qs[0].opts, [["Add a stop for itDay 7, 16:30, “Lantern boat”", true], ["Add to another stop…", false], ["Skipnothing is added for T010", false]]);
     assert.deepEqual(qs[1].opts, [["Replace the old pictures with the new filethe 2 old ones can be put back from History", true], ["Keep the old picturesthe new file stays out", false]]);
     assert.equal(qs[1].key, "chg:T009");
     assert.equal(await page.getAttribute('#bulk [data-lchoice="chg:T009|replace"]', "aria-checked"), "true");
@@ -268,7 +268,7 @@ cases.push({
     assert.ok(cells.includes("D4 Sun 18:00Kogane Gardenold pictures replaced"), JSON.stringify(cells));
     assert.ok(cells.includes("D7 Wed 16:30Lantern boatstop added"), JSON.stringify(cells));
     assert.equal(await page.evaluate(() => document.querySelectorAll("#bulk .sl.is-done button, #bulk .sl.is-done .sl-dot.off").length), 0);
-    await expectText(page, "#bulk .sl-batch", /^\d\d:\d\d10 tickets from the listalso in HistoryTake all back$/);
+    await expectText(page, "#bulk .sl-batch", /^\d\d:\d\d10 tickets from the listalso in HistoryUndo all$/);
     await expectText(page, "#bulkOpenDay", "Open Day 2 · see the stubs");
     const stored = JSON.parse(await page.evaluate(() => localStorage.getItem("mat.bulkBatch")));
     assert.equal(stored.length, 1);
@@ -281,12 +281,12 @@ cases.push({
 
     // Take all back: the tickets gone, the two old pictures back, the stop removed.
     await page.click("#bulkTakeBack");
-    await until(() => page.evaluate(() => /taken back at \d\d:\d\d/.test(document.querySelector("#bulk .sl-batch").textContent)), "the row reads taken back", 20000);
+    await until(() => page.evaluate(() => /undone at \d\d:\d\d/.test(document.querySelector("#bulk .sl-batch").textContent)), "the row reads taken back", 20000);
     assert.equal(await page.evaluate(() => !!document.getElementById("bulkTakeBack")), false);
     assert.ok(await page.evaluate(() => document.querySelector("#bulk .sl-batch .tp-row").classList.contains("is-undone")));
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#bulk .sl-batch .tp-s")).textDecorationLine), "none", "the taken back line is not struck through");
     assert.ok((await texts(page, "#bulk .sl.is-done .sl-c")).includes("D7 Wed 16:30Lantern boatstop added"), "the slip keeps the stop's name");
-    await expectText(page, "#bulk .ba-vh[role=status]", "Taken back: 10 tickets. 2 old pictures put back.");
+    await expectText(page, "#bulk .ba-vh[role=status]", "Undone: 10 tickets. 2 old pictures put back.");
     const now = live(backend);
     assert.equal(now.filter((r) => r.planner_id && r.planner_id.endsWith("aaaaaaaaaa10")).length, 0);
     assert.deepEqual(now.map((r) => r.id).sort(), ["oldwalk00001", "oldwalk00002"]);
@@ -296,7 +296,7 @@ cases.push({
     await page.dispatchEvent("#bulkTop", "click");
     await openHistory(page);
     await until(() => page.evaluate(() => document.querySelectorAll("#tape .tp-batch").length === 1 && document.querySelectorAll("#tape .tp-day").length > 0), "History shows the batch");
-    await expectText(page, "#tape .tp-batch", /^\d\d:\d\d10 tickets from the listtaken back at \d\d:\d\d$/);
+    await expectText(page, "#tape .tp-batch", /^\d\d:\d\d10 tickets from the listundone at \d\d:\d\d$/);
     assert.ok(await page.evaluate(() => document.querySelector("#tape .tp-batch").nextElementSibling.classList.contains("tp-day")), "above the first day's head");
     const single = await texts(page, "#tape .tp-row:not(.tp-batch) .tp-s");
     assert.ok(single.some((t) => /added .*ticket to /.test(t)), JSON.stringify(single.slice(0, 5)));
@@ -316,11 +316,11 @@ cases.push({
     await until(() => page.evaluate(() => document.querySelectorAll("#rc .rc-row").length > 0 || document.querySelectorAll("#rail .pg").length > 0), "the app draws again");
     await openHistory(page);
     await until(() => page.evaluate(() => !!document.querySelector("#tape .tp-batch") && document.querySelectorAll("#tape .tp-day").length > 0), "History shows the batch after the reload");
-    await expectText(page, "#tape .tp-batch", /^\d\d:\d\d10 tickets from the listadded from this phone · Sat Dec 12Take all back$/);
+    await expectText(page, "#tape .tp-batch", /^\d\d:\d\d10 tickets from the listadded from this phone · Sat Dec 12Undo all$/);
     await shot(page, "history.png");
     const stopId = calls(backend, "addStop")[0].args.stop.id;
     await page.click("#tape .tp-batch [data-batch]");
-    await until(() => page.evaluate(() => /taken back at \d\d:\d\d/.test(document.querySelector("#tape .tp-batch").textContent)), "the row reads taken back", 20000);
+    await until(() => page.evaluate(() => /undone at \d\d:\d\d/.test(document.querySelector("#tape .tp-batch").textContent)), "the row reads taken back", 20000);
     assert.ok(await page.evaluate(() => document.querySelector("#tape .tp-batch").classList.contains("is-undone")));
     assert.equal(await page.evaluate(() => !!document.querySelector("#tape .tp-batch button")), false);
     assert.deepEqual(live(backend).map((r) => r.id).sort(), ["oldwalk00001", "oldwalk00002"]);
@@ -514,7 +514,7 @@ cases.push({
     await page.click("#bulkPunch");
     await added(page);
     await expectText(page, "#bulk .ba-done-h", "2 pictures taken off.");
-    await expectText(page, "#bulk .sl-batch", /^\d\d:\d\d2 pictures taken off, from the listalso in HistoryTake all back$/);
+    await expectText(page, "#bulk .sl-batch", /^\d\d:\d\d2 pictures taken off, from the listalso in HistoryUndo all$/);
     assert.deepEqual(live(backend).map((r) => r.id).sort(), ["oldlunch0001", "oldlunch0002"]);
     // The museum tapped out: remembered on this phone only now. Ferry lunch kept its
     // pictures only because its dot opened there: not remembered, it asks again (fix round 1).
@@ -586,7 +586,7 @@ cases.push({
     assert.equal(await page.evaluate(() => document.getElementById("bulkPunch").disabled), true);
     // Tapping the filled dot is his choice: the key saves it.
     await page.click('#bulk [data-lchoice="off:T012|keep"]');
-    await expectText(page, "#bulkPunch", "Save my choices");
+    await expectText(page, "#bulkPunch", "Save");
     assert.equal(await skipNow(page), null, "nothing remembered before the key");
     const sent = backend.requests.length;
     await page.click("#bulkPunch");
@@ -630,9 +630,9 @@ cases.push({
     const stopId = calls(backend, "addStop")[0].args.stop.id;
     await expectText(page, "#bulk .ba-done-h", "No ticket was added.");
     assert.ok((await texts(page, "#bulk .ba-done-s")).includes("Added the stop Lantern boat on Day 7."));
-    await expectText(page, "#bulk .sl-batch", /^\d\d:\d\d1 stop added from the listalso in HistoryTake all back$/);
+    await expectText(page, "#bulk .sl-batch", /^\d\d:\d\d1 stop added from the listalso in HistoryUndo all$/);
     await page.click("#bulkTakeBack");
-    await until(() => page.evaluate(() => /taken back at \d\d:\d\d/.test(document.querySelector("#bulk .sl-batch").textContent)), "the row reads taken back", 20000);
+    await until(() => page.evaluate(() => /undone at \d\d:\d\d/.test(document.querySelector("#bulk .sl-batch").textContent)), "the row reads taken back", 20000);
     assert.equal(backend.fake.tables.Stops.find((x) => x.id === stopId).deleted_at !== "", true, "the stop is removed");
   },
 });
@@ -646,7 +646,7 @@ cases.push({
     await slipUp(page);
     const nostop = await page.evaluate(() => document.querySelector("#bulk .sl-q").dataset.card);
     const sel = '#bulk [data-pick-for="' + nostop + '"]';
-    await expectText(page, sel + " option", "Put it on another stop…");
+    await expectText(page, sel + " option", "Add to another stop…");
     await page.selectOption(sel, TW);
     await until(() => page.evaluate((s) => document.querySelector(s).closest(".sl-o").classList.contains("is-on"), sel), "the picker's dot fills");
     assert.equal(await page.getAttribute('#bulk [data-choice="' + nostop + '|0"]', "aria-checked"), "false");
@@ -671,7 +671,7 @@ cases.push({
     await until(() => page.evaluate(() => !!document.querySelector("#bulk .ba-empty")), "the by-hand screen");
     assert.equal(await page.evaluate(() => !!document.querySelector("#bulk .sl")), false);
     assert.equal(await page.evaluate(() => !!document.getElementById("bulkCheckList")), false);
-    await expectText(page, "#bulk .ba-say", /Nothing is sent until 入鋏\.$/);
+    await expectText(page, "#bulk .ba-say", /Nothing is sent until you press Add\.$/);
     assert.equal(calls(backend, "listTickets").length, 0);
     await page.dispatchEvent("#bulkTop", "click");
     await openHistory(page);
