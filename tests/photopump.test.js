@@ -9,7 +9,7 @@
 // the signal is back. Pictures are made-up text.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPhotoDesk, BACKOFF_MS, UPLOAD_TIMEOUT_MS } from "../js/photos.js";
+import { createPhotoDesk, BACKOFF_MS, UPLOAD_TIMEOUT_MS, QUIET_ASK_MS } from "../js/photos.js";
 import { createPhotoKeep } from "../js/photokeep.js";
 import { fakePhotoIDB } from "./photo-idb.mjs";
 
@@ -408,4 +408,41 @@ test("started, nothing waiting and the desk not open: nothing is sent, however l
   await tick();
   assert.deepEqual(again.calls, []);
   assert.equal(again.desk.available(), true);
+});
+
+test("quietAsk: once when the index is 3 hours old and nothing is busy; never busy, hidden, offline, a viewer's, or fresh", async () => {
+  assert.equal(QUIET_ASK_MS, 3 * 60 * 60 * 1000);
+  const asks = (w) => w.calls.filter((c) => c.action === "photos").length;
+  // Never asked on this phone: it asks once, and not again while the answer is fresh.
+  const w = world();
+  assert.equal(w.desk.quietAsk(), null, "not started");
+  await w.desk.start();
+  await tick();
+  await w.desk.quietAsk();
+  assert.equal(asks(w), 1);
+  assert.equal(w.desk.available(), true, "the frames are known");
+  assert.equal(w.desk.quietAsk(), null);
+  await w.advance(QUIET_ASK_MS - 1000);
+  assert.equal(w.desk.quietAsk(), null, "under 3 hours");
+  await w.advance(1000);
+  for (const [k, v] of [["busy", true], ["visible", false], ["online", false]]) {
+    const was = w[k];
+    w[k] = v;
+    assert.equal(w.desk.quietAsk(), null, k);
+    w[k] = was;
+  }
+  assert.equal(asks(w), 1);
+  await w.desk.quietAsk();
+  assert.equal(asks(w), 2, "3 hours on, idle: once more");
+  // A kept index's age counts across visits.
+  const again = world({ idb: w.idb });
+  again.t = w.t + 60000;
+  await again.desk.start();
+  await tick();
+  assert.equal(again.desk.quietAsk(), null);
+  // A viewer's desk never starts, so never asks.
+  const v = world({ viewer: true });
+  await v.desk.start();
+  assert.equal(v.desk.quietAsk(), null);
+  assert.deepEqual(v.calls, []);
 });

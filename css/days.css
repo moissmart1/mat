@@ -111,6 +111,19 @@ button.bar-t{border:0;background:none;padding:0;min-height:36px;min-width:0;colo
 /* Under a stop that is under way the row is dimmed, the line is not. */
 .r.is-done.has-lost{opacity:1}
 .r.is-done.has-lost:not(.is-ask)>:not(.r-lost){opacity:.4}
+/* 写真 a photo frame's line on its stop (frame-on-cards, the edge print of look A): one line of type
+   under a dotted rule, 写真 in the seal face in vermilion, Frame 09 in the dot face. No box, no fill. */
+.r-fr{grid-column:2 / -1;display:flex;align-items:flex-start;gap:8px;min-height:44px;margin:8px 0 -4px;padding:9px 0 4px;border:0;border-top:1px dotted rgba(21,18,15,.5);background:none;color:var(--print);font:inherit;font-size:12.5px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer}
+.r-fr+.r-fr{margin-top:0}
+.r-fr b{flex:none;font-family:var(--seal);font-weight:400;font-size:15px;line-height:1.1;color:var(--shu)}
+.r-fr span{min-width:0;overflow-wrap:anywhere}
+.r-fr strong{font-family:var(--dot);font-weight:400;font-size:13px}
+.r-fr small{font-size:12px;font-weight:500;white-space:nowrap}
+.r-fr.is-done{opacity:.55}
+/* Under a stop that has passed the row is dimmed; a frame still open on it is not. */
+.r.is-done.has-fr{opacity:1}
+.r.is-done.has-fr>:not(.r-fr):not(.r-lost){opacity:.4}
+.r.is-done.has-fr>.r-fr.is-done{opacity:.4}
 /* Who paid? (#181 C): the ask prints at full strength; the stop's own time and name stay dim. */
 .r.is-done.is-ask{opacity:1}
 .r.is-ask>.r-t,.r.is-ask .r-n{opacity:.45}
@@ -490,6 +503,23 @@ button.bw-b:active{background:rgba(21,18,15,.06)}
 .door-k1:active,.door-k2:active,.door-in:active{transform:scale(.98)}
 .door-slip :focus-visible{outline:2px solid var(--print);outline-offset:2px}
 @media (max-width:349px){.door-keys>*{padding:0 10px;font-size:14px}.door-k1 b{font-size:14px}}
+
+/* The frame prompt (frame-on-cards 3): at an open inside a frame's window, one slip between the strip
+   and the rail. Look A's Now card at slip size: paper with grain, the vermilion band, 3 px corners. */
+.fr-slip[hidden]{display:none}
+.fr-slip{margin:8px 12px 0;border-radius:3px;overflow:hidden;background:var(--grain), var(--paper);color:var(--print);box-shadow:var(--lift)}
+.fr-band{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--shu);color:#fff;font-weight:900;font-size:12px;letter-spacing:1px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fr-b{padding:9px 12px 12px}
+.fr-h{margin:0;font-size:17px;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+.fr-chip{display:inline-block;margin-right:6px;padding:1px 4px;background:var(--shu);color:#fff;font-style:normal;font-weight:900;font-size:11px;line-height:1.4;vertical-align:2px;letter-spacing:0}
+.fr-s{margin:3px 0 0;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.fr-keys{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px}
+.fr-keys .k{min-height:44px;padding:0 12px;border-radius:3px;font:inherit;font-size:15px;font-weight:900;line-height:1.2}
+.fr-keys .k.shu{border:0;background:var(--shu);color:#fff;box-shadow:var(--key-edge)}
+.fr-keys .k.line{border:1.5px solid var(--print);background:none;color:var(--print)}
+.fr-keys .k:active{transform:scale(.98)}
+.fr-slip :focus-visible{outline:2px solid var(--print);outline-offset:2px}
+@media (max-width:349px){.fr-keys{grid-template-columns:1fr}}
 
 /* ---------- the new-day punch (effect 2B, js/views/punch.js) ----------
    A copy of yesterday's ticket over today's, in a layer that is exactly the part of the Days view on

@@ -68,6 +68,12 @@
 // Its foot's 予約メール Booking email enlarges the stop's first picture (this
 // phone's own first, openOrder) over the card; Back returns to the card. Its
 // change coupon opens the next ride's card. The screen is kept on, as for a ticket.
+//
+// A photo frame on the stop (frame-on-cards 2.3): frames ({ model(), subscribe(fn) }, the desk's model)
+// gives today's frame lines (js/frames.js cardFrames, the trip's clock); they print under the ride card
+// or the stub (.oa-fr, the Days row's own buttons). A tap is onFrame(n): js/app.js puts the stub away and
+// opens Photos on that frame. A line that comes or goes while the ticket is up is put in or taken out in
+// place: nothing else is drawn again, so an enlarged picture and the page in view stay.
 
 import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
 import { fillSeal } from "../picture.js";
@@ -79,6 +85,8 @@ import { nightsShort, nightsLong, stayDots, stayDayNums, peopleWord } from "../s
 import { sealFor } from "./nextticket.js";
 import { rideCard } from "../ride.js";
 import { rideFace } from "./ridecard.js";
+import { frameLine } from "./ticket.js";
+import { cardFrames } from "../frames.js";
 
 const NUMBER_WORD = { 2: "TWO", 3: "THREE", 4: "FOUR", 5: "FIVE", 6: "SIX" };
 
@@ -225,7 +233,7 @@ export function appendDetails(box, stop, factsClass = "facts") {
 // clock(): { date, minutes } now, in the trip's zone (the night on a stay's booking).
 // onAdd(stopId): a ticket still to come's "Add a screenshot" (the app opens Edit at the Ticket part).
 // onEditPaper(paperId): a paper's Edit (the app opens the paper's sheet).
-export function mountStub(root, store, keep, { clock = null, checkin = null, onAdd = () => {}, onEditPaper = () => {} } = {}) {
+export function mountStub(root, store, keep, { clock = null, checkin = null, onAdd = () => {}, onEditPaper = () => {}, frames = null, onFrame = () => {} } = {}) {
   const host = el("div", "tix");
   host.id = "tix";
   host.hidden = true;
@@ -259,6 +267,52 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
   }
+
+  // ---- the frame lines under the ticket ----
+  const frameList = (id) => {
+    try {
+      const m = frames ? frames.model() : null;
+      if (!m || m.on !== true || store.state.viewer === true) return [];
+      const c = nowHere();
+      return c.date ? cardFrames(m, c)[id] || [] : [];
+    } catch {
+      return [];
+    }
+  };
+  // A stop's frame lines (.oa-fr), or null when it has none now.
+  function frameLines(id) {
+    const fl = frameList(id);
+    if (!fl.length) return null;
+    const box = el("div", "oa-fr");
+    box.dataset.sig = JSON.stringify(fl);
+    box.append(...fl.map(frameLine));
+    return box;
+  }
+  // The desk changed or the clock moved on while a stop's ticket is up: its lines only, in place.
+  function syncFrames() {
+    if (!isOpen() || mode !== "stop" || !stopId) return;
+    const ov = host.querySelector(".ov.oa");
+    if (!ov) return;
+    const old = ov.querySelector(":scope > .oa-fr");
+    const fresh = frameLines(stopId);
+    if ((old ? old.dataset.sig : "") === (fresh ? fresh.dataset.sig : "")) return;
+    const had = !!old && old.contains(document.activeElement);
+    if (old) old.remove();
+    if (!fresh) {
+      if (had) {
+        const back = host.querySelector("[data-close]");
+        if (back) back.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const wl = ov.querySelector(":scope > .oa-x");
+    if (wl) ov.insertBefore(fresh, wl);
+    else ov.append(fresh);
+  }
+  const withLines = (id, ...parts) => {
+    const fl = frameLines(id);
+    return fl ? parts.slice(0, -1).concat([fl, parts[parts.length - 1]]) : parts;
+  };
 
   // ---- the screen kept on ----
   async function wake() {
@@ -786,7 +840,9 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const ci = stop.tkLater === "boarding" ? checkinRow(stop) : null;
     if (ci) head.splice(1, 0, ci);
     stub.append(...head, p, el("div", "stub-perf"), foot);
+    const fl = frameLines(stop.id);
     ov.append(topLine(stop), stub);
+    if (fl) ov.append(fl);
     host.replaceChildren(ov);
     groupKey = null;
   }
@@ -955,7 +1011,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const face = rideFace(card, { tkSeat: str(stop.tkSeat), email: pics.length ? { count: pics.length } : null });
     const wl = el("span", "oa-x", "Screen stays on while the ticket is up.");
     wl.hidden = !locked;
-    ov.append(topLine(stop), face, wl);
+    ov.append(...withLines(stop.id, topLine(stop), face, wl));
     const zoomed = rideZoom;
     host.replaceChildren(ov);
     groupKey = null;
@@ -1032,7 +1088,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     stub.append(...head, b.node, el("div", "stub-perf"), fbox, foot);
     const wl = el("span", "oa-x", "Screen stays on while the stub is up.");
     wl.hidden = !locked;
-    ov.append(top, stub, wl);
+    ov.append(...withLines(stop.id, top, stub, wl));
     host.replaceChildren(ov);
     if (tearAt !== null) for (const a of stub.getAnimations()) if (a.animationName === "tear") a.currentTime = tearAt;
 
@@ -1132,6 +1188,12 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       close();
       return;
     }
+    // A frame's line: Photos on that frame (js/app.js puts the stub away first).
+    const frl = ev.target.closest(".oa-fr .r-fr");
+    if (frl) {
+      onFrame(Number(frl.dataset.frame));
+      return;
+    }
     // Checked in (#180): this phone's own tick; the row goes and the sentence about the airline's app comes back.
     if (ev.target.closest("#flCheckedIn")) {
       if (checkin) checkin.mark(stopId);
@@ -1211,6 +1273,11 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   };
   store.subscribe(again);
   keep.subscribe(again);
+  if (frames && frames.subscribe) frames.subscribe(syncFrames);
+  // The trip's clock moves the lines on (from 12:00 becomes until 13:30, a closed window takes its line away).
+  setInterval(() => {
+    if (isOpen() && document.visibilityState !== "hidden") syncFrames();
+  }, 15000);
   if (checkin) checkin.subscribe(again);
 
   // A new open (js/app.js: a return to the app after 30 minutes or more away,

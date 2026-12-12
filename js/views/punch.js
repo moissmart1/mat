@@ -6,7 +6,8 @@
 // underneath, where the app already put it. About 2.7 s. Whether it plays, and
 // its once-only mark, are js/app.js's (js/punch.js punchDue).
 //
-// mountPunch(daysRoot, { ticketAt }) -> { play(i, { today, yesterday }), cancel(), isPlaying(), turning(i) }
+// mountPunch(daysRoot, { ticketAt, onEnd }) -> { play(i, { today, yesterday }), cancel(), isPlaying(), turning(i) }
+// - onEnd(): called once each time a punch that played is gone, however it ended.
 // - ticketAt(i): the .tk of day i on the rail (js/views/days.js), read only.
 // - play: false (nothing drawn) when either ticket is missing, not the day it
 //   should be, not laid out, or today's still turned by the strip's fan; else true.
@@ -89,7 +90,7 @@ const turned = (tk) => {
   return Math.abs(r.width - tk.offsetWidth) > 1 || Math.abs(r.height - tk.offsetHeight) > 1;
 };
 
-export function mountPunch(root, { ticketAt } = {}) {
+export function mountPunch(root, { ticketAt, onEnd = () => {} } = {}) {
   let layer = null;
   let timers = [];
   let off = null;
@@ -103,6 +104,12 @@ export function mountPunch(root, { ticketAt } = {}) {
     layer.remove();
     layer = null;
     root.classList.remove("is-jolt");
+    // However it ended: js/app.js may try the frame prompt that waited for it.
+    try {
+      onEnd();
+    } catch {
+      // the caller's trouble
+    }
   }
 
   function play(i, { today, yesterday } = {}) {

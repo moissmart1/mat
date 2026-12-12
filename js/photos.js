@@ -20,8 +20,11 @@
 //   isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
 //   available(), reachable(), add(frame, files), remove(id), retry(id),
 //   mark(frame, id, kind), thumb(id), loadThumbs(ids), full(id), refresh(),
-//   nudge({ clearWait }), indexAge(), onChange(fn), stop(). `keep` is
-//   js/photokeep.js's.
+//   quietAsk(), nudge({ clearWait }), indexAge(), onChange(fn), stop(). `keep`
+//   is js/photokeep.js's. quietAsk(): the one ask outside the panel (the frame
+//   lines and the prompt reach a phone that never opened Photos): only when
+//   started, not stopped, not a viewer, online, visible, not busy and the index
+//   is QUIET_ASK_MS old or more; the refresh's promise, else null.
 //
 // Kept apart from everything else: the desk has its own keep (mat-photos)
 // and its own one-at-a-time chain. It never enters the store's unsent queue or its
@@ -46,6 +49,8 @@ export const BACKOFF_MS = [15000, 60000, 300000, 600000];
 // The index is asked every minute while the desk is open, and on return after 10 minutes.
 export const INDEX_EVERY_MS = 60000;
 export const INDEX_STALE_MS = 10 * 60000;
+// Outside the panel the index is asked at most this often, at an open (quietAsk).
+export const QUIET_ASK_MS = 3 * 60 * 60 * 1000;
 // While money, a tick or a load is on its way, the pump looks again this often.
 const BUSY_LOOK_MS = 4000;
 
@@ -448,8 +453,9 @@ export function createPhotoDesk({
       // the keep's trouble: it starts empty
     }
     tell();
-    // Nothing is asked here: the index is asked for only while the desk is
-    // open (js/views/photodesk.js). The pump sends only your waiting shots.
+    // Nothing is asked here: the index is asked for while the desk is open
+    // (js/views/photodesk.js), and at most once in 3 hours at an open
+    // (quietAsk, js/app.js). The pump sends only your waiting shots.
     pump();
   }
 
@@ -491,6 +497,14 @@ export function createPhotoDesk({
       asking = null;
     });
     return asking;
+  }
+
+  // The one ask outside the panel, at an open (js/app.js decides when).
+  function quietAsk() {
+    if (!started || stopped || viewer()) return null;
+    if (!safe(isOnline, false) || !safe(isVisible, false) || safe(isBusy, true)) return null;
+    if (index.at && now() - index.at < QUIET_ASK_MS) return null;
+    return refresh();
   }
 
   function halt() {
@@ -836,6 +850,7 @@ export function createPhotoDesk({
     loadThumbs,
     full,
     refresh,
+    quietAsk,
     nudge,
     // How long ago the index last answered (Infinity: never in this visit).
     indexAge: () => (index.at ? now() - index.at : Infinity),

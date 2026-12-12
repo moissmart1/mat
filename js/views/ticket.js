@@ -520,8 +520,33 @@ function row(stop, model) {
     r.classList.add("has-lost");
     r.append(lost);
   }
+  // The frame lines (写真, frame-on-cards brief 2.2): today's frames on this stop, each its own button in
+  // the middle column, never inside .r-b. Never on a look-only link.
+  const frs = !viewer && model.frames && Array.isArray(model.frames[stop.id]) ? model.frames[stop.id] : [];
+  if (frs.length) {
+    r.classList.add("has-fr");
+    for (const x of frs) r.append(frameLine(x));
+  }
   r.append(more(stop, tix, viewer));
   return r;
+}
+
+// One frame's line: 写真 Frame 09 · its words · until 13:30 (or added, dimmed). A button: it opens
+// Photos on that frame (the Days view and the stub see to the tap). Words by textContent.
+export function frameLine(x) {
+  const b = el("button", "r-fr" + (x.done ? " is-done" : ""));
+  b.type = "button";
+  b.dataset.frame = String(x.n);
+  const nn = String(x.n).padStart(2, "0");
+  const small = x.done ? "added" : str(x.when);
+  b.setAttribute("aria-label", "Frame " + nn + ". " + str(x.text) + ". " + (small ? small + ". " : "") + "Open Photos.");
+  const jp = el("b", "", "写真");
+  jp.setAttribute("aria-hidden", "true");
+  const sp = el("span");
+  sp.append(el("strong", "", "Frame " + nn), " · " + str(x.text));
+  if (small) sp.append(" ", el("small", "", "· " + small));
+  b.append(jp, sp);
+  return b;
 }
 
 // Drawn once per day, place and mark; a redraw reuses the string.
@@ -684,7 +709,7 @@ function eveStrip(eve, model) {
   h.append(left);
   if (eve.local) h.append(el("span", "", "現地"));
   const rows = el("div", "rows");
-  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null, ask: !!model.ask, viewer: model.viewer === true };
+  const judged = { state: eve.state, minutes: eve.minutes, nextId: eve.nextId, today: model.today, tix: model.tix, hereNext: eve.hereNext || null, ask: !!model.ask, viewer: model.viewer === true, frames: model.frames || null };
   rows.append(...eve.stops.map((stop) => row(stop, judged)));
   d.append(h, rows);
   if (eve.stay) d.append(stayRow(eve.stay, eve.stayTag || null, model.viewer === true));

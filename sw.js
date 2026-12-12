@@ -75,6 +75,7 @@ const SHELL = [
   "js/find.js",
   "js/format.js",
   "js/forget.js",
+  "js/frames.js",
   "js/fx.js",
   "js/geo.js",
   "js/keyjp.js",
