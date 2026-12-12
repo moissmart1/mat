@@ -170,6 +170,18 @@ const stopPartWay = (page, way) => page.evaluate((way) => new Promise((done) => 
   rail.addEventListener("scroll", on);
   rail.scrollTo({ left: from + way * s, behavior: "smooth" });
 }), way);
+// Where the rail stands, in days from the first (for a failure's message).
+const railAt = (page) => page.evaluate(() => {
+  const rail = document.getElementById("rail");
+  const s = rail.firstElementChild.offsetWidth + (parseFloat(getComputedStyle(rail).columnGap) || 0);
+  return { day: Math.round((rail.scrollLeft / s) * 1000) / 1000, count: document.getElementById("dayCount").textContent };
+});
+// The rail has not moved for 150 ms of real time (a glide under way has finished).
+const railStill = (page) => until(async () => {
+  const a = await page.evaluate(() => document.getElementById("rail").scrollLeft);
+  await page.waitForTimeout(150);
+  return a === (await page.evaluate(() => document.getElementById("rail").scrollLeft));
+}, "the rail stands still");
 // After a move through the days: the rail on that day and the view come to
 // rest where they should. The view's glide starts with a frame of its own,
 // which a slow machine draws well after the rail's scrollend (CI 2026-11-28:
@@ -524,11 +536,18 @@ module.exports = [
       await page.$eval("#rail", (r) => { r.dispatchEvent(new Event("touchstart")); r.dispatchEvent(new Event("touchend")); });
       const at = await stopPartWay(page, -1);
       assert.ok(at < -0.5 && at > -1, "stopped past half way to Dec 11: " + at);
-      // The rail's stillness is its rest (150 ms on the page's clock).
+      // The rail's stillness is its rest (150 ms on the page's clock). On a phone that
+      // means 150 ms with no movement; the page's clock is moved on only once the rail
+      // has stood still in real time too. Moved on regardless, it fired the rest again
+      // and again while the glide to the day was still under way, each time aiming it
+      // anew, and on GitHub's slow WebKit the glide never got there (v93 gate, 2026-12-12).
       await until(async () => {
+        await railStill(page);
         await page.clock.runFor(200);
         return (await inView(page)) === "2037-12-11";
-      }, "Dec 11 is squarely in view");
+      }, "Dec 11 is squarely in view").catch(async (e) => {
+        throw new Error(e.message + ": " + JSON.stringify(await railAt(page)));
+      });
       await expectText(page, "#dayCount", /^Day 2 of 11/);
     },
   },
