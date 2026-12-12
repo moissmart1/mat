@@ -131,10 +131,17 @@ export const WORDS = {
   // Kept as they were.
   asking: "Getting the frames.",
   notIn: "The frames aren’t in yet.",
-  sending: "Sending…",
-  sendingKeep: "Sending. Keep MAT open.",
+  // A shot not yet in says the truth (hotfix, Dec 12): "Waiting for signal."
+  // only with no signal; online it is uploading, waiting its turn, or it
+  // failed (why, with Retry).
+  sending: "Uploading…",
+  sendingKeep: "Uploading. Keep MAT open.",
   waiting: "Waiting for signal.",
+  queued: "Waiting to upload",
+  failed: (m) => "Upload failed. " + m,
+  failedShort: "Upload failed",
   safe: "Safe on this phone.",
+  keepOpen: "Keep MAT open.",
   notAdded: (m) => "Not added: " + m,
   skipped: (n) => (n === 1 ? "1 photo wasn’t taken: a frame holds 3 of yours." : n + " photos weren’t taken: a frame holds 3 of yours."),
 };
@@ -314,6 +321,9 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     return { line, room, worst };
   }
 
+  // A waiting shot's one line: no signal, its turn to come, or failed.
+  const waitWord = (p) => (p.why === "offline" ? WORDS.waiting : p.why === "failed" ? WORDS.failedShort : WORDS.queued);
+
   // The words for your shot not yet in; a refusal has Retry and Delete,
   // and Delete asks first (it is the only copy: it never landed).
   // at: "now" or "fp", so each place's keys have their own data-k.
@@ -331,8 +341,15 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       return box;
     }
     if (p.state === "sending") box.append(el("b", "", p.memory ? WORDS.sendingKeep : WORDS.sending));
-    else if (p.memory) box.append(el("b", "", WORDS.sendingKeep));
-    else box.append(el("b", "", WORDS.waiting), el("b", "", WORDS.safe));
+    else if (p.why === "failed") {
+      box.classList.add("is-failed");
+      box.append(el("b", "", WORDS.failed(p.message)));
+      if (!p.memory) box.append(el("b", "", WORDS.safe));
+      const keys = el("span", "pd-st-keys");
+      keys.append(key("pd-try", WORDS.retry, { id: p.id, k: at + "-try-" + p.id }));
+      box.append(keys);
+    } else if (p.memory) box.append(el("b", "", waitWord(p)), el("b", "", WORDS.keepOpen));
+    else box.append(el("b", "", waitWord(p)), el("b", "", WORDS.safe));
     return box;
   }
 
@@ -695,7 +712,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
         const k = p.state === "in" ? starsOf(m, p).length : 0;
         if (k) sq.append(el("span", "pd-sq-st", "★ " + k));
         if (p.state === "sending") sq.append(el("span", "pd-sq-w", WORDS.sending));
-        else if (p.state === "waiting") sq.append(el("span", "pd-sq-w", WORDS.waiting));
+        else if (p.state === "waiting") sq.append(el("span", "pd-sq-w", waitWord(p)));
         const seal = el("i", "pd-who");
         seal.setAttribute("aria-hidden", "true");
         fillSeal(seal, person(p.by), p.by);
@@ -1086,6 +1103,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     if (ev.key !== "Escape" || !opened || ev.isComposing) return;
     if (!closeLook(true) && !closeFrame(true)) close();
   });
+  let seenOnline = null;
   store.subscribe((s) => {
     if (s && s.status === "nokey") {
       close(false);
@@ -1093,6 +1111,13 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
       body.replaceChildren();
     }
     follow();
+    // Signal came or went: a waiting shot's words follow.
+    const on = !!s && s.online !== false;
+    if (on !== seenOnline) {
+      const was = seenOnline;
+      seenOnline = on;
+      if (was !== null && opened) render();
+    }
   });
 
   return {

@@ -17,7 +17,7 @@
 //   shortLine, nowFrame): pure, by the best-20 rule (the contact sheet's
 //   brief, section 1).
 // - createPhotoDesk({ api, keep, getMe, getOwner, isViewer, isOnline, isBusy,
-//   isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
+//   isHeld, isVisible, now, onBadKey, locks }) -> the desk: start(), model(),
 //   available(), reachable(), add(frame, files), remove(id), retry(id),
 //   mark(frame, id, kind), thumb(id), loadThumbs(ids), full(id), refresh(),
 //   quietAsk(), nudge({ clearWait }), indexAge(), onChange(fn), stop(). `keep`
@@ -29,10 +29,17 @@
 // Kept apart from everything else: the desk has its own keep (mat-photos)
 // and its own one-at-a-time chain. It never enters the store's unsent queue or its
 // ops, never calls a store method that writes and never sets the store's
-// notice. It sends only while isBusy() is false (the store has nothing
-// waiting or sending, no load is in flight, no ticket pictures are being
-// fetched): money, ticks and tickets always go first. A look-only viewer's
+// notice. A shot waits while isBusy() (the store has anything waiting or on
+// its way, or ticket pictures are being fetched), but only while isHeld()
+// (money, a tick, a load or a check actually on its way) or for at most
+// BACKGROUND_WAIT_MS: background work never holds a shot for ever (hotfix,
+// Dec 12). Money, ticks and loads always go first. A look-only viewer's
 // phone never starts it (js/app.js does not even make the keep).
+//
+// A waiting shot in model() says why (why): "offline" (no signal: the only
+// time the view says "Waiting for signal."), "queued" (online, its turn has
+// not come) or "failed" (it went and did not land: message says why, Retry
+// sends it now; it also tries again by itself).
 
 import { newId } from "./time.js";
 
@@ -53,6 +60,14 @@ export const INDEX_STALE_MS = 10 * 60000;
 export const QUIET_ASK_MS = 3 * 60 * 60 * 1000;
 // While money, a tick or a load is on its way, the pump looks again this often.
 const BUSY_LOOK_MS = 4000;
+// Background work alone (ticket pictures downloading, a line waiting for its
+// next contact: busy but not held) holds a waiting shot at most this long
+// while online and visible; then it goes beside it (hotfix, Dec 12: a shot
+// sat behind a phone's ticket pictures and said "Waiting for signal." on Wi-Fi).
+export const BACKGROUND_WAIT_MS = 15000;
+// The store's requests that are background work for the pump (js/app.js
+// counts them apart): ticket picture downloads and the planner list's reads.
+export const PHOTO_BACKGROUND_ACTIONS = new Set(["ticket", "listTickets", "listTicketFile"]);
 
 export const SAY = {
   phoneFull: "This phone is out of room, so that photo wasn’t added. It is still in your camera roll.",
@@ -61,6 +76,9 @@ export const SAY = {
   bad: "That photo couldn’t be used. Try another.",
   noSignal: "No signal. Try again.",
   sendingNow: "That one is sending right now. Try again in a moment.",
+  // Why a shot that went did not land (it tries again by itself; Retry sends it now).
+  noReach: "Couldn’t reach the Photo Desk.",
+  failed: "Something went wrong. It tries again by itself.",
 };
 
 export const backoff = (tries) => BACKOFF_MS[Math.min(BACKOFF_MS.length - 1, Math.max(0, tries - 1))];
@@ -340,6 +358,10 @@ export function createPhotoDesk({
   isViewer = () => false,
   isOnline = () => true,
   isBusy = () => false,
+  // The part of isBusy that always holds a shot: money, a tick, a load or a
+  // check on its way. Background work (busy but not held) holds it at most
+  // BACKGROUND_WAIT_MS. Default: everything busy holds (the old rule).
+  isHeld = null,
   isVisible = () => true,
   now = () => Date.now(),
   onBadKey = () => {},
@@ -358,6 +380,8 @@ export function createPhotoDesk({
   let sending = null;
   let pumping = false;
   let pumpTimer = null;
+  let wasOnline = null; // the signal as nudge last saw it
+  let heldSince = 0; // when background work first held a due shot (0: not held now)
   let asking = null; // the photos request in flight
   let thumbing = false;
   const thumbWant = [];
@@ -428,7 +452,9 @@ export function createPhotoDesk({
     for (const r of out.values()) {
       if (r.by !== who || known.has(r.id)) continue;
       const state = r.state === "refused" ? "refused" : sending === r.id ? "sending" : "waiting";
-      photos.push({ id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h, state, message: r.message || "", memory: !keep.lasting });
+      // Why it waits: never "offline" while the phone is online (hotfix, Dec 12).
+      const why = state !== "waiting" ? "" : !safe(isOnline, false) ? "offline" : (r.tries || 0) > 0 ? "failed" : "queued";
+      photos.push({ id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h, state, why, message: r.message || "", memory: !keep.lasting });
     }
     return { on: true, frames: index.frames.slice(), photos, stars: index.stars.slice(), picks: index.picks.slice(), quiet: index.quiet.slice(), me: who, owner: boss, isOwner };
   }
@@ -522,6 +548,18 @@ export function createPhotoDesk({
     return started && !stopped && !off && !viewer() && safe(isOnline, false) && safe(isVisible, false) && !safe(isBusy, true);
   }
 
+  // Busy, but only with background work, and it has held a due shot for
+  // BACKGROUND_WAIT_MS: the shot goes beside it.
+  function waitedEnough() {
+    if (!started || stopped || off || viewer() || !safe(isOnline, false) || !safe(isVisible, false)) return false;
+    if (typeof isHeld === "function" ? safe(isHeld, true) : true) {
+      heldSince = 0;
+      return false;
+    }
+    if (!heldSince) heldSince = now();
+    return now() - heldSince >= BACKGROUND_WAIT_MS;
+  }
+
   function later(ms) {
     clearTimer(pumpTimer);
     pumpTimer = setTimer(() => {
@@ -536,17 +574,26 @@ export function createPhotoDesk({
     const who = me();
     const waiting = [...out.values()].filter((r) => r.by === who && r.state !== "refused").sort(byAt);
     if (!waiting.length) return;
-    if (!canPump()) {
-      // Offline or hidden: the online and visible events nudge it. Busy: look again soon.
-      if (safe(isOnline, false) && safe(isVisible, false) && !off) later(BUSY_LOOK_MS);
-      return;
-    }
     const t = now();
     const due = waiting.filter((r) => (r.next || 0) <= t);
-    if (!due.length) {
+    if (!canPump()) {
+      // Offline or hidden: the online and visible events nudge it. Busy: look
+      // again soon; background work alone holds a due shot only so long.
+      const busyOnly = started && !stopped && !off && !viewer() && safe(isOnline, false) && safe(isVisible, false);
+      if (!busyOnly) {
+        heldSince = 0;
+        return;
+      }
+      if (!due.length || !waitedEnough()) {
+        later(due.length ? BUSY_LOOK_MS : Math.min(BUSY_LOOK_MS, Math.min(...waiting.map((r) => r.next || 0)) - t));
+        return;
+      }
+    } else if (!due.length) {
+      heldSince = 0;
       later(Math.min(...waiting.map((r) => r.next || 0)) - t);
       return;
     }
+    heldSince = 0;
     pumping = true;
     let sent = false;
     try {
@@ -629,8 +676,10 @@ export function createPhotoDesk({
       else if (code === "photo_off") off = true; // stays waiting; the next photos answer opens it again
       else if (code === "bad_input" || code === "not_found") patch = { state: "refused", message: typeof err.message === "string" ? err.message : SAY.bad };
       else {
+        // Kept, with why it did not land (the view shows it with Retry).
         const tries = (kept.tries || 0) + 1;
-        patch = { state: "waiting", tries, next: now() + backoff(tries) };
+        const message = code === "network" ? SAY.noReach : typeof (err && err.message) === "string" && err.message ? err.message : SAY.failed;
+        patch = { state: "waiting", tries, next: now() + backoff(tries), message };
       }
     } finally {
       sending = null;
@@ -751,9 +800,10 @@ export function createPhotoDesk({
     return { ok: true, message: "" };
   }
 
+  // A refused shot, or one that went and did not land: sent again now.
   async function retry(id) {
     const rec = out.get(id);
-    if (!rec || rec.state !== "refused") return;
+    if (!rec || !(rec.state === "refused" || (rec.state === "waiting" && (rec.tries || 0) > 0))) return;
     const patch = { state: "waiting", tries: 0, next: 0, message: "" };
     out.set(id, { ...rec, ...patch });
     await keep.updateOut(id, patch).catch(() => false);
@@ -833,6 +883,12 @@ export function createPhotoDesk({
   function nudge({ clearWait = false } = {}) {
     if (clearWait) {
       for (const [id, r] of out) if (r.state !== "refused" && (r.next || 0) > now()) out.set(id, { ...r, next: 0 });
+    }
+    // Signal came or went: a waiting shot's words follow (offline or not).
+    const on = safe(isOnline, false);
+    if (on !== wasOnline) {
+      wasOnline = on;
+      if (out.size) tell();
     }
     pump();
   }
