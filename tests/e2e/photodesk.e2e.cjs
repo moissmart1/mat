@@ -430,6 +430,73 @@ module.exports = [
       assert.equal(await page.evaluate((q) => document.querySelector(q).scrollLeft, row), x);
     },
   },
+  {
+    name: "hotfix v90: in the one-shot view of a landed tall photo (Home Screen inset), Close is the topmost live target and closes the panel, focus back to Photos; Back too",
+    viewport: { width: 390, height: 844 },
+    timeout: 45000,
+    async run({ page }) {
+      // A Home Screen app: standalone, and the status bar's inset at the top.
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = (q) => (/display-mode:\s*standalone/.test(q) ? { ...real(q), matches: true, media: q } : real(q));
+        document.addEventListener("DOMContentLoaded", () => document.documentElement.style.setProperty("--inset-t", "47px"));
+      });
+      const be = deskBackend();
+      await ready(page, be);
+      const tallPic = await jpegB64(page, ["#2a4a6a", "#e8c070"], 1080, 1350);
+      const mine = (await addAs(be, "Mika", 1, tallPic)).data.photo.id;
+      // Every Close at its centre is the element a tap lands on, and is live.
+      const topmost = (sel) => page.evaluate((q) => {
+        const b = [...document.querySelectorAll(q)].find((x) => x.getClientRects().length);
+        if (!b) return "missing";
+        const r = b.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (b.closest("[inert]")) return "inert";
+        return at === b || b.contains(at) ? "ok" : "covered by " + (at ? at.className || at.tagName : "nothing");
+      }, sel);
+      const shotOpen = async () => {
+        await page.tap("#photosBtn");
+        await atRest(page, "#photoDesk");
+        await until(() => page.evaluate(() => !!document.querySelector("#photoDesk .pd-roll")), "the frames are in", 10000);
+        await page.tap('#photoDesk .pd-c[data-n="1"]');
+        await until(() => page.evaluate(() => !!document.querySelector("#photoDesk .pd-fp")), "the frame page opens");
+        assert.equal(await topmost("#pdDone"), "ok", "Close on the frame page");
+        await page.tap(`#photoDesk .pd-fp .pd-sq[data-id="${mine}"]`);
+        await until(() => page.evaluate(() => { const im = document.querySelector("#photoDesk .pd-look .pd-lk-pic img"); return !!im && im.complete && im.naturalHeight > im.naturalWidth; }), "the tall picture draws", 10000);
+        assert.match(await text(page, "#photoDesk .pd-lk-who"), /^You/);
+        assert.equal(await topmost("#pdDone"), "ok", "Close in the one-shot view");
+        assert.equal(await topmost("#photoDesk .pd-look .pd-back"), "ok", "Back in the one-shot view");
+      };
+      // Close: the whole panel goes, focus back to the key it came from.
+      await shotOpen();
+      await page.tap("#pdDone", { timeout: 3000 });
+      await atRest(page, "#photoDesk", { open: false });
+      assert.equal(await page.evaluate(() => !!document.querySelector("#photoDesk .pd-look, #photoDesk .pd-fp")), false, "the shot and the frame page are gone");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "photosBtn", "focus back to Photos");
+      // Back: the shot goes, focus on its square; Back again, the frame page goes, focus on its cell.
+      await shotOpen();
+      await page.tap("#photoDesk .pd-look .pd-back", { timeout: 3000 });
+      await until(() => page.evaluate(() => !document.querySelector("#photoDesk .pd-look")), "Back closes the shot");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.id), mine);
+      assert.equal(await topmost("#photoDesk .pd-fp .pd-back"), "ok", "Back on the frame page");
+      await page.tap("#photoDesk .pd-fp .pd-back", { timeout: 3000 });
+      await until(() => page.evaluate(() => !document.querySelector("#photoDesk .pd-fp")), "Back closes the frame page");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.k), "roll-1");
+      assert.equal(await topmost("#pdDone"), "ok", "Close on the sheet");
+      // Escape from the shot: one layer at a time.
+      await page.tap('#photoDesk .pd-c[data-n="1"]');
+      await until(() => page.evaluate(() => !!document.querySelector("#photoDesk .pd-fp")), "the frame page opens");
+      await page.tap(`#photoDesk .pd-fp .pd-sq[data-id="${mine}"]`);
+      await until(() => page.evaluate(() => !!document.querySelector("#photoDesk .pd-look")), "the shot opens");
+      await page.keyboard.press("Escape");
+      await until(() => page.evaluate(() => !document.querySelector("#photoDesk .pd-look") && !!document.querySelector("#photoDesk .pd-fp")), "Escape closes the shot only");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await atRest(page, "#photoDesk", { open: false });
+      assert.equal(await page.evaluate(() => document.activeElement.id), "photosBtn");
+    },
+  },
   // ---- the behaviour the old look had ----
   {
     name: "a shot added with no signal waits, outlives a reload, goes when signal is back; another phone sees it with its seal",

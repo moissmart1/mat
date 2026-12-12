@@ -105,3 +105,15 @@ test("neither js/photos.js nor the view imports the store; js/store.js names no 
   const store = read("js/store.js");
   for (const w of ["photodesk", "photoMark", "dumpOf"]) assert.equal(store.indexOf(w), -1, "js/store.js names " + w);
 });
+
+// Hotfix v90 (Mo, on his iPhone: "The close button isn't working"): the frame
+// page and the one-shot view sit under the panel's head with Close in sight,
+// so Close is never made inert (nor hidden from taps) while they are open.
+test("Close is never made inert or untappable in the view", () => {
+  const src = code(VIEW);
+  assert.equal(/done\.inert\s*=\s*true/.test(src), false, "done.inert = true");
+  assert.equal(/done\.(disabled|hidden)\s*=\s*true/.test(src), false);
+  assert.equal(/\.pd-top[^{]*\{[^}]*pointer-events:\s*none/.test(CSS), false);
+  // The overlays start under the head (top: the head's height), never over it.
+  assert.match(CSS, /\.pd-fp,\.pd-look\{position:absolute;left:0;right:0;top:var\(--pd-head/);
+});
