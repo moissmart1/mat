@@ -19,8 +19,10 @@ const ENGINES = ["chrome", "webkit"];
 // "days" must not also bring alldays).
 const WEBKIT_FILES = [
   "bar", // the bottom bar and its keys
+  "bulkslip", // bulk add's slip of pictures (its previews are blob: pictures)
   "days", // the Days pages and their glide
   "frames", // the photo frames on the stop and ride cards
+  "passcase", // the pass case friends open at the ticket gate
   "photodesk", // Photos
   "slip", // the settlement slip
   "stamp", // the 済 stamp on a payment

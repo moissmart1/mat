@@ -10,7 +10,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { SEED, PLAN, makeBackend, open, ownKey, until, atRest, text, expectText, visible } = require("./helpers.cjs");
+const { tabKey, SEED, PLAN, makeBackend, open, ownKey, until, atRest, text, expectText, visible } = require("./helpers.cjs");
 const { pngBytes, pdfBytes } = require("./pictures.cjs");
 
 const SHOTS = process.env.MAT_TAB_SHOTS || "";
@@ -713,7 +713,7 @@ cases.push({
     await slipUp(page);
     const aq = "stop:" + AQ;
     await page.focus("#bulkTop");
-    for (let i = 0; i < 10 && (await page.evaluate(() => document.activeElement.dataset.cell || "")) !== aq; i++) await page.keyboard.press("Tab");
+    for (let i = 0; i < 10 && (await page.evaluate(() => document.activeElement.dataset.cell || "")) !== aq; i++) await page.keyboard.press(tabKey(page));
     assert.equal(await page.evaluate(() => document.activeElement.dataset.cell), aq, "Tab reaches the first cell");
     await page.keyboard.press("Space");
     await until(() => page.evaluate((k) => document.querySelector('[data-cell="' + k + '"]').getAttribute("aria-pressed") === "false", aq), "Space leaves it out");
