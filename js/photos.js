@@ -601,12 +601,14 @@ export function createPhotoDesk({
     try {
       const r = await api("addPhoto", { photo: { id: kept.id, frame: kept.frame, w: kept.w, h: kept.h, data: kept.data, thumb: kept.thumb } }, { timeoutMs: UPLOAD_TIMEOUT_MS });
       const photo = r && r.data && r.data.photo;
-      // Off the waiting list only now, in the keep's one transaction.
-      await settleLanded(kept.id);
+      // Into the index first, so the shot never leaves the desk while the
+      // keep moves it (model() shows the index's copy, not the waiting one).
       if (photo && typeof photo.id === "string" && !index.photos.some((p) => p.id === photo.id)) {
         index = { ...index, mark: "", photos: index.photos.concat([{ id: photo.id, frame: photo.frame, by: photo.by, at: photo.at, w: photo.w, h: photo.h }]) };
         keep.putMeta("index", index).catch(() => {});
       }
+      // Off the waiting list only now, in the keep's one transaction.
+      await settleLanded(kept.id);
     } catch (err) {
       const code = err && err.code;
       if (code === "bad_key") halt();

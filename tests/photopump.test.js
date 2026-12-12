@@ -121,6 +121,25 @@ test("one shot in flight, oldest first; nothing leaves the list before the backe
   assert.deepEqual(w.desk.model().photos.map((p) => [p.id, p.state]), ids.map((id) => [id, "in"]));
 });
 
+test("a shot the backend has stays on the desk while the keep moves it (no blink between waiting and in)", async () => {
+  const w = await started(world());
+  let release;
+  const held = new Promise((r) => (release = r));
+  const confirm = w.keep.confirm.bind(w.keep);
+  w.keep.confirm = async (id) => {
+    await held;
+    return confirm(id);
+  };
+  await w.desk.add(1, [file()]);
+  await tick();
+  assert.equal(w.adds().length, 1);
+  assert.deepEqual(w.desk.model().photos.map((p) => p.state), ["in"], "in the index while the keep is still moving it");
+  release();
+  await w.advance(0);
+  assert.deepEqual(w.desk.model().photos.map((p) => p.state), ["in"]);
+  assert.equal((await w.keep.outAll()).length, 0);
+});
+
 test("a timeout or a server error keeps the shot and backs off 15 s, 60 s, 5 min, 10 min; the same id is sent again", async () => {
   let n = 0;
   const w = await started(world({ answers: { addPhoto: () => { n++; throw fail(n % 2 ? "network" : "server"); } } }));

@@ -685,14 +685,16 @@ function start() {
   // The Photo Desk (写真部): a panel like the stamp book, opened from its key in the
   // bottom bar (写真部 Photos, in You's place: look A, Mo 2026-12-11).
   // Closed after the key it came from went (the desk said off while it was open): focus to the Days key.
-  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw, focusBack: () => focusAway() });
+  // now: the trip's clock, so the frames' windows follow the Days clock (and the e2e clock).
+  photoView = mountPhotoDesk(phone, store, { getDesk: () => photoDesk, storage: raw, focusBack: () => focusAway(), now: () => clock.now() });
   // The way in, the key in the bottom bar (layBar): openPhotoDesk(button) opens the panel
   // (Close gives focus back to the button), photoView.available() says whether the key is
   // there, and photoView.subscribe(fn) hears when that may have changed.
-  const openPhotoDesk = (from) => {
+  // opts.frame: a frame number, shown on the Now card (the frame prompt, brief 2).
+  const openPhotoDesk = (from, opts) => {
     if (viewer()) return; // a look-only link has no desk (issue 103)
     closeForDays();
-    photoView.open(from || null);
+    photoView.open(from || null, opts || {});
   };
   store.subscribe(() => startPhotos());
   startPhotos();
