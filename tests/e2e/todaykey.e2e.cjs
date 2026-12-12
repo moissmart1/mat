@@ -171,7 +171,26 @@ module.exports = [
         rail.scrollTo({ left: 2 * (pages[1].offsetLeft - pages[0].offsetLeft), behavior: "auto" });
       });
       await expectText(page, "#dayCount", /^Day 3 of 11/);
-      assert.equal((await keyState(page)).hidden, true);
+      await until(async () => (await keyState(page)).hidden === true, "the key hides when the strip rests on today");
+    },
+  },
+  {
+    name: "a glide across today while the key shows and hides still comes to rest squarely on the right day",
+    async run({ page }) {
+      await ready(page);
+      const glideTo = (day) => page.evaluate((d) => {
+        const rail = document.getElementById("rail");
+        const pages = rail.querySelectorAll(".pg");
+        rail.scrollTo({ left: (d - 1) * (pages[1].offsetLeft - pages[0].offsetLeft), behavior: "smooth" });
+      }, day);
+      // Today (day 3) is crossed both ways, and landed on, by glides of the strip itself.
+      for (const [day, want] of [[1, "on"], [5, "back"], [2, "on"], [3, null], [4, "back"], [3, null], [1, "on"]]) {
+        await glideTo(day);
+        await railOn(page, day, 8000);
+        await until(async () => { const k = await keyState(page); return want ? !k.hidden && k.dir === want : k.hidden; }, "the key is right on day " + day);
+        await page.waitForTimeout(250);
+        await railOn(page, day, 3000); // and it stays squarely there, not re-aimed by a reflow
+      }
     },
   },
 ];

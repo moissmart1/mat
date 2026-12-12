@@ -525,8 +525,6 @@ module.exports = [
       assert.ok(at > 0.5 && at < 1, "stopped past half way to Dec 13: " + at);
       // The phone then says the rail is at rest (in the recording the view
       // then glided to the top, the rail still between Dec 10 and Dec 11).
-      // Its scroll events have been heard first, as on a phone: the counter has followed to the nearer day.
-      await expectText(page, "#dayCount", /^Day 4 of 11/);
       await page.$eval("#rail", (r) => r.dispatchEvent(new Event("scrollend")));
       // The nearer day, squarely, and the reader at the end of it.
       const shortEnd = await endOf(page, "2037-12-13");

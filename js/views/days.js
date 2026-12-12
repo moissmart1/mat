@@ -777,7 +777,22 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     }
   }
 
-  function showDay() {
+  // The Today key (Mo, 2026-12-12, look A): only while some day is today and another day is in view.
+  // It changes the head's layout, so while the rail is being swiped or glides (follow) it is left as it was
+  // and put right when the rail comes to rest: a reflow in the head mid-glide made WebKit's snap re-aim
+  // (days e2e, "a glide stopped between two days", 5 of 12 runs).
+  function syncKey() {
+    const t = states.indexOf("today");
+    const away = dates.length > 0 && t >= 0 && t !== cur;
+    const hadFocus = document.activeElement === todayKey;
+    todayKey.hidden = !away;
+    if (away) todayKey.dataset.dir = t < cur ? "back" : "on";
+    count.classList.toggle("with-key", away);
+    count.classList.toggle("has-word", away && !!(count.querySelector("i")));
+    if (!away && hadFocus) count.focus({ preventScroll: true });
+  }
+
+  function showDay(holdKey = false) {
     const word = !dates.length ? "" : states[cur] === "today" ? "today" : states[cur] === "used" ? "used" : ahead[cur] === 1 ? "tomorrow" : ahead[cur] > 1 ? "in " + ahead[cur] + " days" : "";
     const parts = [];
     if (dates.length) parts.push(el("span", "bar-n", "Day " + (cur + 1) + " of " + dates.length));
@@ -790,15 +805,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     }
     count.replaceChildren(...parts);
     count.hidden = !dates.length;
-    // The Today key (Mo, 2026-12-12, look A): only while some day is today and another day is in view.
-    const t = states.indexOf("today");
-    const away = dates.length > 0 && t >= 0 && t !== cur;
-    const hadFocus = document.activeElement === todayKey;
-    todayKey.hidden = !away;
-    if (away) todayKey.dataset.dir = t < cur ? "back" : "on";
-    count.classList.toggle("with-key", away);
-    count.classList.toggle("has-word", away && !!word);
-    if (!away && hadFocus) count.focus({ preventScroll: true });
+    if (!holdKey) syncKey();
     rail.querySelectorAll(".pg[data-date]").forEach(page => {
       page.classList.toggle("is-neighbor", page.dataset.date === dates[cur - 1] || page.dataset.date === dates[cur + 1]);
     });
@@ -842,7 +849,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const i = clamp(Math.round(rail.scrollLeft / step()));
     if (aim === null && i !== cur) {
       setCur(i);
-      showDay();
+      showDay(true);
     }
   }
   rail.addEventListener("scroll", () => {
@@ -896,6 +903,7 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     if (!resizing()) follow();
     if (toDay()) return;
     aim = null;
+    syncKey();
     if (cur !== settledOn) settle(false, true);
     else if (recheck) keepPlace(true);
     // Rows slide only while the day in view changes: later ones (a minute
