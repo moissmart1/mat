@@ -351,6 +351,30 @@ module.exports = [
     },
   },
   {
+    name: "a return after 30+ minutes on a new trip day inside a window: the punch plays first, the slip is neither shown nor counted under it, and comes once it is gone",
+    async run({ page }) {
+      const F9 = [9, D, "", "The first light on the street", "00:00", "02:00", "", "", ""];
+      const late = Date.parse("2037-12-11T23:50:00+09:00");
+      const be = await backend({ nowMs: late, frames: [F9] });
+      await phone(page, be, { nowMs: late, storage: { "mat.punch": "2037-12-11" } });
+      await asked(page, be);
+      assert.equal(await slipUp(page), false, "Dec 11: no window open yet");
+      // 00:21 on Dec 12: a new trip day and 31 minutes away.
+      await awayFor(page, be, 31 * MIN);
+      const seen = () => page.evaluate(() => localStorage.getItem("mat.frameSeen"));
+      assert.equal(await slipUp(page), false, "nothing drawn while the punch is still to be looked at");
+      assert.equal(await seen(), null, "and nothing counted");
+      await until(() => page.evaluate(() => document.querySelectorAll(".pn").length === 1), "the punch plays");
+      assert.equal(await slipUp(page), false, "no slip under the punch");
+      assert.equal(await seen(), null, "not counted while the punch plays");
+      await until(() => page.evaluate(() => document.querySelectorAll(".pn").length === 0), "the punch is gone", 10000);
+      await until(() => slipUp(page), "the slip once the punch is over");
+      assert.deepEqual(await band(page), ["FRAME 09 OF 1", "UNTIL 02:00"]);
+      assert.deepEqual(JSON.parse(await seen()), { date: D, ns: [9] }, "counted once it showed");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.punch")), D);
+    },
+  },
+  {
     name: "the door slip showing (arrival night): no frame slip, at the start or on a return",
     async run({ page }) {
       const F9 = [9, "2037-12-13", "", "The first snow on the roof", "19:30", "21:30", "", "", ""];

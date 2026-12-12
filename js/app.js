@@ -842,7 +842,8 @@ function start() {
   let demoOn = null; // the real trip-zone day the demo was started on
   let hiddenAt = null;
   let touched = false; // the person has tapped, scrolled or typed since this open began: nothing comes up over them
-  for (const type of ["pointerdown", "keydown", "wheel", "touchmove"]) document.addEventListener(type, () => (touched = true), { capture: true, passive: true });
+  let touches = 0; // every tap, scroll or key, counted (the frame slip after a stamp: none since it was put down)
+  for (const type of ["pointerdown", "keydown", "wheel", "touchmove"]) document.addEventListener(type, () => ((touched = true), touches++), { capture: true, passive: true });
   let popHiddenAt = null; // when the page went out of sight (real time): 30 minutes away is an open
   // The one rule: a running demo ends when it was left more than 10 minutes
   // in the background, or the real trip-zone day is no longer the one it
@@ -1536,6 +1537,11 @@ function start() {
   // Today's ticket still turned by the strip's fan (a jump to today the screen has not drawn yet,
   // js/views/punch.js turning): looked at again just after the next frame, a few frames at most.
   const PUNCH_FRAMES = 10;
+  // The punch's look at this open is over (it played and ended, or it did not play): a frame prompt that
+  // waited for it is tried. While it plays, its onEnd does this instead.
+  const punchSettled = () => {
+    if (!punchTimer && !punchFrame && !punch.isPlaying()) frameAfter();
+  };
   const punchAfterFrame = (tries) => {
     punchFrame = requestAnimationFrame(() => {
       punchFrame = 0;
@@ -1545,6 +1551,7 @@ function start() {
         } catch {
           punch.cancel();
         }
+        punchSettled();
       }, 0);
     });
   };
@@ -1560,7 +1567,8 @@ function start() {
     }
     const nowMs = Date.now();
     const shown = dayList(s).findIndex((d) => d.date === days.day());
-    const up = !s.me || sheetOpen() || !!tips.current() || days.arrival.isPlaying() || punch.isPlaying();
+    // The frame prompt up (it came at an open, the punch's chance gone): the punch waits for the next open.
+    const up = !s.me || sheetOpen() || !!tips.current() || days.arrival.isPlaying() || punch.isPlaying() || days.slipFrame() !== null;
     const reduced = !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
     const due = (over) => punchDue(s, nowMs, { mark, tab: tabs.tab(), dayShown: shown, busy: up || pop.isOpen(), demo: !!clock.demoDay(), calm: reduced, ...over });
     const write = () => {
@@ -1610,6 +1618,7 @@ function start() {
         } catch {
           punch.cancel();
         }
+        punchSettled();
       }, 0);
       return false;
     },
@@ -1659,10 +1668,13 @@ function start() {
       if (s.status !== "ready" || s.personal !== true || !s.me || clock.demoDay()) return;
       // Never on Tickets, Money or Before; never over anything up; the door goes first.
       if (tabs.tab() !== "days" || sheetOpen() || days.doorShown() || days.slipFrame() !== null) return;
-      if (pop.isOpen() || days.arrival.isPlaying() || punch.isPlaying()) {
+      // The stamp, the arrival board or the punch has this open (or the punch is still to be looked at,
+      // a timer or a frame away): the slip waits, and is tried once when that is over. Not counted until shown.
+      if (pop.isOpen() || days.arrival.isPlaying() || punch.isPlaying() || punchTimer || punchFrame) {
         frameWaits = true;
         return;
       }
+      frameBase = null;
       const m = photoDesk.model();
       const nowMs = clock.now();
       const nowDay = tripNow(s, nowMs);
@@ -1683,11 +1695,15 @@ function start() {
   }
   // What had the open is put down: the slip is tried once. After the arrival board or the punch only if
   // nothing was touched since (a tap ends them and reaches the page under them: the person is in use);
-  // after the stamp also when the tap was the one that put it down (it covers Days while it is up).
+  // after the stamp, the taps that put it down are allowed (it covers Days while it is up), none after.
+  let frameBase = null; // the touch count when a stamp was put down, while the slip waits on
   function frameAfter(stamp = false) {
     if (!frameWaits) return;
     frameWaits = false;
-    if (stamp || !touched) tryFrame();
+    if (stamp) frameBase = touches;
+    const still = frameBase !== null ? touches === frameBase : !touched;
+    if (still) tryFrame();
+    else frameBase = null;
   }
   // The one ask for the frames outside the panel (js/photos.js quietAsk), at an open, never while
   // anything is up (the register's question included). Its answer tries the slip once more if untouched.
@@ -1709,6 +1725,7 @@ function start() {
     frameHiddenAt = null;
     if (away < FRAME_AWAY_MS) return;
     touched = false; // a new open for the frames
+    frameBase = null;
     quietFrames();
     tryFrame();
   });
