@@ -75,7 +75,8 @@
 // opens Photos on that frame. A line that comes or goes while the ticket is up is put in or taken out in
 // place: nothing else is drawn again, so an enlarged picture and the page in view stay.
 
-import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
+import { header, nightOf, staySpan, stubUsed, tripNow, stopZone, instantOf } from "../plan.js";
+import { bagsFor, hasBags, cutoffs, ladderAt, flightNoOf as flightNo } from "../flightbags.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
@@ -558,6 +559,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     return JSON.stringify([
       stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
       stop && rideOf(stop, pics),
+      stop && store.state.viewer !== true ? [flightNo(stop), (store.state.bags || []).filter((r) => r && r.flight === flightNo(stop))] : null,
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -686,6 +688,112 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     return row;
   }
 
+  // ---- a flight's cut-off ladder and bags (the Bags tab, look B) ----
+
+  // The ladder's rows for now: the stop's cut-offs from its Bags row, then 出発 Departs; the first not yet
+  // passed is marked (with its time left) on the flight's own day only, the ones before it struck.
+  function ladderRows(stop, node) {
+    const s = store.state;
+    const row = s.viewer === true ? null : bagsFor(s.bags, stop, s.me);
+    const cuts = cutoffs(row, stop);
+    node.replaceChildren();
+    if (!cuts.length) return false;
+    const days = (Array.isArray(s.days) ? s.days : []).concat(Array.isArray(s.eves) ? s.eves : []);
+    const tz = stopZone(s.trip || {}, days.find((d) => d && d.date === stop.date), stop);
+    const now = Date.now();
+    // Minutes since midnight of the stop's day in its own zone; today while that is within the day.
+    const sinceMidnight = (now - instantOf(tz, stop.date, 0)) / 60000;
+    const lad = ladderAt(cuts, sinceMidnight, sinceMidnight >= 0 && sinceMidnight < 1440);
+    const line = (cls, time, jp, en, left) => {
+      const r = el("div", cls);
+      const w = el("span");
+      w.append(el("b", "", jp), en);
+      r.append(el("time", "", time), w, el("em", "", left));
+      node.append(r);
+    };
+    cuts.forEach((c, i) => line(lad.rows[i] ? "is-" + lad.rows[i] : "", c.time, c.jp, c.en, lad.left[i]));
+    line("is-dep", str(stop.time), "出発", "Departs", "");
+    return true;
+  }
+
+  // The ladder for a flight with its Bags row, or [] (a ladder and, when the live status moved the departure, its line).
+  function ladderNodes(stop) {
+    const node = el("div", "bgB-l");
+    node.dataset.ladder = "";
+    if (!ladderRows(stop, node)) return [];
+    const live = flightFacts(stop, store.state.flights, Date.now());
+    const moved = !!(live && live.box && live.box.isNew);
+    return moved ? [node, el("p", "bg-on bgB-n", "Times are for the scheduled departure.")] : [node];
+  }
+
+  // The ladder follows the minute in place, so nothing else on the stub is drawn again.
+  function syncLadder() {
+    if (!isOpen() || mode !== "stop") return;
+    const node = host.querySelector("[data-ladder]");
+    const stop = stopOf();
+    if (node && stop) ladderRows(stop, node);
+  }
+
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  // The allowance block for this person on this flight (Bags row for everyone overlaid by theirs, js/flightbags.js
+  // bagsFor: the only way an allowance is printed): [perf, box], or [] when the flight has none to print.
+  function bagBlock(stop, who) {
+    const s = store.state;
+    const r = s.viewer === true ? null : bagsFor(s.bags, stop, who);
+    if (!r) return [];
+    const cells = [];
+    const fig = (jp, en, big, unit, sub, word) => {
+      const x = el("div");
+      const sm = el("small", "", jp);
+      sm.append(el("i", "", en));
+      const b = el("b", word ? "is-word" : "", big);
+      if (unit) b.append(el("u", "", unit));
+      x.append(sm, b);
+      if (sub) x.append(el("span", "", sub));
+      cells.push(x);
+    };
+    const dash = (jp, en, sub) => fig(jp, en, "—", "", sub, true);
+    if (r.cabinKg) fig("機内", "Cabin", r.cabinKg, "kg", [r.cabinPcs, r.cabinSize].filter(Boolean).join(". "));
+    else dash("機内", "Cabin", [r.cabinPcs, r.cabinSize].filter(Boolean).join(". "));
+    if (r.checkedKg === "0") fig("預け", "Checked", "なし None", "", "on this fare", true);
+    else if (r.checkedKg) fig("預け", "Checked", r.checkedKg, "kg", r.checkedPcs);
+    else dash("預け", "Checked", r.checkedPcs);
+    // Both blank: the cell is left out (two figures, not a dash).
+    if (r.board || r.boardNote) {
+      if (r.board) fig("板", "Snowboard", r.board, "", r.boardNote, true);
+      else dash("板", "Snowboard", r.boardNote);
+    }
+    const noFigure = !r.cabinKg && !r.cabinPcs && !r.cabinSize && !r.checkedKg && !r.checkedPcs && !r.board && !r.boardNote;
+    const notes = (r.where ? [{ mark: "場所", text: r.where, hot: false }] : []).concat(r.notes);
+    const on = /^(\d{4})-(\d{2})-(\d{2})$/.exec(r.checkedOn);
+    if (noFigure && !notes.length && !on) return [];
+    const box = el("div", "bgB");
+    box.dataset.bags = "";
+    const h = el("div", "bg-h");
+    const hs = el("span", "", "手荷物");
+    hs.append(el("i", "", r.same ? "Bags on this flight" : "Bags on your fare"));
+    h.append(hs);
+    box.append(h);
+    if (!noFigure) {
+      const f = el("div", "fig" + (cells.length === 2 ? " is-two" : ""));
+      f.append(...cells);
+      box.append(f);
+    }
+    if (notes.length) {
+      const ul = el("ul", "bg-nt");
+      for (const n of notes) {
+        const li = el("li", (n.hot ? "is-hot" : "") + (n.mark ? "" : " is-bare"));
+        if (n.mark) li.append(el("b", "", n.mark));
+        li.append(el("span", "", n.text));
+        ul.append(li);
+      }
+      box.append(ul);
+    }
+    if (on) box.append(el("p", "bg-on", "確認 Checked " + MONTHS[Number(on[2]) - 1] + " " + Number(on[3]) + " on the airline’s page."));
+    return [el("div", "stub-perf"), box];
+  }
+
   // The band and head of a stop's stub: the day's line and number, the kind and time, the title and detail.
   // flight (#140, the owner's pick C): the band says 航空券 E-ticket, not a
   // boarding pass, with the sentence under it and "Day N"; the head has no
@@ -763,7 +871,8 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
         }
         sh.append(box);
       }
-      return ci ? [band, ci, sh] : [band, sh];
+      const lad = ladderNodes(stop);
+      return ci ? [band, ci, sh, ...lad] : [band, sh, ...lad];
     }
     // The band names the stub's own date (#169 B), never a place; the day's line only colours it.
     const dh = stop.date ? dayHead(stop.date, []) : null;
@@ -839,7 +948,10 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     // A flight marked Boarding pass with no picture yet: the same check-in row, under the band.
     const ci = stop.tkLater === "boarding" ? checkinRow(stop) : null;
     if (ci) head.splice(1, 0, ci);
-    stub.append(...head, p, el("div", "stub-perf"), foot);
+    // The cut-off ladder under the head and the allowance after the details, for a flight with a Bags row.
+    if (stop.tkLater === "boarding") head.push(...ladderNodes(stop));
+    const bl = stop.tkLater === "boarding" ? bagBlock(stop, store.state.me) : [];
+    stub.append(...head, p, ...(bl.length ? bl : [el("div", "stub-perf")]), foot);
     const fl = frameLines(stop.id);
     ov.append(topLine(stop), stub);
     if (fl) ov.append(fl);
@@ -1085,7 +1197,13 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     appendDetails(fbox, stop);
     const foot = el("div", "stub-foot");
     foot.append(keptLine(k.kind, k.list.every((t) => keep.have(t.id))), el("span", "", "当日限り有効"));
-    stub.append(...head, b.node, el("div", "stub-perf"), fbox, foot);
+    // A flight with a Bags row: the allowance of the person whose page is in view, redrawn as the page changes.
+    const whoAt = (n) => (b.order && b.order[n]) || s.me;
+    const bw = hasBags(s.bags, stop) && s.viewer !== true ? el("div", "bg-w") : null; // holds the block, redrawn per page
+    if (bw) {
+      bw.append(...bagBlock(stop, whoAt(0)));
+    }
+    stub.append(...head, b.node, el("div", "stub-perf"), fbox, ...(bw ? [bw] : []), foot);
     const wl = el("span", "oa-x", "Screen stays on while the stub is up.");
     wl.hidden = !locked;
     ov.append(...withLines(stop.id, top, stub, wl));
@@ -1097,6 +1215,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       const nf = facts(stop, b.seats[n]);
       fbox.replaceChildren(...(nf ? [nf] : []));
       appendDetails(fbox, stop);
+      if (bw) bw.replaceChildren(...bagBlock(stop, whoAt(n)));
     });
   }
 
@@ -1276,7 +1395,10 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   if (frames && frames.subscribe) frames.subscribe(syncFrames);
   // The trip's clock moves the lines on (from 12:00 becomes until 13:30, a closed window takes its line away).
   setInterval(() => {
-    if (isOpen() && document.visibilityState !== "hidden") syncFrames();
+    if (isOpen() && document.visibilityState !== "hidden") {
+      syncFrames();
+      syncLadder();
+    }
   }, 15000);
   if (checkin) checkin.subscribe(again);
 

@@ -425,3 +425,43 @@
 #tix .fl-ci small{display:block;margin-top:3px;font-size:12.5px;font-weight:700}
 #tix .fl-ci button{min-height:44px;padding:0 11px;border:1.5px solid currentColor;border-radius:3px;background:none;color:inherit;font:inherit;font-size:13.5px;font-weight:900;white-space:nowrap}
 #tix .fl-ci button i{font-style:normal;font-family:var(--seal);font-weight:400;margin-right:5px}
+
+/* A flight's bags (the cut-off ladder and three figures) */
+#tix .bg-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-top:9px;font-size:14px;font-weight:900}
+#tix .bg-h i{font-weight:700;font-size:12.5px;margin-left:6px}
+#tix .bg-nt{margin:0;padding:0;list-style:none;border-top:1px solid rgba(21,18,15,.17)}
+#tix .bg-nt li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding:7px 0 8px;border-bottom:1px solid rgba(21,18,15,.17);font-size:13.5px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+#tix .bg-nt li:last-child{border-bottom:0}
+#tix .bg-nt li.is-bare{grid-template-columns:minmax(0,1fr)}
+#tix .bg-nt b{align-self:start;border:1.5px solid var(--print);border-radius:2px;padding:0 4px 1px;font-size:11.5px;font-weight:900;white-space:nowrap}
+#tix .bg-nt li.is-hot b{border-color:var(--shu-deep);color:var(--shu-deep)}
+#tix .bg-on{margin:6px 0 2px;font-size:11.5px;font-weight:500;line-height:1.3}
+#tix .bgB-l{margin:8px 14px 0;border-top:1.5px solid var(--print);border-bottom:1.5px solid var(--print)}
+#tix .bgB-l div{display:grid;grid-template-columns:minmax(52px,auto) minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:5px 0 6px;font-size:13.5px;font-weight:700;line-height:1.2}
+#tix .bgB-l div+div{border-top:1px dashed rgba(21,18,15,.38)}
+#tix .bgB-l time{font-size:17px;font-weight:900;font-variant-numeric:tabular-nums}
+#tix .bgB-l span{overflow-wrap:anywhere}
+#tix .bgB-l span b{font-weight:900;margin-right:6px}
+#tix .bgB-l em{font-style:normal;font-size:12px;font-weight:700;text-align:right}
+#tix .bgB-l .is-next em{background:var(--print);color:var(--paper,#F2F3EF);border-radius:2px;padding:1px 6px 2px}
+#tix .bgB-l .is-dep time,#tix .bgB-l .is-dep span{font-weight:500}
+#tix .bgB-l .is-past{opacity:.55}
+#tix .bgB-l .is-past time{text-decoration:line-through}
+#tix .bgB-n{margin:4px 14px 0}
+#tix .bgB{padding:0 14px 8px}
+#tix .bgB .fig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:7px;border-top:1.5px solid var(--print);border-bottom:1px solid rgba(21,18,15,.17)}
+#tix .bgB .fig.is-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+#tix .bgB .fig div{min-width:0;padding:8px 0 10px}
+#tix .bgB .fig div+div{padding-left:10px;border-left:1px solid rgba(21,18,15,.38)}
+#tix .bgB .fig small{display:block;font-size:12.5px;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+#tix .bgB .fig small i{font-weight:500;margin-left:4px;font-size:11.5px}
+#tix .bgB .fig b{display:block;margin-top:3px;font-size:34px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#tix .bgB .fig b u{text-decoration:none;font-size:15px;margin-left:2px}
+#tix .bgB .fig b.is-word{font-size:19px;line-height:1.2;padding:7px 0 2px;white-space:normal;overflow-wrap:anywhere}
+#tix .bgB .fig span{display:block;margin-top:4px;font-size:12px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
+@media (max-width:350px){
+  #tix .bgB .fig b{font-size:28px}
+  #tix .bgB .fig b.is-word{font-size:16px}
+  #tix .bgB .fig div+div{padding-left:8px}
+  #tix .bgB-l div{grid-template-columns:minmax(48px,auto) minmax(0,1fr) auto;gap:6px}
+}

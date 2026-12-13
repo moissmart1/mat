@@ -720,6 +720,9 @@ function load_(holder, pre, args) {
   // the release check's key, the shared key or the connector. One read, no probe.
   var mealRows = readTableOrNull_("Meals", ["date", "meal", "name"]);
   if (mealRows !== null && holder && holder.kind === "person") data.meals = mealsFromRows(mealRows);
+  // Bags (a flight's allowance and cut-offs): the same rule as the meals.
+  var bagRows = readTableOrNull_("Bags", ["flight", "who", "cabin_kg"]);
+  if (bagRows !== null && holder && holder.kind === "person") data.bags = bagsFromRows(bagRows);
   var tickets = ticketsShown_(removed, removedStays, removedPapers);
   if (tickets !== null) data.tickets = tickets;
   // Tickets from the planner's list (auto-add): only the owner's own phone

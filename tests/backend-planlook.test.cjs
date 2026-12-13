@@ -67,8 +67,8 @@ test("planLookStep: none without a print, keep at another revision or first, bum
   assert.equal(P.planLookStep("4:abc", 4, "def"), "bump");
 });
 
-test("the plan tabs: Trip, Days, Stops, Stays, Papers, Tickets, Todos, Meals, all real tabs", () => {
-  assert.deepEqual(P.PLAN_TABS_, ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos", "Meals"]);
+test("the plan tabs: Trip, Days, Stops, Stays, Papers, Tickets, Todos, Meals, Bags, all real tabs", () => {
+  assert.deepEqual(P.PLAN_TABS_, ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos", "Meals", "Bags"]);
   for (const t of P.PLAN_TABS_) assert.ok(P.TABS[t], t);
 });
 

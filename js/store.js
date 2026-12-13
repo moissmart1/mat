@@ -64,7 +64,7 @@ const TODO_PULLS = 4;
 
 // How often an open phone asks for the planner's payments on its own.
 const PAY_AUTO_MS = 10 * 60 * 1000;
-const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse", "meals"];
+const DATA_KEYS = ["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse", "meals", "bags"];
 // Every kind of item the store keeps, the field it is found by and the flag
 // that marks it gone. Stays and day headers only ever change here through an
 // undo from History (their writes come in later tasks). A todo is an item
@@ -330,6 +330,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     papers: [], papersReady: false,
     // meals: the meal line's rows (the Meals tab, read-only), [] when the load had none.
     meals: [],
+    // bags: a flight's allowance and cut-offs (the Bags tab, read-only, js/flightbags.js), [] when the load had none.
+    bags: [],
     // roll: the owner's roll call (issue 96): [{ name, opened, ready, said, linkDay }]
     // when the load had one (the trip's first person, on their own link), else null.
     roll: null,
@@ -411,6 +413,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     if (!Array.isArray(state.flights)) state.flights = [];
     // Meals: an old backend, a cache from before, the shared key or the check key send none.
     if (!Array.isArray(state.meals)) state.meals = [];
+    // Bags: the same.
+    if (!Array.isArray(state.bags)) state.bags = [];
     if (!state.flightUse || typeof state.flightUse !== "object") state.flightUse = null;
     // A cache or a backend from before the book has neither list.
     if (!Array.isArray(state.stampDefs)) state.stampDefs = [];

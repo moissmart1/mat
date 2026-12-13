@@ -171,5 +171,5 @@ test("structure: the photo files never name the store's queue or cache, nor the 
   const store = readFileSync(new URL("../js/store.js", import.meta.url), "utf8");
   for (const word of ["addPhoto", "photokeep", "mat-photos", "photoDesk"]) assert.equal(store.indexOf(word), -1, "js/store.js names " + word);
   // What a load carries into the store is as it was before the desk: no photo key.
-  assert.match(store, /const DATA_KEYS = \["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse", "meals"\];/);
+  assert.match(store, /const DATA_KEYS = \["trip", "people", "days", "stops", "stays", "expenses", "payments", "rateToday", "rateSource", "usdToday", "sheetUrl", "plannerLinked", "todos", "todosPulledAt", "paymentsPulledAt", "stampDefs", "stamps", "paymentProblems", "todoProblems", "tickets", "ticketList", "roll", "papers", "links", "flights", "flightUse", "meals", "bags"\];/);
 });
