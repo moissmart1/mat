@@ -599,6 +599,47 @@ module.exports = [
     },
   },
   {
+    // Live bug (iPhone, 2026-12-12): the scroll-driven fan rotates a neighbouring
+    // tall ticket, swinging its edge over the current ticket, and the later
+    // neighbour painted on top, covering text and Edit on the right.
+    name: "the current ticket's edges are never covered by a neighbouring ticket",
+    async run({ page }) {
+      await ready(page, { seed: LONG_SHORT_LONG });
+      await until(async () => (await inView(page)) === "2037-12-12", "today is in view");
+      await settled(page);
+      // Make both pages far taller than the screen so the fan's sideways swing is large.
+      await page.evaluate(() => {
+        for (const d of ["2037-12-12", "2037-12-13"]) {
+          const pad = document.createElement("div");
+          pad.style.height = "4000px";
+          document.querySelector('#rail .pg[data-date="' + d + '"] .tk').appendChild(pad);
+        }
+      });
+      await settled(page);
+      const out = await page.evaluate(() => {
+        const v = document.getElementById("vDays");
+        const pg = document.querySelector('#rail .pg[data-date="2037-12-12"]');
+        const r = pg.querySelector(".tk").getBoundingClientRect();
+        const top = r.top + v.scrollTop;
+        const res = [];
+        // Scroll to a place well above, then well below, the ticket's vertical centre.
+        for (const frac of [0.15, 0.85]) {
+          v.scrollTop = Math.round(top + r.height * frac - v.clientHeight / 2);
+          const vr = v.getBoundingClientRect();
+          const t = pg.querySelector(".tk").getBoundingClientRect();
+          const y = Math.min(Math.max(t.top, vr.top) + 200, vr.bottom - 100);
+          for (const x of [t.right - 12, t.left + 12]) {
+            const hit = document.elementFromPoint(x, y);
+            res.push({ frac, x: Math.round(x), y: Math.round(y), inside: !!hit && !!hit.closest('#rail .pg[data-date="2037-12-12"]') });
+          }
+        }
+        return res;
+      });
+      await settled(page);
+      for (const h of out) assert.ok(h.inside, "the current ticket is on top at " + JSON.stringify(h));
+    },
+  },
+  {
     name: "a place half way down a long day comes back after a short day",
     skip: { webkit: NO_TOUCH_SWIPE },
     async run({ page }) {
