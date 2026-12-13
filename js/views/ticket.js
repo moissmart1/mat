@@ -107,6 +107,7 @@ import { sealFor } from "./nextticket.js";
 import { detailShown } from "../tickets.js";
 import { putNoBreaks } from "./driver.js";
 import { bagKind, bagName, BAG } from "../bags.js";
+import { bagsFor, cutoffs } from "../flightbags.js";
 import { LABEL as MEAL_LABEL, boxWords, boxLabel } from "../meals.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -441,6 +442,20 @@ function showWords(tix) {
   return tix.label;
 }
 
+// The Days line of a flight with a Bags row for this phone's person: "7 kg cabin · 20 kg checked · bag drop by 15:55".
+// A part with no value is left out; a 計量 note says the cabin bag is weighed; checked 0 is "no checked bag".
+function bagsDays(stop, model) {
+  const r = bagsFor(model.bags, stop, model.me);
+  if (!r) return "";
+  const weighed = r.notes.some((n) => n.mark === "計量");
+  const drop = cutoffs(r, stop).find((c) => c.key === "drop");
+  return [
+    r.cabinKg ? r.cabinKg + " kg cabin" + (weighed ? ", weighed" : "") : "",
+    r.checkedKg === "0" ? "no checked bag" : r.checkedKg ? r.checkedKg + " kg checked" : "",
+    drop ? "bag drop by " + drop.time : "",
+  ].filter(Boolean).join(" · ");
+}
+
 function row(stop, model) {
   const { state, minutes, nextId } = model;
   const next = state === "today" && stop.id === nextId;
@@ -482,6 +497,13 @@ function row(stop, model) {
   const tix = !viewer && model.tix && model.tix[stop.id] ? model.tix[stop.id] : null;
   if (tix) {
     body.append(markLine(tix));
+  }
+  // A flight's bags line (Bags tab): this phone's person's allowance and the bag drop time, never on a used day.
+  const bagsLine = !viewer && state !== "used" && model.bags ? bagsDays(stop, model) : "";
+  if (bagsLine) {
+    const bx = el("div", "r-fx bgB-d");
+    bx.append(el("b", "", "荷"), " ", el("span", "", bagsLine));
+    body.append(bx);
   }
   const here = next && !viewer && model.hereNext ? model.hereNext : null;
   if (here) body.append(hereRow(here.dist));

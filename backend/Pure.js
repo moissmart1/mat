@@ -39,6 +39,10 @@ var TABS = {
   // planned). Typed into the Sheet only and read-only in the app: no action
   // writes it. img, credit: an optional Commons photo of a pick and its credit. why: one line on why it was recommended.
   Meals: ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit", "why"],
+  // Bags (the allowance on a flight's stub): one row per flight, or per flight and
+  // person where fares differ (who: a People name; blank = everyone). Typed into
+  // the Sheet only and read-only in the app: no action writes it.
+  Bags: ["flight", "date", "who", "cabin_kg", "cabin_pcs", "cabin_size", "checked_kg", "checked_pcs", "board", "board_note", "drop_min", "checkin_min", "gate_min", "where", "notes", "checked_on"],
 };
 
 var KINDS = ["food", "transport", "stay", "activity", "shopping"];
@@ -52,6 +56,8 @@ var BOOLEAN_COLUMNS_ = ["simplify", "fixed", "booked"];
 function isTextColumn(tab, header) {
   // Meals is all text: its "order" is what to order, not People's number.
   if (tab === "Meals") return true;
+  // Bags is all text too, so 7 stays 7 and 0 stays 0.
+  if (tab === "Bags") return true;
   if (NUMBER_COLUMNS_.indexOf(header) !== -1 || BOOLEAN_COLUMNS_.indexOf(header) !== -1) return false;
   if (tab === "Log" && LOG_NUMBER_COLUMNS_.indexOf(header) !== -1) return false;
   return true;
@@ -731,6 +737,78 @@ function paperFromRow(o) {
   };
 }
 
+// ---- bags (the allowance on a flight's stub) ----
+
+var BAGS_MAX_ = 80;
+var BAG_NOTES_MAX_ = 4;
+
+function bagText_(v, max) { return cellText_(v).trim().slice(0, max); }
+function bagKg_(v) { var t = cellText_(v).trim(); return /^\d{1,3}(\.\d)?$/.test(t) ? t : ""; }
+function bagMin_(v) {
+  var t = cellText_(v).trim();
+  if (!/^\d{1,3}$/.test(t)) return "";
+  var n = Number(t);
+  return n >= 0 && n <= 300 ? n : "";
+}
+
+// The notes cell -> at most four { mark, text, hot }: one per line, a line
+// starting "!" is hot, the mark is the part before the first ":" (up to four
+// characters, else no mark and the whole line is the text).
+function bagNotes_(v) {
+  var out = [];
+  cellText_(v).split(/\r?\n/).forEach(function (line) {
+    if (out.length >= BAG_NOTES_MAX_) return;
+    var t = line.trim();
+    if (!t) return;
+    var hot = t.charAt(0) === "!";
+    if (hot) t = t.slice(1).trim();
+    var mark = "";
+    var i = t.search(/[:：]/);
+    if (i > 0 && i <= 4) { mark = t.slice(0, i).trim(); t = t.slice(i + 1).trim(); }
+    if (!t) return;
+    out.push({ mark: mark, text: t.slice(0, 140), hot: hot });
+  });
+  return out;
+}
+
+// One Bags row -> { flight, date, who, cabinKg, cabinPcs, cabinSize, checkedKg,
+// checkedPcs, board, boardNote, dropMin, checkinMin, gateMin, where, notes,
+// checkedOn }, or null when the flight is blank.
+function bagFromRow(o) {
+  var flight = flightNoKey(o.flight);
+  if (!flight) return null;
+  var date = cellDate_(o.date).trim();
+  var on = cellDate_(o.checked_on).trim();
+  return {
+    flight: flight,
+    date: DAY_RE_.test(date) ? date : "",
+    who: bagText_(o.who, 40),
+    cabinKg: bagKg_(o.cabin_kg),
+    cabinPcs: bagText_(o.cabin_pcs, 80),
+    cabinSize: bagText_(o.cabin_size, 80),
+    checkedKg: bagKg_(o.checked_kg),
+    checkedPcs: bagText_(o.checked_pcs, 80),
+    board: bagText_(o.board, 80),
+    boardNote: bagText_(o.board_note, 80),
+    dropMin: bagMin_(o.drop_min),
+    checkinMin: bagMin_(o.checkin_min),
+    gateMin: bagMin_(o.gate_min),
+    where: bagText_(o.where, 140),
+    notes: bagNotes_(o.notes),
+    checkedOn: DAY_RE_.test(on) && Number(on.slice(5, 7)) >= 1 && Number(on.slice(5, 7)) <= 12 && Number(on.slice(8, 10)) >= 1 && Number(on.slice(8, 10)) <= 31 ? on : "",
+  };
+}
+
+// The Bags rows as the phones get them, in sheet order, at most BAGS_MAX_.
+function bagsFromRows(rows) {
+  var out = [];
+  (rows || []).forEach(function (r) {
+    var b = bagFromRow(r);
+    if (b && out.length < BAGS_MAX_) out.push(b);
+  });
+  return out;
+}
+
 // ---- meals (the meal line on each day's ticket) ----
 
 var MEAL_KINDS_ = ["breakfast", "lunch", "dinner"];
@@ -1013,7 +1091,7 @@ var KEY_HASH_RE_ = /^[0-9a-f]{64}$/;
 // them, and both move the revision), People (pictures: large, and changed in
 // the app), the Log, the stamps or TicketData (a picture's data: large; its
 // Tickets row changes with it).
-var PLAN_TABS_ = ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos", "Meals"];
+var PLAN_TABS_ = ["Trip", "Days", "Stops", "Stays", "Papers", "Tickets", "Todos", "Meals", "Bags"];
 // At most one look a minute, whatever the number of phones asking; when the
 // revision moved since the print was kept (a save in the app, the
 // connector, a hand edit), the next check looks at once, at most once every
@@ -3208,5 +3286,5 @@ function photoProbeRows() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
 }
