@@ -622,8 +622,21 @@ module.exports = [
       assert.equal(sent(be, "addPhoto").length, 0, "it waits a little for the download first");
       assert.equal(await words(), "Waiting to uploadSafe on this phone.", "online: waiting its turn, not for signal");
       // The download still hangs (its 30-second limit is never reached here); the shot goes anyway.
-      for (let i = 0; i < 12 && sent(be, "addPhoto").length === 0; i++) await page.clock.fastForward(2000);
-      await until(() => sent(be, "addPhoto").length === 1, "the shot is sent beside the download", 5000);
+      // Phone time moves a second per look, with real time between looks so the
+      // pump's own awaits finish and it sets its next timer. A fixed burst of
+      // fast-forwards could outrun the pump and leave its last timer unfired
+      // (gate 0d5061d: failed once, passed on the second try).
+      let skipped = 0;
+      await until(async () => {
+        if (sent(be, "addPhoto").length >= 1) return true;
+        if (skipped < 40000) {
+          await page.clock.fastForward(1000);
+          skipped += 1000;
+        }
+        return false;
+      }, "the shot is sent beside the download (within 40 s of phone time)", 20000);
+      assert.equal(sent(be, "addPhoto").length, 1, "one shot sent");
+      assert.ok(skipped >= 14000, "held about 15 s behind the download first, not sent at once: " + skipped);
       await until(() => indexRows(be).length === 1, "the shot reaches the backend", 10000);
       await until(() => page.evaluate(() => globalThis.__matTest.photoDesk().model().photos.every((p) => p.state === "in")), "the phone calls it in", 10000);
       assert.deepEqual(downloads, [t.id], "the one download was still hanging all along");
