@@ -763,7 +763,7 @@ function bagNotes_(v) {
     var hot = t.charAt(0) === "!";
     if (hot) t = t.slice(1).trim();
     var mark = "";
-    var i = t.indexOf(":");
+    var i = t.search(/[:：]/);
     if (i > 0 && i <= 4) { mark = t.slice(0, i).trim(); t = t.slice(i + 1).trim(); }
     if (!t) return;
     out.push({ mark: mark, text: t.slice(0, 140), hot: hot });
@@ -795,7 +795,7 @@ function bagFromRow(o) {
     gateMin: bagMin_(o.gate_min),
     where: bagText_(o.where, 140),
     notes: bagNotes_(o.notes),
-    checkedOn: DAY_RE_.test(on) ? on : "",
+    checkedOn: DAY_RE_.test(on) && Number(on.slice(5, 7)) >= 1 && Number(on.slice(5, 7)) <= 12 && Number(on.slice(8, 10)) >= 1 && Number(on.slice(8, 10)) <= 31 ? on : "",
   };
 }
 

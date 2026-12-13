@@ -64,6 +64,13 @@ test("bagFromRow: notes, at most four, a ! note is hot, the mark is up to four c
   assert.equal(P.bagFromRow(row({ notes: "n: " + "t".repeat(300) })).notes[0].text.length, 140);
 });
 
+test("bagFromRow: a full-width colon marks a note too; checked_on must be a real month and day", () => {
+  const n = P.bagFromRow(row({ notes: "計量：Weighed at the gate." })).notes;
+  assert.deepEqual(n, [{ mark: "計量", text: "Weighed at the gate.", hot: false }]);
+  assert.equal(P.bagFromRow(row({ checked_on: "2037-12-01" })).checkedOn, "2037-12-01");
+  for (const bad of ["2037-13-01", "2037-00-10", "2037-12-00", "2037-12-32", "2037-99-99"]) assert.equal(P.bagFromRow(row({ checked_on: bad })).checkedOn, "", bad);
+});
+
 test("bagsFromRows: sheet order, a blank flight dropped, a cap", () => {
   const out = P.bagsFromRows([row({ flight: "ZZ1" }), row({ flight: "" }), row({ flight: "ZZ2" })]);
   assert.deepEqual(out.map((b) => b.flight), ["ZZ1", "ZZ2"]);

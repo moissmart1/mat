@@ -144,6 +144,7 @@ cases.push({
     await expectText(page, "#tix [data-bags] .bg-on", "確認 Checked Dec 1 on the airline’s page.");
     await pick(page, "Tess");
     await until(async () => (await figs(page))[1] === "預けCheckedなし Noneon this fare", "Tess's page: none on this fare");
+    await expectText(page, "#tix [data-bags] .bg-h", "手荷物Bags on this fare");
     assert.equal((await figs(page))[0], "機内Cabin7kg2 pieces. 56 × 36 × 23 cm + 1 small item", "her blank cabin cells fall back to everyone's");
     // A swipe, not a seal tap.
     await pick(page, "Mika");

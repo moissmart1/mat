@@ -17,7 +17,7 @@
 // nextCut(cuts, nowMinutes, isToday) -> that index. leftWord(minutes) -> "in 2 h 35 min", "in 40 min", "now".
 // The cut-offs are printed times only: js/checkin.js's CLOSE_MIN and the strip are not changed by them.
 import { sameName } from "./tickets.js";
-import { span } from "./plan.js";
+import { span, stopZone, instantOf } from "./plan.js";
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -38,11 +38,13 @@ const rowsOf = (bags, stop) => {
 };
 
 export function hasBags(bags, stop) {
-  return isFlight(stop) && rowsOf(bags, stop).length > 0;
+  return isFlight(stop) && DAY_RE.test(str(stop.date)) && rowsOf(bags, stop).length > 0;
 }
 
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export function bagsFor(bags, stop, who) {
-  if (!isFlight(stop)) return null;
+  if (!isFlight(stop) || !DAY_RE.test(str(stop.date))) return null;
   const rows = rowsOf(bags, stop);
   if (!rows.length) return null;
   const everyone = rows.filter((r) => !str(r.who));
@@ -89,9 +91,26 @@ export function cutoffs(row, stop) {
   for (const [key, cell, jp, en] of CUTS) {
     if (typeof row[cell] !== "number") continue;
     const at = dep - row[cell];
+    // A cut-off before the stop's own midnight is left out (the ladder reads one day).
+    if (at < 0) continue;
     out.push({ key, jp, en, time: hhmm(at), at });
   }
   return out.sort((a, b) => a.at - b.at);
+}
+
+// Minutes since midnight of the stop's day in the stop's own zone (Stops.tz, else its day's), and whether now is
+// within that day. s: the state (trip, days, eves). Never throws: a stop with no real date is not today.
+export function ladderNow(stop, nowMs, s) {
+  const date = str(stop && stop.date);
+  if (!DAY_RE.test(date) || !Number.isFinite(nowMs)) return { today: false, minutes: 0 };
+  const days = list(s && s.days).concat(list(s && s.eves));
+  let minutes;
+  try {
+    minutes = (nowMs - instantOf(stopZone((s && s.trip) || {}, days.find((d) => d && d.date === date), stop), date, 0)) / 60000;
+  } catch {
+    return { today: false, minutes: 0 };
+  }
+  return { today: minutes >= 0 && minutes < 1440, minutes };
 }
 
 export function nextCut(cuts, nowMinutes, isToday) {

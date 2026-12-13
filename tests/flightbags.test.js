@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { flightNoOf, bagsFor, hasBags, cutoffs, nextCut, leftWord, ladderAt } from "../js/flightbags.js";
+import { flightNoOf, bagsFor, hasBags, cutoffs, nextCut, leftWord, ladderAt, ladderNow } from "../js/flightbags.js";
 
 // Made-up flight ZZ204 at 16:25 on Dec 12, boarding pass in the airline's app; people Mika, Aron, Tess.
 const stop = (more = {}) => ({ id: "s1", date: "2037-12-12", time: "16:25", title: "Kumo Air ZZ204 to Sapporo", tkLater: "boarding", ...more });
@@ -67,10 +67,10 @@ test("cutoffs: departure minus the minutes, in time order; a blank cell gives no
   assert.deepEqual(cutoffs(row({ dropMin: 0, checkinMin: "", gateMin: "" }), stop())[0].time, "16:25");
 });
 
-test("cutoffs: across midnight, and with no departure time", () => {
-  const c = cutoffs(row({ checkinMin: "", gateMin: "" }), stop({ time: "00:20" }));
-  assert.equal(c[0].time, "23:50");
-  assert.equal(c[0].at, -10);
+test("cutoffs: one that falls before midnight is left out; with no departure time none", () => {
+  assert.deepEqual(cutoffs(row({ checkinMin: "", gateMin: "" }), stop({ time: "00:20" })), [], "23:50 the day before is not on the ladder");
+  const c = cutoffs(row({ checkinMin: "", dropMin: 30 }), stop({ time: "00:20" }));
+  assert.deepEqual(c.map((x) => [x.key, x.time]), [["gate", "00:05"]]);
   assert.deepEqual(cutoffs(row(), stop({ time: "" })), []);
   assert.deepEqual(cutoffs(row(), stop({ time: "soon" })), []);
   assert.deepEqual(cutoffs(null, stop()), []);
@@ -92,6 +92,46 @@ test("nextCut and ladderAt: the first not yet passed, only on the flight's own d
   assert.deepEqual(ladderAt(c, at(13, 20), false), { next: -1, rows: ["", "", ""], left: ["", "", ""] });
 });
 
+test("a stop with a blank or bad date: no allowance, not today, nothing thrown", () => {
+  for (const date of ["", "Dec 14", undefined]) {
+    const s = stop({ date });
+    assert.equal(bagsFor([row()], s, "Mika"), null, String(date));
+    assert.equal(hasBags([row()], s), false);
+    assert.deepEqual(ladderNow(s, Date.parse("2037-12-12T13:20:00+09:00"), { trip: { tz: "Asia/Tokyo" }, days: [] }), { today: false, minutes: 0 });
+  }
+});
+
+// A flight in New York's own zone (Stops.tz) on a trip that runs on Tokyo's clock: 15:30, cut-offs 60/60/20.
+test("ladderNow: a stop in its own zone is judged by that zone's day and clock", () => {
+  const ny = stop({ date: "2037-12-14", time: "15:30", tz: "America/New_York" });
+  const state = { trip: { tz: "Asia/Tokyo" }, days: [{ date: "2037-12-14" }] };
+  const c = cutoffs(row({ dropMin: 60, checkinMin: 60, gateMin: 20 }), ny);
+  const at = (iso) => { const n = ladderNow(ny, Date.parse(iso), state); return ladderAt(c, n.minutes, n.today); };
+  const a = at("2037-12-14T13:00:00-05:00");
+  assert.equal(a.next, 0);
+  assert.equal(a.left[0], "in 1 h 30 min");
+  const b = at("2037-12-14T14:45:00-05:00");
+  assert.deepEqual(b.rows, ["past", "past", "next"]);
+  assert.equal(b.left[2], "in 25 min");
+  // 02:00 in Tokyo on the 14th is 12:00 on the 13th in New York: the day before.
+  const before = at("2037-12-14T02:00:00+09:00");
+  assert.deepEqual(before.rows, ["", "", ""]);
+  assert.equal(before.next, -1);
+  // 10:00 in Tokyo on the 15th is 20:00 on the 14th in New York: all past.
+  assert.deepEqual(at("2037-12-15T10:00:00+09:00").rows, ["past", "past", "past"]);
+});
+
+test("ladderNow: a 00:20 Tokyo departure, in the day's own zone", () => {
+  const s = stop({ date: "2037-12-14", time: "00:20" });
+  const state = { trip: { tz: "Asia/Tokyo" }, days: [{ date: "2037-12-14" }] };
+  const c = cutoffs(row({ dropMin: 30, checkinMin: 20, gateMin: 15 }), s);
+  assert.deepEqual(c.map((x) => x.time), ["00:00", "00:05"].slice(0, c.length));
+  const n = ladderNow(s, Date.parse("2037-12-14T00:01:00+09:00"), state);
+  assert.equal(n.today, true);
+  assert.equal(ladderAt(c, n.minutes, n.today).next, 1);
+  assert.equal(ladderNow(s, Date.parse("2037-12-13T23:50:00+09:00"), state).today, false, "the evening before is not the flight's day");
+});
+
 test("leftWord", () => {
   assert.equal(leftWord(155), "in 2 h 35 min");
   assert.equal(leftWord(120), "in 2 h");
@@ -107,7 +147,9 @@ test("structural: the stub and the Days row print an allowance only through bags
   for (const [name, src] of [["stub.js", stub], ["ticket.js", tk]]) {
     assert.match(src, /bagsFor\(/, name + " reads the allowance through bagsFor");
     // Every place that reads a Bags row's figures does it from bagsFor's answer, never from state.bags directly.
-    assert.doesNotMatch(src, /\.bags\.(?:find|filter|map)\(|state\.bags\[/, name + " does not read rows itself");
+    // No line reads the rows itself, but the one that hands them to bagsFor/hasBags, the model's pass-through and the signature line.
+    const stray = src.split("\n").filter((l) => /\.bags\b/.test(l) && !/^\s*\/\//.test(l) && !/dataset\.bags|bagsFor\(|hasBags\(|bags-signature|model\.bags|s\.bags\)|\(model\.bags/.test(l));
+    assert.deepEqual(stray, [], name + " does not read rows itself");
   }
   assert.equal((stub.match(/className = "bgB"|el\("div", "bgB"\)/g) || []).length, 1, "one place builds the block");
   assert.equal((stub.match(/bagBlock\(/g) || []).length >= 4, true, "the block is built by bagBlock only (defined, later stub, first page, each swipe)");

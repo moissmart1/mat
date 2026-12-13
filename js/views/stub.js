@@ -75,8 +75,8 @@
 // opens Photos on that frame. A line that comes or goes while the ticket is up is put in or taken out in
 // place: nothing else is drawn again, so an enlarged picture and the page in view stay.
 
-import { header, nightOf, staySpan, stubUsed, tripNow, stopZone, instantOf } from "../plan.js";
-import { bagsFor, hasBags, cutoffs, ladderAt, flightNoOf as flightNo } from "../flightbags.js";
+import { header, nightOf, staySpan, stubUsed, tripNow } from "../plan.js";
+import { bagsFor, hasBags, cutoffs, ladderAt, ladderNow, flightNoOf as flightNo } from "../flightbags.js";
 import { fillSeal } from "../picture.js";
 import { dayHead } from "../format.js";
 import { WORDS } from "../checkin.js";
@@ -559,7 +559,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     return JSON.stringify([
       stop && [stop.title, stop.time, stop.detail, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage, stop.tkLater, stop.boards, stubUsed(store.state, stop, Date.now()), !!(stop && checkin && checkin.open(stop))],
       stop && rideOf(stop, pics),
-      stop && store.state.viewer !== true ? [flightNo(stop), (store.state.bags || []).filter((r) => r && r.flight === flightNo(stop))] : null,
+      stop && store.state.viewer !== true ? [flightNo(stop), (store.state.bags || []).filter((r) => r && r.flight === flightNo(stop))] : null, // bags-signature
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
       store.state.me, online(),
@@ -698,12 +698,8 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     const cuts = cutoffs(row, stop);
     node.replaceChildren();
     if (!cuts.length) return false;
-    const days = (Array.isArray(s.days) ? s.days : []).concat(Array.isArray(s.eves) ? s.eves : []);
-    const tz = stopZone(s.trip || {}, days.find((d) => d && d.date === stop.date), stop);
-    const now = Date.now();
-    // Minutes since midnight of the stop's day in its own zone; today while that is within the day.
-    const sinceMidnight = (now - instantOf(tz, stop.date, 0)) / 60000;
-    const lad = ladderAt(cuts, sinceMidnight, sinceMidnight >= 0 && sinceMidnight < 1440);
+    const at = ladderNow(stop, Date.now(), s);
+    const lad = ladderAt(cuts, at.minutes, at.today);
     const line = (cls, time, jp, en, left) => {
       const r = el("div", cls);
       const w = el("span");
@@ -772,7 +768,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
     box.dataset.bags = "";
     const h = el("div", "bg-h");
     const hs = el("span", "", "手荷物");
-    hs.append(el("i", "", r.same ? "Bags on this flight" : "Bags on your fare"));
+    hs.append(el("i", "", r.same ? "Bags on this flight" : sameName(who, s.me) ? "Bags on your fare" : "Bags on this fare"));
     h.append(hs);
     box.append(h);
     if (!noFigure) {

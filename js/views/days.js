@@ -1321,13 +1321,13 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
         for (const st of (eve ? stopsFor(stops, eve.date) : []).concat(dayStops)) if (onCards[st.id]) fl[st.id] = onCards[st.id];
         if (Object.keys(fl).length) model.frames = fl;
       }
-      // The meal line (option B): the day's three meals from the Meals tab, and
-      // which is next on today's ticket (moves twice a day at most).
       // A flight's bags line (the Bags tab): the rows and whose phone this is; never on a look-only link.
       if (!viewer && Array.isArray(s.bags) && s.bags.length) {
         model.bags = s.bags;
         model.me = s.me;
       }
+      // The meal line (option B): the day's three meals from the Meals tab, and
+      // which is next on today's ticket (moves twice a day at most).
       const meals = viewer ? null : mealsFor(s.meals, day.date);
       if (meals) {
         model.meals = meals;
