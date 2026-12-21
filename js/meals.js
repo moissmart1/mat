@@ -13,13 +13,48 @@ const WORDS = { included: "With the room", flight: "In flight", planned: "Planne
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 
-// One pick as the phone uses it (every field a string; img only a Wikimedia Commons https address, as the backend allows).
+// A Google place id, as the backend passes it (Meals.place_id).
+const PLACE_ID = /^[A-Za-z0-9_-]{10,300}$/;
+
+// One pick as the phone uses it (every field a string). No picture address
+// comes from the Sheet: a pick's photo is asked for by its place id when its
+// slip opens (photoOf below, js/views/mealsheet.js).
 function pickOf(m) {
-  const img = str(m.img);
   return {
     name: str(m.name), nameJp: str(m.nameJp), order: str(m.order), walk: str(m.walk), note: str(m.note),
-    score: str(m.score), mapsQ: str(m.mapsQ), img: /^https:\/\/upload\.wikimedia\.org\/\S+$/i.test(img) ? img : "", credit: str(m.credit), why: str(m.why),
+    score: str(m.score), mapsQ: str(m.mapsQ), why: str(m.why),
+    placeId: PLACE_ID.test(str(m.placeId)) ? str(m.placeId) : "",
   };
+}
+
+// A picture address from Google Places, as the backend hands it over: https,
+// the image host of Google's own example and nothing else, a path, no query.
+const PHOTO_SRC = /^https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_\-/=.~%+,:@]{1,1500}$/;
+const PHOTO_AUTHOR = /^https:\/\/(?:maps|www)\.google\.com\/maps\/contrib\/\d{1,30}(?:\/[A-Za-z0-9_/-]{0,100})?$/;
+const PHOTO_PAGE = /^https:\/\/(?:www\.google\.com|maps\.google\.com|maps\.app\.goo\.gl)\/[^\s"<>\\]{1,1500}$/;
+
+// One photo of the backend's answer (backend/Places.js mealPhoto_) as the slip uses it: { src, by: [{ name, link }], page },
+// or null for anything but a usable photo (state not "ok", an address not on
+// the image host, …). by: at most 2, a name cut at 80, a link that is not a
+// Google Maps contributor page made "". page: "" unless it is a Google Maps address.
+export function photoOf(raw) {
+  if (!raw || typeof raw !== "object" || raw.state !== "ok") return null;
+  if (typeof raw.src !== "string" || !PHOTO_SRC.test(raw.src) || !Array.isArray(raw.by)) return null;
+  const by = [];
+  for (const a of raw.by) {
+    if (by.length === 2) break;
+    if (!a || typeof a !== "object") continue;
+    const name = str(a.name).slice(0, 80);
+    if (!name) continue;
+    by.push({ name, link: typeof a.link === "string" && PHOTO_AUTHOR.test(a.link) ? a.link : "" });
+  }
+  return { src: raw.src, by, page: typeof raw.page === "string" && PHOTO_PAGE.test(raw.page) ? raw.page : "" };
+}
+
+// "Photo: Aya K." / "Photo: Aya K., Ben T." / "" when nobody is named.
+export function photoCredit(by) {
+  const names = (Array.isArray(by) ? by : []).map((a) => str(a && a.name)).filter(Boolean);
+  return names.length ? "Photo: " + names.join(", ") : "";
 }
 
 // The day's three meals, in order, or null when the day has no rows:
@@ -62,10 +97,13 @@ export function boxWords(entry) {
   return { main: entry.picks[0].name, sub };
 }
 
-// A pick's Google Maps search, built on the phone (no address is taken from the Sheet).
+// A pick's Google Maps search, built on the phone (no address is taken from
+// the Sheet). With a place id Google opens that exact place, using the words
+// only if it cannot find the id.
 export function mapsUrl(pick) {
   const q = str(pick && pick.mapsQ) || str(pick && pick.nameJp) || str(pick && pick.name);
-  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+  const id = str(pick && pick.placeId);
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) + (PLACE_ID.test(id) ? "&query_place_id=" + encodeURIComponent(id) : "");
 }
 
 // The box's name for a screen reader: "Lunch, next meal: Kiri Soba, 4 min, 2 picks".

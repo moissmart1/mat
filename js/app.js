@@ -821,6 +821,7 @@ function start() {
       ask: ["このお店を", "探しています。"],
       foot: "Show this to ask the way, or at the door.",
     }, back),
+    photos: (ids) => store.mealPhotos(ids),
   });
   const closeDaySheets = () => {
     compass.close(false);

@@ -183,3 +183,15 @@ function ensureColumns_() {
   });
   return added;
 }
+
+// Writes one cell as text: the sheet row rowNum (2 is the first data row) of
+// `column`, sanitised like every write. false when the tab lacks the column.
+function setCellAt_(tab, column, rowNum, value) {
+  var sh = sheet_(tab);
+  var col = headersOf_(sh).indexOf(column);
+  if (col === -1) return false;
+  var cell = sh.getRange(rowNum, col + 1);
+  if (isTextColumn(tab, column)) cell.setNumberFormat("@");
+  cell.setValue(value === null || value === undefined ? "" : sanitizeCell(value));
+  return true;
+}

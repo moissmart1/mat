@@ -2,10 +2,10 @@
 // js/meals.js: the meal line's pure part. Made-up places only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MEALS, LABEL, ENDS, mealsFor, mealNow, walkShort, boxWords, mapsUrl, boxLabel } from "../js/meals.js";
+import { MEALS, LABEL, ENDS, mealsFor, mealNow, walkShort, boxWords, mapsUrl, boxLabel, photoOf, photoCredit } from "../js/meals.js";
 
 const D = "2037-12-12";
-const pick = (over = {}) => ({ date: D, meal: "lunch", rank: 1, status: "", time: "", name: "Kiri Soba", nameJp: "霧そば", order: "Ten-zaru", walk: "4 min from the station", note: "Cash only", score: "3.6", mapsQ: "", img: "", credit: "", why: "", ...over });
+const pick = (over = {}) => ({ date: D, meal: "lunch", rank: 1, status: "", time: "", name: "Kiri Soba", nameJp: "霧そば", order: "Ten-zaru", walk: "4 min from the station", note: "Cash only", score: "3.6", mapsQ: "", why: "", ...over });
 
 test("the three meals, their words and when each is over", () => {
   assert.deepEqual(MEALS, ["breakfast", "lunch", "dinner"]);
@@ -27,10 +27,18 @@ test("mealsFor: null for a day with no rows; three entries in order; picks, stat
   assert.deepEqual(out[1].picks.map((p) => p.name), ["Kiri Soba", "Tonkatsu Maru"], "rank 1 first");
   assert.equal(out[1].name, "Kiri Soba");
   assert.deepEqual([out[2].status, out[2].time, out[2].picks], ["included", "18:30", []]);
-  // A non-https photo is dropped on the phone too.
-  assert.equal(mealsFor([pick({ img: "http://upload.wikimedia.org/x.jpg" })], D)[1].picks[0].img, "");
-  assert.equal(mealsFor([pick({ img: "https://example.com/x.jpg" })], D)[1].picks[0].img, "", "only Wikimedia Commons photos");
-  assert.equal(mealsFor([pick({ img: "https://upload.wikimedia.org/x.jpg" })], D)[1].picks[0].img, "https://upload.wikimedia.org/x.jpg");
+});
+
+const ID = "ChIJmadeupKiriSoba0000000001";
+
+test("pickOf has no img or credit; placeId only when well formed", () => {
+  const p = mealsFor([pick({ img: "https://upload.wikimedia.org/x.jpg", credit: "Someone, CC0", placeId: ID })], D)[1].picks[0];
+  assert.equal("img" in p, false);
+  assert.equal("credit" in p, false);
+  assert.equal(p.placeId, ID);
+  for (const bad of [undefined, "", "short", "has a space here", "places/" + ID, "x".repeat(301), 12345678901]) {
+    assert.equal(mealsFor([pick({ placeId: bad })], D)[1].picks[0].placeId, "", String(bad));
+  }
 });
 
 test("mealNow: only today; 10:29 breakfast, 10:30 lunch; 22:00 all past; other days nothing", () => {
@@ -75,6 +83,55 @@ test("mapsUrl: the Maps words, else the Japanese name, else the name; Japanese e
   assert.equal(mapsUrl({ mapsQ: "霧そば 駅前", nameJp: "x", name: "y" }), base + encodeURIComponent("霧そば 駅前"));
   assert.equal(mapsUrl({ mapsQ: "", nameJp: "霧そば", name: "Kiri Soba" }), base + "%E9%9C%A7%E3%81%9D%E3%81%B0");
   assert.equal(mapsUrl({ mapsQ: " ", nameJp: "", name: "Kiri Soba & Co" }), base + "Kiri%20Soba%20%26%20Co");
+});
+
+test("mapsUrl with a place id: the words, then query_place_id", () => {
+  const base = "https://www.google.com/maps/search/?api=1&query=";
+  assert.equal(mapsUrl({ mapsQ: "霧そば 駅前", placeId: ID }), base + encodeURIComponent("霧そば 駅前") + "&query_place_id=" + ID);
+  assert.equal(mapsUrl({ mapsQ: "", nameJp: "", name: "Kiri Soba", placeId: "" }), base + "Kiri%20Soba", "no id: as before");
+  assert.equal(mapsUrl({ name: "Kiri Soba", placeId: "bad id&x=1" }), base + "Kiri%20Soba", "a bad id is left out");
+});
+
+const SRC = "https://lh3.googleusercontent.com/place-photos/madeup-0001=s800";
+const LINK = "https://maps.google.com/maps/contrib/101234567890123456789";
+const PAGE = "https://www.google.com/maps/place//data=!3m4!1e2!3m2!1sMadeUp!2e10";
+const ok = (over = {}) => ({ id: ID, state: "ok", src: SRC, by: [{ name: "Aya K.", link: LINK }], page: PAGE, ...over });
+
+test("photoOf: a usable photo; anything off its image host, not ok, or a by that is not a list is null; two authors at most; a bad author link or page is dropped", () => {
+  assert.deepEqual(photoOf(ok()), { src: SRC, by: [{ name: "Aya K.", link: LINK }], page: PAGE });
+  for (const bad of [
+    "http://lh3.googleusercontent.com/a",
+    "https://lh3.googleusercontent.com.evil.example/a",
+    "https://evil.example/lh3.googleusercontent.com/a",
+    "https://lh5.googleusercontent.com/a",
+    "https://lh3.googleusercontent.com/a?x=1",
+    "https://lh3.googleusercontent.com/a#x",
+    "https://lh3.googleusercontent.com/a b",
+    "javascript:alert(1)",
+    "data:image/png;base64,AAAA",
+    "//lh3.googleusercontent.com/a",
+    "https://lh3.googleusercontent.com/" + "a".repeat(1600),
+    7,
+  ]) {
+    assert.equal(photoOf(ok({ src: bad })), null, String(bad));
+  }
+  for (const state of ["none", "cap", "error", "", undefined]) assert.equal(photoOf(ok({ state })), null, String(state));
+  for (const by of [undefined, null, "Aya", { name: "Aya" }]) assert.equal(photoOf(ok({ by })), null, JSON.stringify(by));
+  assert.equal(photoOf(null), null);
+  assert.equal(photoOf("ok"), null);
+  const three = photoOf(ok({ by: [{ name: " Aya K. ", link: LINK }, { name: "Ben T.", link: "https://evil.example/maps/contrib/1" }, { name: "Cy D.", link: LINK }] }));
+  assert.deepEqual(three.by, [{ name: "Aya K.", link: LINK }, { name: "Ben T.", link: "" }], "cut to two; a bad link kept as a name with no link");
+  assert.deepEqual(photoOf(ok({ by: [{ name: "", link: LINK }, null, { name: "Ben T." }] })).by, [{ name: "Ben T.", link: "" }]);
+  assert.equal(photoOf(ok({ by: [{ name: "x".repeat(200), link: "javascript:alert(1)" }] })).by[0].name.length, 80);
+  for (const page of ["https://evil.example/maps", "javascript:alert(1)", "https://www.google.com.evil.example/x", 7, undefined]) assert.equal(photoOf(ok({ page })).page, "", String(page));
+  assert.equal(photoOf(ok({ page: "https://maps.app.goo.gl/MadeUp" })).page, "https://maps.app.goo.gl/MadeUp");
+});
+
+test("photoCredit", () => {
+  assert.equal(photoCredit([{ name: "Aya K.", link: LINK }]), "Photo: Aya K.");
+  assert.equal(photoCredit([{ name: "Aya K.", link: "" }, { name: "Ben T.", link: LINK }]), "Photo: Aya K., Ben T.");
+  assert.equal(photoCredit([]), "");
+  assert.equal(photoCredit(undefined), "");
 });
 
 test("boxLabel: what a screen reader hears", () => {

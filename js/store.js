@@ -2308,6 +2308,15 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     return r.data;
   }
 
+  // A meal's photos from Google Places, by place id: a plain read, never
+  // queued, and nothing of the answer is kept here, in state or in storage.
+  // -> { on, photos } as the backend answers. Rejects as call does.
+  async function mealPhotos(ids) {
+    if (state.viewer) return { on: false, photos: [] };
+    const r = await call("mealPhoto", { ids }, { timeoutMs: 8000 });
+    return r.data;
+  }
+
   // ---- the stamp book ----
 
   // A press: shown at once (a stamp of mine, with the seed that wears its
@@ -3056,7 +3065,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     setMe, setPerson, markSeen, pageHidden, pageShown, forgot, unsentCount, notify, clearNotice, claudeToken, linksList, setLink, cancelLink, setViewer, cancelViewer, syncPayments, autoPayments,
     syncTodos, tickTodo, claimTodo,
     pressStamp,
-    addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile,
+    addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile, mealPhotos,
     planDiffs: async (force = false) => (await call("planDiffs", { force })).data,
     // opts as for change(): bulk add's list mode waits on each (quiet, onUnsure).
     removeTicket: (id, opts) => takeBackLive("ticket", id) || change("ticket", id, "remove", "removeTicket", { gone: true }, opts || {}),

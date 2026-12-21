@@ -295,6 +295,8 @@ function dispatch_(body, holder, pre) {
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
   // The Photo Desk (Photos.js): no lock, no Log, no rev moved, never the trip Sheet.
   if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder, pre);
+  // A meal pick's photo from Google Places (Places.js): a read, no lock but its own count, no Log, no rev moved.
+  if (action === "mealPhoto") return mealPhoto_(args, holder);
   if (action === "load") return holder.kind === "viewer" ? viewerLoad_() : load_(holder, pre, args);
   if (action === "rev") {
     // Issue 155: a person's 20-second check also looks (once a minute, and
