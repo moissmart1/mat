@@ -50,7 +50,7 @@ First-time setup on a new Sheet: run `setup` once from the script editor (it cre
 
 ### migrate
 
-`migrate` brings an older Sheet up to date: it adds any column the code expects that a tab's header row lacks (at the end, bold, formatted as setup formats it) and creates the Claude connector's old token if there is none (never once it has been retired) and `CLAUDE_SEED`, the seed of each person's own Claude link, if there is none. It never changes what is in a data row and does not move `rev`. It is safe to run twice: the second run adds nothing and answers `[]`.
+`migrate` brings an older Sheet up to date: it adds any column the code expects that a tab's header row lacks (at the end, bold, formatted as setup formats it) and creates the Claude connector's old token if there is none (never once it has been retired) and `CLAUDE_SEED`, the seed of each person's own Claude link, if there is none. It never changes what is in a data row and does not move `rev`. It is safe to run twice: the second run adds nothing and answers `[]`. It also adds `Meals.place_id`, the place id a meal pick's photo is found by (Meal photos, below).
 
 `npm run ship -- --migrate` runs it with the release check's read-only key (`MAT_CHECK_KEY`). By hand, from a terminal, with a key in an environment variable (never typed into a file or a script, never in the address):
 
@@ -187,6 +187,31 @@ On the owner's own phone (the trip's first person, on their own link) MAT looks 
 4. Release as usual with `npm run ship -- --migrate` (it adds `Tickets.planner_id`).
 
 **Turning it off:** delete `TICKET_DESK_URL` (or `TICKET_DESK_KEY`) here, or `MAT_KEY_HASH` in the desk. The notice goes at the next load; pictures already added stay.
+
+## Meal photos
+
+**What it shows.** On a meal's slip, each pick with a place id shows its shop's own first photo from Google Maps, under the names, with "Photo: {the photographer}" (a link to their Google Maps page) and "Google Maps" under it; the third key, 写真 More photos ↗, opens that photo on Google Maps. The photo is asked for only when a slip is open and the phone has signal, and goes in only once it has loaded. With no signal, no key, no place id, no photo, the cap reached or any error, the slip is its words and 写真 Photos on Google Maps ↗ (the shop on Google Maps); a pick with a place id says "No photo without signal." while the phone has none. Google does not allow a photo to be kept: the phone holds the answer in memory for ten minutes of one visit, never in storage, so a reload with no signal shows no photo. Only the place id is kept (the Sheet, `load`, the phone's saved plan). The code is `backend/Places.js` (the `mealPhoto` action) and `js/views/mealsheet.js`.
+
+**Off until the key is set.** While Script Property `PLACES_KEY` is unset or blank, every answer is "off" and the backend makes no request to Google. To turn it off: delete `PLACES_KEY`, or set `PLACES_DAY_CAP` to `0`.
+
+| Property | What |
+|---|---|
+| `PLACES_KEY` | The Google key (Places API (New) only), typed in by hand. Travels only in the request's `X-Goog-Api-Key` header; never in an address, a reply, a log line, the Sheet or the cache. |
+| `PLACES_DAY_CAP` | Optional: photo requests allowed in one day, a whole number from 0 to 32; anything else means 25. |
+| `PLACES_USED` | Written by the backend: `{ day, n, month, m }`, the photo requests made this day and this month (by the day in Los Angeles, when Google's quotas turn over). |
+
+**Caps.** 2 places an ask; 20 asks a person in ten minutes; 25 photo requests a day (up to 32 by `PLACES_DAY_CAP`); 750 a calendar month. 25 × 31 = 775, under Google's free 1,000 a month. Past any of them the slip reads as with no photo. Set Google's own per-day limit for the photo request (GetPhotoMedia) to 32 on the Cloud project's Quotas page as well: that is the hard stop if the app's count ever failed.
+
+**The four requests to Google** (key in the header only; the field mask in `X-Goog-FieldMask`):
+
+- Place Details (New), `GET places/<id>`, mask `id,photos`: the Place Details Essentials (IDs Only) SKU, no charge. https://developers.google.com/maps/documentation/places/web-service/place-details
+- Place Photos (New), `GET <photo name>/media?maxWidthPx=800&skipHttpRedirect=true`: the Place Details Photos SKU, the only one that costs (1,000 free a month, then paid) and the only one counted. https://developers.google.com/maps/documentation/places/web-service/place-photos
+- Text Search (New), `POST places:searchText`, mask `places.id`: the Text Search Essentials (IDs Only) SKU, no charge; used only by `fillMealPlaces`.
+- Place Details (New), `GET places/<id>`, mask `id,location`: the Place Details Essentials SKU (10,000 a month free); used only by `fillMealPlaces`, once for each single match. https://developers.google.com/maps/documentation/places/web-service/text-search
+
+Prices: https://developers.google.com/maps/billing-and-pricing/pricing
+
+**`fillMealPlaces`** (run from the script editor, after `migrate` and once `PLACES_KEY` is set): fills blank `place_id` cells in the Meals tab, at most 80 lookups a run. A row is looked up when its `place_id` and `status` are blank, by its `maps_q`, else `name_jp`, else `name`, held to a box 0.5° each way around its day's `lat`, `lng` in Days (`locationRestriction`; no region or language bias). A row whose day has no point is not looked up: with no area Google searches near the server that asks, and a bare name could match a shop in another country. Google promises that area only for searches by kind of place, so before writing, the one place found is checked inside the same box by Place Details (mask `id,location`, the Essentials SKU, 10,000 a month free; once per place and box); outside it, or with no position, nothing is written and the log says so. Exactly one place found is written; two found, none or an error write nothing. Its log gives each row's number and a link to check the place it found (open it: a wrong id shows another shop's photo); rows with more than one match or none need the id typed in by hand, or stay without a photo. A place id older than a year may have gone stale: the pick then reads as with no photo.
 
 ## You 設定
 

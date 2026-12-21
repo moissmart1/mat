@@ -79,6 +79,12 @@
 // it resolves "fail", the request answers as if it never got there
 // (a network failure, thrown). Script-cache keys starting "photo_" expire
 // after the seconds they were put for (real time); others never do.
+//
+// Places (backend/Places.js): Google Places as UrlFetchApp reaches it, made
+// up. fake.places = { answer(req) -> { code, text } (or it throws), calls }:
+// each request is recorded as { url, method, headers, payload } in calls and
+// answered by answer (default { code: 404, text: "{}" }). PLACES_KEY is not in
+// Script Properties unless a test sets it (fake.props.PLACES_KEY).
 
 const fs = require("fs");
 const path = require("path");
@@ -95,6 +101,8 @@ const KEYS = script("Keys.js");
 const SETUP = script("Setup.js");
 const FLIGHTS = script("Flights.js");
 const PHOTOS = script("Photos.js");
+// Places (backend/Places.js)
+const PLACES = script("Places.js");
 
 const TRIP_KEY = "test-key";
 // The release check's key in tests (the real one lives outside the repo):
@@ -245,6 +253,15 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     cellsAt_(tab, column, rowNums) {
       headers(tab);
       return rowNums.map((n) => (tables[tab][n - 2] ? readRow(tab, tables[tab][n - 2])[column] : ""));
+    },
+    // Places (backend/Places.js): same as Sheets.js setCellAt_, one cell
+    // written as text, sanitised like updateWhere_; false when the tab lacks the column.
+    setCellAt_(tab, column, rowNum, value) {
+      const h = headers(tab);
+      if (h.indexOf(column) === -1) return false;
+      while (tables[tab].length < rowNum - 1) tables[tab].push({});
+      tables[tab][rowNum - 2][column] = value === null || value === undefined ? "" : P.sanitizeCell(value);
+      return true;
     },
     // Same as Sheets.js: deletes those sheet rows.
     deleteRowsAt_(tab, rowNums) {
@@ -525,6 +542,18 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   world.Sheets = sheets.api;
   world.Logger = { log: (t) => logged.push(String(t)) };
   world.console = { error: (t) => consoleLines.push(String(t)), log: (t) => consoleLines.push(String(t)), warn: (t) => consoleLines.push(String(t)) };
+  // Places (backend/Places.js): UrlFetchApp as Places.js reaches Google, made up.
+  const places = { answer: () => ({ code: 404, text: "{}" }), calls: [] };
+  world.UrlFetchApp = {
+    fetch(url, opts) {
+      const o = opts || {};
+      places.calls.push({ url: String(url), method: o.method, headers: copy(o.headers || {}), payload: o.payload === undefined ? undefined : String(o.payload) });
+      const got = places.answer(copy({ url: String(url), method: o.method, headers: o.headers || {}, payload: o.payload }));
+      const code = got && typeof got.code === "number" ? got.code : 0;
+      const text = got && got.text !== undefined ? String(got.text) : "";
+      return { getResponseCode: () => code, getContentText: () => text };
+    },
+  };
   KEYS.runInContext(world);
   SETUP.runInContext(world);
   ACTIONS.runInContext(world);
@@ -532,6 +561,8 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   MONEY.runInContext(world);
   MCP.runInContext(world);
   PHOTOS.runInContext(world);
+  // Places (backend/Places.js)
+  PLACES.runInContext(world);
   // A request the connector hands to handle_ is recorded like one from a phone.
   const handle = world.handle_;
 
@@ -655,6 +686,8 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   fake.planner = planner;
   fake.desk = desk;
   fake.flightFeed = flightFeed;
+  // Places (backend/Places.js)
+  fake.places = places;
   fake.cache = scriptCache;
   fake.tableReads = tableReads;
   fake.sheetCalls = sheetCalls;

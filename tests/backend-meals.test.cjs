@@ -26,8 +26,8 @@ function trip(over = {}) {
   return call;
 }
 
-test("the Meals tab: fifteen text columns in order", () => {
-  assert.deepEqual(P.TABS.Meals, ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit", "why"]);
+test("the Meals tab: sixteen text columns in order", () => {
+  assert.deepEqual(P.TABS.Meals, ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit", "why", "place_id"]);
   for (const h of P.TABS.Meals) assert.equal(P.isTextColumn("Meals", h), true, h);
   assert.ok(P.PLAN_TABS_.includes("Meals"), "a hand edit moves the plan's print");
   const seeded = P.setupSeedRows();
@@ -127,12 +127,29 @@ test("why: read, trimmed, cut at 240; a missing why is empty", () => {
   assert.equal(P.mealFromRow(noWhy).why, "");
 });
 
-test("migrate: the Meals tab gets fifteen headers ending in why, twice is safe", async () => {
+test("migrate: the Meals tab gets sixteen headers ending in place_id, twice is safe", async () => {
   const call = trip({ meals: [], missingTabs: ["Meals"] });
   const m = await call("migrate");
-  assert.equal(m.data.added.filter((a) => a.startsWith("Meals.")).length, 15);
-  assert.equal(P.TABS.Meals.length, 15);
+  assert.equal(m.data.added.filter((a) => a.startsWith("Meals.")).length, 16);
+  assert.equal(P.TABS.Meals.length, 16);
   assert.equal(P.TABS.Meals[14], "why");
-  assert.equal(m.data.added[m.data.added.length - 1], "Meals.why");
+  assert.equal(P.TABS.Meals[15], "place_id");
+  assert.equal(m.data.added[m.data.added.length - 1], "Meals.place_id");
   assert.deepEqual((await call("migrate")).data.added, []);
+  // A Sheet that has the tab but not the column (version 98's): migrate adds just that one.
+  const old = trip({ missingColumns: ["Meals.place_id"] });
+  assert.deepEqual((await old("migrate")).data.added, ["Meals.place_id"]);
+  assert.deepEqual((await old.as("Mika")).data.meals.map((x) => x.placeId), ["", "", "", ""]);
+});
+
+test("mealFromRow: placeId only for a well-formed id, trimmed", () => {
+  const id = "ChIJmadeupKiriSoba0000000001";
+  assert.equal(P.mealFromRow(row({ place_id: id })).placeId, id);
+  assert.equal(P.mealFromRow(row({ place_id: "  " + id + "  " })).placeId, id);
+  assert.equal(P.mealFromRow(row({ place_id: "ChIJ-made_up-12" })).placeId, "ChIJ-made_up-12");
+  for (const bad of ["", "short", "has space in it", "places/" + id, "https://maps.google.com/?q=" + id, "x".repeat(301), "=HYPERLINK(1)"]) {
+    assert.equal(P.mealFromRow(row({ place_id: bad })).placeId, "", bad);
+  }
+  const { place_id, ...old } = row();
+  assert.equal(P.mealFromRow(old).placeId, "", "an older row without place_id");
 });

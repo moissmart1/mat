@@ -230,8 +230,8 @@ function mcpWrite_(kind, action, args, who) {
 // exists, the old token, the seed, every person's connector token and the
 // planner's id.
 function secretsAnywhere_() {
-  // The ticket desk's address and key too (auto-add), so neither can reach a reply or a log.
-  return [tripKey_(), claudeToken_(), claudeSeed_(), plannerId_(), getProp_("TICKET_DESK_KEY"), getProp_("TICKET_DESK_URL")].concat(claudeTokensNow_()).filter(function (s) { return typeof s === "string" && s !== ""; });
+  // The ticket desk's address and key too (auto-add), and the Places key (meal photos), so none can reach a reply or a log.
+  return [tripKey_(), claudeToken_(), claudeSeed_(), plannerId_(), getProp_("TICKET_DESK_KEY"), getProp_("TICKET_DESK_URL"), placesKey_()].concat(claudeTokensNow_()).filter(function (s) { return typeof s === "string" && s !== ""; });
 }
 
 // Every person's connector token as it stands; [] if they can't be worked

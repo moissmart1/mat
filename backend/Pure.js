@@ -37,8 +37,8 @@ var TABS = {
   // Meals (the meal line on each day's ticket): one row per pick (rank 1 or
   // 2), or one row for a meal that needs no pick (status: included, flight,
   // planned). Typed into the Sheet only and read-only in the app: no action
-  // writes it. img, credit: an optional Commons photo of a pick and its credit. why: one line on why it was recommended.
-  Meals: ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit", "why"],
+  // writes it. img, credit: an optional Commons photo of a pick and its credit. why: one line on why it was recommended. place_id: the shop's Google place id (Places.js), the only thing of Google's kept.
+  Meals: ["date", "meal", "rank", "status", "time", "name", "name_jp", "order", "walk", "note", "score", "maps_q", "img", "credit", "why", "place_id"],
   // Bags (the allowance on a flight's stub): one row per flight, or per flight and
   // person where fares differ (who: a People name; blank = everyone). Typed into
   // the Sheet only and read-only in the app: no action writes it.
@@ -818,11 +818,12 @@ var MEAL_WHY_MAX_ = 240;
 var MEALS_MAX_ = 150;
 // A pick's photo: only a Commons picture (the food guide's), never any other host.
 var MEAL_IMG_RE_ = /^https:\/\/upload\.wikimedia\.org\/\S+$/;
+var MEAL_PLACE_RE_ = /^[A-Za-z0-9_-]{10,300}$/;
 
 function mealText_(v, max) { return cellText_(v).trim().slice(0, max); }
 
 // One Meals row -> { date, meal, rank, status, time, name, nameJp, order,
-// walk, note, score, mapsQ, img, credit, why }, or null when its date is not a day
+// walk, note, score, mapsQ, img, credit, why, placeId }, or null when its date is not a day
 // or its meal is not one of the three.
 function mealFromRow(o) {
   var date = cellDate_(o.date).trim();
@@ -847,6 +848,7 @@ function mealFromRow(o) {
     img: img.length <= 500 && MEAL_IMG_RE_.test(img) ? img : "",
     credit: mealText_(o.credit, MEAL_MAX_),
     why: mealText_(o.why, MEAL_WHY_MAX_),
+    placeId: MEAL_PLACE_RE_.test(cellText_(o.place_id).trim()) ? cellText_(o.place_id).trim() : "",
   };
 }
 
