@@ -185,7 +185,9 @@ test("Places.js logs only its fixed sentences: no src, photoUri, name, by, page,
     '"Row " + t.row + ": Google did not answer (" + t.code + "). Run it again later."',
     '"Row " + t.row + ": the row changed while this ran. Run it again."',
     '"Row " + t.row + ": its day (" + (t.day || "no date") + ") has no lat and lng in Days, so nothing was looked up. Add the day\\u2019s point, or type the place id."',
-    'filled + " filled, " + hand + " to check by hand, " + none + " not found, " + failed + " failed" + (nopoint ? ", " + nopoint + " with no day point" : "") + ". " + blank + " still blank."',
+    '"Row " + t.row + ": the one place found is outside the day\\u2019s area, nothing written. If it is the right one, type its id into place_id: " + t.found[0] + " (check: " + placesCheck_(t.found[0]) + ")"',
+    '"Row " + t.row + ": Google gave no position for the one place found, nothing written. Run it again later."',
+    'filled + " filled, " + hand + " to check by hand, " + none + " not found, " + failed + " failed" + (nopoint ? ", " + nopoint + " with no day point" : "") + (outside ? ", " + outside + " outside the day\\u2019s area" : "") + ". " + blank + " still blank."',
   ];
   assert.deepEqual(logs.filter((l) => !allowed.includes(l)), [], "a log line not on the list");
   assert.equal(logs.length, allowed.length, "each sentence once");

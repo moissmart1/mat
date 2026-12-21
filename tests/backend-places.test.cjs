@@ -418,8 +418,15 @@ const SPOT = { lat: "35.6812", lng: "139.7671" };
 const POINTS = { ...PLAN.days, "2037-12-12": { ...PLAN.days["2037-12-12"], ...SPOT }, "2037-12-15": { ...(PLAN.days["2037-12-15"] || {}), ...SPOT } };
 const BOX = { rectangle: { low: { latitude: 35.1812, longitude: 139.2671 }, high: { latitude: 36.1812, longitude: 140.2671 } } };
 const fillTrip = (over = {}) => trip({ meals: FILL, days: POINTS, ...over });
-function searchGoogle(fake, { during = null } = {}) {
+// Where each place is (Place Details, mask id,location): ID1 inside BOX.
+const WHERE = { [ID1]: { latitude: 35.7, longitude: 139.8 }, [ID2]: { latitude: 35.6, longitude: 139.7 } };
+function searchGoogle(fake, { during = null, where = WHERE } = {}) {
   fake.places.answer = (req) => {
+    const det = req.url.indexOf(HOST + "places/") === 0 ? req.url.slice((HOST + "places/").length) : null;
+    if (det !== null && req.method === "get") {
+      if (!where[det]) return { code: 404, text: "{}" };
+      return { code: 200, text: JSON.stringify({ id: det, location: where[det] }) };
+    }
     if (req.url !== HOST + "places:searchText") return { code: 404, text: "{}" };
     if (during) during();
     const q = JSON.parse(req.payload).textQuery;
@@ -428,7 +435,7 @@ function searchGoogle(fake, { during = null } = {}) {
   };
 }
 
-test("fillMealPlaces: one match is written and the revision moves once; two matches, none and an error write nothing; a status row, a row with an id and a row with no words are skipped; the same words are asked once; the request is POST places:searchText with mask places.id, no region or language bias (MAT is the base for trips outside Japan) and the day's ±0.5° box as a location restriction; no log line holds a shop's name or the key", () => {
+test("fillMealPlaces: one match is written and the revision moves once; two matches, none and an error write nothing; a status row, a row with an id and a row with no words are skipped; the same words are asked once; the request is POST places:searchText with mask places.id, no region or language bias (MAT is the base for trips outside Japan) and the day's ±0.5° box as a location restriction; the single match's place is checked inside that box (Place Details, mask id,location, once per place and box) before it is written; no log line holds a shop's name or the key", () => {
   const { fake } = fillTrip();
   searchGoogle(fake);
   const rev = fake.props.REV;
@@ -437,12 +444,13 @@ test("fillMealPlaces: one match is written and the revision moves once; two matc
   const ids = fake.tables.Meals.map((r) => r.place_id || "");
   assert.deepEqual(ids, [ID1, "", "", "", "", ID3, "", ID1]);
   assert.equal(Number(fake.props.REV), Number(rev) + 1, "moved once");
-  const asked = fake.places.calls.map((c) => [c.method, c.url, c.headers["X-Goog-FieldMask"], JSON.parse(c.payload)]);
+  const asked = fake.places.calls.map((c) => [c.method, c.url, c.headers["X-Goog-FieldMask"], c.payload ? JSON.parse(c.payload) : null]);
   assert.deepEqual(asked, [
     ["post", HOST + "places:searchText", "places.id", { textQuery: "一致 駅前", pageSize: 2, locationRestriction: BOX }],
     ["post", HOST + "places:searchText", "places.id", { textQuery: "二つ", pageSize: 2, locationRestriction: BOX }],
     ["post", HOST + "places:searchText", "places.id", { textQuery: "なし", pageSize: 2, locationRestriction: BOX }],
     ["post", HOST + "places:searchText", "places.id", { textQuery: "エラー", pageSize: 2, locationRestriction: BOX }],
+    ["get", HOST + "places/" + ID1, "id,location", null],
   ]);
   const check = (id) => "https://www.google.com/maps/search/?api=1&query=Google&query_place_id=" + id;
   assert.deepEqual(fake.logged, [
@@ -498,7 +506,7 @@ test("fillMealPlaces: a row whose day has no point in Days is not looked up and 
   searchGoogle(fake);
   fake.world.fillMealPlaces();
   assert.deepEqual(fake.tables.Meals.map((r) => r.place_id || ""), [ID1, "", "", "", "", ID3, "", ""], "row 9 (Dec 15, no point) not written");
-  const bodies = fake.places.calls.map((c) => JSON.parse(c.payload));
+  const bodies = fake.places.calls.filter((c) => c.method === "post").map((c) => JSON.parse(c.payload));
   assert.equal(bodies.length, 4, "row 9 not asked");
   for (const b of bodies) assert.deepEqual(b.locationRestriction, BOX, "every lookup is held to the day's box");
   assert.ok(fake.logged.includes("Row 9: its day (2037-12-15) has no lat and lng in Days, so nothing was looked up. Add the day\u2019s point, or type the place id."), fake.logged.join("\n"));
@@ -510,8 +518,57 @@ test("fillMealPlaces: the same words on two days with different points are asked
   const { fake } = fillTrip({ days });
   searchGoogle(fake);
   fake.world.fillMealPlaces();
-  const same = fake.places.calls.map((c) => JSON.parse(c.payload)).filter((b) => b.textQuery === "一致 駅前");
+  const same = fake.places.calls.filter((c) => c.method === "post").map((c) => JSON.parse(c.payload)).filter((b) => b.textQuery === "一致 駅前");
   assert.deepEqual(same.map((b) => b.locationRestriction), [BOX, { rectangle: { low: { latitude: 42.5618, longitude: 140.8545 }, high: { latitude: 43.5618, longitude: 141.8545 } } }]);
+});
+
+test("fillMealPlaces: a single match whose place lies outside the day's area writes nothing and says so (no position in the log); one Google gives no position for writes nothing", () => {
+  // Row 2 (Dec 12) and row 9 (Dec 15, a point in Sapporo, made up): the same shop, found once in each box.
+  const days = { ...POINTS, "2037-12-15": { ...(PLAN.days["2037-12-15"] || {}), lat: "43.0618", lng: "141.3545" } };
+  let t = fillTrip({ days });
+  searchGoogle(t.fake);
+  const rev = t.fake.props.REV;
+  t.fake.world.fillMealPlaces();
+  assert.deepEqual(t.fake.tables.Meals.map((r) => r.place_id || ""), [ID1, "", "", "", "", ID3, "", ""], "row 9: the one match is in Tokyo, not near the Dec 15 point");
+  const check = (id) => "https://www.google.com/maps/search/?api=1&query=Google&query_place_id=" + id;
+  assert.ok(t.fake.logged.includes("Row 9: the one place found is outside the day\u2019s area, nothing written. If it is the right one, type its id into place_id: " + ID1 + " (check: " + check(ID1) + ")"), t.fake.logged.join("\n"));
+  assert.equal(t.fake.logged[t.fake.logged.length - 1], "1 filled, 1 to check by hand, 1 not found, 1 failed, 1 outside the day\u2019s area. 4 still blank.");
+  assert.deepEqual(t.fake.places.calls.filter((c) => c.method === "get").map((c) => [c.url, c.headers["X-Goog-FieldMask"]]), [[HOST + "places/" + ID1, "id,location"], [HOST + "places/" + ID1, "id,location"]], "checked once per box");
+  for (const line of t.fake.logged) for (const bad of ["35.7", "139.8", "43.0618", "141.3545"]) assert.equal(line.includes(bad), false, line);
+  assert.equal(Number(t.fake.props.REV), Number(rev) + 1);
+
+  // Every single match outside: nothing written, the revision stays.
+  t = fillTrip();
+  searchGoogle(t.fake, { where: { [ID1]: { latitude: 34.69, longitude: 135.5 } } });
+  const rev2 = t.fake.props.REV;
+  t.fake.world.fillMealPlaces();
+  assert.deepEqual(t.fake.tables.Meals.map((r) => r.place_id || ""), ["", "", "", "", "", ID3, "", ""]);
+  assert.equal(t.fake.props.REV, rev2);
+  assert.equal(t.fake.logged[t.fake.logged.length - 1], "0 filled, 1 to check by hand, 1 not found, 1 failed, 2 outside the day\u2019s area. 5 still blank.");
+
+  // No position, another id, or no answer from Place Details: nothing written.
+  for (const answer of [{ code: 200, text: JSON.stringify({ id: ID1 }) }, { code: 200, text: JSON.stringify({ id: ID2, location: WHERE[ID1] }) }, { code: 200, text: "not json" }, { code: 503, text: "x" }]) {
+    t = fillTrip();
+    searchGoogle(t.fake);
+    const search = t.fake.places.answer;
+    t.fake.places.answer = (req) => (req.method === "get" ? answer : search(req));
+    t.fake.world.fillMealPlaces();
+    assert.deepEqual(t.fake.tables.Meals.map((r) => r.place_id || ""), ["", "", "", "", "", ID3, "", ""], answer.text);
+    assert.ok(t.fake.logged.includes("Row 2: Google gave no position for the one place found, nothing written. Run it again later."), t.fake.logged.join("\n"));
+  }
+});
+
+test("placesInside: a point inside the box, edges included; across 180; outside or unreadable is false", () => {
+  assert.equal(L.placesInside(BOX, 35.7, 139.8), true);
+  assert.equal(L.placesInside(BOX, 35.1812, 140.2671), true, "edges");
+  assert.equal(L.placesInside(BOX, 34.69, 135.5), false);
+  assert.equal(L.placesInside(BOX, 35.7, 140.3), false);
+  const wrap = L.placesBox("0", "179.8");
+  assert.equal(L.placesInside(wrap, 0.1, -179.9), true);
+  assert.equal(L.placesInside(wrap, 0.1, 179.5), true);
+  assert.equal(L.placesInside(wrap, 0.1, 0), false);
+  for (const [a, b] of [["35.7", 139.8], [NaN, 139.8], [null, null], [35.7, Infinity]]) assert.equal(L.placesInside(BOX, a, b), false, a + "," + b);
+  assert.equal(L.placesInside(null, 35.7, 139.8), false);
 });
 
 test("placesBox: ±0.5° around a point, rounded; latitude held inside ±90, longitude wraps across 180; no point or a bad one is null", () => {

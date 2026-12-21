@@ -178,6 +178,28 @@ function placesBox(lat, lng) {
   } };
 }
 
+// Whether a point (numbers) lies inside a placesBox rectangle, edges
+// included; a box whose low longitude is past its high one crosses 180.
+// false for no box or a point that is not two finite numbers.
+function placesInside(box, lat, lng) {
+  var r = box && box.rectangle;
+  if (!r || typeof lat !== "number" || typeof lng !== "number" || !isFinite(lat) || !isFinite(lng)) return false;
+  if (lat < r.low.latitude || lat > r.high.latitude) return false;
+  if (r.low.longitude <= r.high.longitude) return lng >= r.low.longitude && lng <= r.high.longitude;
+  return lng >= r.low.longitude || lng <= r.high.longitude;
+}
+
+// A Place Details answer's position ({ lat, lng }, numbers) for the place
+// asked about, or null when the answer is not about that place or has no
+// position.
+function placesWhere(text, id) {
+  var v = placesJson_(text);
+  if (!v || v.id !== id || !v.location) return null;
+  var lat = v.location.latitude, lng = v.location.longitude;
+  if (typeof lat !== "number" || typeof lng !== "number" || !isFinite(lat) || !isFinite(lng)) return null;
+  return { lat: lat, lng: lng };
+}
+
 // The words to search a Meals row by: maps_q, else name_jp, else name; trimmed, cut at 200; "" when all are blank.
 function placesQuery(row) {
   var r = row || {};
@@ -411,7 +433,23 @@ function fillMealPlaces() {
     if (a.found) t.found = a.found;
     else t.code = a.code;
   });
-  var writes = rows.filter(function (t) { return t.found && t.found.length === 1; });
+  // Google promises the area only for searches by kind of place, not by a
+  // shop's name: the one place found is checked inside the day's area before
+  // it is written (Place Details, mask id,location; once per place and area).
+  var where = {};
+  rows.forEach(function (t) {
+    if (!t.found || t.found.length !== 1) return;
+    var k = t.found[0] + "\n" + JSON.stringify(t.box);
+    if (!Object.prototype.hasOwnProperty.call(where, k)) {
+      var det = placesFetch_(key, { method: "get", path: "places/" + t.found[0], mask: "id,location" });
+      var at = det && det.code === 200 ? placesWhere(det.text, t.found[0]) : null;
+      where[k] = !at ? "unknown" : placesInside(t.box, at.lat, at.lng) ? "inside" : "outside";
+    }
+    if (where[k] === "inside") t.inside = true;
+    else if (where[k] === "outside") t.outside = true;
+    else t.unplaced = true;
+  });
+  var writes = rows.filter(function (t) { return t.inside; });
   if (writes.length) {
     var done = withLock_(function () {
       var at = writes.map(function (t) { return t.row; });
@@ -439,7 +477,7 @@ function fillMealPlaces() {
       return;
     }
   }
-  var filled = 0, hand = 0, none = 0, failed = 0, nopoint = 0;
+  var filled = 0, hand = 0, none = 0, failed = 0, nopoint = 0, outside = 0;
   rows.forEach(function (t) {
     if (t.nopoint) {
       nopoint++;
@@ -449,6 +487,12 @@ function fillMealPlaces() {
       Logger.log("Row " + t.row + ": filled. Check it: " + placesCheck_(t.id));
     } else if (t.changed) {
       Logger.log("Row " + t.row + ": the row changed while this ran. Run it again.");
+    } else if (t.outside) {
+      outside++;
+      Logger.log("Row " + t.row + ": the one place found is outside the day\u2019s area, nothing written. If it is the right one, type its id into place_id: " + t.found[0] + " (check: " + placesCheck_(t.found[0]) + ")");
+    } else if (t.unplaced) {
+      failed++;
+      Logger.log("Row " + t.row + ": Google gave no position for the one place found, nothing written. Run it again later.");
     } else if (t.found && t.found.length > 1) {
       hand++;
       Logger.log("Row " + t.row + ": more than one place matches, nothing written. If this is the one, type its id into place_id: " + t.found[0] + " (check: " + placesCheck_(t.found[0]) + ")");
@@ -461,7 +505,7 @@ function fillMealPlaces() {
     }
   });
   var blank = rows.length - filled;
-  Logger.log(filled + " filled, " + hand + " to check by hand, " + none + " not found, " + failed + " failed" + (nopoint ? ", " + nopoint + " with no day point" : "") + ". " + blank + " still blank.");
+  Logger.log(filled + " filled, " + hand + " to check by hand, " + none + " not found, " + failed + " failed" + (nopoint ? ", " + nopoint + " with no day point" : "") + (outside ? ", " + outside + " outside the day\u2019s area" : "") + ". " + blank + " still blank.");
 }
 
-if (typeof module !== "undefined") module.exports = { placesCap: placesCap, placesUsed: placesUsed, placesRoom: placesRoom, placesAsk: placesAsk, placesFirstPhoto: placesFirstPhoto, placesSrc: placesSrc, placesFound: placesFound, placesQuery: placesQuery, placesBox: placesBox, PLACES_DAY_CAP_: PLACES_DAY_CAP_, PLACES_DAY_MAX_: PLACES_DAY_MAX_, PLACES_MONTH_CAP_: PLACES_MONTH_CAP_, PLACES_PERSON_MAX_: PLACES_PERSON_MAX_ };
+if (typeof module !== "undefined") module.exports = { placesCap: placesCap, placesUsed: placesUsed, placesRoom: placesRoom, placesAsk: placesAsk, placesFirstPhoto: placesFirstPhoto, placesSrc: placesSrc, placesFound: placesFound, placesQuery: placesQuery, placesBox: placesBox, placesInside: placesInside, placesWhere: placesWhere, PLACES_DAY_CAP_: PLACES_DAY_CAP_, PLACES_DAY_MAX_: PLACES_DAY_MAX_, PLACES_MONTH_CAP_: PLACES_MONTH_CAP_, PLACES_PERSON_MAX_: PLACES_PERSON_MAX_ };
