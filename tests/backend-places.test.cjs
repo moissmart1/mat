@@ -423,7 +423,7 @@ function searchGoogle(fake, { during = null } = {}) {
   };
 }
 
-test("fillMealPlaces: one match is written and the revision moves once; two matches, none and an error write nothing; a status row, a row with an id and a row with no words are skipped; the same words are asked once; the request is POST places:searchText with mask places.id; no log line holds a shop's name or the key", () => {
+test("fillMealPlaces: one match is written and the revision moves once; two matches, none and an error write nothing; a status row, a row with an id and a row with no words are skipped; the same words are asked once; the request is POST places:searchText with mask places.id and no region or language bias (MAT is the base for trips outside Japan); no log line holds a shop's name or the key", () => {
   const { fake } = trip({ meals: FILL });
   searchGoogle(fake);
   const rev = fake.props.REV;
@@ -434,10 +434,10 @@ test("fillMealPlaces: one match is written and the revision moves once; two matc
   assert.equal(Number(fake.props.REV), Number(rev) + 1, "moved once");
   const asked = fake.places.calls.map((c) => [c.method, c.url, c.headers["X-Goog-FieldMask"], JSON.parse(c.payload)]);
   assert.deepEqual(asked, [
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "一致 駅前", pageSize: 2, languageCode: "ja", regionCode: "JP" }],
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "二つ", pageSize: 2, languageCode: "ja", regionCode: "JP" }],
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "なし", pageSize: 2, languageCode: "ja", regionCode: "JP" }],
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "エラー", pageSize: 2, languageCode: "ja", regionCode: "JP" }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "一致 駅前", pageSize: 2 }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "二つ", pageSize: 2 }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "なし", pageSize: 2 }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "エラー", pageSize: 2 }],
   ]);
   const check = (id) => "https://www.google.com/maps/search/?api=1&query=Google&query_place_id=" + id;
   assert.deepEqual(fake.logged, [

@@ -367,7 +367,9 @@ function fillMealPlaces() {
     if (!Object.prototype.hasOwnProperty.call(asked, t.q)) {
       if (lookups >= PLACES_FILL_MAX_) return;
       lookups++;
-      var res = placesFetch_(key, { method: "post", path: "places:searchText", mask: "places.id", body: { textQuery: t.q, pageSize: 2, languageCode: "ja", regionCode: "JP" } });
+      // No region or language bias: the Trip tab names no country, and MAT is
+      // the base for trips elsewhere; the row's own words name the place.
+      var res = placesFetch_(key, { method: "post", path: "places:searchText", mask: "places.id", body: { textQuery: t.q, pageSize: 2 } });
       asked[t.q] = !res ? { code: 0 } : res.code !== 200 ? { code: res.code } : { found: placesFound(res.text) };
     }
     var a = asked[t.q];

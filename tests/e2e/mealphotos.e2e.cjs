@@ -103,6 +103,34 @@ const slip = (page) => page.evaluate(() => [...document.querySelectorAll("#meal 
 }));
 const B_PARTS = (rows) => ["mls-pk-h", "mls-top", ...rows, "mls-keys"];
 
+// Holds every mealPhoto answer until release() (the ask has reached the backend once `waiting` counts it).
+function holdAnswers(backend) {
+  let release;
+  const held = new Promise((r) => (release = r));
+  const out = { waiting: 0, release: () => release() };
+  const real = backend.handle;
+  backend.handle = async (body) => {
+    if (body.action === "mealPhoto") {
+      out.waiting++;
+      await held;
+    }
+    return real(body);
+  };
+  return out;
+}
+// The picture host, held: every picture waits for release(); `asked` counts the pictures asked for.
+async function holdPictures(page) {
+  let release;
+  const held = new Promise((r) => (release = r));
+  const out = { asked: 0, release: () => release() };
+  await page.route("https://lh3.googleusercontent.com/**", async (route) => {
+    out.asked++;
+    await held;
+    return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+  });
+  return out;
+}
+
 module.exports = [
   {
     name: 'dark (no key): the slip is words and "写真 Photos on Google Maps ↗" on each pick; no figure; one ask, then none on a second open',
@@ -392,6 +420,81 @@ module.exports = [
       await closeSlip(page);
       assert.equal(await page.evaluate(() => document.querySelector("#meal .mls-b").children.length), 0, "Close empties the slip");
       assert.equal(await page.locator("#meal img").count(), 0);
+    },
+  },
+  {
+    name: "a slow answer (review I1): the picture's six seconds count from the answer's arrival, not from the ask, so an answer that took seven seconds still shows its photo",
+    async run({ page }) {
+      const backend = await ready(page);
+      google(backend);
+      const answers = holdAnswers(backend);
+      const pics = await holdPictures(page);
+      await openSlip(page, "lunch");
+      await until(() => answers.waiting === 1, "the ask is on its way");
+      await advance(page, backend, 7000);
+      answers.release();
+      await until(() => pics.asked === 1, "the answer came and the picture is on its way");
+      await advance(page, backend, 1000);
+      pics.release();
+      await until(() => page.evaluate(() => !!document.querySelector("#meal .mls-fig img")), "the photo goes in");
+      const s = await slip(page);
+      assert.deepEqual([s[0].fig, s[0].img.loaded, s[0].more.text], [true, true, "写真 More photos ↗"]);
+      assert.deepEqual(asks(backend), [[ID1, ID2]]);
+    },
+  },
+  {
+    name: "an answer for a slip closed meanwhile (review I2): kept in memory, no picture loaded while closed; reopening shows the photo with no second ask",
+    async run({ page }) {
+      const backend = await ready(page);
+      google(backend);
+      const answers = holdAnswers(backend);
+      let pictured = 0;
+      await page.route("https://lh3.googleusercontent.com/**", (route) => {
+        pictured++;
+        return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+      });
+      await openSlip(page, "lunch");
+      await until(() => answers.waiting === 1, "the ask is on its way");
+      await closeSlip(page);
+      answers.release();
+      await until(() => asks(backend).length === 1, "the answer");
+      await page.waitForTimeout(300);
+      assert.equal(pictured, 0, "no picture loaded for a closed slip");
+      await openSlip(page, "lunch");
+      await until(() => page.evaluate(() => !!document.querySelector("#meal .mls-fig img")), "the photo, from memory");
+      await page.waitForTimeout(200);
+      assert.deepEqual(asks(backend), [[ID1, ID2]], "no second ask");
+      assert.equal(backend.fake.places.calls.filter((c) => c.url.includes("/media")).length, 1, "paid for once");
+      assert.equal(pictured, 1);
+    },
+  },
+  {
+    name: "a photo that goes in above what the person is reading: the words below keep their place on screen",
+    viewport: { width: 320, height: 480 },
+    async run({ page }) {
+      const backend = await ready(page);
+      google(backend);
+      const pics = await holdPictures(page);
+      await openSlip(page, "lunch");
+      await until(() => pics.asked === 1, "the picture is on its way");
+      const before = await page.evaluate(() => {
+        const sheet = document.getElementById("meal");
+        const first = document.querySelector("#meal .mls-pk");
+        sheet.scrollTop = first.offsetTop + 60;
+        const second = document.querySelectorAll("#meal .mls-pk")[1];
+        return { above: first.getBoundingClientRect().top < sheet.getBoundingClientRect().top, top: second.getBoundingClientRect().top, room: sheet.scrollHeight - sheet.clientHeight, scroll: sheet.scrollTop };
+      });
+      assert.ok(before.room > 0, "the slip scrolls at this size");
+      assert.ok(before.above, "the first pick's top is above the slip's top");
+      pics.release();
+      await until(() => page.evaluate(() => !!document.querySelector("#meal .mls-fig img")), "the photo goes in");
+      const after = await page.evaluate(() => {
+        const sheet = document.getElementById("meal");
+        return { top: document.querySelectorAll("#meal .mls-pk")[1].getBoundingClientRect().top, scroll: sheet.scrollTop, fig: document.querySelector("#meal .mls-fig").getBoundingClientRect().height };
+      });
+      assert.ok(after.fig > 50, "a real figure went in: " + after.fig);
+      assert.ok(Math.abs(after.top - before.top) < 1.5, "the second pick stays put: " + before.top + " -> " + after.top);
+      assert.ok(after.scroll > before.scroll, "the slip scrolled by the figure");
     },
   },
 ];

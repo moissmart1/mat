@@ -87,7 +87,6 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
   let at = null; // { date, meal }
   let opener = null;
   let opened = false;
-  let opens = 0; // one per open: an answer for an earlier opening is dropped
   let sig = "";
   // The picks drawn now: { pick, el, top, more, fig, photo }.
   let drawn = [];
@@ -237,20 +236,19 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
     }
     if (!ids.length) return;
     const want = ids.slice(0, 2);
-    const mine = opens;
     const meal = JSON.stringify(at);
-    const began = now();
     asking = true;
     Promise.resolve()
       .then(() => photos(want))
       .then(
         (answer) => {
-          // The slip closed or changed meal since: dropped.
-          if (!opened || opens !== mine || JSON.stringify(at) !== meal) return;
           if (answer && answer.on === false) {
             dark = true;
             return;
           }
+          // The answer is kept in memory even when the slip closed or changed
+          // meal since (it was paid for): only the picture is not loaded then.
+          const here = opened && JSON.stringify(at) === meal;
           const list = answer && Array.isArray(answer.photos) ? answer.photos : [];
           for (const id of want) {
             const photo = photoOf(list.find((x) => x && x.id === id));
@@ -259,7 +257,8 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
               continue;
             }
             shown.set(id, { photo, at: now() });
-            load(id, photo, began + LOAD_MS);
+            // The picture's time counts from the answer's arrival, not the ask's.
+            if (here) load(id, photo, now() + LOAD_MS);
           }
         },
         () => {
@@ -322,7 +321,6 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
     }
     opener = from;
     opened = true;
-    opens += 1;
     sig = "";
     draw();
     sheet.classList.add("is-open");
