@@ -28,6 +28,7 @@
 // Test handles: fake.tables (live rows per tab), fake.requests (every body
 // received, including those the connector hands to handle_), fake.mcp(msg,
 // params) (the Claude connector: mcp_, as doPost calls it for a JSON-RPC body),
+// fake.claudeLinkOf(name) (test-only: that person's own connector token, or null),
 // fake.beforeConnectorWrite (test-only: set it to run code just before a
 // request the connector makes reaches handle_), fake.primitives (the in-memory helpers), fake.props (Script
 // Properties), fake.propReads (every Script Properties key read, in order),
@@ -101,6 +102,8 @@ const TRIP_KEY = "test-key";
 const CHECK_KEY = "test-check-key";
 const sha256 = (t) => crypto.createHash("sha256").update(String(t), "utf8").digest("hex");
 const CLAUDE_TOKEN = "claude-token";
+// CLAUDE_SEED in tests: every person's own connector token is worked out from it (Keys.js).
+const CLAUDE_SEED = "claude-seed";
 const RATE = 111;
 const SHEET_URL = "https://example.test/sheet";
 
@@ -144,7 +147,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   for (const tab of Object.keys(P.TABS)) tables[tab] = [];
   // Seeded Log rows are not writes, so REV starts at 0 even when seeded (an
   // unset REV would otherwise fall back to the Log's highest id).
-  const props = { TRIP_KEY, CLAUDE_TOKEN, REV: "0" };
+  const props = { TRIP_KEY, CLAUDE_TOKEN, CLAUDE_SEED, REV: "0" };
   if (seed && seed.plannerId) props.PLANNER_ID = seed.plannerId;
   // paymentsPulledAt: when the planner's payments were last pulled (as if a phone just had).
   if (seed && seed.paymentsPulledAt) props.PAYMENTS_PULLED_AT = seed.paymentsPulledAt;
@@ -393,7 +396,19 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     today_: () => dayIn(now(), world.tripInfo_().tz || "Asia/Tokyo"),
     claudeToken_: () => (Object.prototype.hasOwnProperty.call(props, "CLAUDE_TOKEN") && props.CLAUDE_TOKEN) || null,
     ensureClaudeToken_() {
-      if (!primitives.claudeToken_()) props.CLAUDE_TOKEN = crypto.randomBytes(16).toString("hex");
+      if (primitives.claudeToken_() || String(props.CLAUDE_OLD_RETIRED || "").trim().toLowerCase() === "yes") return;
+      props.CLAUDE_TOKEN = crypto.randomBytes(16).toString("hex");
+    },
+    // Same as Env.js: HMAC-SHA256 in hex, and the seed of everyone's own
+    // connector token (made when missing, kept when there).
+    hmacHex_: (secret, text) => crypto.createHmac("sha256", String(secret)).update(String(text), "utf8").digest("hex"),
+    claudeSeed_: () => (Object.prototype.hasOwnProperty.call(props, "CLAUDE_SEED") && props.CLAUDE_SEED) || null,
+    // Same as Env.js: several Script Properties in one write.
+    setProps_(values) {
+      for (const k of Object.keys(values)) primitives.setProp_(k, values[k]);
+    },
+    ensureClaudeSeed_() {
+      if (!primitives.claudeSeed_()) props.CLAUDE_SEED = crypto.randomBytes(32).toString("hex");
     },
     // Same as Env.js: several Script Properties in one read (recorded in
     // propReads as one entry, the keys joined by "+").
@@ -633,6 +648,9 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     world.setViewerKeys_(keys);
     return key;
   };
+  // Test-only: the token person `name`'s Copy on You would give (their own
+  // connector token), or null when they have none.
+  fake.claudeLinkOf = (name) => world.claudeTokenFor_(name);
   fake.CHECK_KEY = CHECK_KEY;
   fake.planner = planner;
   fake.desk = desk;

@@ -1,19 +1,27 @@
 // The Claude connector: doPost (Code.js) hands a JSON-RPC 2.0 body here, and
 // mcp_(msg, params) answers it as an MCP server whose tools are the trip's
-// own actions. params is the address's query: t (the token, CLAUDE_TOKEN in
-// Script Properties) and as (who the writes are made as).
+// own actions. params is the address's query: t (the token) and as (read only
+// for the old one-token link).
 //
-// - initialize needs no token; every other method checks t with sameKey.
+// - initialize needs no token; every other method needs a token that
+//   claudeHolderOf_ (Keys.js) accepts, read afresh on every request:
+//   - a person's own token (issue 18): worked out from CLAUDE_SEED and the
+//     stored hash of that person's own key, never stored. Every read and
+//     write is made as that person; `as` is not read at all. It stops with
+//     their trip link (cancelled, replaced, or their name gone from People).
+//   - the old one-token link (CLAUDE_TOKEN), only while the trip's first
+//     person has a personal link and until retireOldClaudeLink: every write
+//     is made as the owner whatever `as` says (security, 2026-11-18); `as`
+//     only picks whose reads, and one that names no one refuses writes (R35).
 // - Every request goes through handleAs_ (Actions.js) as the holder
-//   { kind: "claude" }, after the token check here: it is validated, logged
-//   (via "claude") and undoable as the app's are, and it needs no trip key
-//   (the shared key may be retired). Every write is made as the trip's first
-//   person, the owner (security, 2026-11-18). Nothing here
+//   { kind: "claude", name }, after the token check here: it is validated,
+//   logged (via "claude", as that person) and undoable as the app's are, and
+//   it needs no trip key (the shared key may be retired). Nothing here
 //   touches the Sheet itself; the reads are handle_'s load and history, and
 //   People for who the writes are made as.
-// - A reply never holds the trip key, the token, the planner sheet's id, an
-//   e-Transfer address or an email (mcpScrub_), and an error reply says
-//   nothing about the trip.
+// - A reply never holds the trip key, any connector token, the seed, the
+//   planner sheet's id, an e-Transfer address or an email (mcpScrub_), and
+//   an error reply says nothing about the trip.
 // - Nothing here logs.
 //
 // One registry of tools (mcpTools_), read by tools/list and tools/call. It is
@@ -38,7 +46,8 @@ function mcp_(msg, params) {
       return mcpResult_(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "mat", version: "1" } });
     }
     var query = isObj_(params) ? params : {};
-    if (!sameKey(query.t, claudeToken_())) return mcpError_(id, -32001, "Unauthorized");
+    var who = claudeHolderOf_(query.t);
+    if (!who) return mcpError_(id, -32001, "Unauthorized");
     if (msg.method === "tools/list") {
       return mcpResult_(id, {
         tools: mcpTools_().map(function (t) {
@@ -46,7 +55,7 @@ function mcp_(msg, params) {
         }),
       });
     }
-    if (msg.method === "tools/call") return mcpCall_(id, msg.params, query);
+    if (msg.method === "tools/call") return mcpCall_(id, msg.params, query, who);
     if (msg.method === "ping") return mcpResult_(id, {});
     return mcpError_(id, -32601, "Method not found");
   } catch (e) {
@@ -71,7 +80,8 @@ function mcpBad_(why) {
   throw { mcpBadArgs: "Invalid params: " + why };
 }
 
-function mcpCall_(id, p, query) {
+// who: the holder claudeHolderOf_ gave, the person the request is made as.
+function mcpCall_(id, p, query, who) {
   if (!isObj_(p) || typeof p.name !== "string") return mcpError_(id, -32602, "Invalid params");
   var tool = null;
   mcpTools_().forEach(function (t) { if (t.name === p.name) tool = t; });
@@ -83,11 +93,21 @@ function mcpCall_(id, p, query) {
   var out;
   try {
     var args = mcpArgs_(tool, raw);
-    var actor = mcpActor_(query.as, names);
-    if (actor === null && tool.write) mcpBad_("the name in this link (as) isn’t one of the people on this trip.");
-    // Security (2026-11-18): the one token is the owner's, so every write is
-    // made as the owner whatever `as` says; `as` only picks whose reads.
-    out = tool.run(args, { actor: tool.write ? names[0] : actor === null ? names[0] : actor, names: names });
+    var actor;
+    if (who.legacy) {
+      // The old one-token link, exactly as before.
+      actor = mcpActor_(query.as, names);
+      if (actor === null && tool.write) mcpBad_("the name in this link (as) isn’t one of the people on this trip.");
+      // Security (2026-11-18): the one token is the owner's, so every write is
+      // made as the owner whatever `as` says; `as` only picks whose reads.
+      actor = tool.write ? names[0] : actor === null ? names[0] : actor;
+    } else {
+      // A person's own link (issue 18): everything as them; `as` is not read.
+      actor = who.name;
+    }
+    // you: whose link this is (fix round 1, review I1): on the old link the
+    // owner, whoever `as` names for reads; on a person's own, that person.
+    out = tool.run(args, { actor: actor, names: names, you: who.legacy ? names[0] : who.name });
   } catch (e) {
     if (e && typeof e.mcpBadArgs === "string") return mcpError_(id, -32602, e.mcpBadArgs);
     throw e;
@@ -200,17 +220,28 @@ function mcpWrite_(kind, action, args, who) {
 
 // ---- what a reply may never hold ----
 
-// What a reply must not hold. anywhere: the trip key, the token, and each
+// What a reply must not hold. anywhere: the trip key, every token, and each
 // e-Transfer address that looks like an email or a phone number (hidden
 // wherever it appears). whole: every stored e-Transfer address, hidden when a
 // whole text is that address (an address like "Tokyo" must not hide the word
 // in "Tokyo Tower").
 // The secrets hidden wherever they appear, in a connector reply or in the
 // owner's error log (reportError_ in Actions.js): the shared key while it
-// exists, the token and the planner's id.
+// exists, the old token, the seed, every person's connector token and the
+// planner's id.
 function secretsAnywhere_() {
   // The ticket desk's address and key too (auto-add), so neither can reach a reply or a log.
-  return [tripKey_(), claudeToken_(), plannerId_(), getProp_("TICKET_DESK_KEY"), getProp_("TICKET_DESK_URL")].filter(function (s) { return typeof s === "string" && s !== ""; });
+  return [tripKey_(), claudeToken_(), claudeSeed_(), plannerId_(), getProp_("TICKET_DESK_KEY"), getProp_("TICKET_DESK_URL")].concat(claudeTokensNow_()).filter(function (s) { return typeof s === "string" && s !== ""; });
+}
+
+// Every person's connector token as it stands; [] if they can't be worked
+// out (this is also called while reporting that very error).
+function claudeTokensNow_() {
+  try {
+    return claudeTokens_().map(function (x) { return x.token; });
+  } catch (e) {
+    return [];
+  }
 }
 
 function mcpSecrets_(people) {
@@ -291,6 +322,7 @@ function mcpGetTrip_(args, who) {
   return {
     ok: true,
     value: {
+      you: who.you,
       trip: t.d.trip,
       people: t.names,
       has_picture: mcpHasPicture_(t.d.people),
@@ -507,7 +539,7 @@ function mcpTools_() {
   return [
     {
       name: "get_trip",
-      description: "Use this first to see the whole trip: its days, stops (each with its ticket details as text in tkRef, tkName, tkPeople and tkSeat, but never the ticket pictures, which only the app can add, read or remove), stays (each with its booking details as text in tkRef, tkName, tkPeople and tkRoom, but never its booking pictures, which only the app can add, read or remove), expenses and payments, who owes whom now, and the bookings still to make before the trip. Amounts owed are in Canadian dollars; simplify says whether the app shows everyone owed (fewest payments) or owed_direct (the trip’s one setting, the organiser’s).",
+      description: "Use this first to see the whole trip: its days, stops (each with its ticket details as text in tkRef, tkName, tkPeople and tkSeat, but never the ticket pictures, which only the app can add, read or remove), stays (each with its booking details as text in tkRef, tkName, tkPeople and tkRoom, but never its booking pictures, which only the app can add, read or remove), expenses and payments, who owes whom now, and the bookings still to make before the trip. Amounts owed are in Canadian dollars; simplify says whether the app shows everyone owed (fewest payments) or owed_direct (the trip’s one setting, the organiser’s); you is the person this link belongs to: changes made through it are recorded as them.",
       args: {},
       run: mcpGetTrip_,
     },

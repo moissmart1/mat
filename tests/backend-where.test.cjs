@@ -192,6 +192,8 @@ test("the connector reads coordinates but cannot set them", async () => {
   const call = client();
   geocoder(call, { "Shibuya Sky Tokyo": { lat: 35.6585, lng: 139.7023 } });
   await call.fake({ key: KEY, action: "locate", args: {} });
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const rpc = (name, args) => call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, { t: "claude-token" });
   const trip = rpc("get_trip", {});
   assert.ok(JSON.stringify(trip).includes("35.6585"), "get_trip shows them: " + JSON.stringify(trip).slice(0, 300));

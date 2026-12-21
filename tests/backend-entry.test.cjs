@@ -115,6 +115,8 @@ test("the release check's key: its load carries no entry (as no booking ref), an
 test("the connector never gets the entry: not in get_trip, not in save_stay's or undo's answer; its saves keep it", async () => {
   const call = trip();
   await setEntry(call);
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const got = JSON.parse(call.fake.mcp(rpc("get_trip", {}), T).result.content[0].text);
   const s = got.stays.find((x) => x.id === STAY);
   assert.equal("entry" in s, false);
@@ -179,6 +181,8 @@ test("fix round 1 I1: a code typed in the Sheet by hand survives the undo of an 
   assert.equal((await call("saveStay", { stay: { id: STAY, note: "early" }, merge: true }, "Aron")).ok, true);
   rowOf(call).entry = "5830 #";
   const logId = (await call("history")).data.entries[0].id;
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const r = call.fake.mcp(rpc("undo", { log_id: logId }), T);
   assert.equal(r.result.isError, undefined, JSON.stringify(r));
   assert.deepEqual([rowOf(call).note, rowOf(call).entry], ["", "5830 #"]);

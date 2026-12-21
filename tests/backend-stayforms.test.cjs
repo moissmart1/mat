@@ -96,6 +96,8 @@ test("before migrate: a save carrying either is refused with needs_migrate, neve
 test("the connector's save_stay takes address_en and phone, and get_trip shows them", async () => {
   const call = trip();
   const rpc = (name, args) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const r = call.fake.mcp(rpc("save_stay", { id: STAY, address_en: ADDRESS, phone: PHONE }), { t: "claude-token" });
   assert.equal(r.result.isError, undefined, JSON.stringify(r));
   const trip_ = JSON.parse(call.fake.mcp(rpc("get_trip", {}), { t: "claude-token" }).result.content[0].text);

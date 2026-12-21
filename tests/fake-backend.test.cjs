@@ -827,7 +827,8 @@ test("#6: a refusal that sends you to the owner names the trip's first person by
       await call("updateStop", { id: "stopAAAA0001", patch: { nameJp: "鳥花" } }),
       await call("syncPayments"),
     ];
-    delete call.fake.props.CLAUDE_TOKEN;
+    // Issue 18: a person's own Claude link is worked out from CLAUDE_SEED; without it, not set up yet.
+    delete call.fake.props.CLAUDE_SEED;
     const owner = call.fake.tables.People.slice().sort((a, b) => Number(a.order) - Number(b.order))[0].name;
     out.push(await call("claudeLink", {}, { key: ownKey(call, owner) }));
     return out.map((r) => r.message);

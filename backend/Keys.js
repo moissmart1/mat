@@ -5,9 +5,24 @@
 // - the release check's read-only key (CHECK_KEY_HASH, CheckKey.js);
 // - the old shared trip key (TRIP_KEY), only while it still exists: run
 //   retireSharedLink() (Setup.js) once everyone has their own link.
-// Uses getProp_, setProp_, sha256Hex_ (Env.js; in memory in
-// tests/fake-backend.cjs) and keyHolder, personKeysFrom, personKeysReadable,
-// personKeysDamaged (Pure.js).
+// - a look-only link (VIEWER_KEYS, issue 103): reads the trip only, and
+//   never gets a Claude link or the connector (it is not a person).
+// And one more kind of caller, the Claude connector (Mcp.js), by the token
+// in its address (issue 18), never by a key:
+// - a person's own connector token: never stored, worked out on every
+//   request from CLAUDE_SEED, the person's name, the stored hash of their own
+//   key (PERSON_KEYS) and their turn (CLAUDE_TURNS, checked against
+//   CLAUDE_TURNS_FLOOR), so it exists only while
+//   they are in the People tab with a personal link, and stops with it. A
+//   viewer is never in People or PERSON_KEYS, so no token is ever worked out
+//   for one;
+// - the old one-token link (CLAUDE_TOKEN), as the owner, only while the
+//   trip's first person has a personal link, until retireOldClaudeLink().
+// Uses getProp_, getProps_, setProp_, setProps_, sha256Hex_, hmacHex_, claudeSeed_, claudeToken_
+// (Env.js; in memory in tests/fake-backend.cjs), keyHolder, personKeysFrom,
+// personKeysReadable, personKeysDamaged, claudeTurnsRead, claudeHolder
+// (Pure.js), peopleNames_ (Actions.js) and hasLink_, linkableName_
+// (Setup.js). Nothing here logs.
 
 var PERSON_KEYS_PROP_ = "PERSON_KEYS";
 var LINK_SPENT_PROP_ = "LINK_SPENT";
@@ -118,4 +133,77 @@ function holderOf_(key) {
   // Which link of theirs this is, for what is written about it later (noteSeen_, issue 92).
   if (holder && holder.kind === "person") holder.mark = hash.slice(0, 12);
   return holder;
+}
+
+// ---- each person's Claude link (issue 18) ----
+
+var CLAUDE_TURNS_PROP_ = "CLAUDE_TURNS";
+// The copy of CLAUDE_TURNS written beside it (fix round 1, review I2): the
+// lowest turn each person can have. With it, losing, emptying or mistyping
+// CLAUDE_TURNS (or the floor) makes nobody's own link work, instead of
+// silently taking someone back to an earlier, replaced, link.
+var CLAUDE_FLOOR_PROP_ = "CLAUDE_TURNS_FLOOR";
+
+// CLAUDE_TURNS as { name: n }, read afresh on every call. Throws when it
+// can't be trusted (claudeTurnsRead, Pure.js): the connector then answers
+// Internal error to every token and claudeLink the plain server sentence, so
+// nobody gets in and no phone takes it for a refused key.
+function claudeTurns_() {
+  // Both in one read (re-review m3): a request that lands while
+  // newClaudeLinkForPerson writes them never sees one old and one new.
+  var both = getProps_([CLAUDE_TURNS_PROP_, CLAUDE_FLOOR_PROP_]);
+  var turns = claudeTurnsRead(both[CLAUDE_TURNS_PROP_], both[CLAUDE_FLOOR_PROP_]);
+  if (turns === null) throw new Error("CLAUDE_TURNS is not readable");
+  return turns;
+}
+
+// Both in one write: never one without the other.
+function setClaudeTurns_(turns) {
+  var text = JSON.stringify(turns);
+  var both = {};
+  both[CLAUDE_TURNS_PROP_] = text;
+  both[CLAUDE_FLOOR_PROP_] = text;
+  setProps_(both);
+}
+
+// One person's connector token, from the seed, their name, the stored hash
+// of their own key and their turn. Pure given its arguments.
+function claudeTokenOf_(seed, name, hash, turn) {
+  return hmacHex_(seed, JSON.stringify(["mat-claude-link", 1, name, hash, turn]));
+}
+
+// The token of everyone on the trip who has a personal link, as
+// [{ name, token }]; [] when there is no seed. Throws when PERSON_KEYS or
+// CLAUDE_TURNS can't be read.
+function claudeTokens_() {
+  var seed = claudeSeed_();
+  if (!seed) return [];
+  var keys = personKeys_();
+  var turns = claudeTurns_();
+  var out = [];
+  peopleNames_().forEach(function (name) {
+    if (!linkableName_(name) || !hasLink_(keys, name)) return;
+    out.push({ name: name, token: claudeTokenOf_(seed, name, keys[name].hash, hasLink_(turns, name) ? turns[name] : 0) });
+  });
+  return out;
+}
+
+// The token to hand a person for their Claude link, or null (no seed yet, or
+// no personal link). Only ever called for the holder of that person's own key.
+function claudeTokenFor_(name) {
+  var all = claudeTokens_();
+  for (var i = 0; i < all.length; i++) if (all[i].name === name) return all[i].token;
+  return null;
+}
+
+// Who a connector request is from, by the token in its address: see
+// claudeHolder (Pure.js). The old token counts only while the trip's first
+// person has a personal link. Throws when PERSON_KEYS or CLAUDE_TURNS can't
+// be read.
+function claudeHolderOf_(t) {
+  if (typeof t !== "string" || t === "") return null;
+  var names = peopleNames_();
+  var owner = names.length ? names[0] : null;
+  var legacy = owner !== null && hasLink_(personKeys_(), owner) ? claudeToken_() : null;
+  return claudeHolder(t, claudeTokens_(), legacy, owner);
 }

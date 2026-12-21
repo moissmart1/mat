@@ -605,6 +605,8 @@ test("get_trip lists the open todos (id, item, book_by, claimed_by) and counts t
   await call("syncTodos");
   await call("claimTodo", { id: "2", on: true }, "Aron");
   await call("tickTodo", { id: "1" });
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const r = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_trip", arguments: {} } }, { t: "claude-token" });
   const trip = JSON.parse(r.result.content[0].text);
   assert.deepEqual(trip.todos, { open: [{ id: "2", item: "Tea ceremony class", book_by: "2037-12-01", claimed_by: "Aron", who: "" }], done: 2 });
@@ -740,6 +742,8 @@ test("P7 (M1): an undo of a tick made through the Claude connector never reaches
   const call = linked();
   await call("syncTodos");
   const t = await call("tickTodo", { id: "1" });
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const r = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "undo", arguments: { log_id: t.data.logId } } }, { t: "claude-token" });
   const out = JSON.parse(r.result.content[0].text);
   assert.deepEqual([out.planner, out.todo.tickedBy, out.todo.done], ["pending", "", false]);
@@ -869,6 +873,8 @@ test("round 2, 1: a Claude undo that would put a tick back is refused; one that 
   assert.equal(stored(call, "1").ticked_by, "", "the tick is not put back");
   await forced(call);
   assert.equal(writes(call).length, 4, "and no later pull writes it");
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const r = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "undo", arguments: { log_id: u.data.logId } } }, { t: "claude-token" });
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /Undo this one in the app\./);
@@ -2550,6 +2556,8 @@ test("#91 a pull writes Who; a changed Who updates the row on the next pull; get
   const r = await forced(call);
   assert.deepEqual(r.data.todos.map((t) => [t.id, t.who]), [["1", "Aron and Mika"], ["2", "Everyone"], ["3", ""]]);
   assert.deepEqual((await call("load")).data.todos.map((t) => t.who), ["Aron and Mika", "Everyone", ""]);
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const trip = JSON.parse(call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_trip", arguments: {} } }, { t: "claude-token" }).result.content[0].text);
   assert.deepEqual(trip.todos.open.map((t) => [t.id, t.who]), [["1", "Aron and Mika"], ["2", "Everyone"]]);
   // Unchanged: nothing written again.

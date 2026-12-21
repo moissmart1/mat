@@ -34,7 +34,8 @@
 // Security (2026-11-18): on a phone opened from its own person's link
 // (store.state.personal) the top shows only that person, with no choice;
 // the Invite link row is not there (it would hand over your own link); the
-// Claude link row is there only for the trip's first person. On the shared
+// Claude link row is there for each person on their own link, and copies
+// their own connector token (issue 18). On the shared
 // link, the e-Transfer field is read-only with a line saying to open your
 // own link. Ticket pictures (only once the trip has the ticket tabs): every
 // picture fetched in the background, or only when one is opened (js/tickets.js
@@ -419,8 +420,10 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     drawDemoDays(s);
     setDemo(!demoDays.hidden);
     if (!fetching && !saying.has(fresh)) fresh.textContent = freshWord(s);
-    // Your own link is yours: no invite row. The Claude link, Planner
-    // payments and the Google Sheet: the owner only (issue 101).
+    // Your own link is yours: no invite row. Planner payments and the
+    // Google Sheet: the owner only (issue 101). The Claude link: each person
+    // on their own link (issue 18; never the shared link, never a phone with
+    // no key).
     inviteRow.hidden = s.personal === true;
     // Who the invite is for follows the number of people (issue 103: "the other two" for three).
     const inviteS = inviteRow.querySelector("small");
@@ -430,7 +433,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     if (reportS.textContent !== toPaste) reportS.textContent = toPaste;
     const first = s.people.length ? s.people[0].name : null;
     const owner = s.personal === true && !!s.me && s.me === first;
-    claudeRow.hidden = !owner;
+    claudeRow.hidden = !(s.personal === true && !!s.me);
     linksRow.hidden = !(owner && s.links === true && s.status === "ready");
     planner.hidden = !(owner && s.plannerLinked === true);
     drawProblems(s, owner);
@@ -739,7 +742,8 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
   });
 
   // ---- the Claude link ----
-  // The connector's address with its token and the viewer's name. iPhone
+  // The connector's address with the token of each person on their own
+  // link: who it is comes from the token, so no name goes with it. iPhone
   // Safari only lets a tap write the clipboard in the tap's own turn, so the
   // link goes to copyText as a promise: it is handed over as a ClipboardItem
   // at once and filled when the token arrives (older phones fall back to a
@@ -761,12 +765,11 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     say(claudeV, GETTING);
     let ok = null; // null: Settings closed meanwhile, the row just goes back to Copy
     const asked = session;
-    const me = store.state.me;
     let failed = null;
     const link = store.claudeToken().then(
       (token) => {
         if (asked !== session) throw new Error("closed");
-        return API_URL + "?t=" + encodeURIComponent(token) + (me ? "&as=" + encodeURIComponent(me) : "");
+        return API_URL + "?t=" + encodeURIComponent(token);
       },
       (err) => {
         failed = err;

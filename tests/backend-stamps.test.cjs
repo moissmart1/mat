@@ -130,6 +130,8 @@ test("through the connector a press is refused with exactly: Press this one in t
 
 test("the connector keeps exactly 12 tools and none of them presses", () => {
   const call = book();
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const tools = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { t: "claude-token" }).result.tools;
   assert.equal(tools.length, 12);
   assert.equal(tools.some((t) => /stamp/i.test(t.name)), false);
@@ -230,6 +232,8 @@ test("the Claude connector obeys the same rule: it acts as the owner (Mika), so 
   const press = (await call("pressStamp", { def: "d1", at: IN_D1 }, "Aron")).data;
   const r = await call.fake.claude("undo", { logId: press.logId });
   assert.deepEqual([r.ok, r.message], [false, "You can only change your own stamp."]);
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const viaTool = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "undo", arguments: { log_id: press.logId } } }, { t: "claude-token", as: "Mika" });
   assert.match(JSON.stringify(viaTool), /own stamp/);
   assert.equal(rows(call)[0].gone, "");

@@ -4,7 +4,8 @@
 // tests/fake-backend.cjs):
 //   readTable_, appendObj_, updateById_, updateWhere_, ensureColumns_, hasColumn_,
 //   getProp_, setProp_, delProp_, withLock_, getRate_, getRateInfo_, tripKey_, nowIso_, sheetUrl_,
-//   claudeToken_, ensureClaudeToken_, newId_, plannerId_, plannerRows_, holderOf_ (Keys.js),
+//   claudeToken_, ensureClaudeToken_, claudeSeed_, ensureClaudeSeed_, hmacHex_, newId_,
+//   plannerId_, plannerRows_, holderOf_, claudeTokenFor_, claudeHolderOf_ (Keys.js),
 //   hasTab_, plannerTab_, plannerSetCell_, plannerAppendRow_, torontoNow_, dayIn_, withPlannerLock_,
 //   appendObjs_, columnValues_, cellsAt_, deleteRowsAt_ (ticket pictures),
 //   deskPost_, deskReady_, cacheGet_, cachePut_ (tickets from the planner's list)
@@ -69,7 +70,7 @@ var MSG_ = {
   ticketNeverSent: "That ticket picture never reached the trip sheet. Add it again.",
   // Security (2026-11-18).
   checkOnly: "This key can only read the trip.",
-  claudeOwnerOnly: "Only {owner} can copy the Claude link.",
+  claudeOwnLink: "Open your own link to copy your Claude link.",
   notYours: "You can only change your own settings.",
   // #165: Simplify is one switch for the whole trip, the owner's (the first person by order).
   simplifyOwnerOnly: "Only {owner} can change this",
@@ -312,6 +313,7 @@ function dispatch_(body, holder, pre) {
     var migrated = withLock_(function () {
       var added = ensureColumns_();
       ensureClaudeToken_();
+      ensureClaudeSeed_();
       // The stamp says which backend answered: right after a deploy a request can
       // still land on the previous version, and the release script only trusts
       // an answer that carries this commit's stamp.
@@ -324,17 +326,17 @@ function dispatch_(body, holder, pre) {
   }
   // Where things are: run from a terminal like migrate.
   if (action === "locate") return withLock_(locate_);
-  // The Claude connector's token, for Settings to copy into a link. Never
-  // logged. Only for the trip's first person (the owner), on their own key.
+  // A person's own connector token, for Settings to copy into a link. Never
+  // logged, not a write. Only on that person's own key: never the shared
+  // key, the check key or the connector itself.
   if (action === "claudeLink") {
-    var owner = peopleNames_()[0];
-    if (holder.kind !== "person" || holder.name !== owner) return err_("bad_input", MSG_.claudeOwnerOnly.replace("{owner}", owner || "the trip’s organiser"));
-    var token = claudeToken_();
+    if (holder.kind !== "person") return err_("bad_input", MSG_.claudeOwnLink);
+    var token = claudeTokenFor_(holder.name);
     return token ? ok_({ token: token }, rev_()) : err_("not_found", MSG_.noClaude);
   }
   // (linkPlanner is gone: the owner sets PLANNER_ID in Script Properties.)
   // Tickets from the planner's list (auto-add): reads, for the owner on their
-  // own key only (the claudeLink rule); never the check key, the shared key
+  // own key only (the owner's own key); never the check key, the shared key
   // or the connector (neither list names them). No lock: nothing is written
   // but the time of the last look.
   if (action === "planDiffs") {
@@ -346,7 +348,7 @@ function dispatch_(body, holder, pre) {
     if (!ownerOnly_(holder)) return err_("bad_input", MSG_.listOwnerOnly.replace("{owner}", first || "the trip’s organiser"));
     return action === "listTickets" ? listTickets_(args) : listTicketFile_(args);
   }
-  // Links from the owner's phone (issue 92): the claudeLink rule again, before
+  // Links from the owner's phone (issue 92): the owner's own key again, before
   // the phone's actor is ever read. LINKS_PHONE "off" (Script Properties)
   // stops all three.
   // The at-home links (issue 103) go the same way.
@@ -2965,7 +2967,7 @@ var LIST_FORCE_GAP_MS_ = 30 * 1000;
 var LIST_CACHE_KEY_ = "LIST_TICKET_FILES";
 var LIST_CACHE_S_ = 600;
 
-// The trip's first person on their own key (the claudeLink rule).
+// The trip's first person on their own key (the owner's own key).
 function ownerOnly_(holder) {
   var owner = peopleNames_()[0];
   return !!holder && holder.kind === "person" && !!owner && holder.name === owner;

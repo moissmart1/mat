@@ -2727,7 +2727,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     });
   }
 
-  // The Claude connector's token, for Settings to put into a link. Resolves
+  // The caller's own connector token, for Settings to put into a link. Resolves
   // with it, or rejects with the call's error (.code "network" for no
   // signal). Kept nowhere: not in state, storage or the cache.
   async function claudeToken() {

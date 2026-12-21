@@ -17,17 +17,21 @@ const T = { t: "claude-token" };
 const rpc = (name, args) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
 const ramen = (id = "exp0000001", paidBy = "Mika") => ({ id, day: "2037-12-12", title: "Ramen", amount: 1200, currency: "JPY", paidBy, split: ["Mika", "Aron", "Tess"] });
 
-// A backend with a personal key for each name given; keys[name] is the key.
+// A backend with a personal key for each name given; keys[name] is the key,
+// tokens[name] that person's own connector token as it was made (issue 18).
 function world(names = ["Mika", "Aron", "Tess"], seed = { ...SEED, ...PLAN }) {
   const fake = createFakeBackend(seed);
   const keys = {};
   for (const n of names) keys[n] = fake.personKey(n);
+  const tokens = {};
+  for (const n of names) tokens[n] = fake.claudeLinkOf(n);
   const as = (key, action, args = {}, extra = {}) => fake({ key, action, args, ...extra });
-  return { fake, keys, as };
+  return { fake, keys, tokens, as };
 }
 
-// Every key and token the world knows, to look for in logs and replies.
-const secretsOf = (w) => [SHARED, "claude-token", w.fake.CHECK_KEY, ...Object.values(w.keys)];
+// Every key and token the world knows, to look for in logs and replies: the
+// seed and each person's own connector token too.
+const secretsOf = (w) => [SHARED, "claude-token", "claude-seed", w.fake.CHECK_KEY, ...Object.values(w.keys), ...Object.values(w.tokens).filter(Boolean)];
 const holdsSecret = (w, text) => secretsOf(w).some((s) => String(text).includes(s));
 
 // ---------- pure helpers ----------
@@ -319,6 +323,10 @@ test("the connector keeps working after TRIP_KEY is gone, and writes as the owne
   const trip = w.fake.mcp(rpc("get_trip", {}), T);
   assert.ok(JSON.parse(trip.result.content[0].text).days.length > 0);
   assert.equal(w.fake.mcp(rpc("get_trip", {}), { t: "wrong" }).error.code, -32001, "the token check is unchanged");
+  // Issue 18: Tess's own token writes as Tess, whatever as says.
+  const own = w.fake.mcp(rpc("add_stop", { date: "2037-12-12", title: "Tower 2" }), { t: w.tokens.Tess, as: "Mika" });
+  assert.notEqual(own.result.isError, true, JSON.stringify(own));
+  assert.deepEqual([w.fake.tables.Log.at(-1).who, w.fake.tables.Log.at(-1).via], ["Tess", "claude"]);
 });
 
 test("the connector cannot reach claudeLink, migrate or locate", () => {
@@ -362,7 +370,7 @@ test("issueLinks without SITE_URL prints #k=<key> and says where to put it", () 
 test("linksStatus says who has a link and whether the shared link works; never a key", () => {
   const w = world(["Mika", "Aron"]);
   w.fake.world.linksStatus();
-  assert.deepEqual(w.fake.logged.map((l) => l.replace(/\d{4}-\d{2}-\d{2}/, "D")), ["1. Mika: has a link (issued D)", "2. Aron: has a link (issued D)", "3. Tess: no link yet", "The shared link still works.", "No at-home links."]);
+  assert.deepEqual(w.fake.logged.map((l) => l.replace(/\d{4}-\d{2}-\d{2}/, "D")), ["1. Mika: has a link (issued D)", "2. Aron: has a link (issued D)", "3. Tess: no link yet", "The shared link still works.", "No at-home links.", "The old Claude link (one for the whole trip) still works. Once yours is copied from the app into Claude, run retireOldClaudeLink."]);
 });
 
 test("retireSharedLink refuses while someone has no link; then deletes TRIP_KEY and its cached copy", async () => {

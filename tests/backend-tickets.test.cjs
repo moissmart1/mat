@@ -330,6 +330,8 @@ test("the Claude connector reads the facts with the stop but no pictures, and ca
   assert.equal((await claude("undo", { logId: h[0].id })).ok, false);
   assert.equal(call.fake.tables.Tickets.length, 1);
   assert.equal(call.fake.tables.Tickets[0].gone, "");
+  // Issue 18: the old one-token link works only while the owner has their own link.
+  call.fake.personKey("Mika");
   const params = { t: "claude-token", as: "Mika" };
   const list = call.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, params);
   const getTrip = list.result.tools.find((x) => x.name === "get_trip");
