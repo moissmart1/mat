@@ -45,11 +45,19 @@ const own = (fake, name) => {
 };
 const app = (fake, action, args, actor = "Mika") => fake({ key: own(fake, actor), action, args });
 const NAMES = ["Mika", "Aron", "Tess"];
+// Issue 18: the old one-token link (T) is honoured only while the trip's
+// first person has a personal link, so every connector test's backend gives
+// the owner, Mika, a key first.
+function backend(seed, opts) {
+  const fake = createFakeBackend(seed, opts);
+  own(fake, "Mika");
+  return fake;
+}
 
 // ---------- the brief's tests ----------
 
 test("the handshake needs no token; everything else does", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   assert.equal(fake.mcp(rpc("initialize", {}), {}).result.serverInfo.name, "mat");
   assert.equal(fake.mcp(rpc("tools/list"), {}).error.code, -32001);
   assert.equal(fake.mcp(rpc("tools/list"), { t: "test-key" }).error.code, -32001); // the trip key is not the token
@@ -59,7 +67,7 @@ test("the handshake needs no token; everything else does", () => {
 });
 
 test("every tool has a name, a description and a schema", () => {
-  for (const t of createFakeBackend({}).mcp(rpc("tools/list"), T).result.tools) {
+  for (const t of backend({}).mcp(rpc("tools/list"), T).result.tools) {
     assert.match(t.name, /^[a-z_]+$/);
     assert.ok(t.description.length > 20);
     assert.equal(t.inputSchema.type, "object");
@@ -67,7 +75,7 @@ test("every tool has a name, a description and a schema", () => {
 });
 
 test("Claude adds a stop: validated, logged as Claude (as the owner, whatever `as` says), undoable", async () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   const r = fake.mcp(rpc("tools/call", { name: "add_stop", arguments: { date: "2037-12-12", title: "Shibuya Sky", time: "14:00", travel_min: 30, sign_jp: "渋谷" } }), { ...T, as: "Aron" });
   const stop = body(r).stop;
   assert.deepEqual([stop.title, stop.travelMin, stop.signJp], ["Shibuya Sky", 30, "渋谷"]);
@@ -78,7 +86,7 @@ test("Claude adds a stop: validated, logged as Claude (as the owner, whatever `a
 });
 
 test("a refusal comes back in the backend's words, as a tool error", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   const r = fake.mcp(rpc("tools/call", { name: "add_stop", arguments: { date: "2037-12-12", title: "x", link: "javascript:alert(1)" } }), T);
   assert.equal(r.result.isError, true);
   assert.equal(r.result.content[0].text, "That link has to start with https://.");
@@ -86,7 +94,7 @@ test("a refusal comes back in the backend's words, as a tool error", () => {
 });
 
 test("get_trip and explain_debt agree with the app's own maths", () => {
-  const fake = createFakeBackend(seed);
+  const fake = backend(seed);
   const trip = body(fake.mcp(rpc("tools/call", { name: "get_trip", arguments: {} }), T));
   const people = ["Mika", "Aron", "Tess"];
   const expected = money.owedList(people, seed.expenses, seed.payments, true);
@@ -99,34 +107,40 @@ test("get_trip and explain_debt agree with the app's own maths", () => {
 });
 
 test("add_expense defaults: everyone shares it, and the day is today in Japan", () => {
-  const fake = createFakeBackend({}, { clock: () => "2037-12-12T04:20:00.000Z" }); // 13:20 in Japan
+  const fake = backend({}, { clock: () => "2037-12-12T04:20:00.000Z" }); // 13:20 in Japan
   const e = body(fake.mcp(rpc("tools/call", { name: "add_expense", arguments: { title: "Ramen", amount: 3000, currency: "JPY", paid_by: "Mika" } }), T)).expense;
   assert.deepEqual([e.day, e.split.length, e.addedBy], ["2037-12-12", 3, "Mika"]);
 });
 
 test("no reply ever holds the trip key or the token", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const all = ["get_trip", "get_history"].map((name) => JSON.stringify(fake.mcp(rpc("tools/call", { name, arguments: {} }), T))).join("");
   assert.equal(all.includes("test-key") || all.includes("claude-token"), false);
 });
 
-test("claudeLink hands the token only to the trip's first person, on their own link (security)", async () => {
-  const fake = createFakeBackend({});
-  assert.equal((await fake({ key: own(fake, "Mika"), action: "claudeLink", args: {} })).data.token, "claude-token");
+test("claudeLink hands each person their own token, on their own link (security)", async () => {
+  const fake = backend({});
+  const mika = (await fake({ key: own(fake, "Mika"), action: "claudeLink", args: {} })).data.token;
+  assert.match(mika, /^[0-9a-f]{64}$/);
+  assert.notEqual(mika, "claude-token", "not the old one-token link");
   const other = await fake({ key: own(fake, "Aron"), action: "claudeLink", args: {} });
-  assert.deepEqual([other.ok, other.error, other.message, other.data], [false, "bad_input", "Only Mika can copy the Claude link.", undefined]);
+  assert.deepEqual([other.ok, Object.keys(other.data)], [true, ["token"]]);
+  assert.match(other.data.token, /^[0-9a-f]{64}$/);
+  assert.notEqual(other.data.token, mika, "Aron gets their own");
+  assert.equal(fake.mcp(rpc("tools/list"), { t: other.data.token }).result.tools.length, 12);
   const shared = await fake({ key: "test-key", actor: "Mika", action: "claudeLink", args: {} });
-  assert.deepEqual([shared.ok, shared.error, shared.data], [false, "bad_input", undefined]);
+  assert.deepEqual([shared.ok, shared.error, shared.message, shared.data], [false, "bad_input", "Open your own link to copy your Claude link.", undefined]);
   const check = await fake({ key: fake.CHECK_KEY, action: "claudeLink", args: {} });
   assert.deepEqual([check.ok, check.error, check.data], [false, "bad_input", undefined]);
   assert.equal((await fake({ key: "wrong", action: "claudeLink", args: {} })).error, "bad_key");
-  assert.equal(JSON.stringify([other, shared, check]).includes("claude-token"), false);
+  const refused = JSON.stringify([shared, check]);
+  for (const t of ["claude-token", mika, other.data.token]) assert.equal(refused.includes(t), false);
 });
 
 // ---------- the handshake, the token and malformed messages ----------
 
 test("initialize answers the fixed handshake, the same with or without a token, and nothing about the trip", () => {
-  const fake = createFakeBackend({ ...seed, ...plan });
+  const fake = backend({ ...seed, ...plan });
   const want = { jsonrpc: "2.0", id: 7, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "mat", version: "1" } } };
   assert.deepEqual(fake.mcp(rpc("initialize", {}, 7), {}), want);
   assert.deepEqual(fake.mcp(rpc("initialize", {}, 7), T), want);
@@ -136,7 +150,7 @@ test("initialize answers the fixed handshake, the same with or without a token, 
 });
 
 test("with no CLAUDE_TOKEN set, every method but initialize is Unauthorized, whatever t says", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   delete fake.props.CLAUDE_TOKEN;
   const unauthorized = { code: -32001, message: "Unauthorized" };
   for (const query of [{}, { t: undefined }, { t: "" }, { t: "null" }, { t: "undefined" }, { t: null }, T, { t: "test-key" }]) {
@@ -150,7 +164,7 @@ test("with no CLAUDE_TOKEN set, every method but initialize is Unauthorized, wha
 });
 
 test("a set token must match whole; the trip key, a prefix, a longer string or another case do not", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   for (const t of ["test-key", "claude-toke", "claude-token2", "Claude-token", "claude-tokem", " claude-token", ["claude-token"], 1]) {
     assert.equal(fake.mcp(rpc("tools/list"), { t }).error.code, -32001, JSON.stringify(t));
   }
@@ -160,7 +174,7 @@ test("a set token must match whole; the trip key, a prefix, a longer string or a
 });
 
 test("a message that is not a request is -32600 with id null, before any token check", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   const invalid = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   for (const msg of [null, [], "x", 3, { jsonrpc: "2.0", id: 1 }, { jsonrpc: "2.0", id: 1, method: 5 }, { jsonrpc: "2.0", method: "tools/list" }, { jsonrpc: "2.0", id: null, method: "tools/list" }, { jsonrpc: "2.0", id: {}, method: "tools/list" }, { jsonrpc: "2.0", method: "initialize" }]) {
     assert.deepEqual(fake.mcp(msg, T), invalid, JSON.stringify(msg));
@@ -169,7 +183,7 @@ test("a message that is not a request is -32600 with id null, before any token c
 });
 
 test("method not found, unknown tool and bad tools/call params", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   assert.deepEqual(fake.mcp(rpc("resources/list"), T), { jsonrpc: "2.0", id: 1, error: { code: -32601, message: "Method not found" } });
   assert.deepEqual(fake.mcp(rpc("tools/call", { name: "drop_tables", arguments: {} }), T).error, { code: -32601, message: "Unknown tool" });
   for (const params of [undefined, null, [], { name: 3 }, { name: "get_trip", arguments: [] }, { name: "get_trip", arguments: "x" }]) {
@@ -179,7 +193,7 @@ test("method not found, unknown tool and bad tools/call params", () => {
 });
 
 test("tools/list names the twelve tools in order, each schema listing its own arguments", () => {
-  const tools = createFakeBackend({}).mcp(rpc("tools/list"), T).result.tools;
+  const tools = backend({}).mcp(rpc("tools/list"), T).result.tools;
   assert.deepEqual(tools.map((t) => t.name), ["get_trip", "explain_debt", "add_expense", "add_stop", "change_stop", "remove_stop", "save_stay", "remove_stay", "set_day", "get_history", "undo", "sync_payments"]);
   const props = Object.fromEntries(tools.map((t) => [t.name, Object.keys(t.inputSchema.properties).sort()]));
   assert.deepEqual(props.add_expense, ["amount", "currency", "day", "kind", "note", "paid_by", "split", "title"]);
@@ -207,7 +221,7 @@ test("tools/list names the twelve tools in order, each schema listing its own ar
 // ---------- bad arguments never reach the Sheet ----------
 
 test("bad arguments are -32602 and write nothing", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const logBefore = fake.tables.Log.length;
   const stopsBefore = JSON.stringify(fake.tables.Stops);
   const cases = [
@@ -249,7 +263,7 @@ test("bad arguments are -32602 and write nothing", () => {
 });
 
 test("a time is trimmed before it is handed on; an empty one is no time", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   assert.equal(ok(fake, "add_stop", { date: "2037-12-12", title: "a", time: " 14:00 " }).stop.time, "14:00");
   assert.equal(ok(fake, "add_stop", { date: "2037-12-12", title: "b", time: "" }).stop.time, "");
   assert.deepEqual(fake.tables.Stops.map((r) => r.time), ["14:00", ""]);
@@ -259,7 +273,7 @@ test("a time is trimmed before it is handed on; an empty one is no time", () => 
 // ---------- writes go through the app's own actions ----------
 
 test("writes are made as the first person (the owner) whatever `as` names, always via claude, never with a key (R35, security)", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   for (const [as, who] of [["Tess", "Mika"], ["aron", "Mika"], [" Aron ", "Mika"], [undefined, "Mika"]]) {
     ok(fake, "add_stop", { date: "2037-12-11", title: "With " + as }, as === undefined ? T : { ...T, as });
     const log = fake.tables.Log.at(-1);
@@ -271,7 +285,7 @@ test("writes are made as the first person (the owner) whatever `as` names, alway
 });
 
 test("the write tools map their arguments to the API and answer { <kind>, log_id }", () => {
-  const fake = createFakeBackend(plan, { clock: () => "2037-12-11T01:00:00.000Z" });
+  const fake = backend(plan, { clock: () => "2037-12-11T01:00:00.000Z" });
   const s = ok(fake, "add_stop", { date: "2037-12-12", title: "Tower", getting_there: "Walk", fixed: true, booked: true, place: "Tokyo Tower", link: "https://example.test/t", photo: "https://example.test/p.jpg", note: "n", detail: "d" });
   assert.deepEqual(Object.keys(s).sort(), ["log_id", "stop"]);
   assert.match(s.stop.id, /^[A-Za-z][A-Za-z0-9]{19}$/);
@@ -305,7 +319,7 @@ test("the write tools map their arguments to the API and answer { <kind>, log_id
 });
 
 test("the connector sets a stop's Japanese for a taxi driver (#95): add_stop and change_stop take name_jp and address_jp", () => {
-  const fake = createFakeBackend(plan, { clock: () => "2037-12-11T01:00:00.000Z" });
+  const fake = backend(plan, { clock: () => "2037-12-11T01:00:00.000Z" });
   const s = ok(fake, "add_stop", { date: "2037-12-12", title: "Dinner, Torihana", time: "19:00", name_jp: "炭火焼鳥 鳥花 湖畔店", address_jp: "架空県湖畔市港町9-9-9 みどりビル3階" });
   assert.deepEqual([s.stop.nameJp, s.stop.addressJp], ["炭火焼鳥 鳥花 湖畔店", "架空県湖畔市港町9-9-9 みどりビル3階"]);
   const row = fake.tables.Stops.find((r) => r.id === s.stop.id);
@@ -322,7 +336,7 @@ test("the connector sets a stop's Japanese for a taxi driver (#95): add_stop and
 });
 
 test("change_stop writes only the columns that changed (a hand-typed cell elsewhere is kept)", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const row = fake.tables.Stops.find((r) => r.id === "planstop1101");
   row.time = "9:30"; // typed by hand; the reader shows it as no time
   row.link = "example.test/bare";
@@ -333,7 +347,7 @@ test("change_stop writes only the columns that changed (a hand-typed cell elsewh
 });
 
 test("add_expense's default day follows the register: pre before the trip, today during, the last day after", () => {
-  const at = (iso) => createFakeBackend({}, { clock: () => iso });
+  const at = (iso) => backend({}, { clock: () => iso });
   const day = (fake) => ok(fake, "add_expense", { title: "x", amount: 100, currency: "JPY", paid_by: "Mika" }).expense.day;
   assert.equal(day(at("2037-12-09T14:59:00.000Z")), "pre"); // 23:59 on the 9th in Japan
   assert.equal(day(at("2037-12-09T15:00:00.000Z")), "2037-12-10"); // midnight in Japan
@@ -342,7 +356,7 @@ test("add_expense's default day follows the register: pre before the trip, today
 });
 
 test("undo through the connector obeys the app's rules", async () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   const a = ok(fake, "add_stop", { date: "2037-12-12", title: "Tea" });
   const c = ok(fake, "change_stop", { id: a.stop.id, title: "Matcha" });
   assert.equal(refusal(fake, "undo", { log_id: a.log_id }), "That was changed again since. Undo the newer change first.");
@@ -363,11 +377,11 @@ test("undo through the connector obeys the app's rules", async () => {
 // ---------- reads ----------
 
 test("get_trip gives the trip, names only, the days, and only live stops, stays, expenses and payments", async () => {
-  const fake = createFakeBackend({ ...seed, ...plan, payments: [{ id: "pay0000001", from: "Aron", to: "Mika", cad: 25, seed: 3, rot: 0 }, { id: "pay0000002", from: "Tess", to: "Mika", cad: 5, seed: 3, rot: 0, removed: true }] });
+  const fake = backend({ ...seed, ...plan, payments: [{ id: "pay0000001", from: "Aron", to: "Mika", cad: 25, seed: 3, rot: 0 }, { id: "pay0000002", from: "Tess", to: "Mika", cad: 5, seed: 3, rot: 0, removed: true }] });
   await app(fake, "deleteStop", { id: "planstop1102" });
   await app(fake, "deleteExpense", { id: "seedexp004" });
   const t = ok(fake, "get_trip", {});
-  assert.deepEqual(Object.keys(t), ["trip", "people", "has_picture", "days", "stops", "stays", "expenses", "payments", "owed", "owed_direct", "simplify", "todos"]);
+  assert.deepEqual(Object.keys(t), ["you", "trip", "people", "has_picture", "days", "stops", "stays", "expenses", "payments", "owed", "owed_direct", "simplify", "todos"]);
   assert.deepEqual(t.todos, { open: [], done: 0 }, "no pull yet: nothing to do");
   assert.deepEqual(t.people, NAMES);
   assert.equal(t.trip.name, "Japan 2037");
@@ -384,7 +398,7 @@ test("get_trip gives the trip, names only, the days, and only live stops, stays,
 });
 
 test("get_trip leaves out the lines the app sets aside, as the app's maths does", () => {
-  const fake = createFakeBackend(seed);
+  const fake = backend(seed);
   fake.tables.Expenses[0].paid_by = "Stranger"; // a hand edit
   const t = ok(fake, "get_trip", {});
   assert.equal(t.expenses.some((e) => e.id === "seedexp001"), false);
@@ -393,7 +407,7 @@ test("get_trip leaves out the lines the app sets aside, as the app's maths does"
 });
 
 test("explain_debt: each one's working, both readings, the routing and the lines they share", () => {
-  const fake = createFakeBackend(seed);
+  const fake = backend(seed);
   const list = money.owedList(NAMES, seed.expenses, [], true);
   const directList = money.owedList(NAMES, seed.expenses, [], false);
   for (const t of list) {
@@ -418,7 +432,7 @@ test("explain_debt: each one's working, both readings, the routing and the lines
 });
 
 test("get_history: newest first, 30 by default, at most 200, with id, when, who, the sentence and can_undo", () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   for (let i = 0; i < 205; i++) ok(fake, "add_stop", { date: "2037-12-12", title: "Stop " + i });
   const h = ok(fake, "get_history", {});
   assert.deepEqual(Object.keys(h), ["entries"]);
@@ -432,7 +446,7 @@ test("get_history: newest first, 30 by default, at most 200, with id, when, who,
 // ---------- what is never given out ----------
 
 test("no tool gives out an e-Transfer address or an email; the History entry about one stays, without it", async () => {
-  const fake = createFakeBackend({ ...seed, ...plan });
+  const fake = backend({ ...seed, ...plan });
   await app(fake, "setPerson", { name: "Mika", patch: { etransfer: "mika.pays@example.com" } });
   await app(fake, "setPerson", { name: "Aron", patch: { etransfer: "416-555-0123" } }, "Aron");
   fake.tables.People[0].email = "mika.real@example.com";
@@ -455,7 +469,7 @@ test("no tool gives out an e-Transfer address or an email; the History entry abo
 });
 
 test("the trip key and the token never reach a reply, an error, the Log, History or the Sheet", async () => {
-  const fake = createFakeBackend({ ...seed, ...plan });
+  const fake = backend({ ...seed, ...plan });
   const replies = [];
   const r = (x) => { replies.push(JSON.stringify(x)); return x; };
   r(fake.mcp(rpc("initialize", {}), T));
@@ -487,7 +501,7 @@ test("the trip key and the token never reach a reply, an error, the Log, History
 });
 
 test("an action that throws is answered with the plain server sentence, and a throw in the connector with Internal error", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   delete fake.tables.Stops; // readTable_("Stops") now throws inside the action
   const text = refusal(fake, "add_stop", { date: "2037-12-12", title: "x" });
   assert.equal(text, "Something went wrong on our side. Try again.");
@@ -505,7 +519,7 @@ test("the connector never logs: no console or Logger in Mcp.js, and setup never 
   const lines = [];
   console.log = console.error = console.warn = (...a) => lines.push(a.join(" "));
   try {
-    const fake = createFakeBackend(plan);
+    const fake = backend(plan);
     call(fake, "get_trip", {});
     call(fake, "add_stop", { date: "2037-12-12", title: "x" });
     fake.mcp(rpc("tools/list"), {});
@@ -520,18 +534,19 @@ test("the connector never logs: no console or Logger in Mcp.js, and setup never 
 // ---------- claudeLink and the token's creation ----------
 
 test("claudeLink needs no actor, says nothing of the token when there is none, and is not a write", async () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   const r = await fake({ key: own(fake, "Mika"), action: "claudeLink" });
-  assert.deepEqual([r.ok, r.data.token, r.rev], [true, "claude-token", 0]);
+  // Issue 18: Mika's own token (worked out from CLAUDE_SEED), not the old one.
+  assert.deepEqual([r.ok, r.data.token, r.rev], [true, fake.claudeLinkOf("Mika"), 0]);
   assert.equal(fake.tables.Log.length, 0);
-  delete fake.props.CLAUDE_TOKEN;
+  delete fake.props.CLAUDE_SEED;
   const none = await fake({ key: own(fake, "Mika"), action: "claudeLink", args: {} });
   assert.deepEqual([none.ok, none.error, none.message], [false, "not_found", "The Claude link isn’t set up yet. Ask Mika to run migrate."]);
-  assert.equal("CLAUDE_TOKEN" in fake.props, false, "asking does not make one");
+  assert.equal("CLAUDE_SEED" in fake.props, false, "asking does not make one");
 });
 
 test("migrate makes CLAUDE_TOKEN (32 hex) when it is missing, keeps one that is there, and never answers with it", async () => {
-  const fake = createFakeBackend({});
+  const fake = backend({});
   const keep = await fake({ key: "test-key", action: "migrate", args: {} });
   assert.deepEqual(noDesk(keep.data), { added: [], stamp: "" });
   assert.equal(fake.props.CLAUDE_TOKEN, "claude-token");
@@ -568,7 +583,7 @@ test("Apps Script side: setup() and migrate make the token from Utilities.getUui
 // ---------- fix round 1 ----------
 
 test("R35: an `as` that names no one refuses every write with -32602 and stores nothing; reads still work", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const before = JSON.stringify(fake.tables);
   const q = { ...T, as: "nobody" };
   for (const [name, args] of [
@@ -593,7 +608,7 @@ test("R35: an `as` that names no one refuses every write with -32602 and stores 
 });
 
 test("save_stay with an id changes only the fields given; an empty string clears one", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const s = ok(fake, "save_stay", { name: "Ryokan", first_night: "2037-12-14", last_night: "2037-12-15", name_jp: "旅館", address_jp: "京都市東山区", note: "late check-in", place: "Gion", link: "https://example.test/r" }).stay;
   const moved = ok(fake, "save_stay", { id: s.id, last_night: "2037-12-16" }).stay;
   assert.deepEqual(moved, { ...s, lastNight: "2037-12-16" });
@@ -605,7 +620,7 @@ test("save_stay with an id changes only the fields given; an empty string clears
 });
 
 test("save_stay takes a stay's booking as text (tk_ref, tk_name, tk_people, tk_room); get_trip gives it, never the pictures", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const s = ok(fake, "save_stay", { name: "Tsubame-so Guest House", first_night: "2037-12-14", last_night: "2037-12-16" }).stay;
   const b = ok(fake, "save_stay", { id: s.id, tk_ref: "TSB-4827-KQ", tk_name: "M. EXAMPLE", tk_people: "3", tk_room: "Tatami room for 3" }).stay;
   assert.deepEqual([b.tkRef, b.tkName, b.tkPeople, b.tkRoom, b.lastNight], ["TSB-4827-KQ", "M. EXAMPLE", "3", "Tatami room for 3", "2037-12-16"]);
@@ -621,7 +636,7 @@ test("save_stay takes a stay's booking as text (tk_ref, tk_name, tk_people, tk_r
 });
 
 test("save_stay takes a photo; a change without it keeps it, an empty string clears it", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const s = ok(fake, "save_stay", { name: "Inn", first_night: "2037-12-14", last_night: "2037-12-14", photo: "https://example.org/a.jpg" }).stay;
   assert.equal(s.photo, "https://example.org/a.jpg");
   assert.equal(ok(fake, "save_stay", { id: s.id, note: "x" }).stay.photo, "https://example.org/a.jpg");
@@ -630,7 +645,7 @@ test("save_stay takes a photo; a change without it keeps it, an empty string cle
 });
 
 test("save_stay: an id that names no stay is refused, a deleted stay is not revived, and without an id the three are needed", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const stays = fake.tables.Stays.length;
   assert.equal(refusal(fake, "save_stay", { id: "nosuchstay01", name: "x", first_night: "2037-12-14", last_night: "2037-12-14" }), "That stay isn’t there any more.");
   assert.equal(fake.tables.Stays.length, stays, "no stay made with that id");
@@ -646,7 +661,7 @@ test("save_stay: an id that names no stay is refused, a deleted stay is not revi
 });
 
 test("a string argument holding (hidden) is refused, so leaving a field out keeps it, for stops and stays", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const stop = ok(fake, "add_stop", { date: "2037-12-12", title: "Dinner", note: "confirm with bob@example.com" }).stop;
   assert.equal(stop.note, "confirm with (hidden)");
   const logs = fake.tables.Log.length;
@@ -664,7 +679,7 @@ test("a string argument holding (hidden) is refused, so leaving a field out keep
 });
 
 test("an e-Transfer address that is an ordinary word hides only a field that is exactly it; a phone or email address is never returned", async () => {
-  const fake = createFakeBackend({ ...seed, ...plan });
+  const fake = backend({ ...seed, ...plan });
   await app(fake, "setPerson", { name: "Mika", patch: { etransfer: "Tokyo" } });
   await app(fake, "setPerson", { name: "Aron", patch: { etransfer: "+1 (416) 555-0123" } }, "Aron");
   await app(fake, "setPerson", { name: "Tess", patch: { etransfer: "tess@example.net" } }, "Tess");
@@ -686,7 +701,7 @@ test("an e-Transfer address that is an ordinary word hides only a field that is 
 // ---------- fix round 2: another phone's write between the connector's start and its write ----------
 
 test("save_stay never undoes another phone's edit made while Claude's request is on its way", async () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const s = ok(fake, "save_stay", { name: "Ryokan", first_night: "2037-12-14", last_night: "2037-12-15", note: "orig", address_jp: "京都" }).stay;
   fake.beforeConnectorWrite = (body) => {
     if (body.action !== "saveStay") return;
@@ -705,7 +720,7 @@ test("save_stay never undoes another phone's edit made while Claude's request is
 });
 
 test("change_stop never undoes another phone's edit made while Claude's request is on its way", async () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   fake.beforeConnectorWrite = (body) => {
     if (body.action !== "updateStop") return;
     fake.beforeConnectorWrite = null;
@@ -723,7 +738,7 @@ const stopsSent = (fake) => fake.requests.filter((r) => r.action === "addStop").
 
 test("M1: a lock held, then free within the wait: the call is tried again and succeeds once", () => {
   let held = 1;
-  const fake = createFakeBackend(plan, { lockFails: () => held-- > 0 });
+  const fake = backend(plan, { lockFails: () => held-- > 0 });
   const rows = fake.tables.Stops.length;
   const got = ok(fake, "add_stop", { date: "2037-12-12", title: "Tokyu Hands" });
   assert.equal(got.stop.title, "Tokyu Hands");
@@ -732,7 +747,7 @@ test("M1: a lock held, then free within the wait: the call is tried again and su
 });
 
 test("M1: a lock held throughout: about 20 seconds of tries, then the busy sentence", () => {
-  const fake = createFakeBackend(plan, { lockFails: () => true });
+  const fake = backend(plan, { lockFails: () => true });
   const rows = fake.tables.Stops.length;
   const text = refusal(fake, "add_stop", { date: "2037-12-12", title: "Tokyu Hands" });
   assert.equal(text, "Someone else is saving right now. Try again in a moment.");
@@ -744,14 +759,14 @@ test("M1: a lock held throughout: about 20 seconds of tries, then the busy sente
 });
 
 test("M1: ping answers {} after the token check", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   assert.deepEqual(fake.mcp(rpc("ping"), T), { jsonrpc: "2.0", id: 1, result: {} });
   assert.equal(fake.mcp(rpc("ping"), {}).error.code, -32001);
   assert.equal(fake.mcp(rpc("ping"), { t: "wrong" }).error.code, -32001);
 });
 
 test("M2: add_expense refuses a day that is neither pre nor a trip day; pre and a trip day are stored", () => {
-  const fake = createFakeBackend(plan);
+  const fake = backend(plan);
   const rows = fake.tables.Expenses.length;
   const base = { title: "Ramen", amount: 1200, currency: "JPY", paid_by: "Mika" };
   for (const day of ["2030-01-01", "2037-12-09", "2037-12-21", "tomorrow", ""]) {
@@ -773,7 +788,7 @@ const PX7 = { payment_id: "X7", date_paid: "2037-12-11", payer: "Mika", descript
 const PLANNER = [PHEAD, prow(PX7), prow({ ...PX7, payment_id: "P5", split_type: "personal" }), prow({ ...PX7, payment_id: "Z1", include_in_split: "no" })];
 
 test("sync_payments brings the planner's payments in, each credited to who paid, logged as from the planner", () => {
-  const fake = createFakeBackend({ planner: PLANNER, plannerId: PLANNER_ID });
+  const fake = backend({ planner: PLANNER, plannerId: PLANNER_ID });
   const tool = fake.mcp(rpc("tools/list"), T).result.tools.find((t) => t.name === "sync_payments");
   assert.equal(tool.description, "Use this to bring in what’s been paid from the planner sheet’s Payments tab: new payments are added and changed ones updated. The change shows in the app’s History and can be undone.");
   assert.deepEqual(tool.inputSchema, { type: "object", properties: {}, additionalProperties: false });
@@ -793,20 +808,20 @@ test("sync_payments brings the planner's payments in, each credited to who paid,
 test("sync_payments says when more remain (10 a pull) and when the planner was cut at 300", () => {
   const many = [PHEAD];
   for (let i = 1; i <= 12; i++) many.push(prow({ ...PX7, payment_id: "R" + i, amount_cad: i }));
-  const fake = createFakeBackend({ planner: many, plannerId: PLANNER_ID });
+  const fake = backend({ planner: many, plannerId: PLANNER_ID });
   assert.deepEqual([ok(fake, "sync_payments", {}).added, ok(fake, "sync_payments", {}).added], [10, 2]);
   fake.planner.rows.push(prow({ ...PX7, payment_id: "R13" }));
   for (let i = 14; i <= 25; i++) fake.planner.rows.push(prow({ ...PX7, payment_id: "R" + i }));
   assert.equal(ok(fake, "sync_payments", {}).more, true);
   const big = [PHEAD];
   for (let i = 1; i <= 301; i++) big.push(prow({ ...PX7, payment_id: "C" + i, include_in_split: "no" }));
-  assert.equal(ok(createFakeBackend({ planner: big, plannerId: PLANNER_ID }), "sync_payments", {}).capped, true);
-  const cols = createFakeBackend({ planner: [PHEAD.slice(1)], plannerId: PLANNER_ID });
+  assert.equal(ok(backend({ planner: big, plannerId: PLANNER_ID }), "sync_payments", {}).capped, true);
+  const cols = backend({ planner: [PHEAD.slice(1)], plannerId: PLANNER_ID });
   assert.equal(refusal(cols, "sync_payments", {}), "The planner’s Payments tab is missing the column payment_id.");
 });
 
 test("sync_payments needs the token and a known `as`; a refusal is the backend's sentence; the planner id is never in a reply", () => {
-  const fake = createFakeBackend({ planner: PLANNER, plannerId: PLANNER_ID });
+  const fake = backend({ planner: PLANNER, plannerId: PLANNER_ID });
   assert.equal(call(fake, "sync_payments", {}, {}).error.code, -32001);
   const reads = fake.planner.reads;
   const r = call(fake, "sync_payments", {}, { ...T, as: "nobody" });
@@ -826,7 +841,7 @@ test("sync_payments needs the token and a known `as`; a refusal is the backend's
   assert.equal(text.includes(PLANNER_ID), false);
   assert.ok(text.includes("(hidden)"));
 
-  const unlinked = createFakeBackend({ planner: PLANNER });
+  const unlinked = backend({ planner: PLANNER });
   assert.equal(refusal(unlinked, "sync_payments", {}), "No planner sheet is linked yet. Ask Mika to link it.");
 });
 
@@ -834,7 +849,7 @@ test("sync_payments needs the token and a known `as`; a refusal is the backend's
 
 test("get_trip says who has a picture, never the picture; undoing one answers without it; no tool sets one", async () => {
   const JPEG = require("./fixtures/picture.json").jpeg;
-  const fake = createFakeBackend({ ...seed, ...plan });
+  const fake = backend({ ...seed, ...plan });
   await app(fake, "setPerson", { name: "Aron", patch: { photo: JPEG } }, "Aron");
   const t = ok(fake, "get_trip", {});
   assert.deepEqual(t.people, NAMES);
@@ -867,7 +882,7 @@ test("get_trip says who has a picture, never the picture; undoing one answers wi
 const dec9 = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "dec9.json"), "utf8"));
 
 test("add_expense: the eve is not a day money can be on; Dec 9 is; left out, it is Japan's date", () => {
-  const fake = createFakeBackend(dec9, { clock: () => "2037-12-08T22:00:00.000Z" }); // 17:00 Dec 8 Eastern, 07:00 Dec 9 in Japan
+  const fake = backend(dec9, { clock: () => "2037-12-08T22:00:00.000Z" }); // 17:00 Dec 8 Eastern, 07:00 Dec 9 in Japan
   assert.equal(badArgs(fake, "add_expense", { title: "Train snack", amount: 9, currency: "CAD", paid_by: "Mika", day: "2037-12-08" }), "Invalid params: day has to be pre or one of the trip’s days, as YYYY-MM-DD.");
   assert.equal(ok(fake, "add_expense", { title: "Shuttle tip", amount: 5, currency: "CAD", paid_by: "Mika", day: "2037-12-09" }).expense.day, "2037-12-09");
   assert.equal(ok(fake, "add_expense", { title: "Train snack", amount: 9, currency: "CAD", paid_by: "Mika", day: "pre" }).expense.day, "pre");
@@ -877,7 +892,7 @@ test("add_expense: the eve is not a day money can be on; Dec 9 is; left out, it 
 });
 
 test("set_day through the connector on a day with a tz leaves tz and kind alone, and an eve stop can be added", () => {
-  const fake = createFakeBackend(dec9);
+  const fake = backend(dec9);
   const row = () => fake.tables.Days.find((r) => r.date === "2037-12-09");
   const was = { ...row() };
   ok(fake, "set_day", { date: "2037-12-09", title: "Out by air" });
@@ -891,7 +906,7 @@ test("set_day through the connector on a day with a tz leaves tz and kind alone,
 });
 
 test("#165 get_trip and explain_debt say the trip's one Simplify setting, the owner's; another person's own row is not read", async () => {
-  const fake = createFakeBackend(seed);
+  const fake = backend(seed);
   fake.tables.People.find((p) => p.name === "Aron").simplify = false; // an old value from before #165
   assert.equal(ok(fake, "get_trip", {}).simplify, true, "Mika, the owner, has it on");
   assert.equal(ok(fake, "explain_debt", { from: "Aron", to: "Mika" }).simplify, true);

@@ -18,6 +18,15 @@ function getProps_(keys) {
   return out;
 }
 
+// Several Script Properties in one write (the others kept), so a pair that
+// must agree (CLAUDE_TURNS and CLAUDE_TURNS_FLOOR, Keys.js) is never left
+// half written.
+function setProps_(values) {
+  var out = {};
+  Object.keys(values).forEach(function (k) { out[k] = String(values[k]); });
+  PropertiesService.getScriptProperties().setProperties(out, false);
+}
+
 function delProp_(key) {
   PropertiesService.getScriptProperties().deleteProperty(key);
 }
@@ -131,10 +140,36 @@ function claudeToken_() {
 }
 
 // Makes CLAUDE_TOKEN (32 hex characters) when it is missing; keeps one that
-// is there. Run by setup() and the migrate action.
+// is there. Run by setup() and the migrate action. Once the owner retired the
+// old one-token link (retireOldClaudeLink, Setup.js), it never makes it again.
 function ensureClaudeToken_() {
-  if (claudeToken_()) return;
+  if (claudeToken_() || oldClaudeRetired_()) return;
   setProp_("CLAUDE_TOKEN", Utilities.getUuid().replace(/-/g, ""));
+}
+
+// Whether the owner retired the old one-token link: CLAUDE_OLD_RETIRED is
+// "yes", whatever its case or surrounding spaces (it may be set by hand).
+function oldClaudeRetired_() {
+  return String(getProp_("CLAUDE_OLD_RETIRED") || "").trim().toLowerCase() === "yes";
+}
+
+// HMAC-SHA256 of text under secret (both UTF-8), as 64 lower-case hex
+// characters. No new permission: Utilities needs none.
+function hmacHex_(secret, text) {
+  return hexOfBytes(Utilities.computeHmacSha256Signature(String(text), String(secret), Utilities.Charset.UTF_8));
+}
+
+// The seed every person's Claude link is worked out from (Keys.js), or null.
+// Never logged, never written into the Sheet, never in a reply.
+function claudeSeed_() {
+  return getProp_("CLAUDE_SEED") || null;
+}
+
+// Makes CLAUDE_SEED (64 hex characters) when it is missing; keeps one that
+// is there. Run by setup() and the migrate action.
+function ensureClaudeSeed_() {
+  if (claudeSeed_()) return;
+  setProp_("CLAUDE_SEED", newPersonKey_());
 }
 
 // The planner sheet (R39, R45): the owner's own spreadsheet. The app reads it, and

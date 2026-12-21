@@ -11,8 +11,8 @@ function doGet() {
 
 // One endpoint: the body is { key, actor, via, action, args }; Actions.js does
 // the rest. A JSON-RPC 2.0 body is the Claude connector instead (Mcp.js),
-// checked against the token in the address (?t=...). Always answers JSON,
-// never an HTML error page.
+// checked against the token in the address (?t=...): a person's own, or the
+// old one (Keys.js). Always answers JSON, never an HTML error page.
 function doPost(e) {
   var body;
   try {

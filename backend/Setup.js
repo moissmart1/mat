@@ -36,8 +36,10 @@ function setup() {
   // or the shared one was ever retired (SHARED_RETIRED, set by
   // retireSharedLink), setup never brings a shared key back.
   if (!props.getProperty("TRIP_KEY") && props.getProperty("SHARED_RETIRED") !== "yes" && !props.getProperty("PERSON_KEYS")) props.setProperty("TRIP_KEY", Utilities.getUuid().replace(/-/g, "").slice(0, 24));
-  // The Claude connector's token. Not shown here: the app's Settings copies it.
+  // The Claude connector's old token and the seed of each person's own one.
+  // Not shown here: each person copies theirs in the app (Settings → Claude link).
   ensureClaudeToken_();
+  ensureClaudeSeed_();
 
   // Last, so the tabs are there either way: a rate host that refuses Google's
   // servers must show up now, not as a silent stand-in rate on every line.
@@ -260,6 +262,76 @@ function cancelLinkForPerson4() { cancelLinkFor_(4); }
 function cancelLinkForPerson5() { cancelLinkFor_(5); }
 function cancelLinkForPerson6() { cancelLinkFor_(6); }
 
+// ---- each person's Claude link (issue 18) ----
+// A person's Claude link follows their trip link (Keys.js): cancelling or
+// replacing the trip link stops it too. These replace one person's Claude
+// link alone, and retire the old one-token link. None of them logs a token.
+
+var TURNS_UNREADABLE_ = "CLAUDE_TURNS can’t be trusted: it can’t be read, or it doesn’t match CLAUDE_TURNS_FLOOR (newClaudeLinkForPerson writes both, the same). No one’s own Claude link works until it is mended, so no replaced Claude link can come back. In Project Settings → Script Properties, make the two list the same names, each with a whole number from 1, CLAUDE_TURNS never lower; where they differ, keep the higher number for each person (if one of them still reads right and is never lower, copy it over the other). Never delete or empty either one on its own. If neither can be mended: run newLinkForPersonN for each person whose Claude link was ever replaced (their new trip link ends every earlier Claude link of theirs), and only then set both to {}.";
+
+// Replaces person n's Claude link: the one in their Claude stops working on
+// the next request; their trip link and phone are untouched. Never logs a token.
+function newClaudeLinkFor_(n) {
+  var name = personAt_(n);
+  if (name === null) {
+    Logger.log("There is no person " + n + " on this trip.");
+    return;
+  }
+  var keys = personKeysOrSay_();
+  if (keys === null) return;
+  try {
+    claudeTurns_();
+  } catch (e) {
+    Logger.log(TURNS_UNREADABLE_);
+    return;
+  }
+  var notIssued = name + " has no personal link, so no Claude link either. Run issueLinks first.";
+  if (!linkableName_(name) || !hasLink_(keys, name)) {
+    Logger.log(notIssued);
+    return;
+  }
+  var done = false;
+  var r = withLock_(function () {
+    var now = personKeys_();
+    if (!hasLink_(now, name)) return { ok: true };
+    var turns = claudeTurns_();
+    turns[name] = (hasLink_(turns, name) ? turns[name] : 0) + 1;
+    setClaudeTurns_(turns);
+    done = true;
+    return { ok: true };
+  });
+  if (!r || r.ok !== true) {
+    Logger.log("The app is busy saving. Run it again in a moment.");
+    return;
+  }
+  Logger.log(done ? name + "’s Claude link no longer works. They copy a new one in the app: Settings → Claude link." : notIssued);
+}
+
+function newClaudeLinkForPerson1() { newClaudeLinkFor_(1); }
+function newClaudeLinkForPerson2() { newClaudeLinkFor_(2); }
+function newClaudeLinkForPerson3() { newClaudeLinkFor_(3); }
+function newClaudeLinkForPerson4() { newClaudeLinkFor_(4); }
+function newClaudeLinkForPerson5() { newClaudeLinkFor_(5); }
+function newClaudeLinkForPerson6() { newClaudeLinkFor_(6); }
+
+// Deletes the old one-token Claude link (CLAUDE_TOKEN). After this only each
+// person's own Claude link works, and migrate never makes the old one again
+// (CLAUDE_OLD_RETIRED). Refused while there is no CLAUDE_SEED: nobody could
+// copy their own link yet.
+function retireOldClaudeLink() {
+  if (!claudeSeed_()) {
+    Logger.log("Not retired: run migrate first, then copy your own Claude link in the app.");
+    return;
+  }
+  setProp_("CLAUDE_OLD_RETIRED", "yes");
+  if (!getProp_("CLAUDE_TOKEN")) {
+    Logger.log("The old Claude link was already retired.");
+    return;
+  }
+  delProp_("CLAUDE_TOKEN");
+  Logger.log("The old Claude link is retired: it stops working now. Each person’s own Claude link still works.");
+}
+
 // Who has a link and since when, links kept for names no longer on the trip,
 // and whether the shared link still works. Never a key.
 function linksStatus() {
@@ -290,6 +362,14 @@ function linksStatus() {
   Logger.log(getProp_("TRIP_KEY") ? "The shared link still works." : "The shared link is retired.");
   var home = Object.keys(viewerKeys_()).length;
   Logger.log(home === 0 ? "No at-home links." : home === 1 ? "1 at-home link (homeLinksStatus lists it)." : home + " at-home links (homeLinksStatus lists them).");
+  var oldClaude = !!getProp_("CLAUDE_TOKEN");
+  Logger.log(oldClaude ? "The old Claude link (one for the whole trip) still works. Once yours is copied from the app into Claude, run retireOldClaudeLink." : "The old Claude link is retired.");
+  // Fix round 1: a CLAUDE_TURNS that can't be trusted stops everyone's own Claude link; say so.
+  try {
+    claudeTurns_();
+  } catch (e) {
+    Logger.log(TURNS_UNREADABLE_);
+  }
 }
 
 // The look-only links (issue 103), for when the owner's phone is not at

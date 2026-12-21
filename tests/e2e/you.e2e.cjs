@@ -138,7 +138,7 @@ module.exports = [
       assert.equal(addressOf(backend, "Aron"), "aron@example.test");
       assert.equal(setPersonRequests(backend), 1, "the phone sent nothing itself");
       assert.equal(await visible(page, "#setInvite"), true, "the shared link still has its invite row");
-      assert.equal(await visible(page, "#setClaude"), false, "the Claude link is only on the owner's own link");
+      assert.equal(await visible(page, "#setClaude"), false, "the Claude link is never on the shared link");
     },
   },
   {
@@ -163,7 +163,7 @@ module.exports = [
       const other = await backend.handle({ key: backend.ownKeys.Aron, action: "setPerson", args: { name: "Mika", patch: { etransfer: "x@example.test" } } });
       assert.deepEqual([other.ok, other.message], [false, "You can only change your own settings."]);
       assert.equal(await visible(page, "#setInvite"), false, "your own link is not for inviting others");
-      assert.equal(await visible(page, "#setClaude"), false, "the Claude link is the owner's only");
+      assert.equal(await visible(page, "#setClaude"), true, "each person on their own link has their Claude link (issue 18)");
       // A reload keeps you, from the saved trip.
       await page.reload();
       await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.store.state.personal === true), "still on the own link");
@@ -452,10 +452,13 @@ module.exports = [
       await page.click("#setClaude");
       await expectText(page, "#ubarT", "Claude link copied.");
       const { API_URL } = await import("../../js/config.js");
-      assert.equal(await clipboard(page), API_URL + "?t=claude-token&as=Mika");
-      assert.match(await clipboard(page), /\?t=claude-token&as=Mika$/);
+      const token = backend.fake.claudeLinkOf("Mika");
+      assert.equal(await clipboard(page), API_URL + "?t=" + token);
+      assert.match(await clipboard(page), /\?t=[0-9a-f]{64}$/);
+      assert.equal((await clipboard(page)).includes("&as="), false, "who it is comes from the token");
+      assert.equal((await clipboard(page)).includes("claude-token"), false, "not the old one-token link");
       const seen = await page.evaluate(() => [document.body.innerText, document.body.innerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href].join("|"));
-      assert.equal(seen.includes("claude-token"), false, "the token is not drawn, stored or in the address");
+      assert.equal(seen.includes(token), false, "the token is not drawn, stored or in the address");
       assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 1);
       assert.equal(await page.isDisabled("#setClaude"), false, "the row can be tapped again");
 
@@ -481,11 +484,12 @@ module.exports = [
       assert.equal(inTap, 1, "clipboard.write is called before the tap's handler returns");
       await expectText(page, "#ubarT", "Claude link copied.");
       assert.deepEqual(await page.evaluate(() => globalThis.__clip), { write: 1, writeText: 0 });
-      assert.match(await clipboard(page), /\?t=claude-token&as=Mika$/);
+      assert.match(await clipboard(page), /\?t=[0-9a-f]{64}$/);
+      assert.equal(await clipboard(page), API_URL + "?t=" + token);
     },
   },
   {
-    name: "Claude link: only the owner's own link has the row; each tap asks again; another person's link and the shared link have none (security)",
+    name: "Claude link: every personal link has the row and its own token; each tap asks again; the shared link has none (security)",
     async run({ page, newPhone }) {
       const backend = await ready(page, { own: "Mika" });
       await openYou(page);
@@ -494,13 +498,72 @@ module.exports = [
       await page.evaluate(() => globalThis.__matTest.store.clearNotice());
       await page.click("#setClaude");
       await until(async () => backend.requests.filter((r) => r.action === "claudeLink").length === 2, "the token is not kept between taps");
-      for (const opts of [{ own: "Aron" }, { me: "Mika" }]) {
-        const other = await newPhone();
-        await ready(other, { backend, ...opts });
-        await openYou(other);
-        assert.equal(await other.evaluate(() => document.getElementById("setClaude").hidden), true, JSON.stringify(opts));
-      }
-      assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 2, "nobody else asked");
+      const { API_URL } = await import("../../js/config.js");
+      const mine = backend.fake.claudeLinkOf("Mika");
+      // Aron, on their own link: the same row, the same three strings, their own token.
+      const aron = await newPhone();
+      await ready(aron, { backend, own: "Aron" });
+      await openYou(aron);
+      assert.equal(await aron.evaluate(() => document.getElementById("setClaude").hidden), false);
+      assert.equal(await aron.evaluate(() => document.querySelector("#setClaude > span").firstChild.textContent), "Claude link");
+      assert.equal(await text(aron, "#setClaude small"), "Lets your Claude add stops and expenses. Keep it to yourself.");
+      assert.equal(await text(aron, "#setClaude b"), "Copy");
+      await aron.click("#setClaude");
+      await expectText(aron, "#ubarT", "Claude link copied.");
+      const theirs = backend.fake.claudeLinkOf("Aron");
+      assert.match(theirs, /^[0-9a-f]{64}$/);
+      assert.notEqual(theirs, mine, "their own token, not Mika's");
+      assert.equal(await clipboard(aron), API_URL + "?t=" + theirs);
+      assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 3);
+      // The shared link and a phone with no key: no row, nothing asked.
+      const shared = await newPhone();
+      await ready(shared, { backend, me: "Mika" });
+      await openYou(shared);
+      assert.equal(await shared.evaluate(() => document.getElementById("setClaude").hidden), true, "the shared link");
+      const none = await newPhone();
+      await open(none, { seed: SEED, nowMs: NOON12, backend, key: null });
+      await expectText(none, "#gate p", "Nothing of the trip is on this phone yet. Open your MAT link from your email again, or paste it here.");
+      assert.equal(await none.evaluate(() => { const r = document.getElementById("setClaude"); return !r || r.hidden; }), true, "a phone with no key");
+      assert.equal(await visible(none, "#setClaude"), false);
+      assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 3, "nobody else asked");
+    },
+  },
+  {
+    name: "Claude link on another person's link: a change made with it shows in History under their name, through Claude",
+    async run({ page }) {
+      const backend = await ready(page, { own: "Tess" });
+      await openYou(page);
+      await page.click("#setClaude");
+      await expectText(page, "#ubarT", "Claude link copied.");
+      const link = await clipboard(page);
+      const t = decodeURIComponent(link.slice(link.indexOf("?t=") + 3));
+      assert.equal(t, backend.fake.claudeLinkOf("Tess"));
+      const r = backend.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "add_stop", arguments: { date: "2037-12-12", title: "Tokyo Tower" } } }, { t });
+      assert.notEqual(r.result.isError, true, JSON.stringify(r));
+      await page.click("#youDone");
+      await waitYouClosed(page);
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await page.evaluate(() => document.getElementById("histBtn").click());
+      await atRest(page, "#hist", { message: "the tape opens" });
+      await until(
+        () => page.$$eval("#tape .tp-row .tp-s", (rows) => rows.some((x) => /^Tess added Tokyo Tower .*\(through Claude\)$/.test(x.textContent))),
+        "Tess added … (through Claude) is on the tape",
+      );
+    },
+  },
+  {
+    name: "Claude link: after the person's trip link is cancelled the copied link is refused",
+    async run({ page }) {
+      const backend = await ready(page, { own: "Aron" });
+      await openYou(page);
+      await page.click("#setClaude");
+      await expectText(page, "#ubarT", "Claude link copied.");
+      const link = await clipboard(page);
+      const t = decodeURIComponent(link.slice(link.indexOf("?t=") + 3));
+      const list = (tok) => backend.fake.mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { t: tok });
+      assert.equal(list(t).result.tools.length, 12, "it works first");
+      backend.fake.world.cancelLinkForPerson2();
+      assert.deepEqual(list(t).error, { code: -32001, message: "Unauthorized" });
     },
   },
   {
@@ -523,12 +586,13 @@ module.exports = [
       const backend = await ready(page, { own: "Mika" });
       await openYou(page);
       await page.evaluate(() => navigator.clipboard.writeText("before"));
-      delete backend.fake.props.CLAUDE_TOKEN;
+      const seed = backend.fake.props.CLAUDE_SEED;
+      delete backend.fake.props.CLAUDE_SEED;
       await page.click("#setClaude");
       await expectText(page, "#ubarT", "The Claude link isn’t set up yet. Ask Mika to run migrate.");
       assert.equal(await clipboard(page), "before");
 
-      backend.fake.props.CLAUDE_TOKEN = "claude-token";
+      backend.fake.props.CLAUDE_SEED = seed;
       let release;
       let asked = 0;
       const gate = new Promise((r) => (release = r));
@@ -576,7 +640,8 @@ module.exports = [
       const reachable = await page.evaluate(() => [...document.querySelectorAll("#you button, #you a[href], #you input")].filter((n) => n.offsetParent !== null).map((n) => n.id));
       assert.equal(reachable.includes("setPlanner") || reachable.includes("setSheet"), false, "neither can take focus: " + reachable);
       const ids = await page.$$eval("#you .set-r", (els) => els.filter((e) => !e.hidden).map((e) => e.id));
-      assert.deepEqual(ids.slice(-3), ["setInstall", "setReport", "setForget"], "a friend's list ends Add to Home Screen, Report a problem, Forget this phone");
+      // Issue 18: a friend on their own link has their Claude link too.
+      assert.deepEqual(ids.slice(-4), ["setInstall", "setClaude", "setReport", "setForget"], "a friend's list ends Add to Home Screen, Claude link, Report a problem, Forget this phone");
       const onPhone = await page.evaluate(() => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify(globalThis.__matTest.store.state)].join("|"));
       assert.equal(onPhone.includes("example.test/sheet"), false, "the Sheet's address is nowhere on a friend's phone");
       const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);

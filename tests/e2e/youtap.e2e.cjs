@@ -115,7 +115,7 @@ module.exports = [
       await page.evaluate(() => document.getElementById("setClaude").click());
       h.release();
       await expectText(page, "#setClaudeV", "Copied ✓");
-      assert.match(await clipboard(page), /\?t=claude-token&as=Mika$/);
+      assert.match(await clipboard(page), /\?t=[0-9a-f]{64}$/); // the owner's own token (issue 18), no &as=
       assert.equal(h.asked(), 1, "one token for two taps");
       h.restore();
       await advance(page, backend, 2000);

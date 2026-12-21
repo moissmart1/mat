@@ -1423,6 +1423,79 @@ function viewerTrip(trip) { return viewerCopy_({}, trip, VIEWER_TRIP_KEYS_); }
 function viewerStop(stop) { return viewerCopy_(stopFromRow({}), stop, VIEWER_STOP_KEYS_); }
 function viewerStay(stay) { return viewerCopy_(stayFromRow({}), stay, VIEWER_STAY_KEYS_); }
 
+// ---- each person's Claude link (issue 18) ----
+
+// CLAUDE_TURNS (how many times each person's Claude link was replaced) as
+// { "<name>": n }, or null when it can't be trusted (fix round 1, review I2).
+// floorRaw is CLAUDE_TURNS_FLOOR, the copy newClaudeLinkForPerson writes
+// beside it in the same write. Trusted only when both are absent or empty
+// (no link replaced yet), or both are JSON objects that list the same names,
+// each with a whole number from 1, CLAUDE_TURNS never below the floor. A lost,
+// emptied or mistyped value is therefore null (nobody's own Claude link
+// works), never turn 0, which would bring a replaced link back.
+function claudeTurnsRead(raw, floorRaw) {
+  var turns = claudeTurnsObj_(raw);
+  var floor = claudeTurnsObj_(floorRaw);
+  if (turns === null || floor === null) return null;
+  var names = Object.keys(turns);
+  var floorNames = Object.keys(floor);
+  if (names.length !== floorNames.length) return null;
+  for (var i = 0; i < floorNames.length; i++) {
+    var name = floorNames[i];
+    if (!Object.prototype.hasOwnProperty.call(turns, name) || turns[name] < floor[name]) return null;
+  }
+  return turns;
+}
+
+// One of the two as { name: n }: {} when absent or empty; null when it is
+// anything but a JSON object whose every entry is a whole number from 1 (up
+// to 2^53 - 1) under a name that is not "" or "__proto__".
+function claudeTurnsObj_(raw) {
+  if (raw === null || raw === undefined || raw === "") return {};
+  if (typeof raw !== "string") return null;
+  var obj;
+  try {
+    obj = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  var out = {};
+  var names = Object.keys(obj);
+  for (var i = 0; i < names.length; i++) {
+    var name = names[i];
+    var n = obj[name];
+    if (name === "" || name === "__proto__") return null;
+    if (typeof n !== "number" || !isFinite(n) || n % 1 !== 0 || n < 1 || n > 9007199254740991) return null;
+    out[name] = n;
+  }
+  return out;
+}
+
+// Who holds a connector token: { kind: "claude", name } for a person's own
+// token, { kind: "claude", name: owner, legacy: true } for the old one-token
+// link, or null. own is [{ name, token }]; legacy the old token, or null when
+// it is not to be honoured; owner the trip's first person. Every token is
+// compared, the same way whatever matches (no early exit), with sameKey; an
+// empty token never matches; a person's own token wins over the old one.
+function claudeHolder(given, own, legacy, owner) {
+  if (typeof given !== "string" || given === "") return null;
+  var list = Array.isArray(own) ? own : [];
+  var person = null;
+  for (var i = 0; i < list.length; i++) {
+    var x = list[i];
+    var token = x && typeof x.token === "string" ? x.token : "";
+    var usable = token !== "" && typeof x.name === "string" && x.name !== "";
+    // sameKey never matches an empty key, so a skipped entry costs the same.
+    var hit = sameKey(given, token);
+    if (usable && hit && person === null) person = x.name;
+  }
+  var old = typeof legacy === "string" && legacy !== "" && sameKey(given, legacy);
+  if (person !== null) return { kind: "claude", name: person };
+  if (old && typeof owner === "string" && owner !== "") return { kind: "claude", name: owner, legacy: true };
+  return null;
+}
+
 // Text for the owner's log with anything secret blanked: each of `secrets`
 // (keys, tokens, ids of 5 characters or more) wherever it appears, and any
 // run of 20 or more letters, digits, - or _ (the shape of a key, a token or
@@ -3286,5 +3359,5 @@ function photoProbeRows() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
 }

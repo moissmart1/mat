@@ -398,3 +398,104 @@ test("plannercheck treats every non-200 as no answer, like the ticket actions", 
   const refused = world({ props, fetch: reply(200, { ok: false }) });
   assert.deepEqual({ ...refused.deskPost_({ action: "plannercheck" }) }, { ok: false });
 });
+
+// ---------- each person's Claude link (issue 18) ----------
+
+// Env.js over a Utilities stand-in that signs as Apps Script does: signed
+// bytes (-128..127), from Node's own HMAC.
+function hmacWorld(props = {}) {
+  const crypto = require("node:crypto");
+  const seen = [];
+  const ctx = vm.createContext({
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: (k) => (Object.prototype.hasOwnProperty.call(props, k) ? props[k] : null),
+      setProperty: (k, v) => { props[k] = String(v); },
+      deleteProperty: (k) => { delete props[k]; },
+    }) },
+    Utilities: {
+      Charset: { UTF_8: "UTF-8-marker" },
+      getUuid: () => crypto.randomUUID(),
+      computeHmacSha256Signature: (value, key, charset) => {
+        seen.push({ value, key, charset });
+        return Array.from(crypto.createHmac("sha256", Buffer.from(key, "utf8")).update(Buffer.from(value, "utf8")).digest()).map((b) => (b > 127 ? b - 256 : b));
+      },
+    },
+  });
+  for (const f of ["Pure.js", "Env.js"]) vm.runInContext(src(f), ctx, { filename: f });
+  return { ctx, seen, props };
+}
+
+test("hmacHex_ hands Utilities the text first and the secret second, in UTF-8, and reads its signed bytes", () => {
+  const crypto = require("node:crypto");
+  const w = hmacWorld();
+  const text = JSON.stringify(["mat-claude-link", 1, "Zoë", "a".repeat(64), 0]);
+  const got = w.ctx.hmacHex_("seed-ü", text);
+  assert.deepEqual(w.seen, [{ value: text, key: "seed-ü", charset: "UTF-8-marker" }]);
+  assert.equal(got, crypto.createHmac("sha256", Buffer.from("seed-ü", "utf8")).update(text, "utf8").digest("hex"));
+  assert.match(got, /^[0-9a-f]{64}$/);
+  assert.ok(Array.from(crypto.createHmac("sha256", "seed-ü").update(text, "utf8").digest()).some((b) => b > 127), "the stand-in really hands back negative bytes here");
+});
+
+test("ensureClaudeSeed_ makes 64 hex once and keeps it", () => {
+  const w = hmacWorld();
+  assert.equal(w.ctx.claudeSeed_(), null);
+  w.ctx.ensureClaudeSeed_();
+  const seed = w.props.CLAUDE_SEED;
+  assert.match(seed, /^[0-9a-f]{64}$/);
+  w.ctx.ensureClaudeSeed_();
+  assert.equal(w.props.CLAUDE_SEED, seed);
+  assert.equal(w.ctx.claudeSeed_(), seed);
+  const kept = hmacWorld({ CLAUDE_SEED: "kept" });
+  kept.ctx.ensureClaudeSeed_();
+  assert.equal(kept.props.CLAUDE_SEED, "kept");
+  const setup = src("Setup.js");
+  assert.match(setup.slice(setup.indexOf("function setup()"), setup.indexOf("function seedIfEmpty_")), /ensureClaudeToken_\(\);\s*ensureClaudeSeed_\(\);/);
+});
+
+test("ensureClaudeToken_ makes nothing once CLAUDE_OLD_RETIRED is yes", () => {
+  const w = hmacWorld({ CLAUDE_OLD_RETIRED: "yes" });
+  w.ctx.ensureClaudeToken_();
+  assert.equal("CLAUDE_TOKEN" in w.props, false);
+  const before = hmacWorld();
+  before.ctx.ensureClaudeToken_();
+  assert.match(before.props.CLAUDE_TOKEN, /^[0-9a-f]{32}$/);
+});
+
+test("ensureClaudeToken_ also takes a hand-set YES or yes with spaces as retired (review M1)", () => {
+  for (const flag of ["YES", " yes ", "Yes\n"]) {
+    const w = hmacWorld({ CLAUDE_OLD_RETIRED: flag });
+    w.ctx.ensureClaudeToken_();
+    assert.equal("CLAUDE_TOKEN" in w.props, false, JSON.stringify(flag));
+  }
+  const no = hmacWorld({ CLAUDE_OLD_RETIRED: "no" });
+  no.ctx.ensureClaudeToken_();
+  assert.match(no.props.CLAUDE_TOKEN, /^[0-9a-f]{32}$/);
+});
+
+test("setProps_ writes several Script Properties in one setProperties call, keeping the others", () => {
+  const calls = [];
+  const props = { KEEP: "k" };
+  const ctx = vm.createContext({
+    PropertiesService: { getScriptProperties: () => ({
+      setProperties: (o, deleteAllOthers) => { calls.push([Object.keys(o), deleteAllOthers]); Object.assign(props, o); },
+      setProperty: () => { throw new Error("one at a time"); },
+    }) },
+  });
+  vm.runInContext(src("Env.js"), ctx, { filename: "Env.js" });
+  ctx.setProps_({ A: "1", B: 2 });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[["A", "B"], false]]);
+  assert.deepEqual(props, { KEEP: "k", A: "1", B: "2" });
+});
+
+test("getProps_ reads several Script Properties in one getProperties call; a missing one is null (re-review m3)", () => {
+  const calls = [];
+  const ctx = vm.createContext({
+    PropertiesService: { getScriptProperties: () => ({
+      getProperties: () => { calls.push("all"); return { A: "1", OTHER: "x" }; },
+      getProperty: () => { throw new Error("one at a time"); },
+    }) },
+  });
+  vm.runInContext(src("Env.js"), ctx, { filename: "Env.js" });
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.getProps_(["A", "B"]))), { A: "1", B: null });
+  assert.deepEqual(calls, ["all"]);
+});
