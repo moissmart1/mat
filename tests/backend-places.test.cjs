@@ -413,6 +413,11 @@ const FILL = [
   row({ date: "2037-12-15", meal: "dinner", name: "Same Words", name_jp: "", maps_q: "一致 駅前", place_id: "" }), // row 9
 ];
 const FOUND = { "一致 駅前": [ID1], "二つ": [ID1, ID2], "なし": [] };
+// The meal days' points in Days (made up): Dec 12 and Dec 15 at one spot; every other day none.
+const SPOT = { lat: "35.6812", lng: "139.7671" };
+const POINTS = { ...PLAN.days, "2037-12-12": { ...PLAN.days["2037-12-12"], ...SPOT }, "2037-12-15": { ...(PLAN.days["2037-12-15"] || {}), ...SPOT } };
+const BOX = { rectangle: { low: { latitude: 35.1812, longitude: 139.2671 }, high: { latitude: 36.1812, longitude: 140.2671 } } };
+const fillTrip = (over = {}) => trip({ meals: FILL, days: POINTS, ...over });
 function searchGoogle(fake, { during = null } = {}) {
   fake.places.answer = (req) => {
     if (req.url !== HOST + "places:searchText") return { code: 404, text: "{}" };
@@ -423,8 +428,8 @@ function searchGoogle(fake, { during = null } = {}) {
   };
 }
 
-test("fillMealPlaces: one match is written and the revision moves once; two matches, none and an error write nothing; a status row, a row with an id and a row with no words are skipped; the same words are asked once; the request is POST places:searchText with mask places.id and no region or language bias (MAT is the base for trips outside Japan); no log line holds a shop's name or the key", () => {
-  const { fake } = trip({ meals: FILL });
+test("fillMealPlaces: one match is written and the revision moves once; two matches, none and an error write nothing; a status row, a row with an id and a row with no words are skipped; the same words are asked once; the request is POST places:searchText with mask places.id, no region or language bias (MAT is the base for trips outside Japan) and the day's ±0.5° box as a location restriction; no log line holds a shop's name or the key", () => {
+  const { fake } = fillTrip();
   searchGoogle(fake);
   const rev = fake.props.REV;
   const logRows = fake.tables.Log.length;
@@ -434,10 +439,10 @@ test("fillMealPlaces: one match is written and the revision moves once; two matc
   assert.equal(Number(fake.props.REV), Number(rev) + 1, "moved once");
   const asked = fake.places.calls.map((c) => [c.method, c.url, c.headers["X-Goog-FieldMask"], JSON.parse(c.payload)]);
   assert.deepEqual(asked, [
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "一致 駅前", pageSize: 2 }],
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "二つ", pageSize: 2 }],
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "なし", pageSize: 2 }],
-    ["post", HOST + "places:searchText", "places.id", { textQuery: "エラー", pageSize: 2 }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "一致 駅前", pageSize: 2, locationRestriction: BOX }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "二つ", pageSize: 2, locationRestriction: BOX }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "なし", pageSize: 2, locationRestriction: BOX }],
+    ["post", HOST + "places:searchText", "places.id", { textQuery: "エラー", pageSize: 2, locationRestriction: BOX }],
   ]);
   const check = (id) => "https://www.google.com/maps/search/?api=1&query=Google&query_place_id=" + id;
   assert.deepEqual(fake.logged, [
@@ -465,7 +470,7 @@ test("fillMealPlaces: no key or no column says so and looks nothing up; a row th
   assert.deepEqual(t.fake.logged, ["The Meals tab has no place_id column. Run migrate first."]);
   assert.equal(t.fake.places.calls.length, 0);
 
-  t = trip({ meals: FILL });
+  t = fillTrip();
   const rev = t.fake.props.REV;
   // Someone retypes row 2's words while the lookups run.
   searchGoogle(t.fake, { during: () => { t.fake.tables.Meals[0].maps_q = "一致 別の店"; } });
@@ -477,7 +482,7 @@ test("fillMealPlaces: no key or no column says so and looks nothing up; a row th
   assert.equal(Number(t.fake.props.REV), Number(rev) + 1);
 
   let busy = false;
-  t = trip({ meals: FILL, lockFails: () => busy });
+  t = fillTrip({ lockFails: () => busy });
   searchGoogle(t.fake);
   busy = true;
   const rev2 = t.fake.props.REV;
@@ -485,6 +490,35 @@ test("fillMealPlaces: no key or no column says so and looks nothing up; a row th
   assert.deepEqual(t.fake.logged, ["The app is busy saving. Run it again in a moment."]);
   assert.deepEqual(t.fake.tables.Meals.map((r) => r.place_id || ""), ["", "", "", "", "", ID3, "", ""]);
   assert.equal(t.fake.props.REV, rev2);
+});
+
+test("fillMealPlaces: a row whose day has no point in Days is not looked up and nothing is written, with the reason logged; the same words on a day with a point are asked inside that day's box", () => {
+  const days = { ...POINTS, "2037-12-15": { ...(PLAN.days["2037-12-15"] || {}), lat: "", lng: "" } };
+  const { fake } = fillTrip({ days });
+  searchGoogle(fake);
+  fake.world.fillMealPlaces();
+  assert.deepEqual(fake.tables.Meals.map((r) => r.place_id || ""), [ID1, "", "", "", "", ID3, "", ""], "row 9 (Dec 15, no point) not written");
+  const bodies = fake.places.calls.map((c) => JSON.parse(c.payload));
+  assert.equal(bodies.length, 4, "row 9 not asked");
+  for (const b of bodies) assert.deepEqual(b.locationRestriction, BOX, "every lookup is held to the day's box");
+  assert.ok(fake.logged.includes("Row 9: its day (2037-12-15) has no lat and lng in Days, so nothing was looked up. Add the day\u2019s point, or type the place id."), fake.logged.join("\n"));
+  assert.equal(fake.logged[fake.logged.length - 1], "1 filled, 1 to check by hand, 1 not found, 1 failed, 1 with no day point. 4 still blank.");
+});
+
+test("fillMealPlaces: the same words on two days with different points are asked once for each box", () => {
+  const days = { ...POINTS, "2037-12-15": { ...(PLAN.days["2037-12-15"] || {}), lat: "43.0618", lng: "141.3545" } };
+  const { fake } = fillTrip({ days });
+  searchGoogle(fake);
+  fake.world.fillMealPlaces();
+  const same = fake.places.calls.map((c) => JSON.parse(c.payload)).filter((b) => b.textQuery === "一致 駅前");
+  assert.deepEqual(same.map((b) => b.locationRestriction), [BOX, { rectangle: { low: { latitude: 42.5618, longitude: 140.8545 }, high: { latitude: 43.5618, longitude: 141.8545 } } }]);
+});
+
+test("placesBox: ±0.5° around a point, rounded; latitude held inside ±90, longitude wraps across 180; no point or a bad one is null", () => {
+  assert.deepEqual(L.placesBox("35.6812", "139.7671"), BOX);
+  assert.deepEqual(L.placesBox("-89.8", "179.8"), { rectangle: { low: { latitude: -90, longitude: 179.3 }, high: { latitude: -89.3, longitude: -179.7 } } });
+  assert.deepEqual(L.placesBox("0", "-179.9"), { rectangle: { low: { latitude: -0.5, longitude: 179.6 }, high: { latitude: 0.5, longitude: -179.4 } } });
+  for (const [a, b] of [["", ""], ["35.6", ""], ["", "139.7"], ["abc", "1"], ["91", "0"], ["0", "181"], [null, undefined], ["1e2", "3"]]) assert.equal(L.placesBox(a, b), null, a + "," + b);
 });
 
 test("appsscript.json still asks for exactly its three permissions and one advanced service", () => {

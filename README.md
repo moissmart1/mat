@@ -208,7 +208,7 @@ On the owner's own phone (the trip's first person, on their own link) MAT looks 
 
 Prices: https://developers.google.com/maps/billing-and-pricing/pricing
 
-**`fillMealPlaces`** (run from the script editor, after `migrate` and once `PLACES_KEY` is set): fills blank `place_id` cells in the Meals tab, at most 80 lookups a run. A row is looked up when its `place_id` and `status` are blank, by its `maps_q`, else `name_jp`, else `name`. Exactly one place found is written; two found, none or an error write nothing. Its log gives each row's number and a link to check the place it found (open it: a wrong id shows another shop's photo); rows with more than one match or none need the id typed in by hand, or stay without a photo. A place id older than a year may have gone stale: the pick then reads as with no photo.
+**`fillMealPlaces`** (run from the script editor, after `migrate` and once `PLACES_KEY` is set): fills blank `place_id` cells in the Meals tab, at most 80 lookups a run. A row is looked up when its `place_id` and `status` are blank, by its `maps_q`, else `name_jp`, else `name`, held to a box 0.5° each way around its day's `lat`, `lng` in Days (`locationRestriction`; no region or language bias). A row whose day has no point is not looked up: with no area Google searches near the server that asks, and a bare name could match a shop in another country. Exactly one place found is written; two found, none or an error write nothing. Its log gives each row's number and a link to check the place it found (open it: a wrong id shows another shop's photo); rows with more than one match or none need the id typed in by hand, or stay without a photo. A place id older than a year may have gone stale: the pick then reads as with no photo.
 
 ## You 設定
 

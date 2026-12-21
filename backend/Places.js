@@ -159,6 +159,25 @@ function placesFound(text) {
   return out;
 }
 
+// The meal day's search area for Text Search: a rectangle 0.5 degrees each
+// way around the day's point in Days (lat, lng as the Sheet keeps them, text
+// or numbers), rounded to 6 places; latitude held inside -90..90, longitude
+// wrapped across 180 (Google reads low > high as crossing it). null when the
+// point is missing or not a coordinate.
+var PLACES_COORD_RE_ = /^-?\d{1,3}(\.\d+)?$/;
+function placesBox(lat, lng) {
+  var a = placesText_(lat), b = placesText_(lng);
+  if (!PLACES_COORD_RE_.test(a) || !PLACES_COORD_RE_.test(b)) return null;
+  var y = Number(a), x = Number(b);
+  if (!isFinite(y) || !isFinite(x) || Math.abs(y) > 90 || Math.abs(x) > 180) return null;
+  var r = function (n) { return Math.round(n * 1e6) / 1e6; };
+  var wrap = function (n) { return n > 180 ? n - 360 : n < -180 ? n + 360 : n; };
+  return { rectangle: {
+    low: { latitude: r(Math.max(-90, y - 0.5)), longitude: r(wrap(x - 0.5)) },
+    high: { latitude: r(Math.min(90, y + 0.5)), longitude: r(wrap(x + 0.5)) },
+  } };
+}
+
 // The words to search a Meals row by: maps_q, else name_jp, else name; trimmed, cut at 200; "" when all are blank.
 function placesQuery(row) {
   var r = row || {};
@@ -354,25 +373,41 @@ function fillMealPlaces() {
   var qs = columnValues_("Meals", "maps_q");
   var sts = columnValues_("Meals", "status");
   var pids = columnValues_("Meals", "place_id");
+  var dates = columnValues_("Meals", "date");
+  // Each day's search area, from its point in Days.
+  var boxes = {};
+  readTable_("Days").forEach(function (d) {
+    var day = cellDate_(d.date);
+    if (day) boxes[day] = placesBox(d.lat, d.lng);
+  });
   var rows = [];
   for (var i = 0; i < names.length; i++) {
     var words = [placesText_(names[i]), placesText_(jps[i]), placesText_(qs[i])];
     var q = placesQuery({ name: words[0], name_jp: words[1], maps_q: words[2] });
     if (placesText_(pids[i]) !== "" || placesText_(sts[i]) !== "" || q === "") continue;
-    rows.push({ row: i + 2, q: q, words: words });
+    var day = cellDate_(dates[i]);
+    rows.push({ row: i + 2, q: q, words: words, day: day, box: boxes[day] || null });
   }
   var asked = {};
   var lookups = 0;
   rows.forEach(function (t) {
-    if (!Object.prototype.hasOwnProperty.call(asked, t.q)) {
+    // With no area Google would fall back to where the request comes from (a
+    // Google server, likely in the US), and a bare name could match one place
+    // in another country: a row whose day has no point is not looked up.
+    if (!t.box) {
+      t.nopoint = true;
+      return;
+    }
+    // No region or language bias: the Trip tab names no country, and MAT is
+    // the base for trips elsewhere; the day's area keeps the search there.
+    var k = t.q + "\n" + JSON.stringify(t.box);
+    if (!Object.prototype.hasOwnProperty.call(asked, k)) {
       if (lookups >= PLACES_FILL_MAX_) return;
       lookups++;
-      // No region or language bias: the Trip tab names no country, and MAT is
-      // the base for trips elsewhere; the row's own words name the place.
-      var res = placesFetch_(key, { method: "post", path: "places:searchText", mask: "places.id", body: { textQuery: t.q, pageSize: 2 } });
-      asked[t.q] = !res ? { code: 0 } : res.code !== 200 ? { code: res.code } : { found: placesFound(res.text) };
+      var res = placesFetch_(key, { method: "post", path: "places:searchText", mask: "places.id", body: { textQuery: t.q, pageSize: 2, locationRestriction: t.box } });
+      asked[k] = !res ? { code: 0 } : res.code !== 200 ? { code: res.code } : { found: placesFound(res.text) };
     }
-    var a = asked[t.q];
+    var a = asked[k];
     if (a.found) t.found = a.found;
     else t.code = a.code;
   });
@@ -404,9 +439,12 @@ function fillMealPlaces() {
       return;
     }
   }
-  var filled = 0, hand = 0, none = 0, failed = 0;
+  var filled = 0, hand = 0, none = 0, failed = 0, nopoint = 0;
   rows.forEach(function (t) {
-    if (t.filled) {
+    if (t.nopoint) {
+      nopoint++;
+      Logger.log("Row " + t.row + ": its day (" + (t.day || "no date") + ") has no lat and lng in Days, so nothing was looked up. Add the day\u2019s point, or type the place id.");
+    } else if (t.filled) {
       filled++;
       Logger.log("Row " + t.row + ": filled. Check it: " + placesCheck_(t.id));
     } else if (t.changed) {
@@ -423,7 +461,7 @@ function fillMealPlaces() {
     }
   });
   var blank = rows.length - filled;
-  Logger.log(filled + " filled, " + hand + " to check by hand, " + none + " not found, " + failed + " failed. " + blank + " still blank.");
+  Logger.log(filled + " filled, " + hand + " to check by hand, " + none + " not found, " + failed + " failed" + (nopoint ? ", " + nopoint + " with no day point" : "") + ". " + blank + " still blank.");
 }
 
-if (typeof module !== "undefined") module.exports = { placesCap: placesCap, placesUsed: placesUsed, placesRoom: placesRoom, placesAsk: placesAsk, placesFirstPhoto: placesFirstPhoto, placesSrc: placesSrc, placesFound: placesFound, placesQuery: placesQuery, PLACES_DAY_CAP_: PLACES_DAY_CAP_, PLACES_DAY_MAX_: PLACES_DAY_MAX_, PLACES_MONTH_CAP_: PLACES_MONTH_CAP_, PLACES_PERSON_MAX_: PLACES_PERSON_MAX_ };
+if (typeof module !== "undefined") module.exports = { placesCap: placesCap, placesUsed: placesUsed, placesRoom: placesRoom, placesAsk: placesAsk, placesFirstPhoto: placesFirstPhoto, placesSrc: placesSrc, placesFound: placesFound, placesQuery: placesQuery, placesBox: placesBox, PLACES_DAY_CAP_: PLACES_DAY_CAP_, PLACES_DAY_MAX_: PLACES_DAY_MAX_, PLACES_MONTH_CAP_: PLACES_MONTH_CAP_, PLACES_PERSON_MAX_: PLACES_PERSON_MAX_ };
