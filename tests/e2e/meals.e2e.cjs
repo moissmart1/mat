@@ -114,7 +114,7 @@ module.exports = [
       const slip = await page.evaluate(() => ({
         head: document.querySelector("#meal .mls-h").innerText.replace(/\s+/g, " ").trim(),
         picks: [...document.querySelectorAll("#meal .mls-pk")].map((p) => p.innerText.replace(/\s+/g, " ").trim()),
-        maps: [...document.querySelectorAll("#meal .mls-pk a.r-map.alt")].map((a) => [a.href, a.target, a.rel]),
+        maps: [...document.querySelectorAll("#meal .mls-pk a.r-map.alt:not(.mls-more)")].map((a) => [a.href, a.target, a.rel]),
         staff: document.querySelectorAll("#meal .mls-staff").length,
         foot: document.querySelector("#meal .mls-f").textContent,
         focus: document.activeElement.id,
