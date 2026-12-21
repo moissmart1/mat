@@ -238,6 +238,60 @@ test("reads through a person's own link work, get_trip says you, and no reply ho
   assert.match(desc, /you is the person this link belongs to: changes made through it are recorded as them\.$/);
 });
 
+// Review I1 (claude-links-2): the owner's phone (issue 92, Settings → Links) is how links are
+// usually cancelled or replaced: setLink_ and cancelLink_ in Actions.js.
+const phoneMark = (w, name) => {
+  const e = JSON.parse(w.fake.props.PERSON_KEYS)[name];
+  return e ? String(e.hash).slice(0, 12) : "";
+};
+
+test("a trip link cancelled from the owner's phone stops that person's Claude link on the next request, and nobody else's (review I1)", async () => {
+  const w = world();
+  const before = w.tokens();
+  const logBefore = w.fake.tables.Log.length;
+  const r = await w.as(w.keys.Mika, "cancelLink", { name: "Aron", was: phoneMark(w, "Aron") });
+  assert.deepEqual([r.ok, r.data && r.data.had], [true, true], JSON.stringify(r));
+  // The very next request with Aron's copied link: refused on every method.
+  assert.deepEqual(w.mcp(before.Aron, rpc("tools/list")).error, UNAUTHORIZED);
+  assert.deepEqual(w.mcp(before.Aron, rpc("ping")).error, UNAUTHORIZED);
+  assert.deepEqual(w.mcp(before.Aron, tool("add_stop", { date: "2037-12-12", title: "x" })).error, UNAUTHORIZED);
+  assert.equal(w.fake.claudeLinkOf("Aron"), null);
+  // The others' links still work, and still write as themselves.
+  for (const n of ["Mika", "Tess"]) assert.equal(w.mcp(before[n], rpc("tools/list")).result.tools.length, 12, n);
+  writeOk(w, before.Tess, "add_stop", { date: "2037-12-12", title: "Still here" });
+  assert.equal(w.fake.tables.Log.at(-1).who, "Tess");
+  // Only the cancel's own line and Tess's stop were written: nothing for the refused calls.
+  assert.deepEqual(JSON.parse(JSON.stringify(w.fake.tables.Log.slice(logBefore).map((x) => [x.kind, x.who]))), [["link", "Mika"], ["stop", "Tess"]]);
+});
+
+test("a trip link replaced from the owner's phone stops the old Claude link; the new link's copied Claude link works (review I1)", async () => {
+  const w = world();
+  const before = w.tokens();
+  const logBefore = w.fake.tables.Log.length;
+  const fresh = require("node:crypto").randomBytes(32).toString("hex");
+  const r = await w.as(w.keys.Mika, "setLink", { name: "Tess", hash: sha256(fresh), was: phoneMark(w, "Tess") });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  // Tess's old Claude link: refused on the next request.
+  assert.deepEqual(w.mcp(before.Tess, rpc("tools/list")).error, UNAUTHORIZED);
+  assert.deepEqual(w.mcp(before.Tess, rpc("ping")).error, UNAUTHORIZED);
+  assert.deepEqual(w.mcp(before.Tess, tool("add_stop", { date: "2037-12-12", title: "x" })).error, UNAUTHORIZED);
+  // Her old trip link is refused too; on the new one, Copy gives a new token that works as Tess.
+  assert.equal((await w.as(w.keys.Tess, "claudeLink")).error, "bad_key");
+  const copied = await w.as(fresh, "claudeLink");
+  assert.equal(copied.ok, true, JSON.stringify(copied));
+  assert.match(copied.data.token, HEX64);
+  assert.notEqual(copied.data.token, before.Tess);
+  assert.equal(copied.data.token, w.fake.claudeLinkOf("Tess"));
+  writeOk(w, copied.data.token, "add_stop", { date: "2037-12-12", title: "New link" }, { as: "Mika" });
+  assert.equal(w.fake.tables.Log.at(-1).who, "Tess");
+  // The others are untouched.
+  for (const n of ["Mika", "Aron"]) assert.equal(w.fake.claudeLinkOf(n), before[n], n);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.fake.tables.Log.slice(logBefore).map((x) => [x.kind, x.who]))), [["link", "Mika"], ["stop", "Tess"]]);
+  // No token or the seed was ever logged.
+  const logged = JSON.stringify([w.fake.logged, w.fake.consoleLines || []]);
+  for (const t of [before.Tess, copied.data.token, SEEDPROP]) assert.equal(logged.includes(t), false);
+});
+
 test("cancelling a person's trip link stops their Claude link on the next request, and nobody else's", () => {
   const w = world();
   const tokens = w.tokens();
