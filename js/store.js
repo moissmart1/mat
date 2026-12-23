@@ -107,6 +107,13 @@ const STAMP_WAIT_MS = 60000;
 // for STAMP_GRACES openings at most: visits shorter than this still send it.
 const STAMP_GRACE_MS = 5000;
 const STAMP_GRACES = 3;
+// A stamp on its way looks saved for this long, then the page says that it
+// waits (lookLate). An ordinary send is two requests one after the other
+// (lookFirst): their parts, timed from a computer on Dec 23, 2026, add up to
+// about 4 to 6 seconds, more when the trip has moved and is loaded first (not
+// timed on a phone). One with no answer is given up only after 30 (js/api.js).
+// So ten: past the ordinary, well before the give-up.
+const STAMP_LATE_MS = 10000;
 // While something waits to be sent and the phone reports a connection, it is
 // asked again this soon after a try that got no answer; from then on at the
 // app's usual 20 seconds (retrySoon).
@@ -181,6 +188,7 @@ function bare(item) {
   delete out.pending;
   delete out.failed;
   delete out.waiting;
+  delete out.saving;
   return out;
 }
 
@@ -483,13 +491,14 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     state.settlementProvisional = resolving.some((op) =>
       (op.kind === "expense" || op.kind === "payment") && (op.lost || op.delayed)
     );
+    lookLate();
     for (const op of ops) {
-      if (op.kind === "expense" || op.kind === "payment") {
+      if ((op.kind === "expense" || op.kind === "payment") && !inTurn(op)) {
         // Once delayed, a retry remains provisional until the write is acknowledged.
         // op.delayed is deliberately sticky (derive sets it and never clears it; the
         // op is dropped once acknowledged) and is not saved to mat.queue: ops restored
         // from it come back queued, which sets it again (#21 review M3).
-        if (op.status === "queued" || op.status === "failed" || op.lost || !state.online) op.delayed = true;
+        if (op.late || op.status === "queued" || op.status === "failed" || op.lost || !state.online) op.delayed = true;
         if (op.delayed) state.settlementProvisional = true;
       }
       const list = lists[op.kind];
@@ -501,7 +510,9 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
         if (op.status === "failed") shown.failed = true;
         else shown.pending = true;
         // Waiting on the phone, not on its way: a stamp keeps saying so while it is tried again.
-        if (op.kind === "payment" && (op.waited || !state.online)) shown.waiting = true;
+        if (op.kind === "payment" && isAdd(op)) {
+          if (op.known ? op.late : op.waited || !state.online) shown.waiting = true;
+        } else if (op.kind === "payment") shown.saving = true; // a stamp put back is not kept in mat.queue: closing the app now loses it
       }
       if (i >= 0) list[i] = shown;
       else list.push(shown);
@@ -520,6 +531,32 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     // A stop in its own zone (Stops.tz) is placed on its day's clock (js/plan.js stopClocks).
     state.stops = stopClocks(state.trip, state.eves.concat(state.days), state.stops);
     state.me = myName && state.people.some((p) => p.name === myName) ? myName : null;
+  }
+
+  // ---- a stamp on its way, or waiting ----
+  // The slip's stamp looks saved from the tap while it is sent in the ordinary
+  // way, its look, its load and its turn behind another included. Only the
+  // words of the page go by this (the row, the strip's count, the Provisional
+  // lines), so they change together; nothing is sent or kept by it.
+  // op.late: it waits, and says so until it is saved. A try got no answer, the
+  // phone has no signal, it is another person's (heldBack), it was here before
+  // this opening (op.waited), one it goes after is late, or STAMP_LATE_MS have
+  // passed since the tap.
+  const goesFirst = (op) => op.kind === "payment" && isLiveAdd(op) && !op.over && !heldBack(op); // as stampAhead has it
+  function lookLate() {
+    let lateAhead = false;
+    for (const op of ops) {
+      if (op.kind !== "payment" || !isAdd(op)) continue;
+      if (op.known && !op.late) op.late = !!(op.waited || op.lost || lateAhead || !state.online || !state.hasNetwork || heldBack(op) || now() - op.madeAt >= STAMP_LATE_MS);
+      if (goesFirst(op) && (op.known ? op.late : op.waited)) lateAhead = true;
+    }
+  }
+  // Not waiting but on its way: a stamp that is not late, or a money line that
+  // waits for nothing but the stamps made before it (stampAhead), none of them late.
+  function inTurn(op) {
+    if (op.known) return !op.late;
+    if (!op.behind && !op.again) return false;
+    return state.online && state.hasNetwork && !heldBack(op) && !ops.slice(0, ops.indexOf(op)).some((o) => goesFirst(o) && !(o.known && !o.late));
   }
 
   function changed() {
@@ -2410,6 +2447,14 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     // Every payment of theirs this phone has seen or made, removed ones too (a
     // stamp undone a moment ago may still be on the backend).
     op.known = [...new Set(state.payments.filter(same).map((x) => x.id).concat(mine.map((o) => o.id)))];
+    op.madeAt = now();
+    // Its time is up: said there and then (lookLate). Drawn only; nothing is sent by it.
+    later(() => {
+      if (op.late || wiped || !ops.includes(op)) return;
+      op.late = true;
+      derive();
+      emit();
+    }, STAMP_LATE_MS);
     // And an earlier one of this phone's still waiting is not stopped by this one.
     for (const o of mine) if (o.known) o.known.push(payment.id);
     return begin(op);
@@ -3054,10 +3099,11 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     return chains.size > 0 || flushing !== null || ops.some((o) => o.status === "sending");
   }
 
+  // outbox().waiting: those that wait, not one on its way or only having its turn (inTurn).
   function outbox() {
     // Held lines (another person's) are not on their way: not counted.
     const live = ops.filter((o) => isLiveAdd(o) && o.status !== "failed" && !heldBack(o));
-    return { unsent: live.length, waiting: live.filter((o) => o.status === "queued").length };
+    return { unsent: live.length, waiting: live.filter((o) => (o.late || o.status === "queued") && !inTurn(o)).length };
   }
 
   // A line that is still pending or failed, with no way forward: take it back
@@ -3169,6 +3215,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   function networkChanged() {
     retryStep = 0;
     if (!state.hasNetwork) stopRetry();
+    if (!wiped) derive(); // a stamp on its way waits now (lookLate)
     emit();
     retrySoon();
   }

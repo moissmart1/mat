@@ -97,6 +97,29 @@ const stampedLook = async (page) => {
 const SETTLED = { sub: "Paid Sat Dec 12. Nothing more to send.", faded: false, stamp: 1, amount: 1 };
 const WAITS = { sub: "Will send when the trip sheet answers", faded: true, stamp: 0.55, amount: 0.55 };
 
+// The page at every word of the store, once every view has drawn it: where the slip is, and what says
+// that something waits. watchPage(page) starts it; pageSaw(page) gives each different look, in order.
+const watchPage = (page) => page.evaluate(() => {
+  const shown = (id) => { const n = document.getElementById(id); return n && !n.hidden && n.getClientRects().length ? n.textContent : ""; };
+  globalThis.__saw = [];
+  const look = () => {
+    const now = JSON.stringify({ slip: document.getElementById("slip").offsetTop, net: shown("net"), money: shown("moneyProvisional"), note: shown("slipProvisional"), rows: [...document.querySelectorAll("#slip .s-row.is-paid")].map((r) => (r.classList.contains("is-pending") ? "waits" : "settled")).join(" ") });
+    if (globalThis.__saw.at(-1) !== now) globalThis.__saw.push(now);
+  };
+  look();
+  globalThis.__matTest.store.subscribe(look);
+});
+const pageSaw = (page) => page.evaluate(() => globalThis.__saw.map((x) => JSON.parse(x)));
+// Nothing says that anything waits, and from the last tap on the slip has not moved. (A tap itself
+// changes the sentence above the slip, "You owe…" to "You’re square.", which may take a line less.)
+function calmPage(saw, why) {
+  const end = saw.at(-1);
+  for (const x of saw) {
+    assert.deepEqual([x.net, x.money, x.note, /waits/.test(x.rows)], ["", "", "", false], why + ": " + JSON.stringify(saw));
+    if (x.rows === end.rows) assert.equal(x.slip, end.slip, why + ", the slip moved: " + JSON.stringify(saw));
+  }
+}
+
 async function stampIt(page, key) {
   await page.click(spot(key));
   await until(() => page.evaluate((k) => !!document.querySelector('#slip .spot.is-armed[data-key="' + k + '"]'), key), key + " is armed");
@@ -203,10 +226,54 @@ module.exports = [
     },
   },
   {
+    name: "A: another phone saved something this one has not loaded: Paid is tapped, the load comes first; no strip, no Provisional line, and the slip does not move",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      await waitRows(page, ["You → Mika C$100.00"]);
+      await backend.handle({ key: "test-key", actor: "Tess", via: "app", action: "addExpense", args: { expense: { id: "teaexp0001", day: "2037-12-11", title: "Tea", amount: 5, currency: "CAD", paidBy: "Tess", split: ["Tess"], splitMode: "equal", splitVals: [], note: "", kind: "" } } });
+      const slow = answersAfter(page, backend, { rev: 1000, load: 2000, addPayment: 2000 });
+      await watchPage(page);
+      await stampIt(page, "Aron>Mika");
+      for (const action of ["rev", "load", "addPayment"]) {
+        await until(() => slow.waits(action), action + " is out");
+        assert.deepEqual(await stampedLook(page), SETTLED, "while " + action + " is out");
+        await slow.pass(action === "rev" ? 1000 : 2000);
+      }
+      await until(() => saved(backend).length === 1, "saved");
+      await idle(page);
+      assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.expenses.length), 2, "and the other phone's line is here");
+      calmPage(await pageSaw(page), "A");
+    },
+  },
+  {
+    name: "B: two payments stamped one straight after the other: both rows look settled, no strip, no Provisional line, and the slip does not move",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: TWO_OWED, me: "Aron" });
+      await waitRows(page, ["You → Mika C$100.00", "You → Tess C$100.00"]);
+      const slow = answersAfter(page, backend, { rev: 1000, addPayment: 2000 });
+      await watchPage(page);
+      await stampIt(page, "Aron>Mika");
+      await stampIt(page, "Aron>Tess");
+      await waitRows(page, []);
+      for (let n = 1; n <= 2; n++) {
+        await until(async () => {
+          if (!slow.waits("rev") && !slow.waits("addPayment")) return false;
+          await slow.pass(1000);
+          return saved(backend).length === n;
+        }, "payment " + n + " is saved");
+      }
+      await idle(page);
+      const saw = await pageSaw(page);
+      calmPage(saw, "B");
+      assert.equal(saw.at(-1).rows, "settled settled");
+    },
+  },
+  {
     name: "a backend that never answers the stamp: settled at 9 seconds, says it waits from 10; answered at last, one payment and settled again",
     async run({ page }) {
       const backend = await slipReady(page, { seed: OWES, me: "Aron" });
       const slow = answersAfter(page, backend, { addPayment: Infinity });
+      await watchPage(page);
       await stampIt(page, "Aron>Mika");
       await until(() => slow.waits("addPayment"), "the stamp is out");
       await slow.pass(9000);
@@ -214,9 +281,19 @@ module.exports = [
       await slow.pass(1000);
       await until(async () => (await stampedLook(page)).faded, "it says it waits");
       assert.deepEqual(await stampedLook(page), WAITS);
+      assert.equal(await page.getAttribute("#slip .s-row.is-paid button.spot", "aria-label"), "Will send when the trip sheet answers. Undo paid?");
+      assert.equal(await text(page, "#slipSay"), "C$100.00 to Mika. Will send when the trip sheet answers.");
+      // The strip, both Provisional lines and the row: all at that one moment, none before.
+      const saw = await pageSaw(page);
+      calmPage(saw.slice(0, -1), "before 10 seconds");
+      const { net, money, note, rows } = saw.at(-1);
+      assert.deepEqual({ net, money, note, rows }, { net: "1 to send.", money: "Provisional balance. Some changes haven’t synced.", note: "Provisional. Some changes haven’t synced. Check the amount again before sending money.", rows: "waits" });
       slow.release();
       await idle(page);
       assert.deepEqual(await stampedLook(page), SETTLED, "answered");
+      assert.equal(await text(page, "#slipSay"), "");
+      const last = (await pageSaw(page)).at(-1);
+      assert.deepEqual([last.net, last.money, last.note, last.slip], ["", "", "", saw.at(-2).slip], "all gone again, together");
       assert.equal(saved(backend).length, 1);
     },
   },

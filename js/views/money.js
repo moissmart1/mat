@@ -377,6 +377,10 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   if (seal) top.prepend(seal);
   const slip = el("div", "slip cf");
   slip.id = "slip";
+  // For a screen reader: a stamp on the slip that starts to wait (js/views/slip.js sayWaits). Not in the slip, which is redrawn.
+  const slipSay = el("span", "set-vh");
+  slipSay.id = "slipSay";
+  slipSay.setAttribute("role", "status");
   const rc = el("div", "rc");
   rc.id = "rc";
   // The settlement summary: a second strip of receipt paper under the
@@ -469,8 +473,9 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
   count.hidden = true;
   find.append(findRow, count);
   const parts = { head: rcHead, find };
+  top.append(slipSay);
   root.replaceChildren(top, slip, rc, summary);
-  mountSlip(slip, store, { onAddress });
+  mountSlip(slip, store, { onAddress, say: slipSay });
 
   histBtn.addEventListener("click", () => onHistory());
   preGo.addEventListener("click", () => {

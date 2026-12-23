@@ -70,13 +70,16 @@ async function slipOf(fake = createFakeBackend(OWES), kept = new Map([["mat.key"
     await held.get(body.action);
     return { ok: true, status: 200, text: async () => JSON.stringify(env) };
   };
-  const store = createStore({ api: createApi({ url: "https://example.test/exec", getKey: () => KEY, getActor: () => "Aron", fetchImpl }), storage, now: () => NOW, hasNetwork: () => !net.none });
+  const store = createStore({ api: createApi({ url: "https://example.test/exec", getKey: () => KEY, getActor: () => "Aron", fetchImpl }), storage, now: () => NOW + (net.slept || 0), hasNetwork: () => !net.none });
   await store.boot();
   const slip = new E("div");
-  mountSlip(slip, store);
+  const say = new E("span");
+  const heard = []; // what the live region is given, each time it changes
+  mountSlip(slip, store, { say });
+  store.subscribe(() => { if (say.textContent !== (heard.at(-1) ?? "")) heard.push(say.textContent); });
   const spot = () => slip.querySelector('button.spot[data-key="Aron>Mika"]');
   const stamp = () => { slip.tap(spot()); slip.tap(spot()); };
-  return { fake, store, slip, spot, stamp, hold, sent, net, kept };
+  return { fake, store, slip, spot, stamp, hold, sent, net, kept, heard };
 }
 const paid = (slip) => slip.querySelectorAll(".s-row.is-paid");
 const turns = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
@@ -86,15 +89,18 @@ function looksSettled(slip, why) {
   const row = paid(slip)[0];
   assert.equal(row.cls.has("is-pending"), false, why + ": not faded");
   assert.match(row.querySelector(".s-sub").textContent, /^Paid \w+ \w+ \d+\. Nothing more to send\.$/, why);
+  assert.equal(row.querySelector("button.spot").at["aria-label"], "Paid. Undo paid?", why);
 }
 function looksWaiting(slip, words, why) {
   assert.equal(paid(slip).length, 1, why);
   const row = paid(slip)[0];
   assert.equal(row.cls.has("is-pending"), true, why + ": faded");
   assert.equal(row.querySelector(".s-sub").textContent, words, why);
+  assert.equal(row.querySelector("button.spot").at["aria-label"], words + (words.endsWith("…") ? "" : ".") + " Undo paid?", why + ": the button says the same");
 }
 const NO_ANSWER = "Will send when the trip sheet answers";
 const NO_SIGNAL = "Will send when signal returns";
+const HEARD = "C$1,500.00 to Mika. ";
 
 test("the second tap turns the row into the stamped row at once, looking settled, while the check behind it has not answered", async () => {
   const s = await slipOf();
@@ -126,11 +132,14 @@ for (const action of ["rev", "addPayment"]) {
     looksSettled(s.slip, "9.999 s");
     t.mock.timers.tick(1);
     looksWaiting(s.slip, NO_ANSWER, "10 s");
+    s.store.markSeen(); // drawn again: nothing more to say
+    assert.deepEqual(s.heard, [HEARD + NO_ANSWER + "."], "said once");
     go();
     await s.store.idle();
     looksSettled(s.slip, "answered");
     t.mock.timers.tick(20000);
     looksSettled(s.slip, "and stays so");
+    assert.deepEqual(s.heard, [HEARD + NO_ANSWER + ".", ""], "and emptied, not read");
     assert.equal(s.fake.tables.Settlements.length, 1);
     assert.equal(s.sent.filter((a) => a === "addPayment").length, 1);
   });
@@ -138,13 +147,13 @@ for (const action of ["rev", "addPayment"]) {
 
 test("the page asleep past the 10 seconds, its timers with it: the next look says the stamp waits", async (t) => {
   const s = await slipOf();
-  t.mock.timers.enable({ apis: ["Date"], now: NOW }); // the clock alone: no timer of the page runs
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // no timer of the page runs
   s.hold("addPayment");
   s.stamp();
   await turns();
   looksSettled(s.slip, "on its way");
-  t.mock.timers.setTime(NOW + 60000);
-  s.store.networkChanged(); // any word from the store
+  s.net.slept = 60000;
+  s.store.networkChanged(); // any word of the store's own
   looksWaiting(s.slip, NO_ANSWER, "a minute later");
 });
 
@@ -176,6 +185,7 @@ test("signal lost while a stamp is on its way: it says so at once, and does not 
   s.net.none = false;
   s.store.networkChanged();
   looksWaiting(s.slip, NO_ANSWER, "back, still not saved");
+  assert.deepEqual(s.heard, [HEARD + NO_SIGNAL + "."], "said once, not again for each change of its words");
   go();
   await s.store.idle();
   looksSettled(s.slip, "saved");
@@ -188,6 +198,7 @@ test("a reload while the stamp is on its way: the row says it waits, as before, 
   await turns();
   const again = await slipOf(s.fake, s.kept, { off: true, none: false }); // opened again, no answer yet
   looksWaiting(again.slip, NO_ANSWER, "opened again");
+  assert.deepEqual(again.heard, [], "it was so when the app opened: no change to say");
   again.net.off = false;
   await again.store.checkRev();
   await again.store.idle();
@@ -195,12 +206,11 @@ test("a reload while the stamp is on its way: the row says it waits, as before, 
   assert.equal(s.fake.tables.Settlements.length, 1);
 });
 
-test("Undo of a saved payment takes the row off at once; put back, it looks settled at once too, and says so only when late", async (t) => {
+test("Undo of a saved payment takes the row off at once; put back, the row says Saving… until it is saved, as it is not kept on the phone", async () => {
   const s = await slipOf();
   s.stamp();
   await s.store.idle();
   const pid = paid(s.slip)[0].dataset.pid;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   let go = s.hold("removePayment");
   s.slip.tap(paid(s.slip)[0]);
   s.slip.tap(s.slip.querySelector("[data-rm]"));
@@ -210,11 +220,11 @@ test("Undo of a saved payment takes the row off at once; put back, it looks sett
   await s.store.idle();
   go = s.hold("undo");
   s.store.undo(s.store.state.lastChange.token); // the bar's Undo
-  looksSettled(s.slip, "put back");
+  looksWaiting(s.slip, "Saving…", "put back");
   assert.equal(paid(s.slip)[0].dataset.pid, pid);
+  assert.equal(s.kept.get("mat.queue") ?? "[]", "[]", "nothing on the phone would send it after a close");
   await turns();
-  t.mock.timers.tick(10000);
-  looksWaiting(s.slip, NO_ANSWER, "10 s");
+  looksWaiting(s.slip, "Saving…", "until it is saved");
   go();
   await s.store.idle();
   looksSettled(s.slip, "saved");
