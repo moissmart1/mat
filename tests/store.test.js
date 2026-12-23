@@ -7399,6 +7399,112 @@ test("re-review 2: the app closed and opened again each time, no load ever answe
   assert.deepEqual(queueOf(storage), []);
 });
 
+// Aron's stamp of C$100 waits with its load unanswered; the app is closed (or
+// put away) at 10 seconds and Mika records what is given meanwhile. again():
+// the app opened again (or back in front), its loads as slow as said.
+async function putAway({ closed = true, cad = 100 } = {}) {
+  const fake = createFakeBackend(OWES);
+  const storage = aronStorage();
+  const time = { t: NOW };
+  let hidden = false;
+  let p = simPhone({ fake, storage, time, isHidden: () => hidden });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(10000);
+  const away = () => {
+    if (closed) return p.close();
+    hidden = true;
+    p.store.pageHidden();
+  };
+  away();
+  if (cad) await otherStamps(fake, cad);
+  const again = async (load, gap = 120000, down = []) => {
+    if (closed) {
+      time.t += gap;
+      p = simPhone({ fake, storage, time, isHidden: () => hidden });
+      p.slow.load = load;
+      for (const a of down) p.down.add(a);
+      p.open();
+    } else {
+      await p.go(gap);
+      hidden = false;
+      p.slow.load = load;
+      p.returned();
+    }
+    return p;
+  };
+  return { fake, storage, again, away };
+}
+
+test("the grace: the same part payment recorded by somebody else while the app was closed, or behind another, is matched on opening, not saved twice", async () => {
+  for (const closed of [true, false]) {
+    const w = await putAway({ closed });
+    const p = await w.again(3000);
+    await p.go(30000);
+    assert.deepEqual(liveRows(w.fake).map((r) => r.by), ["Mika"], closed ? "closed" : "hidden");
+    assert.equal(sentTimes(p, "addPayment").length, 0);
+    assert.match(saidOf(p), SAID);
+    assert.deepEqual(queueOf(w.storage), []);
+  }
+});
+
+test("the grace: the load answers and nothing matches: the stamp goes at once; no answer in 5 seconds: it goes then, and only one such wait an opening", async () => {
+  for (const [load, from, to] of [[3000, 3000, 3100], [Infinity, 5000, 5100]]) {
+    const w = await putAway({ cad: 40 });
+    const p = await w.again(load);
+    const t = p.time.t;
+    await p.go(60000, () => liveRows(w.fake).length === 2);
+    const took = p.time.t - t;
+    assert.ok(took >= from && took <= to, "after " + took);
+    await p.go(60000);
+    assert.equal(sentTimes(p, "addPayment").length, 1);
+  }
+  // Its request fails: the next tries of this opening do not wait 5 seconds again.
+  const w = await putAway({ cad: 0 });
+  const p = await w.again(Infinity);
+  p.down.add("addPayment");
+  await p.go(6000);
+  assert.equal(sentTimes(p, "addPayment").length, 1);
+  p.down.clear();
+  const t = p.time.t;
+  await p.go(60000, () => liveRows(w.fake).length === 1);
+  const answered = p.calls.filter((c) => c.action === "rev" && c.at > t)[0].at;
+  assert.ok(p.time.t - answered < 100, "at the next answer");
+});
+
+test("the grace: openings of 2 seconds, each over before a load can answer: after three the stamp goes at the fourth's first answer, once", async () => {
+  for (const closed of [true, false]) {
+    const w = await putAway({ closed, cad: 0 });
+    let n = 0;
+    let p;
+    while (n < 40 && !liveRows(w.fake).length) {
+      n += 1;
+      p = await w.again(Infinity, 20000 * (n === 1 ? 6 : 1));
+      await p.go(2000);
+      w.away();
+    }
+    assert.equal(n, 4, closed ? "closed" : "hidden");
+    assert.equal(p.fake.requests.filter((r) => r.action === "addPayment").length, 1);
+    assert.deepEqual(queueOf(w.storage), []);
+  }
+});
+
+test("the grace: an opening with no answer at all does not count as one of the three", async () => {
+  const w = await putAway();
+  for (let i = 0; i < 6; i++) {
+    const off = await w.again(1, i ? 20000 : 120000, ["rev", "load", "addPayment"]);
+    await off.go(2000);
+    w.away();
+  }
+  const p = await w.again(3000);
+  await p.go(10000);
+  assert.deepEqual(liveRows(w.fake).map((r) => r.by), ["Mika"]);
+  assert.match(saidOf(p), SAID);
+});
+
 test("re-review 2: somebody writes every 3 seconds and a load takes 8: the stamp goes at 60 seconds all the same", async () => {
   const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
   p.open();

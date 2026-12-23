@@ -101,6 +101,12 @@ const STAMP_FRESH_MS = 5000;
 // a payment of more than is owed (backend/Actions.js addPayment_). This
 // phone's own money lines made after the stamp wait for it no longer either.
 const STAMP_WAIT_MS = 60000;
+// When the app is opened, or is back on screen, and a stamp's time is over (it
+// ran on meanwhile), the load has this long after the first check's answer to
+// show the same payment made on another phone (moved). Once an opening, and
+// for STAMP_GRACES openings at most: visits shorter than this still send it.
+const STAMP_GRACE_MS = 5000;
+const STAMP_GRACES = 3;
 // While something waits to be sent and the phone reports a connection, it is
 // asked again this soon after a try that got no answer; from then on at the
 // app's usual 20 seconds (retrySoon).
@@ -287,6 +293,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     retryStep = 0;
     retryFirst = true;
     shownAt = now();
+    opening();
   };
   const RETURN_RETRY_MS = 1500;
   // Set once the trip was taken off this phone: nothing more is written to
@@ -775,7 +782,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   // The saved form of one live add (see ownQueue).
   function liveEntry(op) {
     return op.kind === "payment"
-      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost, ...(op.known ? { known: op.known.slice() } : {}), ...(op.movedAt ? { movedAt: op.movedAt } : {}), ...(op.triedAt ? { triedAt: op.triedAt } : {}) }
+      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost, ...(op.known ? { known: op.known.slice() } : {}), ...(op.movedAt ? { movedAt: op.movedAt } : {}), ...(op.triedAt ? { triedAt: op.triedAt } : {}), ...(op.graces ? { graces: op.graces } : {}) }
       : op.kind === "stamp"
       ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
       : op.kind === "ticket"
@@ -1614,9 +1621,13 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   // waits, the first time (op.movedAt, kept in mat.queue: a reload, a closed
   // app or a hidden page changes nothing). op.due: STAMP_WAIT_MS have passed
   // since, so it goes at this answer. A clock set back since starts the time
-  // again, once.
+  // again, once. The first such answer of an opening starts the load's few
+  // seconds (STAMP_GRACE_MS) for a stamp whose time is over by their end; the
+  // opening is counted with the stamp there and then, as it may end unsaid.
   function moved() {
     const t = now();
+    const first = graceUntil === null;
+    if (first || graceUntil - t > STAMP_GRACE_MS) graceUntil = t + STAMP_GRACE_MS;
     let left = Infinity;
     let noted = false;
     for (const op of ops) {
@@ -1626,9 +1637,16 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
         op.movedAt = t;
         noted = true;
       }
-      op.due = t - op.movedAt >= STAMP_WAIT_MS;
+      let goesAt = op.movedAt + STAMP_WAIT_MS;
+      if (first) op.graced = false;
+      if (first && goesAt < graceUntil && (op.graces || 0) < STAMP_GRACES) {
+        op.graced = noted = true;
+        op.graces = (op.graces || 0) + 1;
+      }
+      if (op.graced) goesAt = Math.max(goesAt, graceUntil);
+      op.due = t >= goesAt;
       if (op.due) op.again = op.status === "queued";
-      else left = Math.min(left, op.movedAt + STAMP_WAIT_MS - t);
+      else left = Math.min(left, goesAt - t);
     }
     if (noted) saveQueue();
     if (left === Infinity) return;
@@ -1637,6 +1655,11 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       dueCancel = null;
       if (!isHidden() && state.hasNetwork) track(askForStamps());
     }, left);
+  }
+  let graceUntil = null; // null: no such answer yet in this opening
+  function opening() {
+    graceUntil = null;
+    for (const op of ops) op.due = false;
   }
   let dueCancel = null;
   function stopDue() {
@@ -1734,6 +1757,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
         if (Array.isArray(q.known)) op.known = q.known.filter((id) => typeof id === "string");
         if (Number.isFinite(q.movedAt)) op.movedAt = q.movedAt; // its time runs on (moved)
         if (Number.isFinite(q.triedAt)) op.triedAt = q.triedAt;
+        if (Number.isInteger(q.graces) && q.graces > 0) op.graces = q.graces;
         op.waited = true;
         op.status = "queued";
         op.lost = q.sent !== false;
@@ -1916,6 +1940,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     doubtKept = false;
     movedRun = null; // an earlier key's load is not this one's
     stopDue();
+    opening();
     myName = getItem("mat.me");
     state.told = key ? savedTold() : [];
     const seen = Number(getItem("mat.seen"));
@@ -2486,7 +2511,10 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     const t = now();
     if (!(op.triedAt <= t)) op.triedAt = op.movedAt <= t ? op.movedAt : t;
     op.due = false;
-    if (!due) delete op.movedAt; // looked at and on its way: that wait is over
+    if (!due) {
+      delete op.movedAt; // looked at and on its way: that wait is over
+      delete op.graces;
+    }
     return true;
   }
 
