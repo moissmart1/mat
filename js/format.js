@@ -95,6 +95,13 @@ export function clock(ms) {
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 
+// Why the trip is not answering, in the words every screen uses. "No signal"
+// only when the phone itself reports no network; with a connection (wifi,
+// say) and still no answer, that is what is said. s: the store's state.
+export const offWord = (s) => (s && s.hasNetwork === true ? "Can’t reach the trip sheet" : "No signal");
+// When what waits on this phone will go: "It goes up when there is signal."
+export const onceBack = (s) => (s && s.hasNetwork === true ? "when the trip sheet answers" : "when there is signal");
+
 // A stamp refused because the same transfer was stamped already (#164):
 // "Aron already stamped this at 14:30", the time on this phone's clock.
 export function stampedText(by, ms) {

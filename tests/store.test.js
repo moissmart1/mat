@@ -53,7 +53,7 @@ const firstRefusedAgo = (storage, at = NOW) => storage.setItem("mat.keyDoubt", S
 // payment is never more than is owed now).
 const OWES = { expenses: [{ id: "exp00009", day: "pre", title: "Lodge", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }] };
 
-function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep, stampCheckMs } = {}) {
+function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep, later } = {}) {
   fake = fake || createFakeBackend(seed);
   storage = storage || memStorage({ "mat.key": KEY, "mat.me": me });
   const net = { offline: false, knownOffline: false, failing: new Set(), lose: new Set(), garble: new Set(), override: null, holds: [], sent: [] };
@@ -80,7 +80,7 @@ function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs 
   };
   const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => storage.getItem("mat.me"), fetchImpl, isOnline: () => !net.knownOffline, ...(timeoutMs ? { timeoutMs } : {}) });
   const waits = [];
-  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}), ...(stampCheckMs ? { stampCheckMs } : {}) });
+  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}), hasNetwork: () => !net.knownOffline, ...(later ? { later } : {}) });
   return { fake, storage, net, api, store, waits };
 }
 
@@ -6918,8 +6918,8 @@ test("#164 stampFresh: a transfer stamped on another phone since this one loaded
   a.store.addPayment({ from: "Aron", to: "Mika", cad: 1500 });
   await a.store.idle();
   const sent = b.net.sent.length;
-  const token = await b.store.stampFresh({ from: "Aron", to: "Mika", cad: 1500 });
-  assert.equal(token, null);
+  b.store.stampFresh({ from: "Aron", to: "Mika", cad: 1500 });
+  await b.store.idle();
   assert.match(b.store.state.notice, /^Mika already stamped this at \d\d:\d\d$/);
   assert.deepEqual(b.net.sent.slice(sent).map((x) => x.action), ["load"], "a load, and no stamp sent");
   assert.equal(a.fake.tables.Settlements.length, 1);
@@ -6965,16 +6965,315 @@ test("#164 stampFresh with no signal stamps as before; the queued stamp, refused
   assert.equal(b.store.state.payments.filter((x) => !x.removed).length, 1, "only Mika's stamp on the slip");
 });
 
-test("#164 stampFresh on weak signal: a load slower than the check's limit does not hold the stamp; it is made and sent", async () => {
-  const p = phone({ seed: OWES, me: "Aron", stampCheckMs: 30 });
-  await p.store.boot();
+// ---- the stamp lands on the tap; the check runs behind it, before it is sent ----
+
+const PAY = { from: "Aron", to: "Mika", cad: 100 };
+const payRows = (fake) => (fake.tables.Settlements || []).map((r) => ({ id: r.id, live: !r.removed_at, by: r.stamped_by }));
+const liveRows = (fake) => payRows(fake).filter((r) => r.live);
+const pays = (p) => p.net.sent.filter((x) => x.action === "addPayment");
+// Mika's phone stamps part of what Aron owes: with C$1,500 owed the backend's own net would take a second one.
+async function otherStamps(fake, cad = 100) {
+  const a = phone({ fake, me: "Mika" });
+  await a.store.boot();
+  a.store.addPayment({ from: "Aron", to: "Mika", cad });
+  await a.store.idle();
+}
+async function twoPhones(over = {}) {
+  const b = phone({ seed: OWES, me: "Aron", ...over });
+  await b.store.boot();
+  return b;
+}
+const reopen = (p, over = {}) => phone({ fake: p.fake, storage: p.storage, me: "Aron", ...over });
+const SAID = /^Mika already stamped this at \d\d:\d\d$/;
+
+test("the stamp is drawn and kept in the same tick as the tap, and sent only once the check behind it has answered", async () => {
+  const p = await twoPhones();
   const release = p.net.hold("load");
-  const token = await p.store.stampFresh({ from: "Aron", to: "Mika", cad: 100 });
-  assert.equal(typeof token, "string", "stamped without waiting for the load");
-  assert.equal(p.store.state.payments.length, 1);
+  const token = p.store.stampFresh(PAY);
+  assert.equal(typeof token, "string", "a token at once, not a promise");
+  assert.deepEqual(p.store.state.payments.map((x) => [x.cad, x.pending]), [[100, true]]);
+  assert.equal(p.store.state.lastChange.token, token, "with its Undo on the bar");
+  assert.equal(queueOf(p.storage)[0].sent, false, "kept on the phone, said to be unsent");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(pays(p).length, 0, "held while the check is out, however slow");
   release();
   await p.store.idle();
-  assert.equal(p.fake.tables.Settlements.length, 1);
+  assert.equal(pays(p).length, 1);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("a match found behind the drawn stamp withdraws it: never sent, never drawn beside the other, and the bar says who and when", async () => {
+  const p = await twoPhones();
+  await otherStamps(p.fake);
+  let most = 0;
+  p.store.subscribe((s) => { most = Math.max(most, s.payments.filter((x) => !x.removed).length); });
+  p.store.stampFresh(PAY);
+  assert.equal(p.store.state.payments.length, 1, "drawn at once");
+  await p.store.idle();
+  assert.match(p.store.state.notice, SAID);
+  assert.equal(p.store.state.lastChange, null, "no Undo left for a stamp that is gone");
+  assert.equal(pays(p).length, 0);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(most, 1, "one stamp on the slip at every draw");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("no answer to the check: the stamp waits unsent, and a part payment made meanwhile on another phone still stops it", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  assert.equal(pays(p).length, 0, "never sent unchecked");
+  assert.deepEqual(p.store.outbox(), { unsent: 1, waiting: 1 });
+  await otherStamps(p.fake);
+  p.net.offline = false;
+  await p.store.flush(); // the page's online event sends before it checks
+  await p.store.idle();
+  assert.match(p.store.state.notice, SAID);
+  assert.equal(liveRows(p.fake).length, 1, "the backend's net would have taken it: C$1,400 is still owed");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("no answer to the check and nobody else's stamp: sent once at the next answer", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  p.net.offline = false;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(pays(p).length, 1);
+});
+
+test("the app closed or reloaded during the check: the stamp is kept, still checked, then sent once", async () => {
+  const p = await twoPhones();
+  p.net.hold("load"); // never answers: the page goes
+  p.store.stampFresh({ ...PAY, jpy: 11100, rate: 111 });
+  const again = reopen(p);
+  await again.store.boot();
+  await again.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(again.store.state.payments.map((x) => [x.cad, x.jpy, x.rate, x.pending]), [[100, 11100, 111, undefined]]);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("the app closed during the check, another phone stamps, then it opens again: withdrawn, with the words", async () => {
+  const p = await twoPhones();
+  p.net.hold("load");
+  p.store.stampFresh(PAY);
+  await otherStamps(p.fake);
+  const again = reopen(p);
+  await again.store.boot();
+  await again.store.idle();
+  assert.match(again.store.state.notice, SAID);
+  assert.equal(pays(again).length, 0);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("Undo during the check: nothing is ever sent", async () => {
+  const p = await twoPhones();
+  const release = p.net.hold("load");
+  const token = p.store.stampFresh(PAY);
+  p.store.undo(token);
+  assert.equal(p.store.state.payments.length, 0);
+  release();
+  await p.store.idle();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(pays(p).length, 0);
+  assert.equal(payRows(p.fake).length, 0);
+  assert.equal(p.store.state.notice, null);
+});
+
+test("two part payments from one phone, one straight after the other, do not withdraw each other", async () => {
+  const p = await twoPhones();
+  p.net.failing.add("load");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  p.net.failing.clear();
+  p.store.stampFresh({ ...PAY, cad: 50 });
+  await p.store.idle();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 2);
+  assert.equal(p.store.state.notice, null);
+});
+
+test("a stamp undone, then stamped again while the undo is still on its way: the new one is saved", async () => {
+  const p = await twoPhones();
+  const first = p.store.stampFresh(PAY);
+  await p.store.idle();
+  const release = p.net.hold("undo");
+  p.store.undo(first);
+  p.store.stampFresh(PAY);
+  await until(() => pays(p).length === 2);
+  release();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(p.store.state.notice, null);
+});
+
+test("a match that lands while the page is hidden: the stamp stays, unsent, and is withdrawn with its words once the page is back", async () => {
+  let hidden = false;
+  const p = await twoPhones({ isHidden: () => hidden });
+  await otherStamps(p.fake);
+  const release = p.net.hold("load");
+  p.store.stampFresh(PAY);
+  hidden = true;
+  p.store.pageHidden();
+  release();
+  await p.store.idle();
+  assert.equal(p.store.state.notice, null, "nobody would see it");
+  assert.equal(pays(p).length, 0);
+  assert.equal(queueOf(p.storage).length, 1, "still kept");
+  hidden = false;
+  p.store.pageShown();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.match(p.store.state.notice, SAID);
+  assert.equal(pays(p).length, 0);
+  assert.equal(liveRows(p.fake).length, 1);
+});
+
+test("a stamp whose reply was lost is on the backend: settled by the same id, not withdrawn for a later stamp", async () => {
+  const p = await twoPhones();
+  p.net.lose.add("addPayment");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  await otherStamps(p.fake, 50);
+  p.net.lose.clear();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 2, "both are real payments");
+  assert.equal(new Set(pays(p).map((x) => x.args.payment.id)).size, 1, "one id throughout");
+  assert.equal(p.store.state.notice, null);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("a stamp whose request failed on the way, stamped by another phone before the retry: one live payment, and the words", async () => {
+  const p = await twoPhones();
+  p.net.failing.add("addPayment");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  await otherStamps(p.fake);
+  p.net.failing.clear();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.match(p.store.state.notice, SAID);
+  assert.deepEqual(liveRows(p.fake).map((r) => r.by), ["Mika"]);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("two phones stamp the whole of it at the same moment, both checks clean: the backend takes one, the other is told", async () => {
+  const p = await twoPhones();
+  const a = phone({ fake: p.fake, me: "Mika" });
+  await a.store.boot();
+  const goA = a.net.hold("load");
+  const goB = p.net.hold("load");
+  a.store.stampFresh({ ...PAY, cad: 1500 });
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await new Promise((r) => setTimeout(r, 10));
+  goA();
+  await a.store.idle();
+  goB();
+  await p.store.idle();
+  assert.match(p.store.state.notice, SAID);
+  assert.equal(liveRows(p.fake).length, 1);
+});
+
+// ---- trying again soon while something waits ----
+
+// The store's own timers, run by hand: later.due is the one waiting, { ms, go }.
+function handTimers() {
+  const later = (fn, ms) => {
+    const t = { ms, go: () => { later.due = null; fn(); } };
+    later.due = t;
+    return () => { if (later.due === t) later.due = null; };
+  };
+  later.due = null;
+  return later;
+}
+
+test("a waiting stamp is tried again after 5, 10 and 20 seconds, then left to the usual look; the answer sends it once", async () => {
+  const later = handTimers();
+  const p = await twoPhones({ later });
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  const seen = [];
+  while (later.due && seen.length < 9) {
+    seen.push(later.due.ms);
+    later.due.go();
+    await p.store.idle();
+  }
+  assert.deepEqual(seen, [5000, 10000, 20000]);
+  p.net.offline = false;
+  await p.store.checkRev(); // the usual look
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(later.due, null, "nothing waits any more");
+});
+
+test("a try that is answered sends what waits and ends the tries; a payment whose reply was lost is saved once", async () => {
+  const later = handTimers();
+  const p = await twoPhones({ later });
+  p.net.lose.add("addPayment");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  p.net.lose.clear();
+  assert.equal(later.due.ms, 5000);
+  later.due.go();
+  await p.store.idle();
+  assert.equal(payRows(p.fake).length, 1);
+  assert.deepEqual(p.store.outbox(), { unsent: 0, waiting: 0 });
+  assert.equal(later.due, null);
+});
+
+test("no tries while the page is hidden or the phone has no network; coming back starts again from 5 seconds", async () => {
+  const later = handTimers();
+  let hidden = false;
+  const p = await twoPhones({ later, isHidden: () => hidden });
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  later.due.go();
+  await p.store.idle();
+  assert.equal(later.due.ms, 10000);
+  hidden = true;
+  p.store.pageHidden();
+  assert.equal(later.due, null, "hidden: stopped");
+  hidden = false;
+  p.store.pageShown();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(later.due.ms, 5000);
+  p.net.knownOffline = true;
+  p.store.networkChanged();
+  assert.equal(later.due, null, "no network: stopped");
+  p.net.knownOffline = false;
+  p.store.networkChanged();
+  assert.equal(later.due.ms, 5000);
+});
+
+test("nothing waiting: no tries of its own", async () => {
+  const later = handTimers();
+  const p = await twoPhones({ later });
+  p.net.offline = true;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(later.due, null);
+});
+
+test("hasNetwork is the phone's own word, whatever the trip sheet does", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  await p.store.checkRev();
+  assert.deepEqual([p.store.state.online, p.store.state.hasNetwork], [false, true]);
+  p.net.knownOffline = true;
+  assert.deepEqual([p.store.state.online, p.store.state.hasNetwork], [false, false]);
 });
 
 // ---------- #146: Up to date means last checked ----------

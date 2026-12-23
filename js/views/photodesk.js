@@ -133,12 +133,14 @@ export const WORDS = {
   notIn: "The frames aren’t in yet.",
   // A phone that has never had the frames, with no signal (iPhone audit, Dec 12).
   noSignal: "No signal. The frames load when you’re back online.",
+  noAnswer: "Can’t reach the trip sheet. The frames load when it answers.",
   // A shot not yet in says the truth (hotfix, Dec 12): "Waiting for signal."
   // only with no signal; online it is uploading, waiting its turn, or it
   // failed (why, with Retry).
   sending: "Uploading…",
   sendingKeep: "Uploading. Keep MAT open.",
   waiting: "Waiting for signal.",
+  waitingSheet: "Waiting for the trip sheet.",
   queued: "Waiting to upload",
   failed: (m) => "Upload failed. " + m,
   failedShort: "Upload failed",
@@ -325,7 +327,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
   }
 
   // A waiting shot's one line: no signal, its turn to come, or failed.
-  const waitWord = (p) => (p.why === "offline" ? WORDS.waiting : p.why === "failed" ? WORDS.failedShort : WORDS.queued);
+  const waitWord = (p) => (p.why === "offline" ? WORDS.waiting : p.why === "noanswer" ? WORDS.waitingSheet : p.why === "failed" ? WORDS.failedShort : WORDS.queued);
 
   // The words for your shot not yet in; a refusal has Retry and Delete,
   // and Delete asks first (it is the only copy: it never landed).
@@ -587,7 +589,7 @@ export function mountPhotoDesk(root, store, { getDesk = () => null, now = () => 
     if (!m.on) {
       $("pdN").textContent = "";
       nowBox.replaceChildren();
-      body.replaceChildren(el("p", "pd-empty", !d || !d.reachable() ? NOT_IN : typeof d.noSignal === "function" && d.noSignal() ? NO_SIGNAL : ASKING));
+      body.replaceChildren(el("p", "pd-empty", !d || !d.reachable() ? NOT_IN : typeof d.noSignal === "function" && d.noSignal() ? NO_SIGNAL : typeof d.noAnswer === "function" && d.noAnswer() ? WORDS.noAnswer : ASKING));
       $("pdHow").hidden = true;
       if (page) closeFrame(false);
       return;

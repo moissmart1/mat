@@ -91,9 +91,20 @@ const QUEUED_API = ["addExpense", "addTicket"];
 // the backend would refuse it as late, and its day has closed.
 const STAMP_DROP_MS = 48 * 3600000;
 const STAMP_DROPPED = "That stamp’s day has closed.";
-// How long the slip's stamp waits for its fresh load (#164) before it is
-// stamped anyway, as with no signal (review M1).
-const STAMP_CHECK_MS = 5000;
+// A stamp of the slip is sent only when a look at the trip that answered at
+// most this long ago showed nobody else's payment between the two (#164);
+// otherwise the trip is loaded first (js/store.js lookFirst).
+const STAMP_FRESH_MS = 5000;
+// While something waits to be sent and the phone reports a connection, it is
+// asked again this soon after a try that got no answer; from then on at the
+// app's usual 20 seconds (retrySoon).
+export const RETRY_MS = [5000, 10000, 20000];
+// Runs fn in ms; returns what cancels it. Under Node it never holds the process open.
+const defaultLater = (fn, ms) => {
+  const t = setTimeout(fn, ms);
+  if (t && typeof t.unref === "function") t.unref();
+  return () => clearTimeout(t);
+};
 
 // A stop as the backend gives it back, before the fields are filled in.
 const STOP_BLANK = { date: "", time: "", title: "", detail: "", gettingThere: "", travelMin: 0, fixed: false, place: "", signJp: "", booked: false, link: "", photo: "", note: "", lat: "", lng: "", tkHow: "", tkManage: "", nameJp: "", addressJp: "", ride: "" };
@@ -239,19 +250,24 @@ export function heldNotice(n, who) {
 // and is tried again; one that never did is as missing.
 // afterLoad(): called after every load that answered (js/tickets.js
 // fetchMissing hangs here).
+// hasNetwork() -> false when the phone itself reports no network (js/api.js
+// phoneOnline): what tells "No signal" from a trip sheet that can't be reached.
 // getReady() -> true | false | null: whether this phone is ready for no
 // signal, as the line "This phone" judges it (null: nothing to say yet).
 // Every load sends it (issue 96), so the trip's organiser can see whose
 // phone is ready; null sends nothing. The answer the backend last took is
 // kept as mat.readySaid ("1" or "0"); readyTick() makes one load when the
 // answer has changed since and held for READY_HOLD_MS.
-export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null, planKeep = null }) {
+export function createStore({ hasNetwork = () => true, later = defaultLater, api, storage, durableStorage = true, now = () => Date.now(), wait = defaultWait, clear = (queue, opts) => { if (!(opts && opts.memoryOnly)) clearTrip(storage, { queue, keepSettings: !(opts && opts.keepSettings === false) }); }, reloadPage = () => {}, ticketData = async () => null, afterLoad = null, isHidden = () => false, getReady = () => null, planKeep = null }) {
   // How many times the page went to the background. A request that failed
   // while the page was hidden, or that was running when it went hidden, was
   // most likely cut off by the phone, not by a lost signal: it is not news
   // (issue 14). The app asks again at once when the page is back on screen.
   let hiddenCount = 0;
-  const pageHidden = () => { hiddenCount++; };
+  const pageHidden = () => {
+    hiddenCount++;
+    stopRetry(); // the app asks at once when the page is back
+  };
   // The first check after the page is back on screen is tried twice before a
   // network failure counts: Safari often fails the first request on a
   // connection that went stale in the background (issue 14).
@@ -259,6 +275,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // When the page last came back on screen (RETURN_GRACE_MS, noAnswerMeans).
   let shownAt = -Infinity;
   const pageShown = () => {
+    retryStep = 0;
     retryFirst = true;
     shownAt = now();
   };
@@ -324,6 +341,12 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
 
   const state = {
     status: "boot", online: true, rev: null, me: null,
+    // hasNetwork: the phone itself reports a connection, asked afresh at each
+    // look. "No signal" is said only when this is false (js/format.js offWord);
+    // online false beside it means the trip sheet can't be reached.
+    get hasNetwork() {
+      return hasNetwork() !== false;
+    },
     trip: null, people: [], days: [], eves: [], stops: [], stays: [], expenses: [], payments: [], rateToday: null, rateSource: null, usdToday: null, sheetUrl: "", plannerLinked: false, todos: [], todosPulledAt: "", paymentsPulledAt: "", stampDefs: [], stamps: [], paymentProblems: { at: "", list: [], more: 0 }, todoProblems: { at: "", list: [], more: 0 }, tickets: [], ticketsReady: false, ticketList: false,
     // papers: the papers for the whole trip (issue #94); papersReady: the
     // backend sends them (migrate has made the Papers tab).
@@ -486,6 +509,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     derive();
     sayHeld();
     emit();
+    retrySoon();
   }
 
   // Lines held back (heldBack): state.held for You's Forget row, and the bar
@@ -738,7 +762,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
   // The saved form of one live add (see ownQueue).
   function liveEntry(op) {
     return op.kind === "payment"
-      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost }
+      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost, ...(op.known ? { known: op.known.slice() } : {}) }
       : op.kind === "stamp"
       ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
       : op.kind === "ticket"
@@ -1458,6 +1482,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     state.status = "ready";
     state.linkKept = false;
     state.linkFault = null;
+    lookedAtStamps();
     saveCache();
     changed();
     afterContact();
@@ -1483,7 +1508,16 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     for (const w of due) w.resolve();
   }
 
+  let checksRunning = 0;
   async function checkRev() {
+    checksRunning += 1;
+    try {
+      await askRev();
+    } finally {
+      checksRunning -= 1;
+    }
+  }
+  async function askRev() {
     // Storage can recover even while the backend is still unreachable.
     if (state.queueStorageFailed && durableStorage && state.status === "ready") saveQueue();
     // So can the offline copy (issue #126): saved now, the views are told.
@@ -1517,6 +1551,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // Nothing new: the trip here is the latest, as of now (#146). Not saved
     // with the trip on every check: a cold start shows the last saved time.
     state.checkedAt = now();
+    lookedAtStamps();
     changed();
     afterContact();
   }
@@ -1588,6 +1623,8 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
           stampedBy: typeof q.stampedBy === "string" ? q.stampedBy : myName,
           stampedAt: typeof q.stampedAt === "string" ? q.stampedAt : undefined,
         });
+        // Closed or reloaded before it was saved: still looked at first (#164).
+        if (Array.isArray(q.known)) op.known = q.known.filter((id) => typeof id === "string");
         op.status = "queued";
         op.lost = q.sent !== false;
         writes.set(op.token, op);
@@ -1868,6 +1905,10 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     // A write its caller waits on (op.quiet) is shown on the bar once saved.
     if (op.quiet) op.outcome = new Promise((resolve) => { op.finish = resolve; });
     else if (!op.silent) showChange(op, op.after);
+    if (isAdd(op)) {
+      retryStep = 0; // something new to send: tried again soon, whatever waited before it
+      stopRetry();
+    }
     if (QUEUED_API.includes(op.api) && !state.online) {
       // Known to be without signal: keep it on the phone (so it provably never
       // left) and check for signal; the next contact sends it.
@@ -1928,6 +1969,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       return;
     }
     op.status = "sending";
+    if (op.known && !(await lookFirst(op))) return;
     op.inFlight = true;
     if (isAdd(op)) saveQueue();
     try {
@@ -2137,7 +2179,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
 
   // jpy, rate: a payment handed over in yen (#100), both or neither; cad is
   // still the amount that counts (the yen at that rate, to the cent).
-  function addPayment({ from, to, cad, jpy, rate }) {
+  function newPayment({ from, to, cad, jpy, rate }) {
     const rnd = new Uint32Array(2);
     globalThis.crypto.getRandomValues(rnd);
     const payment = {
@@ -2147,45 +2189,94 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     };
     payment.rot = Math.round(payment.rot * 10) / 10;
     if (positive(jpy) && positive(rate)) Object.assign(payment, { jpy, rate });
-    return begin(stampOp(payment, { stampedBy: myName }));
+    return payment;
   }
 
-  // The slip's stamp (#164): the trip is loaded first. A payment between the
-  // same two people that this load brings in (stamped on another phone since
-  // this one last loaded) means this one is not saved: it says who stamped it
-  // and when, on this phone's clock, and resolves null. Otherwise it is
-  // stamped as addPayment does, and resolves its token. With no load (no
-  // signal, or no answer within STAMP_CHECK_MS) it is stamped as before;
-  // the backend's own check is the net.
-  async function stampFresh(payment) {
-    const known = new Set(state.payments.map((x) => x.id));
-    // Weak signal (review M1): a load that takes more than STAMP_CHECK_MS, or
-    // fails, is no load: the stamp is made and sent (queued) as before, so a
-    // stamp never waits on a slow check with nothing saved.
-    let timer = null;
-    const slow = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(false), stampCheckMs);
-      if (timer && typeof timer.unref === "function") timer.unref();
-    });
-    let loaded = false;
-    try {
-      loaded = await Promise.race([refresh(), slow]);
-    } catch {
-      loaded = false;
-    } finally {
-      clearTimeout(timer);
+  function addPayment(payment) {
+    return begin(stampOp(newPayment(payment), { stampedBy: myName }));
+  }
+
+  // The slip's stamp (#164): drawn, and kept in mat.queue, at once, in the
+  // same tick as the tap; returns its token. The check runs behind it
+  // (lookFirst): it is sent only after a look at the trip that answered shows
+  // no payment between the same two people that this phone did not know of at
+  // the tap (op.known: their ids, kept in mat.queue too, so a reload or a day
+  // with no signal changes nothing). With one there, the drawn stamp is
+  // withdrawn, never sent, and the bar says who stamped it and when
+  // (lookedAtStamps). With no answer it waits in the queue, unsent, and is
+  // tried again as any waiting line is.
+  function stampFresh({ from, to, cad, jpy, rate }) {
+    const payment = newPayment({ from, to, cad, jpy, rate });
+    const op = stampOp(payment, { stampedBy: myName });
+    const same = (x) => x && x.from === from && x.to === to;
+    const mine = [...writes.values(), ...resolving].filter((o) => o.kind === "payment" && isAdd(o) && same(o.after));
+    // Every payment of theirs this phone has seen or made, removed ones too (a
+    // stamp undone a moment ago may still be on the backend).
+    op.known = [...new Set(state.payments.filter(same).map((x) => x.id).concat(mine.map((o) => o.id)))];
+    // And an earlier one of this phone's still waiting is not stopped by this one.
+    for (const o of mine) if (o.known) o.known.push(payment.id);
+    return begin(op);
+  }
+
+  // The payment that stops this stamp: somebody's, between the same two
+  // people, that this phone did not know of at the tap, newest first. null:
+  // none, or this stamp is on the backend already (its reply was lost).
+  function stampedSince(op) {
+    const list = base && Array.isArray(base.payments) ? base.payments : [];
+    if (list.some((x) => x.id === op.id)) return null;
+    const { from, to } = op.args.payment;
+    return list
+      .filter((x) => !x.removed && !op.known.includes(x.id) && x.from === from && x.to === to)
+      .sort((a, b) => String(b.stampedAt || "").localeCompare(String(a.stampedAt || "")))[0] || null;
+  }
+
+  // The trip as the backend has it now has just come (a load, or a check that
+  // found nothing new): every stamp not saved yet is held against it, and one
+  // made on another phone meanwhile withdraws it. Before anything is drawn, so
+  // the two are never on the slip together. Never one on its way at this
+  // moment (its own reply says), nor another person's line, nor while the page
+  // is hidden (the words would be missed): that one stays, unsent, until the
+  // page is back.
+  function lookedAtStamps() {
+    const said = [];
+    const t = now();
+    for (const op of ops.slice()) {
+      if (!op.known || !isLiveAdd(op) || op.inFlight || heldBack(op)) continue;
+      op.lookedAt = t;
+      const since = stampedSince(op);
+      if (!since || isHidden()) continue;
+      op.undone = true;
+      removeOp(op);
+      markTaken(op);
+      // One that got no reply may be on its way in still: taken back on the backend too, as Undo does.
+      if (op.lost) startResolving(op);
+      if (state.lastChange && state.lastChange.token === op.token) state.lastChange = null;
+      said.push(stampedText(since.stampedBy || since.from, Date.parse(since.stampedAt)));
     }
-    if (loaded) {
-      const since = state.payments
-        .filter((x) => !x.removed && !known.has(x.id) && x.from === payment.from && x.to === payment.to)
-        .sort((a, b) => String(b.stampedAt || "").localeCompare(String(a.stampedAt || "")))[0];
-      if (since) {
-        state.notice = stampedText(since.stampedBy || since.from, Date.parse(since.stampedAt));
-        changed();
-        return null;
-      }
+    if (!said.length) return false;
+    saveQueue();
+    state.notice = said.join(". ");
+    return true;
+  }
+
+  // Before a slip's stamp is sent: true when it may go. The trip is loaded
+  // unless a look that answered moments ago was already held against it.
+  // false: withdrawn or taken back meanwhile, or no answer (it waits, unsent).
+  async function lookFirst(op) {
+    const age = typeof op.lookedAt === "number" ? now() - op.lookedAt : -1;
+    let sure = age >= 0 && age <= STAMP_FRESH_MS;
+    if (!sure) sure = await refresh();
+    if (op.undone || !ops.includes(op)) return false;
+    // A match seen while the page was hidden, with the page back now.
+    if (sure && stampedSince(op) && lookedAtStamps()) {
+      changed();
+      if (op.undone) return false;
     }
-    return addPayment(payment);
+    if (sure && !stampedSince(op) && !heldBack(op)) return true;
+    op.status = "queued";
+    saveQueue();
+    changed();
+    return false;
   }
 
   function stampOp(payment, { stampedBy, stampedAt } = {}) {
@@ -2713,6 +2804,63 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
     return flushing;
   }
 
+  // ---- trying again soon ----
+  // Something waits to be sent (a line, a stamp, a picture, an undo) and the
+  // phone reports a connection: one check RETRY_MS[0] after the try that got
+  // no answer, then after RETRY_MS[1] and [2]. Each is an ordinary check
+  // (checkRev): it asks what the backend has, and only its answer sends what
+  // waits (afterContact), under the same id, so a payment whose reply was lost
+  // is never saved twice. After the last one the app's 20-second look goes on
+  // alone. Nothing left to send ends it; the page hidden, or the phone with no
+  // network, stops it, and coming back (pageShown, networkChanged) or
+  // something new to send (begin) starts it from the first.
+  let retryStep = 0;
+  let retryCancel = null;
+  let retrying = false;
+
+  function stopRetry() {
+    if (retryCancel) retryCancel();
+    retryCancel = null;
+  }
+
+  function retrySoon() {
+    const unsent = resolving.concat(ops.filter((o) => isLiveAdd(o) && o.status !== "failed")).filter((o) => !heldBack(o));
+    if (wiped || !unsent.length) {
+      retryStep = 0;
+      stopRetry();
+      return;
+    }
+    if (retryCancel || retrying || retryStep >= RETRY_MS.length) return;
+    if (!unsent.some((o) => o.resolving || o.status === "queued")) return; // on its way now
+    if (state.status !== "ready" || isHidden() || !state.hasNetwork || doubtStart() !== null) return;
+    retryCancel = later(retryNow, RETRY_MS[retryStep]);
+  }
+
+  function retryNow() {
+    retryCancel = null;
+    if (wiped || isHidden() || !state.hasNetwork) return;
+    // Asking already (the app's own look, or lines going out): this try waits its turn again.
+    if (checksRunning > 0 || flushing) {
+      retrySoon();
+      return;
+    }
+    retryStep += 1;
+    retrying = true;
+    track(checkRev().finally(() => {
+      retrying = false;
+      retrySoon();
+    }));
+  }
+
+  // The phone's own word on its network changed (the page's online and offline
+  // events): what is said of it is drawn again.
+  function networkChanged() {
+    retryStep = 0;
+    if (!state.hasNetwork) stopRetry();
+    emit();
+    retrySoon();
+  }
+
   async function setPerson(name, patch) {
     const before = find("person", name);
     if (!before) return false;
@@ -3062,7 +3210,7 @@ export function createStore({ stampCheckMs = STAMP_CHECK_MS, api, storage, durab
       return () => subs.delete(fn);
     },
     boot, refresh, checkRev, flush, idle, queueChanged, storageEvent, readyTick,
-    setMe, setPerson, markSeen, pageHidden, pageShown, forgot, unsentCount, notify, clearNotice, claudeToken, linksList, setLink, cancelLink, setViewer, cancelViewer, syncPayments, autoPayments,
+    setMe, setPerson, markSeen, pageHidden, pageShown, networkChanged, forgot, unsentCount, notify, clearNotice, claudeToken, linksList, setLink, cancelLink, setViewer, cancelViewer, syncPayments, autoPayments,
     syncTodos, tickTodo, claimTodo,
     pressStamp,
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile, mealPhotos,
