@@ -39,14 +39,14 @@ async function slipReady(page, opts) {
   return backend;
 }
 
-// Every load waits until release(); count(): how many wait.
-function holdLoad(backend) {
+// Every check and load waits until release(); count(): how many wait.
+function holdLooks(backend) {
   const real = backend.handle;
   let go;
   let n = 0;
   const gate = new Promise((r) => (go = r));
   backend.handle = async (body) => {
-    if (body.action !== "load") return real(body);
+    if (body.action !== "load" && body.action !== "rev") return real(body);
     n += 1;
     await gate;
     return real(body);
@@ -116,7 +116,7 @@ module.exports = [
     name: "a stamp lands on the tap while the check behind it hangs: stamped, Sending…, not sent; saved once when it answers",
     async run({ page }) {
       const backend = await slipReady(page, { seed: OWES, me: "Aron" });
-      const h = holdLoad(backend);
+      const h = holdLooks(backend);
       await stampIt(page, "Aron>Mika");
       await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending .stamp")), "stamped at once", 1000);
       assert.match(await text(page, "#slip .s-row.is-paid"), /Sending…/);
@@ -144,7 +144,7 @@ module.exports = [
       await until(() => saved(backend).length === 1, "Mika's stamp is saved");
       await idle(page);
       const theirs = saved(backend)[0].id;
-      const h = holdLoad(backend);
+      const h = holdLooks(backend);
       await stampIt(other, "Aron>Mika");
       await until(() => other.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending")), "drawn at once", 1000);
       h.release();
@@ -157,6 +157,37 @@ module.exports = [
     },
   },
   {
+    name: "a payment the backend refuses: taken back, both amounts said with Close, still there after 6 seconds and a reload, gone once read",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      // Mika records C$40.00 of it; Aron's phone, not loaded since, stamps the whole.
+      await page.click(spot("Aron>Mika"));
+      await until(() => page.locator("#stampAmt").count(), "armed");
+      await page.fill("#stampAmt", "40");
+      await page.click(spot("Aron>Mika"));
+      await until(() => saved(backend).length === 1, "Mika's part is saved");
+      await idle(page);
+      await stampIt(other, "Aron>Mika");
+      const WORDS = "Your payment of C$100.00 to Mika wasn’t saved. Mika had already recorded C$40.00 at 13:20, so it was more than you owe now.";
+      await expectText(other, "#ubarT", WORDS);
+      await idle(other);
+      assert.equal(saved(backend).length, 1);
+      await waitRows(other, ["You → Mika C$60.00"]);
+      await advance(other, backend, 10000);
+      await expectText(other, "#ubarT", WORDS);
+      await other.reload();
+      await expectText(other, "#ubarT", WORDS);
+      assert.equal(await text(other, "#ubarU"), "Close");
+      await other.click("#ubarU");
+      await until(async () => !(await visible(other, "#ubar")), "read: it goes");
+      await other.reload();
+      await until(() => other.evaluate(() => document.querySelectorAll("#slip .s-row").length > 0), "the slip draws");
+      assert.equal(await visible(other, "#ubar"), false, "and does not come back");
+    },
+  },
+  {
     name: "the bar with a stamp waiting: Can’t reach the trip sheet while the phone reports a connection, No signal when it does not; sent soon after an answer",
     async run({ page }) {
       const backend = await slipReady(page, { seed: OWES, me: "Aron" });
@@ -165,8 +196,10 @@ module.exports = [
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "no answer");
       await idle(page);
       await expectText(page, "#net", /^Can’t reach the trip sheet.* 1 to send\.$/);
+      await expectText(page, "#slip .s-row.is-pending .s-sub", "Will send when the trip sheet answers");
       await page.context().setOffline(true);
       await expectText(page, "#net", /No signal.* 1 to send\.$/);
+      await expectText(page, "#slip .s-row.is-pending .s-sub", "Will send when signal returns");
       await page.context().setOffline(false);
       await expectText(page, "#net", /^Can’t reach the trip sheet.* 1 to send\.$/);
       await idle(page);

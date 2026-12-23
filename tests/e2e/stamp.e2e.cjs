@@ -552,7 +552,7 @@ module.exports = [
       await idle(page);
       assert.equal(backend.fake.tables.Settlements.length, 1);
       assert.equal(await page.locator("#slip .s-row.is-paid.is-pending").count(), 1, "still shown, as pending");
-      await expectText(page, "#slip .s-row.is-paid.is-pending .s-sub", "Sending…");
+      await expectText(page, "#slip .s-row.is-paid.is-pending .s-sub", "Will send when the trip sheet answers");
       const faded = await page.evaluate(() => Number(getComputedStyle(document.querySelector("#slip .s-row.is-pending .s-l")).opacity));
       assert.ok(faded < 1, "faded like a pending line: " + faded);
       await expectText(page, "#net", /1 to send\.$/);
