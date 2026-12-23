@@ -5,8 +5,9 @@
 // undone; a newer change replaces it and starts the 6 seconds again. A
 // notice from the store shows the same way, without Undo, and is cleared.
 // A payment that did not go through (store.toldNow) is said until it is read:
-// it has a Close in Undo's place, comes at once, and comes back after anything
-// else the bar says meanwhile, and after the app is closed.
+// it has a Close in Undo's place, waits for a line already showing to have its
+// time (an Undo most of all), comes back after anything else the bar says
+// meanwhile, and after the app is closed.
 // What it says of lines held on this phone (state.heldText) is put right, or
 // goes, while it shows, once they are sent: nobody types them in again (#92).
 
@@ -34,7 +35,6 @@ export function mountUndoBar(root, store) {
   let timer = null;
   let held = null; // the sentence about held lines, while it shows
   let told = null; // the id of the payment's message, while it shows
-  let toldSeen = null; // the one last shown
 
   function hide() {
     clearTimeout(timer);
@@ -61,11 +61,14 @@ export function mountUndoBar(root, store) {
       if (words.textContent !== t.text) words.textContent = t.text; // the amount came
       return;
     }
-    if (!bar.hidden && told === null && toldSeen === t.id) return; // another line is up: after it
+    // Another line is up: after it. Not the line of the payment itself, taken
+    // back since: its Undo undoes nothing.
+    const c = store.state.lastChange;
+    if (!bar.hidden && told === null && !(undoToken && !(c && c.token === undoToken))) return;
     show(t.text, null);
     clearTimeout(timer);
     timer = null;
-    told = toldSeen = t.id;
+    told = t.id;
     undo.textContent = "Close";
     undo.hidden = false;
   }

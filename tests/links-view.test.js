@@ -470,10 +470,27 @@ test("R1: the undo bar takes back or puts right what it says of held lines, only
   tell({ notice: "Link copied." });
   tell({ heldText: null });
   assert.equal(says(), "Link copied.");
-  // A payment that did not go through comes at once, with Close, and stays past 6 seconds.
+  // A payment that did not go through comes with Close and stays past 6
+  // seconds; but a line already up, an Undo most of all, has its own first.
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  const change = { token: "t1", kind: "expense", action: "add", item: { title: "Ramen", amount: 60, currency: "CAD", paidBy: "Aron", split: ["Aron"] }, canUndo: true };
+  tell({ lastChange: change });
+  const added = says();
+  const button = () => [root.querySelector("#ubarU").textContent, root.querySelector("#ubarU").hidden];
+  t.mock.timers.tick(4000);
   told = [{ id: "p1", text: "Not saved: one." }, { id: "p2", text: "Not saved: two." }];
   tell({});
+  assert.deepEqual([says(), ...button()], [added, "Undo", false], "the Undo keeps its place");
+  t.mock.timers.tick(1999);
+  assert.deepEqual([says(), ...button()], [added, "Undo", false], "for its normal time");
+  t.mock.timers.tick(1);
+  assert.deepEqual([says(), ...button()], ["Not saved: one.", "Close", false], "the message comes after it");
+  // The Undo of the very payment that was taken back undoes nothing: the message comes at once.
+  const kept = told;
+  told = [];
+  tell({ lastChange: { ...change, token: "t2" } });
+  told = kept;
+  tell({ lastChange: null });
   assert.deepEqual([says(), root.querySelector("#ubarU").textContent, root.querySelector("#ubarU").hidden], ["Not saved: one.", "Close", false]);
   t.mock.timers.tick(60 * 60000);
   assert.equal(says(), "Not saved: one.");

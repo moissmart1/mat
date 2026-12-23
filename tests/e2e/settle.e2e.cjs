@@ -77,7 +77,7 @@ module.exports = [
       await waitRows(other, ["You → Mika C$100.00"]);
       const before = backend.fake.tables.Settlements.length;
       await stampIt(other, "Aron>Mika");
-      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
       await idle(other);
       assert.equal(backend.fake.tables.Settlements.length, before, "nothing saved");
       assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1, "Aron's phone sent no stamp");
@@ -98,7 +98,7 @@ module.exports = [
       await until(() => saved(backend).length === 1, "Mika's stamp is saved");
       await idle(page);
       await stampIt(other, "Aron>Mika");
-      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
       await idle(other);
       await waitRows(other, []);
       await expectText(other, "#say", "You’re square.");
@@ -148,7 +148,7 @@ module.exports = [
       await stampIt(other, "Aron>Mika");
       await until(() => other.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending")), "drawn at once", 1000);
       h.release();
-      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
       await idle(other);
       assert.deepEqual(await other.$$eval("#slip .s-row.is-paid", (r) => r.map((x) => x.dataset.pid)), [theirs]);
       assert.equal(await other.locator("#slip .is-pending").count(), 0);
@@ -170,7 +170,7 @@ module.exports = [
       await until(() => saved(backend).length === 1, "Mika's part is saved");
       await idle(page);
       await stampIt(other, "Aron>Mika");
-      const WORDS = "Your payment of C$100.00 to Mika wasn’t saved. Mika had already recorded C$40.00 at 13:20, so it was more than you owe now.";
+      const WORDS = "C$100.00 not saved. Mika stamped C$40.00. Check what’s owed.";
       await expectText(other, "#ubarT", WORDS);
       await idle(other);
       assert.equal(saved(backend).length, 1);
@@ -187,6 +187,36 @@ module.exports = [
       assert.equal(await visible(other, "#ubar"), false, "and does not come back");
     },
   },
+  ...[{ width: 390, height: 844, most: 2 }, { width: 320, height: 568, most: 3 }].map(({ width, height, most }) => ({
+    name: "the longest message about a payment, over an open sheet, " + width + " wide: " + most + " lines at most, and the sheet’s Done can be tapped",
+    viewport: { width, height },
+    async run({ page }) {
+      const at = new Date(NOON12 - 86400000).toISOString();
+      const refused = { id: "toldpay0001", kind: "refused", from: "Aron", to: "Mika", cad: 1480, over: true, others: [{ by: "Yasmina", at, cad: 1040 }] };
+      const same = { id: "toldpay0002", kind: "same", by: "Yasmina", at, cad: 1480 };
+      await slipReady(page, { seed: OWES, me: "Aron", storage: { "mat.told": JSON.stringify([refused, same]) } });
+      for (const words of ["C$1,480.00 not saved. Yasmina stamped C$1,040.00. Check what’s owed.", /^Yasmina already stamped C\$1,480\.00 on \w+ \w+ \d+ at \d\d:\d\d$/]) {
+        await page.dispatchEvent("#youBtn", "click");
+        await atRest(page, "#you");
+        await expectText(page, "#ubarT", words);
+        const m = await page.evaluate(() => {
+          const line = parseFloat(getComputedStyle(document.getElementById("ubarT")).lineHeight);
+          const bar = document.getElementById("ubar").getBoundingClientRect();
+          const done = document.getElementById("youDone").getBoundingClientRect();
+          const hit = document.elementFromPoint(done.left + done.width / 2, done.top + done.height / 2);
+          return { lines: Math.round(document.getElementById("ubarT").getBoundingClientRect().height / line), bar: bar.bottom, done: done.top, hit: hit && hit.id };
+        });
+        assert.ok(m.lines <= most, JSON.stringify(m));
+        assert.ok(m.bar <= m.done, "the bar ends above Done: " + JSON.stringify(m));
+        assert.equal(m.hit, "youDone");
+        await page.click("#youDone");
+        await atRest(page, "#you", { open: false });
+        await expectText(page, "#ubarT", words);
+        await page.click("#ubarU"); // Close: the next one
+      }
+      await until(async () => !(await visible(page, "#ubar")), "both read");
+    },
+  })),
   {
     name: "the bar with a stamp waiting: Can’t reach the trip sheet while the phone reports a connection, No signal when it does not; sent soon after an answer",
     async run({ page }) {
