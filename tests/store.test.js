@@ -7171,6 +7171,25 @@ test("a stamp whose request failed on the way, stamped by another phone before t
   assert.deepEqual(queueOf(p.storage), []);
 });
 
+test("why the check before a stamp stays: the backend alone takes the same payment twice when what is owed leaves room for both", async () => {
+  const pay = (fake, id, cad, who) => backend(fake, "addPayment", { payment: { id, from: "Aron", to: "Mika", cad, seed: 5, rot: 1 } }, who);
+  for (const simplify of [true, false]) {
+    // A part payment, C$1,500 owed: stamped by both, C$200 counted for the C$100 handed over.
+    const part = createFakeBackend(OWES);
+    part.tables.People.find((x) => x.name === "Mika").simplify = simplify; // the owner's, as in the Sheet
+    await pay(part, "samepay0001", 100, "Mika");
+    await pay(part, "samepay0002", 100, "Aron");
+    assert.equal(liveRows(part).length, 2, "simplify " + simplify);
+    // The whole of it, and as much again bought since: room for a second one.
+    const whole = createFakeBackend(OWES);
+    whole.tables.People.find((x) => x.name === "Mika").simplify = simplify; // the owner's, as in the Sheet
+    await pay(whole, "samepay0001", 1500, "Mika");
+    await backend(whole, "addExpense", { expense: draft({ id: "sinceexp001", title: "Skis", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }) }, "Mika");
+    await pay(whole, "samepay0002", 1500, "Aron");
+    assert.equal(liveRows(whole).length, 2, "simplify " + simplify);
+  }
+});
+
 test("two phones stamp the whole of it at the same moment, both checks clean: the backend takes one, the other is told", async () => {
   const p = await twoPhones();
   const a = phone({ fake: p.fake, me: "Mika" });
@@ -7333,6 +7352,212 @@ const aronStorage = () => memStorage({ "mat.key": KEY, "mat.me": "Aron" });
 const sentTimes = (p, action) => p.calls.filter((c) => c.action === action).map((c) => c.at - NOW);
 const mikaBuys = (fake, id, cad = 10) => backend(fake, "addExpense", { expense: draft({ id, title: "Tea", amount: cad, currency: "CAD", paidBy: "Mika", split: ["Mika"] }) }, "Mika");
 const ramen = (over = {}) => draft({ title: "Ramen", amount: 60, currency: "CAD", paidBy: "Aron", split: ["Aron", "Mika"], ...over });
+
+// ---- a stamp waiting only for its turn is on its way: nothing says otherwise until it is late ----
+
+// What the page says of what is not saved: the strip's count, the Provisional lines, and each stamp's row.
+const said = (p) => ({
+  strip: p.store.outbox().waiting > 0 ? p.store.outbox().unsent + " to send" : "",
+  provisional: p.store.state.settlementProvisional,
+  rows: p.store.state.payments.filter((x) => !x.removed).map((x) => (x.waiting ? "waits" : x.pending ? "on its way" : "saved")).join(", "),
+});
+const calmly = (rows) => ({ strip: "", provisional: false, rows });
+// Every word the page says from now on, one entry for each change.
+function hears(p) {
+  const list = [];
+  p.store.subscribe(() => {
+    const now = said(p);
+    if (JSON.stringify(now) !== JSON.stringify(list.at(-1))) list.push(now);
+  });
+  return list;
+}
+// Every request, and every change of mat.queue, with its time: what is sent, when, and what is kept.
+function trace(p) {
+  const out = [];
+  const at = () => (p.time.t - NOW) / 1000 + " ";
+  const entry = (q) => {
+    const x = q.payment || q.expense;
+    const keys = Object.keys(q).filter((k) => !["payment", "expense", "stampedAt", "stampedBy", "known", "addedAt", "addedBy", "rate", "failed", "sent"].includes(k));
+    return (q.payment ? "stamp " + x.cad : "line " + x.amount) + (q.sent ? " sent" : "") + (keys.length ? " " + keys.sort().join(" ") : "");
+  };
+  const { setItem } = p.storage;
+  p.storage.setItem = (k, v) => {
+    setItem(k, v);
+    if (k !== "mat.queue") return;
+    const row = "kept [" + JSON.parse(v).map(entry).join(", ") + "]";
+    if (out.filter((x) => x.includes(" kept ")).at(-1)?.split(" ").slice(1).join(" ") !== row) out.push(at() + row);
+  };
+  const { push } = p.calls;
+  p.calls.push = (c) => {
+    out.push(at() + c.action + (c.args && c.args.payment ? " " + c.args.payment.cad : c.args && c.args.expense ? " " + c.args.expense.amount : ""));
+    return push.call(p.calls, c);
+  };
+  return out;
+}
+const aronOpen = async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  return p;
+};
+
+test("A: another phone saved something this one has not loaded: nothing says the stamp waits while its load comes", async () => {
+  const p = await aronOpen();
+  await mikaBuys(p.fake, "movedexp001");
+  Object.assign(p.slow, { rev: 2000, load: 3000, addPayment: 2000 });
+  const seen = hears(p);
+  p.store.stampFresh(PAY);
+  assert.deepEqual(said(p), calmly("on its way"), "at the tap");
+  await p.go(9000);
+  assert.deepEqual(seen, [calmly("on its way"), calmly("saved")]);
+  assert.equal(p.store.state.expenses.length, 2, "and the other phone's line is here");
+});
+
+test("B: two payments a second apart, and a line after them: nothing says they wait while each has its turn", async () => {
+  const p = await aronOpen();
+  Object.assign(p.slow, { rev: 1000, addPayment: 2000, addExpense: 1000 });
+  const seen = hears(p);
+  p.store.stampFresh(PAY);
+  await p.go(1000);
+  p.store.stampFresh({ ...PAY, cad: 50 });
+  assert.deepEqual(said(p), calmly("on its way, on its way"));
+  p.store.addExpense(ramen());
+  assert.deepEqual(said(p), calmly("on its way, on its way"), "the line waits for its turn behind them");
+  await p.go(9000);
+  assert.deepEqual([...new Set(seen.map((s) => s.strip + s.provisional))], ["false"], JSON.stringify(seen));
+  assert.deepEqual(said(p), calmly("saved, saved"));
+});
+
+test("back from a locked phone after 10 seconds with no answer yet: the row, the strip and Provisional say it waits at once", async () => {
+  const p = await aronOpen();
+  p.slow.rev = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(2000);
+  assert.deepEqual(said(p), calmly("on its way"));
+  p.time.t += 60000; // asleep: the clock runs, no timer does
+  const seen = hears(p);
+  p.returned();
+  assert.deepEqual(said(p), { strip: "1 to send", provisional: true, rows: "waits" });
+  assert.equal(seen.length, 1, "and the page is told");
+});
+
+test("a refusal doubted: a line behind a stamp then undone is said to wait", async () => {
+  const real = createFakeBackend(OWES);
+  let refuse = false;
+  const p = simPhone({ fake: async (body) => (refuse ? { ok: false, error: "bad_key", message: "test" } : real(body)), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  refuse = true;
+  p.store.checkRev().catch(() => {});
+  await p.go(100);
+  assert.equal(p.store.state.notice, KEY_DOUBTED);
+  p.slow.rev = 5000;
+  const token = p.store.stampFresh(PAY);
+  p.store.addExpense(ramen());
+  p.store.undo(token);
+  await p.go(6000);
+  assert.deepEqual(said(p), { strip: "1 to send", provisional: true, rows: "" });
+});
+
+// The traces below were recorded from the store as it was before those words changed (07c7f70), and hold for it too.
+test("only the words changed: what is sent, when, and what is kept on the phone, in A, in B, and with a load that never comes", async () => {
+  const a = await aronOpen();
+  await mikaBuys(a.fake, "movedexp001");
+  Object.assign(a.slow, { rev: 2000, load: 3000, addPayment: 2000 });
+  const didA = trace(a);
+  a.store.stampFresh(PAY);
+  await a.go(9000);
+  assert.deepEqual(didA, [
+    "1 kept [stamp 100]",
+    "1 rev",
+    "3 kept [stamp 100 movedAt]",
+    "3 load",
+    "6 kept [stamp 100 sent triedAt]",
+    "6 addPayment 100",
+    "8 kept []",
+  ]);
+
+  const b = await aronOpen();
+  Object.assign(b.slow, { rev: 1000, addPayment: 2000, addExpense: 1000 });
+  const didB = trace(b);
+  b.store.stampFresh(PAY);
+  await b.go(1000);
+  b.store.stampFresh({ ...PAY, cad: 50 });
+  b.store.addExpense(ramen());
+  await b.go(9000);
+  assert.deepEqual(didB, [
+    "1 kept [stamp 100]",
+    "1 rev",
+    "2 kept [stamp 100 sent triedAt]",
+    "2 addPayment 100",
+    "2 kept [stamp 100 sent triedAt, stamp 50]",
+    "2 kept [stamp 100 sent triedAt, stamp 50, line 60]",
+    "4 kept [stamp 50, line 60]",
+    "4 rev",
+    "5 kept [stamp 50 sent triedAt, line 60]",
+    "5 addPayment 50",
+    "7 kept [line 60]",
+    "7 kept [line 60 sent]",
+    "7 addExpense 60",
+    "8 kept []",
+  ]);
+
+  const c = await aronOpen();
+  await mikaBuys(c.fake, "movedexp001");
+  c.slow.load = Infinity;
+  const didC = trace(c);
+  c.store.stampFresh(PAY);
+  await c.go(70000);
+  assert.deepEqual(didC, [
+    "1 kept [stamp 100]",
+    "1 rev",
+    "1.001 kept [stamp 100 movedAt]",
+    "1.001 load",
+    "20 rev",
+    "31.001 rev",
+    "31.002 load",
+    "40 rev",
+    "61.001 rev",
+    "61.002 kept [stamp 100 sent movedAt triedAt]",
+    "61.002 addPayment 100",
+    "61.003 kept []",
+  ]);
+});
+
+for (const [what, slow, moved] of [["its load never comes", { load: Infinity }, true], ["the stamp itself gets no answer", { addPayment: 29000 }, false]]) {
+  test("late, " + what + ": strip, Provisional and row all turn at 10 seconds, together, and turn back together", async () => {
+    const p = await aronOpen();
+    if (moved) await mikaBuys(p.fake, "movedexp001");
+    Object.assign(p.slow, slow);
+    const seen = hears(p);
+    p.store.stampFresh(PAY);
+    await p.go(9999);
+    assert.deepEqual(said(p), calmly("on its way"), "9.999 s");
+    await p.go(1);
+    assert.deepEqual(said(p), { strip: "1 to send", provisional: true, rows: "waits" }, "10 s");
+    p.store.stampFresh({ ...PAY, cad: 50 });
+    assert.deepEqual(said(p), { strip: "2 to send", provisional: true, rows: "waits, waits" }, "one behind it waits as well");
+    p.slow.load = 1;
+    await p.go(90000, () => p.store.outbox().unsent === 0);
+    await p.go(1000);
+    assert.deepEqual(said(p), calmly("saved, saved"));
+    for (const s of seen) assert.equal(s.provisional === true && s.strip !== "", s.rows.includes("waits"), "never one without the others: " + JSON.stringify(s));
+  });
+}
+
+test("no signal, or a try that failed: strip, Provisional and row say so at once, together, and until the stamp is saved", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  assert.deepEqual(said(p), { strip: "1 to send", provisional: true, rows: "waits" });
+  p.net.offline = false;
+  const seen = hears(p);
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.deepEqual([seen[0], seen.at(-1)], [{ strip: "1 to send", provisional: true, rows: "waits" }, calmly("saved")]);
+  assert.equal(seen.length, 2, "straight from the one to the other: " + JSON.stringify(seen));
+});
 
 test("re-review 2: loads hang while small requests answer, and the trip has moved: the stamp goes 60 seconds after that was first said, once", async () => {
   const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });

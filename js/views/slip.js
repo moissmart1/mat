@@ -35,7 +35,7 @@ const FOLD = 2;
 const MAX_CENTS = 10000000; // $100,000, the backend's limit
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
 const ENTER = "Enter what was sent.";
-const SENDING = "Sending…";
+const SAVING = "Saving…"; // a stamp put back, as other writes say it that are not kept on the phone
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const NOT_STAMPED = "That wasn’t stamped. Tap the spot to stamp it again.";
 
@@ -259,7 +259,8 @@ function read(s) {
 }
 
 // onAddress(): the viewer's own e-Transfer address field, opened (#166).
-export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
+// say: a role="status" node outside the slip, for a screen reader (sayWaits).
+export function mountSlip(slip, store, { onAddress = () => {}, say = null } = {}) {
   // What this phone is doing on the slip; never saved.
   // typed: the amount was changed by hand, so a sync must not overwrite it.
   // cur: what the armed amount is in, "CAD" (always on arming) or "JPY" (#100;
@@ -496,10 +497,28 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     conv.replaceChildren("Stamps ", b, el("small", "", w.small));
   }
 
+  // A stamp on its way looks like a saved one from the tap (js/store.js
+  // lookLate); one that waits is faded and says so in the words of a waiting
+  // line on the receipt. One put back is not kept on the phone, so it says
+  // Saving… until it is saved. Only how the row looks: the settled seal and
+  // the summary go by p.pending.
+  const waits = (p) => !!(p.pending && (p.waiting || p.saving));
+  const spotLabel = (v, p) => (!waits(p) ? "Paid." : p.saving ? SAVING : v.waits + ".") + " Undo paid?";
+
+  // A stamp that starts to wait while the slip is open is said once, and not
+  // again when only the words of its wait change; saved, the line is emptied.
+  let heard = new Set();
+  function sayWaits(before, v) {
+    if (!say) return;
+    const now = v ? v.stamps.filter((p) => p.pending && p.waiting) : [];
+    const fresh = before ? now.filter((p) => !heard.has(p.id)) : [];
+    heard = new Set(now.map((p) => p.id));
+    if (fresh.length) say.textContent = fresh.map((p) => dollars(centsOf(p)) + " to " + who(v, p.to) + ". ").join("") + v.waits + ".";
+    else if (!now.length && say.textContent !== "") say.textContent = "";
+  }
+
   function paidRow(v, p, hit) {
-    // A stamp the backend has not confirmed yet is drawn faded, "Sending…", or
-    // what a waiting line on the receipt says while it waits on the phone.
-    const row = el("div", "s-row is-paid" + (p.pending ? " is-pending" : ""));
+    const row = el("div", "s-row is-paid" + (waits(p) ? " is-pending" : ""));
     row.dataset.pid = p.id;
     const left = el("div", "s-l");
     const amt = el("div", "s-amt");
@@ -511,7 +530,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
     left.append(el("div", "s-sub", paidSub(v, p)));
     const spot = button("spot");
     spot.dataset.pid = p.id;
-    spot.setAttribute("aria-label", "Paid. Undo paid?");
+    spot.setAttribute("aria-label", spotLabel(v, p));
     const stamp = el("div", hit ? "stamp hit" : "stamp");
     const rot = Number(p.rot);
     stamp.style.setProperty("--rot", (isFinite(rot) ? rot : 0) + "deg");
@@ -533,21 +552,23 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function paidSub(v, p) {
-    if (p.pending) return p.waiting ? v.waits : SENDING;
+    if (waits(p)) return p.saving ? SAVING : v.waits;
     const done = !v.open.some((t) => t.from === p.from && t.to === p.to);
     return paidDay(v, p) + (done ? " Nothing more to send." : "");
   }
 
-  // A stamp going from sending to confirmed changes in place: redrawing the
+  // A stamp that starts to wait, or is saved, changes in place: redrawing the
   // row would play its hit again, or cut it short.
   function markPending(v) {
     for (const row of slip.querySelectorAll(".s-row.is-paid[data-pid]")) {
       const p = v.stamps.find((x) => x.id === row.dataset.pid);
       if (!p) continue;
-      row.classList.toggle("is-pending", !!p.pending);
+      row.classList.toggle("is-pending", waits(p));
       const sub = row.querySelector(".s-sub");
       const want = paidSub(v, p);
       if (sub && sub.textContent !== want) sub.textContent = want;
+      const spot = row.querySelector("button.spot");
+      if (spot) spot.setAttribute("aria-label", spotLabel(v, p));
     }
   }
 
@@ -1039,6 +1060,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   function render(s) {
     const before = view;
     view = read(s);
+    sayWaits(before, view);
     track(before, view);
     draw();
   }
