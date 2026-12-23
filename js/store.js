@@ -2065,7 +2065,8 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     return op.token;
   }
 
-  // This phone's own money lines made after a stamp go after it: an expense
+  // This phone's own money lines made after a stamp (or any payment not saved
+  // yet: version 99 kept no op.known) go after it: an expense
   // that lowers what is owed, sent first, would have the backend refuse the
   // stamp. The line waits until the stamp is in, withdrawn, refused or undone,
   // or has had no answer for STAMP_WAIT_MS since its first send (op.over). Lines
@@ -2074,7 +2075,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   function stampAhead(op) {
     for (const o of ops) {
       if (o === op) return false;
-      if (o.known && isLiveAdd(o) && !o.over && !heldBack(o)) return true;
+      if (o.kind === "payment" && isLiveAdd(o) && !o.over && !heldBack(o)) return true;
     }
     return false;
   }
@@ -2143,7 +2144,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     }
     op.status = "sending";
     if (op.known && !(await lookFirst(op))) return;
-    if (op.known && !(op.triedAt <= now())) op.triedAt = now(); // its first send, not when its wait began
+    if (op.kind === "payment" && isAdd(op) && !(op.triedAt <= now())) op.triedAt = now(); // its first send, not when its wait began
     op.inFlight = true;
     if (isAdd(op)) saveQueue();
     try {
@@ -2176,7 +2177,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
         op.waited = true;
         // STAMP_WAIT_MS since its first send (op.triedAt), and still no answer:
         // what was made after it need not wait for it any more.
-        if (op.known) op.over = op.over || now() - op.triedAt >= STAMP_WAIT_MS;
+        if (op.kind === "payment") op.over = op.over || now() - op.triedAt >= STAMP_WAIT_MS;
         settleTicket(op, { saved: false, reason: "queued", busy: codeOf(err) === "busy" });
       } else if (op.api === "addTicket") {
         // Refused: gone from the screen. The sheet that sent it says why;

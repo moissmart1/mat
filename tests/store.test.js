@@ -7620,6 +7620,45 @@ test("review of 79f7442, 1: after a long wait with no signal the first payment r
   assert.deepEqual(queueOf(p.storage), []);
 });
 
+test("review of 79f7442, 2: a queue left by version 99, a payment and an expense after it: the first payment request dropped, the expense still waits, for 60 seconds at most", async () => {
+  for (const dead of [false, true]) {
+    const fake = createFakeBackend(OWES);
+    const storage = aronStorage();
+    const old = simPhone({ fake, storage });
+    old.open();
+    await old.go(1000);
+    for (const a of ["rev", "load", "addPayment", "addExpense"]) old.down.add(a);
+    old.store.stampFresh({ ...PAY, cad: 1500 });
+    await old.go(1000);
+    old.store.addExpense(ramen());
+    await old.go(1000);
+    old.close();
+    // Version 99 kept these of a payment, and nothing else.
+    const queue = queueOf(storage).map((q) => (q.payment ? { payment: q.payment, stampedAt: q.stampedAt, stampedBy: q.stampedBy, sent: q.sent } : q));
+    assert.deepEqual(queue.map((q) => Object.keys(q)[0]), ["payment", "expense"]);
+    storage.setItem("mat.queue", JSON.stringify(queue));
+    const p = simPhone({ fake, storage, time: { t: NOW + 120000 } });
+    p.down.add("addPayment");
+    p.open();
+    const adds = () => p.calls.filter((c) => /^add/.test(c.action)).map((c) => c.action);
+    await p.go(60000, () => adds().length > 0);
+    await p.go(2);
+    if (dead) {
+      await p.go(50000);
+      assert.equal(sent(fake, "addExpense"), 0);
+      await p.go(50000);
+      assert.equal(sent(fake, "addExpense"), 1, "past 60 seconds the line goes");
+      continue;
+    }
+    p.down.clear();
+    await p.go(60000);
+    assert.deepEqual(adds(), ["addPayment", "addPayment", "addExpense"]);
+    assert.equal(liveRows(fake).length, 1, "the payment is in");
+    assert.equal(saidOf(p), "");
+    assert.deepEqual(queueOf(storage), []);
+  }
+});
+
 test("re-review 1: a money line made before the stamp, and what is not money, never wait for it", async () => {
   const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
   p.open();
