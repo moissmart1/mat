@@ -206,7 +206,7 @@ module.exports = [
         return {
           blue: c('#bwOpen .bw-r[data-id="1"] .bw-seal').borderTopColor,
           red: c('#bwOpen .bw-r[data-id="2"] .bw-seal').borderTopColor,
-          all: c('#bwOpen .bw-r[data-id="3"] .bw-seal').fontFamily.startsWith('"Zen Antique"'),
+          all: c('#bwOpen .bw-r[data-id="3"] .bw-seal').fontFamily.replace(/^["']/, "").startsWith("Zen Antique"),
           yours: c('#bwOpen .bw-r[data-id="1"] .rv-who').color,
           overlap: Math.round(a.getBoundingClientRect().right - b.getBoundingClientRect().left) >= 8,
           turned: getComputedStyle(b).transform !== "none",
