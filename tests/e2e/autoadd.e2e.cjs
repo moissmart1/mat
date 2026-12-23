@@ -307,7 +307,7 @@ cases.push({
     await page.dispatchEvent("#setListNt", "click");
     await until(() => page.evaluate(() => !document.querySelector("#bulk .ba-prog")), "fetching ends", 20000);
     const asides = await page.evaluate(() => [...document.querySelectorAll("#bulk .sl-notes > span")].map((a) => a.textContent.replace(/\s+/g, " ").trim()));
-    assert.ok(asides.some((a) => a === "2 files couldn’t be fetched: T001 Sky order.png (The list’s ticket files can’t be reached right now. Try again later.), T005 Mika.png (no signal: Check the list again later)"), JSON.stringify(asides));
+    assert.ok(asides.some((a) => a === "2 files couldn’t be fetched: T001 Sky order.png (The list’s ticket files can’t be reached right now. Try again later.), T005 Mika.png (the trip sheet didn’t answer: Check the list again later)"), JSON.stringify(asides));
     assert.equal(await page.evaluate(() => document.getElementById("bulkPunch").disabled), true);
     // The look itself failing (the desk unreachable): the notice says so instead of failing quietly.
     backend.fake.desk.answer = () => null;
