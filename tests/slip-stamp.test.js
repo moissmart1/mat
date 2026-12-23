@@ -12,6 +12,7 @@ import { createApi } from "../js/api.js";
 import { createStore } from "../js/store.js";
 import { mountSlip } from "../js/views/slip.js";
 import { mountNet } from "../js/views/net.js";
+import { settlementSummary, summaryText } from "../js/views/money.js";
 
 const { createFakeBackend } = createRequire(import.meta.url)("./fake-backend.cjs");
 
@@ -60,9 +61,11 @@ async function slipOf(fake = createFakeBackend(OWES)) {
   const held = new Map(); // action -> promise its next answers wait for
   const hold = (action) => { let go; held.set(action, new Promise((r) => { go = r; })); return () => { held.delete(action); go(); }; };
   const sent = [];
+  const net = { off: false };
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
     sent.push(body.action);
+    if (net.off) throw new TypeError("Failed to fetch");
     const env = await fake(body);
     await held.get(body.action);
     return { ok: true, status: 200, text: async () => JSON.stringify(env) };
@@ -73,13 +76,13 @@ async function slipOf(fake = createFakeBackend(OWES)) {
   mountSlip(slip, store);
   const spot = () => slip.querySelector('button.spot[data-key="Aron>Mika"]');
   const stamp = () => { slip.tap(spot()); slip.tap(spot()); };
-  return { fake, store, slip, spot, stamp, hold, sent };
+  return { fake, store, slip, spot, stamp, hold, sent, net };
 }
 const paid = (slip) => slip.querySelectorAll(".s-row.is-paid");
 
 test("the second tap turns the row into the stamped row at once, sending, while the check behind it has not answered", async () => {
   const s = await slipOf();
-  const go = s.hold("load");
+  const go = s.hold("rev");
   s.stamp();
   assert.equal(paid(s.slip).length, 1, "stamped in the tap's own turn");
   const row = paid(s.slip)[0];
@@ -98,7 +101,7 @@ test("the second tap turns the row into the stamped row at once, sending, while 
 
 test("a second tap on the spot after a stamp makes no second payment", async () => {
   const s = await slipOf();
-  const go = s.hold("load");
+  const go = s.hold("rev");
   const old = s.spot();
   s.stamp();
   s.slip.tap(old); // the finger lands again on what was there
@@ -120,9 +123,37 @@ test("the settled seal waits until the last stamp is saved, then comes down", as
   assert.equal(s.slip.querySelectorAll("#bigSeal").length, 1, "the seal, for a stamp that is saved");
 });
 
+test("review 5: with no answer the row says what a waiting line on the receipt says, not Sending…", async () => {
+  const s = await slipOf();
+  s.net.off = true;
+  s.stamp();
+  assert.match(paid(s.slip)[0].textContent, /Sending…/, "its first try");
+  await s.store.idle();
+  assert.match(paid(s.slip)[0].textContent, /Will send when the trip sheet answers/);
+  assert.doesNotMatch(paid(s.slip)[0].textContent, /Sending…/);
+  s.net.off = false;
+  await s.store.checkRev();
+  await s.store.idle();
+  assert.doesNotMatch(paid(s.slip)[0].textContent, /Will send|Sending/);
+});
+
+test("review 6: the copied summary says Provisional from the tap until the stamp is saved", async () => {
+  const s = await slipOf();
+  const go = s.hold("rev");
+  s.stamp();
+  const text = () => summaryText(settlementSummary(s.store.state, NOW));
+  assert.match(text(), /All settled/);
+  assert.match(text(), /Provisional\. Some changes haven’t synced\./);
+  go();
+  await s.store.idle();
+  assert.match(text(), /All settled/);
+  assert.doesNotMatch(text(), /Provisional/);
+});
+
 test("a stamp withdrawn leaves the slip as the other phone's stamp made it, with no seal pressed for this one", async () => {
   const s = await slipOf();
-  await s.fake({ key: KEY, actor: "Mika", action: "addPayment", args: { payment: { id: "otherpay0001", from: "Aron", to: "Mika", cad: 100, seed: 5, rot: 1 } } });
+  await s.fake({ key: KEY, actor: "Mika", action: "addPayment", args: { payment: { id: "otherpay0001", from: "Aron", to: "Mika", cad: 1500, seed: 5, rot: 1 } } });
+  await s.fake({ key: KEY, actor: "Mika", action: "addExpense", args: { expense: { id: "exp00010", day: "pre", title: "Skis", amount: 200, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"], splitMode: "equal", splitVals: [], note: "", kind: "" } } });
   s.stamp(); // all of the C$1,500 it still shows
   assert.equal(s.slip.querySelectorAll(".s-row.is-open").length, 0);
   await s.store.idle();

@@ -11,7 +11,7 @@ import { tripNow } from "../plan.js";
 import { mountSlip, viewerOwed, paidYenText } from "./slip.js";
 import { beforeTrip } from "./working.js";
 import { keyJp } from "../keyjp.js";
-import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime, ownerName } from "../format.js";
+import { yen, dollars, typed, dayHead, issuer, pt, freshText, sentence, tripSpan, japanTime, ownerName, willSend } from "../format.js";
 import { copyText } from "../clip.js";
 import { fillSeal } from "../picture.js";
 
@@ -54,7 +54,9 @@ const byDay = (a, b) => (a.day === b.day ? 0 : a.day === "pre" ? -1 : b.day === 
   ((a.addedAt || "") < (b.addedAt || "") ? -1 : (a.addedAt || "") > (b.addedAt || "") ? 1 : 0);
 
 export function settlementSummary(state, nowMs) {
-  const { live, list, bal, simplify, provisional } = viewerOwed(state);
+  const { live, list, bal, simplify, provisional: owedProvisional } = viewerOwed(state);
+  // A payment not saved yet can still be refused or withdrawn: provisional from the tap, before it is late.
+  const provisional = owedProvisional || state.payments.some((p) => p.pending && !p.removed);
   const held = heldOf(state);
   const isHeld = new Set(held);
   return {
@@ -210,7 +212,7 @@ function drawLine(e, ctx) {
     row.setAttribute("aria-label", e.title + ", " + typed(e) + ", held: no rate yet, not in the dollar totals");
   }
   if (e.failed) t.append(el("small", "rc-fail", "not saved, tap to retry"));
-  else if (e.pending && !ctx.online) t.append(el("small", "rc-wait", ctx.hasNetwork ? "will send when the trip sheet answers" : "will send when signal returns"));
+  else if (e.pending && !ctx.online) t.append(el("small", "rc-wait", willSend(ctx)));
   row.append(fillSeal(el("span", "mini"), payer, e.paidBy, { named: true }), t, fig("span", "rc-amt", typed(e)));
   return row;
 }

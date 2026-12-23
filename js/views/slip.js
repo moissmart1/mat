@@ -14,7 +14,7 @@
 // import time, so tests import this module in Node.
 
 import { owedList, direct, routedVia, balances, tripSimplify } from "../money.js";
-import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName } from "../format.js";
+import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName, willSend } from "../format.js";
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk } from "../fx.js";
 import { thud } from "../sound.js";
@@ -36,6 +36,7 @@ const MAX_CENTS = 10000000; // $100,000, the backend's limit
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
 const ENTER = "Enter what was sent.";
 const SENDING = "Sending…";
+const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const NOT_STAMPED = "That wasn’t stamped. Tap the spot to stamp it again.";
 
 // "250", "250.3", "250.30", "250,30" (a decimal comma, as some keypads type)
@@ -254,7 +255,7 @@ function read(s) {
   // The Simplify switch is the owner's alone (#165): the first person by order,
   // on their own link (the backend takes it from no other key; review M5).
   const owner = s.personal === true && s.people.length && s.me && s.people[0].name === s.me;
-  return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
+  return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()), waits: capital(willSend(s)) };
 }
 
 // onAddress(): the viewer's own e-Transfer address field, opened (#166).
@@ -496,7 +497,8 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function paidRow(v, p, hit) {
-    // A stamp the backend has not confirmed yet is drawn faded, "Sending…".
+    // A stamp the backend has not confirmed yet is drawn faded, "Sending…", or
+    // what a waiting line on the receipt says while it waits on the phone.
     const row = el("div", "s-row is-paid" + (p.pending ? " is-pending" : ""));
     row.dataset.pid = p.id;
     const left = el("div", "s-l");
@@ -531,7 +533,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function paidSub(v, p) {
-    if (p.pending) return SENDING;
+    if (p.pending) return p.waiting ? v.waits : SENDING;
     const done = !v.open.some((t) => t.from === p.from && t.to === p.to);
     return paidDay(v, p) + (done ? " Nothing more to send." : "");
   }
