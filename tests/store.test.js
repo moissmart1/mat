@@ -7171,6 +7171,25 @@ test("a stamp whose request failed on the way, stamped by another phone before t
   assert.deepEqual(queueOf(p.storage), []);
 });
 
+test("why the check before a stamp stays: the backend alone takes the same payment twice when what is owed leaves room for both", async () => {
+  const pay = (fake, id, cad, who) => backend(fake, "addPayment", { payment: { id, from: "Aron", to: "Mika", cad, seed: 5, rot: 1 } }, who);
+  for (const simplify of [true, false]) {
+    // A part payment, C$1,500 owed: stamped by both, C$200 counted for the C$100 handed over.
+    const part = createFakeBackend(OWES);
+    part.tables.People.find((x) => x.name === "Mika").simplify = simplify; // the owner's, as in the Sheet
+    await pay(part, "samepay0001", 100, "Mika");
+    await pay(part, "samepay0002", 100, "Aron");
+    assert.equal(liveRows(part).length, 2, "simplify " + simplify);
+    // The whole of it, and as much again bought since: room for a second one.
+    const whole = createFakeBackend(OWES);
+    whole.tables.People.find((x) => x.name === "Mika").simplify = simplify; // the owner's, as in the Sheet
+    await pay(whole, "samepay0001", 1500, "Mika");
+    await backend(whole, "addExpense", { expense: draft({ id: "sinceexp001", title: "Skis", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }) }, "Mika");
+    await pay(whole, "samepay0002", 1500, "Aron");
+    assert.equal(liveRows(whole).length, 2, "simplify " + simplify);
+  }
+});
+
 test("two phones stamp the whole of it at the same moment, both checks clean: the backend takes one, the other is told", async () => {
   const p = await twoPhones();
   const a = phone({ fake: p.fake, me: "Mika" });
