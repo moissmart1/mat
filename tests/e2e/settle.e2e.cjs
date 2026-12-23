@@ -54,6 +54,34 @@ function holdLooks(backend) {
   return { count: () => n, release() { backend.handle = real; go(); } };
 }
 
+// The backend's answers to `action` come ms after they were asked for, on the case's clock (advance), or never (Infinity).
+function answersAfter(backend, delays) {
+  const real = backend.handle;
+  backend.handle = async (body) => {
+    const ms = delays[body.action];
+    if (ms !== undefined) {
+      const due = backend.now + ms;
+      while (backend.now < due && backend.handle !== real) await new Promise((r) => setTimeout(r, 10));
+    }
+    return real(body);
+  };
+  return () => { backend.handle = real; }; // all that waits is answered now
+}
+// How the one stamped row looks once its hit has landed: its words, its class, and how strong its stamp and amount are.
+const stampedLook = async (page) => {
+  await until(() => page.evaluate(() => {
+    const st = document.querySelector("#slip .s-row.is-paid .stamp");
+    return !!st && st.getAnimations().every((a) => a.playState === "finished");
+  }), "the stamp has landed");
+  return page.evaluate(() => {
+    const row = document.querySelector("#slip .s-row.is-paid");
+    const op = (sel) => Number(getComputedStyle(row.querySelector(sel)).opacity);
+    return { sub: row.querySelector(".s-sub").textContent, faded: row.classList.contains("is-pending"), stamp: op(".stamp"), amount: op(".s-l") };
+  });
+};
+const SETTLED = { sub: "Paid Sat Dec 12. Nothing more to send.", faded: false, stamp: 1, amount: 1 };
+const WAITS = { sub: "Will send when the trip sheet answers", faded: true, stamp: 0.55, amount: 0.55 };
+
 async function stampIt(page, key) {
   await page.click(spot(key));
   await until(() => page.evaluate((k) => !!document.querySelector('#slip .spot.is-armed[data-key="' + k + '"]'), key), key + " is armed");
@@ -113,13 +141,13 @@ module.exports = [
     },
   },
   {
-    name: "a stamp lands on the tap while the check behind it hangs: stamped, Sending…, not sent; saved once when it answers",
+    name: "a stamp lands on the tap while the check behind it hangs: stamped, looking settled, not sent; saved once when it answers",
     async run({ page }) {
       const backend = await slipReady(page, { seed: OWES, me: "Aron" });
       const h = holdLooks(backend);
       await stampIt(page, "Aron>Mika");
-      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending .stamp")), "stamped at once", 1000);
-      assert.match(await text(page, "#slip .s-row.is-paid"), /Sending…/);
+      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid .stamp")), "stamped at once", 1000);
+      assert.deepEqual(await stampedLook(page), SETTLED);
       assert.equal((await text(page, "#slip")).includes("Checking…"), false);
       await until(() => h.count() === 1, "the check is out");
       // All that is owed is stamped, but it could still be withdrawn: no seal yet.
@@ -127,11 +155,71 @@ module.exports = [
       assert.equal(await page.locator("#bigSeal").count(), 0, "no seal for a stamp not saved yet");
       assert.equal(backend.requests.some((r) => r.action === "addPayment"), false, "held until the check answers");
       h.release();
-      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid:not(.is-pending)")), "saved");
+      await until(() => saved(backend).length === 1, "saved");
       await idle(page);
+      assert.deepEqual(await stampedLook(page), SETTLED);
       assert.equal(saved(backend).length, 1);
       await advance(page, backend, 900);
       await until(() => page.evaluate(() => !!document.getElementById("bigSeal")), "the seal comes down once it is saved");
+    },
+  },
+  {
+    name: "a backend that takes 6 seconds: the row looks settled from the tap and does not change when it is saved",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      answersAfter(backend, { rev: 2000, addPayment: 4000 });
+      await stampIt(page, "Aron>Mika");
+      assert.deepEqual(await stampedLook(page), SETTLED, "at the tap");
+      await page.evaluate(() => { document.querySelector("#slip .s-row.is-paid").sameRow = true; });
+      await until(() => page.evaluate(() => globalThis.__matTest.store.outbox().unsent === 1), "on its way");
+      await advance(page, backend, 2000);
+      await until(() => backend.requests.some((r) => r.action === "rev"), "the check has answered");
+      await advance(page, backend, 1000);
+      assert.deepEqual(await stampedLook(page), SETTLED, "at 3 seconds");
+      assert.equal(saved(backend).length, 0, "not saved yet");
+      await until(async () => {
+        await advance(page, backend, 500);
+        return saved(backend).length === 1;
+      }, "saved");
+      await idle(page);
+      assert.deepEqual(await stampedLook(page), SETTLED, "saved");
+      assert.equal(await page.evaluate(() => document.querySelector("#slip .s-row.is-paid").sameRow), true, "the row was not drawn again");
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1);
+    },
+  },
+  {
+    name: "a backend that never answers the stamp: settled at 9 seconds, says it waits from 10; answered at last, one payment and settled again",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      const answer = answersAfter(backend, { addPayment: Infinity });
+      await stampIt(page, "Aron>Mika");
+      await advance(page, backend, 9000);
+      assert.deepEqual(await stampedLook(page), SETTLED, "at 9 seconds");
+      await advance(page, backend, 1000);
+      await until(async () => (await stampedLook(page)).faded, "it says it waits");
+      assert.deepEqual(await stampedLook(page), WAITS);
+      answer();
+      await idle(page);
+      assert.deepEqual(await stampedLook(page), SETTLED, "answered");
+      assert.equal(saved(backend).length, 1);
+    },
+  },
+  {
+    name: "Undo in the first seconds, the stamp still on its way: the row goes at once, and nothing is left paid",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      const answer = answersAfter(backend, { addPayment: Infinity });
+      await stampIt(page, "Aron>Mika");
+      await expectText(page, "#ubarT", "Stamped C$100.00 to Mika.");
+      await page.click("#ubarU");
+      await waitRows(page, ["You → Mika C$100.00"]);
+      assert.equal(await page.locator("#slip .s-row.is-paid").count(), 0);
+      answer();
+      await idle(page);
+      await page.evaluate(() => globalThis.__matTest.store.checkRev());
+      await idle(page);
+      assert.equal(saved(backend).filter((p) => !p.removed).length, 0);
+      await waitRows(page, ["You → Mika C$100.00"]);
     },
   },
   {
@@ -146,7 +234,7 @@ module.exports = [
       const theirs = saved(backend)[0].id;
       const h = holdLooks(backend);
       await stampIt(other, "Aron>Mika");
-      await until(() => other.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending")), "drawn at once", 1000);
+      await until(() => other.evaluate(() => !!document.querySelector("#slip .s-row.is-paid")), "drawn at once", 1000);
       h.release();
       await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
       await idle(other);
