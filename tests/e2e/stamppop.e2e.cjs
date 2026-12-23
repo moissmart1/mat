@@ -207,7 +207,7 @@ module.exports = [
       await page.click("#spopPress");
       await until(() => stampsDrawn(page).then((n) => n === 1), "shown at once");
       await idle(page);
-      await expectText(page, "#spopSay", "You’re in, Aron. Mika sees it when this phone next has signal.This phone is ready for no signal.");
+      await expectText(page, "#spopSay", "You’re in, Aron. Mika sees it when the trip sheet answers.This phone is ready for no signal.");
       assert.equal(be.fake.tables.Stamps.length, 0);
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("mat.queue")).length), 1);
       await page.click(".rcc-done");

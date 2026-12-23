@@ -724,7 +724,7 @@ module.exports = [
       backend.failWith = "network";
       await ringOpen(page);
       await ringUp(page, { title: "Ferry", seq: "2 0 0" });
-      const row = await waitRow(page, "Ferry", (r) => r.cls.includes("is-pending") && r.text.includes("will send when signal returns"), "pending");
+      const row = await waitRow(page, "Ferry", (r) => r.cls.includes("is-pending") && r.text.includes("will send when the trip sheet answers"), "pending");
       assert.ok(Number(row.opacity) < 1, "drawn at reduced opacity: " + row.opacity);
       assert.equal(savedTitled(backend, "Ferry").length, 0);
 
@@ -1233,7 +1233,7 @@ module.exports.push(
       await waitAsk(page);
       await advance(page, backend, 400);
       await page.click("#askYen");
-      const row = await waitRow(page, "Dinner", (r) => r.cls.includes("is-pending") && r.text.includes("will send when signal returns"), "pending");
+      const row = await waitRow(page, "Dinner", (r) => r.cls.includes("is-pending") && r.text.includes("will send when the trip sheet answers"), "pending");
       assert.equal(row.amt, "¥12,000");
       await expectText(page, "#net", /1 to send\./);
       assert.equal(savedTitled(backend, "Dinner").length, 0);

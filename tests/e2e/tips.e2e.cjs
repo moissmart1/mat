@@ -50,6 +50,11 @@ const none = async (page, backend, ms = 2500) => {
 // Offline with the shell kept and no picture missing: the green line.
 async function noSignal(page, backend) {
   backend.failWith = "network";
+  // The tag says "No signal", so the phone itself has none here (js/app.js noSignalNow).
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+    window.dispatchEvent(new Event("offline"));
+  });
   await page.evaluate(() => globalThis.__matTest.store.checkRev().catch(() => {}));
   await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal");
 }

@@ -400,7 +400,7 @@ module.exports = [
       await openFrame(page, 1);
       await openShot(page, id);
       await page.click("#photoDesk .pd-star");
-      await until(async () => (await text(page, "#photoDesk .pd-lk-msg")) === "No signal. Try again.", "the star says no signal");
+      await until(async () => (await text(page, "#photoDesk .pd-lk-msg")) === "Can’t reach the trip sheet. Try again.", "the star says why");
       assert.equal(await text(page, "#photoDesk .pd-star"), "☆ Star");
       assert.equal(pickRows(be).length, 0);
     },
@@ -566,7 +566,7 @@ module.exports = [
   // "Upload failed ... Retry" for seconds, the phone still calling itself
   // online, before "Waiting for signal.".
   {
-    name: "audit 1212: a shot added as the signal drops (the phone still says online) says Waiting for signal at once, never Upload failed",
+    name: "audit 1212: a shot added as the signal drops (the phone still says online) says Waiting for the trip sheet at once, never Upload failed",
     timeout: 50000,
     async run({ page }) {
       const be = deskBackend();
@@ -588,7 +588,7 @@ module.exports = [
         await page.waitForTimeout(150);
       }
       assert.ok(!seen.some((t) => /Upload failed/.test(t)), "never Upload failed: " + JSON.stringify([...new Set(seen)]));
-      assert.ok(/Waiting for signal\.Safe on this phone\./.test(seen[seen.length - 1]), "Waiting for signal: " + JSON.stringify([...new Set(seen)]));
+      assert.ok(/Waiting for the trip sheet\.Safe on this phone\./.test(seen[seen.length - 1]), "Waiting for the trip sheet: " + JSON.stringify([...new Set(seen)]));
       assert.equal(await page.locator("#photoDesk .pd-now .pd-try").count(), 0, "no Retry while there is no signal");
     },
   },

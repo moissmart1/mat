@@ -12,7 +12,9 @@ const POLL_MS = 20000;
 // offline copy (helpers.cjs open() stands in for the worker) shows issue 84's
 // green strip in place of "No signal. Showing what this phone last saw.", which
 // stays for a phone not ready for no signal (tests/e2e/phoneready.e2e.cjs).
-const NO_SIGNAL = "圏外No signal · everything is on this phone";
+// A backend that does not answer while the page itself reports a connection
+// (backend.failWith leaves navigator.onLine true): never "No signal".
+const NO_ANSWER = "Can’t reach the trip sheet · everything is on this phone";
 
 const waitOpen = (page) => atRest(page, "#reg", { message: "the register opens" });
 const waitClosed = (page) => atRest(page, "#reg", { open: false, message: "the register closes" });
@@ -73,7 +75,7 @@ const MEMORY_ONLY = "Unsent changes are only in this app’s memory: don’t clo
 async function refusedWithOneUnsent(page, backend) {
   backend.failWith = "network";
   await advance(page, backend, POLL_MS);
-  await expectText(page, "#net", /No signal/);
+  await expectText(page, "#net", /^Can’t reach the trip sheet/);
   await ringUp(page, "Onigiri", "4 5 0");
   await page.click("#regDone");
   await waitClosed(page);
@@ -185,12 +187,12 @@ module.exports = [
       assert.equal(await visible(page, "#net"), false, "no strip with signal");
       backend.failWith = "network";
       await advance(page, backend, POLL_MS);
-      await expectText(page, "#net", NO_SIGNAL);
+      await expectText(page, "#net", NO_ANSWER);
       assert.equal(await visible(page, "#net"), true);
 
       await ringUp(page, "Onigiri", "4 5 0");
       await waitRow(page, "Onigiri", (r) => r.cls.includes("is-pending"), "pending");
-      await expectText(page, "#net", NO_SIGNAL + " 1 to send.");
+      await expectText(page, "#net", NO_ANSWER + " 1 to send.");
       await page.click("#regDone");
       await waitClosed(page);
 
@@ -225,11 +227,11 @@ module.exports = [
 
       backend.failWith = "network";
       await advance(page, backend, POLL_MS);
-      await expectText(page, "#net", NO_SIGNAL);
+      await expectText(page, "#net", NO_ANSWER);
       await ringUp(page, "Onigiri", "4 5 0");
       await page.click("#regDone");
       await waitClosed(page);
-      await expectText(page, "#net", "No signal. Couldn’t save unsent changes on this device. Keep the app open to avoid losing them. 1 to send.");
+      await expectText(page, "#net", "Can’t reach the trip sheet. Couldn’t save unsent changes on this device. Keep the app open to avoid losing them. 1 to send.");
 
       backend.failWith = null;
       await signalBack(page);
@@ -245,7 +247,7 @@ module.exports = [
 
       backend.failWith = "network";
       await advance(page, backend, POLL_MS);
-      await expectText(page, "#net", NO_SIGNAL);
+      await expectText(page, "#net", NO_ANSWER);
       await ringUp(page, "Onigiri", "4 5 0");
       await page.click("#regDone");
       await waitClosed(page);
@@ -300,12 +302,12 @@ module.exports = [
     },
   },
   {
-    name: "a check that fails while the page is on screen still shows No signal, and the next answer clears it",
+    name: "a check that fails while the page is on screen still says so, and the next answer clears it",
     async run({ page }) {
       const backend = await ready(page);
       backend.failWith = "network";
       await page.evaluate(() => globalThis.__matTest.store.checkRev());
-      await expectText(page, "#net", NO_SIGNAL);
+      await expectText(page, "#net", NO_ANSWER);
       backend.failWith = null;
       await comeBack(page);
       await until(async () => !(await visible(page, "#net")), "#net goes away when the backend answers");
@@ -356,13 +358,18 @@ module.exports = [
     },
   },
   {
-    name: "no signal on a phone that has never loaded anything: #net says just No signal.",
+    name: "no signal on a phone that has never loaded anything: #net says just why.",
     async run({ page }) {
       const { makeBackend } = require("./helpers.cjs");
       const backend = makeBackend(SEED, { now: NOON12 });
       backend.failWith = "network";
       await open(page, { backend, nowMs: NOON12 });
+      await expectText(page, "#net", "Can’t reach the trip sheet.");
+      // The phone's own word that it has no network: No signal.
+      await page.context().setOffline(true);
       await expectText(page, "#net", "No signal.");
+      await page.context().setOffline(false);
+      await expectText(page, "#net", "Can’t reach the trip sheet.");
       assert.equal(await rowCount(page), 0);
     },
   },
@@ -377,7 +384,7 @@ module.exports = [
       await waitRows(page, 8);
       await expectText(page, "#fresh", "Up to date 13:20");
       assert.equal(await page.evaluate(() => new Date(Date.now()).getHours()), 14, "the phone's clock has moved on");
-      await expectText(page, "#net", NO_SIGNAL);
+      await expectText(page, "#net", NO_ANSWER);
     },
   },
   {

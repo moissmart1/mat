@@ -39,6 +39,21 @@ async function slipReady(page, opts) {
   return backend;
 }
 
+// Every load waits until release(); count(): how many wait.
+function holdLoad(backend) {
+  const real = backend.handle;
+  let go;
+  let n = 0;
+  const gate = new Promise((r) => (go = r));
+  backend.handle = async (body) => {
+    if (body.action !== "load") return real(body);
+    n += 1;
+    await gate;
+    return real(body);
+  };
+  return { count: () => n, release() { backend.handle = real; go(); } };
+}
+
 async function stampIt(page, key) {
   await page.click(spot(key));
   await until(() => page.evaluate((k) => !!document.querySelector('#slip .spot.is-armed[data-key="' + k + '"]'), key), key + " is armed");
@@ -95,6 +110,73 @@ module.exports = [
       await until(() => other.evaluate(() => document.getElementById("slip").classList.contains("is-filed")), "filed");
       await expectText(other, "#slip .stub b", "Settled Sat Dec 12");
       assert.equal(await other.locator("#bigSeal, #slip .tp").count(), 0, "the big seal has gone with the receipt");
+    },
+  },
+  {
+    name: "a stamp lands on the tap while the check behind it hangs: stamped, Sending…, not sent; saved once when it answers",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      const h = holdLoad(backend);
+      await stampIt(page, "Aron>Mika");
+      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending .stamp")), "stamped at once", 1000);
+      assert.match(await text(page, "#slip .s-row.is-paid"), /Sending…/);
+      assert.equal((await text(page, "#slip")).includes("Checking…"), false);
+      await until(() => h.count() === 1, "the check is out");
+      // All that is owed is stamped, but it could still be withdrawn: no seal yet.
+      await advance(page, backend, 2000);
+      assert.equal(await page.locator("#bigSeal").count(), 0, "no seal for a stamp not saved yet");
+      assert.equal(backend.requests.some((r) => r.action === "addPayment"), false, "held until the check answers");
+      h.release();
+      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid:not(.is-pending)")), "saved");
+      await idle(page);
+      assert.equal(saved(backend).length, 1);
+      await advance(page, backend, 900);
+      await until(() => page.evaluate(() => !!document.getElementById("bigSeal")), "the seal comes down once it is saved");
+    },
+  },
+  {
+    name: "a stamp drawn at once, a match found behind it: withdrawn, never sent, only the other phone's stamp left, who and when said",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      await stampIt(page, "Aron>Mika");
+      await until(() => saved(backend).length === 1, "Mika's stamp is saved");
+      await idle(page);
+      const theirs = saved(backend)[0].id;
+      const h = holdLoad(backend);
+      await stampIt(other, "Aron>Mika");
+      await until(() => other.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending")), "drawn at once", 1000);
+      h.release();
+      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await idle(other);
+      assert.deepEqual(await other.$$eval("#slip .s-row.is-paid", (r) => r.map((x) => x.dataset.pid)), [theirs]);
+      assert.equal(await other.locator("#slip .is-pending").count(), 0);
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1, "only Mika's was ever sent");
+      assert.equal(saved(backend).length, 1);
+    },
+  },
+  {
+    name: "the bar with a stamp waiting: Can’t reach the trip sheet while the phone reports a connection, No signal when it does not; sent soon after an answer",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      backend.failWith = "network";
+      await stampIt(page, "Aron>Mika");
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "no answer");
+      await idle(page);
+      await expectText(page, "#net", /^Can’t reach the trip sheet.* 1 to send\.$/);
+      await page.context().setOffline(true);
+      await expectText(page, "#net", /No signal.* 1 to send\.$/);
+      await page.context().setOffline(false);
+      await expectText(page, "#net", /^Can’t reach the trip sheet.* 1 to send\.$/);
+      await idle(page);
+      assert.equal(saved(backend).length, 0);
+      backend.failWith = null;
+      await advance(page, backend, 5000); // the first try, sooner than the usual 20 seconds
+      await until(() => saved(backend).length === 1, "sent");
+      await idle(page);
+      await until(async () => !(await visible(page, "#net")), "the bar goes");
+      assert.equal(saved(backend).length, 1);
     },
   },
   {

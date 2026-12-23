@@ -534,7 +534,7 @@ module.exports = [
       await waitKind(page, "ready");
       await noSignal(page, backend);
       await waitKind(page, "ready-off");
-      await expectText(page, "#net", "圏外No signal · everything is on this phone");
+      await expectText(page, "#net", "Can’t reach the trip sheet · everything is on this phone");
       assert.equal(await page.evaluate(() => document.getElementById("net").classList.contains("is-led")), true);
       const ring = await page.evaluate(() => {
         const b = getComputedStyle(document.getElementById("net"), "::before");
@@ -544,7 +544,7 @@ module.exports = [
       assert.deepEqual(await calmTop(page), { ...CALM, strip: true }, "the strip alone: no line on Days");
       await shot(page, "nosignal-ready-strip");
       await page.click('#nav button[data-tab="money"]');
-      await expectText(page, "#net", "圏外No signal · everything is on this phone");
+      await expectText(page, "#net", "Can’t reach the trip sheet · everything is on this phone");
       await page.click('#nav button[data-tab="days"]');
 
       // Signal back; another phone adds three pictures; this phone is set to fetch only when one is opened... then no signal.
@@ -559,12 +559,12 @@ module.exports = [
       await waitKind(page, "missing");
       await noSignal(page, backend);
       await waitKind(page, "wait");
-      await expectText(page, "#net", "No signal. 3 ticket pictures are not on this phone.");
+      await expectText(page, "#net", "Can’t reach the trip sheet. 3 ticket pictures are not on this phone.");
       assert.equal(await page.evaluate(() => document.getElementById("net").classList.contains("is-led")), false, "the red ring as today");
       assert.equal(await visible(page, "#netKey"), false, "no key with no signal");
       await page.evaluate(() => localStorage.setItem("mat.tixFetch", "all"));
       await advance(page, backend, MIN);
-      await expectText(page, "#net", "No signal. 3 ticket pictures are not on this phone.");
+      await expectText(page, "#net", "Can’t reach the trip sheet. 3 ticket pictures are not on this phone.");
       await page.evaluate(() => document.getElementById("vDays").scrollTo(0, 0));
       await shot(page, "nosignal-missing-strip");
     },
@@ -649,7 +649,7 @@ module.exports = [
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal", 10000);
       await expectText(page, sky, "15:30");
       await waitKind(page, "ready-off");
-      await expectText(page, "#net", "圏外No signal · everything is on this phone");
+      await expectText(page, "#net", "Can’t reach the trip sheet · everything is on this phone");
     },
   },
   {
@@ -689,7 +689,7 @@ module.exports = [
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal", 10000);
       await expectText(page, sky, "14:00");
       await waitKind(page, "nokeep");
-      await expectText(page, "#net", "No signal. This phone holds an older plan.");
+      await expectText(page, "#net", "Can’t reach the trip sheet. This phone holds an older plan.");
       assert.equal(await page.evaluate(() => document.getElementById("net").classList.contains("is-led")), false, "never the green line");
       // The 20-second check changes nothing while there is no signal.
       await advance(page, backend, 21000);
@@ -778,7 +778,7 @@ module.exports = [
       await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the phone knows it has no signal", 10000);
       await expectText(page, sky, "15:30");
       await waitKind(page, "ready-off");
-      await expectText(page, "#net", "圏外No signal · everything is on this phone");
+      await expectText(page, "#net", "Can’t reach the trip sheet · everything is on this phone");
       // Signal back and localStorage has room again: the next save (a newer plan) goes back there, the mark and the IndexedDB copy go.
       await page.evaluate(() => sessionStorage.removeItem("e2e.cacheFull"));
       backend.failWith = null;
@@ -1129,11 +1129,11 @@ module.exports = [
       await waitKind(page, "ready");
       await noSignal(page, backend);
       await waitKind(page, "ready-off");
-      await expectText(page, "#net", "圏外No signal · plan and tickets saved here. Boarding pass: airline app");
+      await expectText(page, "#net", "Can’t reach the trip sheet · plan and tickets saved here. Boarding pass: airline app");
       assert.equal(await page.evaluate(() => /everything/i.test(document.getElementById("net").textContent)), false);
       assert.equal(await noSideways(page), true, "nothing off the side");
       await page.click('#nav button[data-tab="money"]');
-      await expectText(page, "#net", "圏外No signal · plan and tickets saved here. Boarding pass: airline app");
+      await expectText(page, "#net", "Can’t reach the trip sheet · plan and tickets saved here. Boarding pass: airline app");
     },
   },
   {
