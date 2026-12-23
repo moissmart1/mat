@@ -104,8 +104,34 @@ export const onceBack = (s) => (s && s.hasNetwork === true ? "when the trip shee
 
 // A stamp refused because the same transfer was stamped already (#164):
 // "Aron already stamped this at 14:30", the time on this phone's clock.
-export function stampedText(by, ms) {
-  return by + " already stamped this at " + clock(ms);
+export function stampedText(by, ms, nowMs = ms) {
+  return by + " already stamped this " + atText(ms, nowMs);
+}
+
+// "at 14:30", or "on Sat Dec 12 at 14:30" when that is not today, on this phone's clock.
+export function atText(ms, nowMs) {
+  const day = localDay(ms);
+  return (day && day !== localDay(nowMs) ? "on " + dayHead(day).en + " " : "") + "at " + clock(ms);
+}
+
+// What a line waiting on this phone says, on the receipt and on the slip.
+export const willSend = (s) => "will send when " + (s && s.hasNetwork === true ? "the trip sheet answers" : "signal returns");
+
+// A payment as it was handed over: "C$50.00", or in yen "¥24,000".
+const handed = (p) => (Number(p.jpy) > 0 ? yen(p.jpy) : dollars(Math.round(p.cad * 100)));
+
+// What a payment that did not go through says, until it is read
+// (js/store.js told). t: { kind: "same", by, at } the same payment is there
+// already; { kind: "refused", from, to, cad, jpy, others, why } the backend
+// refused it. others: [{ by, at, cad, jpy }], the payments recorded meanwhile
+// (no cad: the amount is not known yet). me: this phone's person.
+export function toldText(t, me, nowMs) {
+  if (t.kind === "same") return stampedText(t.by, Date.parse(t.at), nowMs);
+  const what = (t.from === me ? "Your" : t.from + "’s") + " payment of " + handed(t) + " to " + (t.to === me ? "you" : t.to) + " wasn’t saved. ";
+  const others = Array.isArray(t.others) ? t.others : [];
+  if (!others.length) return what + String(t.why || "").replace(/\.?$/, ".");
+  const said = others.map((o) => (o.by === me ? "You" : o.by) + " had already recorded " + (Number(o.cad) > 0 ? handed(o) : "a payment") + " " + atText(Date.parse(o.at), nowMs));
+  return what + said.join(", and ") + ", so it was more than " + (t.from === me ? "you owe" : t.from + " owes") + " now.";
 }
 
 // "Fri Dec 20, 14:12 Japan time": a moment in Japan's time (UTC+9, no summer

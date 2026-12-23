@@ -4,6 +4,9 @@
 // line (changeText) for 6 seconds, with Undo only while the change can be
 // undone; a newer change replaces it and starts the 6 seconds again. A
 // notice from the store shows the same way, without Undo, and is cleared.
+// A payment that did not go through (store.toldNow) is said until it is read:
+// it has a Close in Undo's place, comes at once, and comes back after anything
+// else the bar says meanwhile, and after the app is closed.
 // What it says of lines held on this phone (state.heldText) is put right, or
 // goes, while it shows, once they are sent: nobody types them in again (#92).
 
@@ -30,18 +33,48 @@ export function mountUndoBar(root, store) {
   let undoToken = null; // what Undo undoes, while it shows
   let timer = null;
   let held = null; // the sentence about held lines, while it shows
+  let told = null; // the id of the payment's message, while it shows
+  let toldSeen = null; // the one last shown
 
   function hide() {
     clearTimeout(timer);
     timer = null;
     held = null;
+    told = null;
     bar.hidden = true;
     undoToken = null;
+  }
+
+  // The time of a line is over: a payment's message still not read comes back.
+  function over() {
+    hide();
+    sayTold();
+  }
+
+  function sayTold() {
+    const t = store.toldNow()[0];
+    if (!t) {
+      if (told !== null) hide();
+      return;
+    }
+    if (told === t.id) {
+      if (words.textContent !== t.text) words.textContent = t.text; // the amount came
+      return;
+    }
+    if (!bar.hidden && told === null && toldSeen === t.id) return; // another line is up: after it
+    show(t.text, null);
+    clearTimeout(timer);
+    timer = null;
+    told = toldSeen = t.id;
+    undo.textContent = "Close";
+    undo.hidden = false;
   }
 
   function show(text, token) {
     clearTimeout(timer);
     held = null;
+    told = null;
+    undo.textContent = "Undo";
     words.textContent = text;
     undoToken = token;
     undo.hidden = !token;
@@ -49,10 +82,16 @@ export function mountUndoBar(root, store) {
     bar.style.animation = "none";
     void bar.offsetWidth; // play the arrival again for a new message
     bar.style.animation = "";
-    timer = setTimeout(hide, SHOW_MS);
+    timer = setTimeout(over, SHOW_MS);
   }
 
   undo.addEventListener("click", () => {
+    if (told !== null) {
+      const id = told;
+      hide();
+      store.readTold(id); // the next one, if any, is shown by the redraw
+      return;
+    }
     const token = undoToken;
     if (!token) return;
     undo.hidden = true;
@@ -86,6 +125,7 @@ export function mountUndoBar(root, store) {
     } else if (c && c.token === seen && undoToken === c.token) {
       words.textContent = changeText(c, who(s)); // the saved version of the same change
     }
+    sayTold();
   }
 
   store.subscribe(render);

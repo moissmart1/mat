@@ -451,8 +451,9 @@ test("R1: the undo bar takes back or puts right what it says of held lines, only
   const w = world(t);
   const { mountUndoBar } = await import("../js/views/ubar.js");
   const subs = [];
+  let told = [];
   const state = { notice: null, heldText: null, lastChange: null };
-  mountUndoBar(root, { state, subscribe: (f) => subs.push(f), clearNotice: () => { state.notice = null; }, undo() {} });
+  mountUndoBar(root, { state, subscribe: (f) => subs.push(f), clearNotice: () => { state.notice = null; }, undo() {}, toldNow: () => told, readTold: (id) => { told = told.filter((x) => x.id !== id); tell({}); } });
   const tell = (patch) => { Object.assign(state, patch); subs.forEach((f) => f(state)); };
   const bar = root.querySelector("#ubar");
   const says = () => (bar.hidden ? null : root.querySelector("#ubarT").textContent);
@@ -469,5 +470,23 @@ test("R1: the undo bar takes back or puts right what it says of held lines, only
   tell({ notice: "Link copied." });
   tell({ heldText: null });
   assert.equal(says(), "Link copied.");
+  // A payment that did not go through comes at once, with Close, and stays past 6 seconds.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  told = [{ id: "p1", text: "Not saved: one." }, { id: "p2", text: "Not saved: two." }];
+  tell({});
+  assert.deepEqual([says(), root.querySelector("#ubarU").textContent, root.querySelector("#ubarU").hidden], ["Not saved: one.", "Close", false]);
+  t.mock.timers.tick(60 * 60000);
+  assert.equal(says(), "Not saved: one.");
+  // Anything else the bar says has its 6 seconds, then it is back.
+  tell({ notice: "Link copied." });
+  assert.deepEqual([says(), root.querySelector("#ubarU").textContent], ["Link copied.", "Undo"]);
+  tell({});
+  assert.equal(says(), "Link copied.");
+  t.mock.timers.tick(6000);
+  assert.equal(says(), "Not saved: one.");
+  root.querySelector("#ubarU").ls.click[0]();
+  assert.equal(says(), "Not saved: two.", "read: the next one");
+  root.querySelector("#ubarU").ls.click[0]();
+  assert.equal(says(), null);
   assert.ok(w);
 });
