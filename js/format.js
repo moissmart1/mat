@@ -104,8 +104,8 @@ export const onceBack = (s) => (s && s.hasNetwork === true ? "when the trip shee
 
 // A stamp refused because the same transfer was stamped already (#164):
 // "Aron already stamped this at 14:30", the time on this phone's clock.
-export function stampedText(by, ms, nowMs = ms) {
-  return by + " already stamped this " + atText(ms, nowMs);
+export function stampedText(by, ms, nowMs = ms, what = "this") {
+  return by + " already stamped " + what + " " + atText(ms, nowMs);
 }
 
 // "at 14:30", or "on Sat Dec 12 at 14:30" when that is not today, on this phone's clock.
@@ -121,17 +121,21 @@ export const willSend = (s) => "will send when " + (s && s.hasNetwork === true ?
 const handed = (p) => (Number(p.jpy) > 0 ? yen(p.jpy) : dollars(Math.round(p.cad * 100)));
 
 // What a payment that did not go through says, until it is read
-// (js/store.js told). t: { kind: "same", by, at } the same payment is there
-// already; { kind: "refused", from, to, cad, jpy, others, why } the backend
-// refused it. others: [{ by, at, cad, jpy }], the payments recorded meanwhile
-// (no cad: the amount is not known yet). me: this phone's person.
+// (js/store.js told). Short: at most two lines of the bar at 390 px and three
+// at 320 px, so it never covers a sheet's Done. t: { kind: "same", by, at,
+// cad, jpy } the same payment is there already; { kind: "refused", from, cad,
+// jpy, over, others } the backend refused it, over: as more than is owed.
+// others: [{ by, at, cad, jpy }], the payments recorded meanwhile, newest
+// first (no cad: the amount is not known yet). me: this phone's person.
 export function toldText(t, me, nowMs) {
-  if (t.kind === "same") return stampedText(t.by, Date.parse(t.at), nowMs);
-  const what = (t.from === me ? "Your" : t.from + "’s") + " payment of " + handed(t) + " to " + (t.to === me ? "you" : t.to) + " wasn’t saved. ";
+  if (t.kind === "same") return stampedText(t.by, Date.parse(t.at), nowMs, Number(t.cad) > 0 ? handed(t) : "this");
+  const lead = handed(t) + " not saved. ";
   const others = Array.isArray(t.others) ? t.others : [];
-  if (!others.length) return what + String(t.why || "").replace(/\.?$/, ".");
-  const said = others.map((o) => (o.by === me ? "You" : o.by) + " had already recorded " + (Number(o.cad) > 0 ? handed(o) : "a payment") + " " + atText(Date.parse(o.at), nowMs));
-  return what + said.join(", and ") + ", so it was more than " + (t.from === me ? "you owe" : t.from + " owes") + " now.";
+  if (!others.length) return lead + (t.over ? "It’s more than is owed now." : "Stamp it again.");
+  const names = [...new Set(others.map((o) => (o.by === me ? "You" : o.by)))];
+  const known = others.every((o) => Number(o.cad) > 0);
+  const sum = others.length === 1 ? handed(others[0]) : dollars(others.reduce((n, o) => n + Math.round(o.cad * 100), 0));
+  return lead + (names.length === 1 ? names[0] : "Others") + " stamped " + (known ? sum : "first") + ". Check what’s owed.";
 }
 
 // "Fri Dec 20, 14:12 Japan time": a moment in Japan's time (UTC+9, no summer

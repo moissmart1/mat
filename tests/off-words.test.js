@@ -22,12 +22,35 @@ test("review 4: a stamp of another day is said with its day", () => {
   assert.equal(stampedText("Mika", at, at + 20 * 60000), "Mika already stamped this on Fri Dec 11 at 23:50");
 });
 
-test("review 3: what a payment not saved says, whoever's it is, and in yen", () => {
+test("re-review 4 and 5: what a payment that did not go through says: who, the amount and what to do, in yen too", () => {
   const at = new Date(2037, 11, 11, 13, 20);
-  const t = { kind: "refused", from: "Aron", to: "Mika", cad: 50, others: [{ by: "Mika", at: at.toISOString(), cad: 40 }] };
-  assert.equal(toldText(t, "Aron", at.getTime()), "Your payment of C$50.00 to Mika wasn’t saved. Mika had already recorded C$40.00 at 13:20, so it was more than you owe now.");
-  assert.equal(toldText({ ...t, jpy: 5550 }, "Mika", at.getTime()), "Aron’s payment of ¥5,550 to you wasn’t saved. You had already recorded C$40.00 at 13:20, so it was more than Aron owes now.");
-  assert.equal(toldText({ ...t, others: [], why: "That is more than Aron owes now (C$10.00)" }, "Tess", 0), "Aron’s payment of C$50.00 to Mika wasn’t saved. That is more than Aron owes now (C$10.00).");
+  const t = { kind: "refused", from: "Aron", to: "Mika", cad: 50, over: true, others: [{ by: "Mika", at: at.toISOString(), cad: 40 }] };
+  assert.equal(toldText(t, "Aron", at.getTime()), "C$50.00 not saved. Mika stamped C$40.00. Check what’s owed.");
+  assert.equal(toldText({ ...t, jpy: 5550 }, "Mika", at.getTime()), "¥5,550 not saved. You stamped C$40.00. Check what’s owed.");
+  assert.equal(toldText({ ...t, others: [{ by: "Mika", at: t.others[0].at }] }, "Aron", 0), "C$50.00 not saved. Mika stamped first. Check what’s owed.");
+  assert.equal(toldText({ ...t, others: [{ by: "Mika", cad: 40 }, { by: "Aron", cad: 5.5 }] }, "Tess", 0), "C$50.00 not saved. Others stamped C$45.50. Check what’s owed.");
+  assert.equal(toldText({ ...t, others: [] }, "Aron", 0), "C$50.00 not saved. It’s more than is owed now.");
+  assert.equal(toldText({ ...t, over: undefined, others: [] }, "Aron", 0), "C$50.00 not saved. Stamp it again.");
+  const same = { kind: "same", by: "Mika", at: at.toISOString(), cad: 50 };
+  assert.equal(toldText(same, "Aron", at.getTime()), "Mika already stamped C$50.00 at 13:20");
+  assert.equal(toldText({ ...same, jpy: 5550 }, "Aron", at.getTime() + 86400000), "Mika already stamped ¥5,550 on Fri Dec 11 at 13:20");
+});
+
+test("re-review 5: the longest of them is two lines of the bar on a phone 390 wide and three at 320", () => {
+  // The bar's room for words is 264 and 194 px, a letter of its type 7 on average:
+  // 37 and 27 letters a line. The browser case in settle.e2e.cjs measures it.
+  const lines = (s, room) => s.split(" ").reduce(([n, at], w) => (at && at + 1 + w.length > room ? [n + 1, w.length] : [n, at ? at + 1 + w.length : w.length]), [1, 0])[0];
+  const at = new Date(2037, 11, 23, 23, 58);
+  for (const t of [
+    { kind: "refused", from: "Aron", to: "Mika", cad: 1480, over: true, others: [{ by: "Yasmina", at: at.toISOString(), cad: 1040 }] },
+    { kind: "refused", from: "Aron", to: "Mika", cad: 1480, jpy: 164280, over: true, others: [{ by: "Yasmina", at: at.toISOString(), cad: 1040, jpy: 115440 }] },
+    { kind: "refused", from: "Aron", to: "Mika", cad: 1480, over: true, others: [] },
+    { kind: "same", by: "Yasmina", at: at.toISOString(), cad: 1480 },
+  ]) {
+    const s = toldText(t, "Aron", at.getTime() + 86400000);
+    assert.ok(lines(s, 37) <= 2, s);
+    assert.ok(lines(s, 27) <= 3, s);
+  }
 });
 
 test("structure: no other file types \"No signal\" as its own claim", () => {

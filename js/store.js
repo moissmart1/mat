@@ -95,11 +95,12 @@ const STAMP_DROPPED = "That stamp’s day has closed.";
 // most this long ago showed nobody else's payment between the two (#164);
 // otherwise the trip is loaded first (js/store.js lookFirst).
 const STAMP_FRESH_MS = 5000;
-// After this many loads that got no answer while the small requests did, a
-// stamp is sent without the look: the backend answers a known id with the
-// row it has, and refuses a payment of more than is owed (backend/Actions.js
-// addPayment_). A stamp never waits for good.
-const STAMP_LOADS = 2;
+// A stamp never waits for good: this long after a check first said the trip
+// has moved, it is sent at the next check that answers, whatever the loads did
+// (lookFirst). The backend answers a known id with the row it has, and refuses
+// a payment of more than is owed (backend/Actions.js addPayment_). This
+// phone's own money lines made after the stamp wait for it no longer either.
+const STAMP_WAIT_MS = 60000;
 // While something waits to be sent and the phone reports a connection, it is
 // asked again this soon after a try that got no answer; from then on at the
 // app's usual 20 seconds (retrySoon).
@@ -273,6 +274,8 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   const pageHidden = () => {
     hiddenCount++;
     stopRetry(); // the app asks at once when the page is back
+    stopDue();
+    movedRun = null; // a load running now may be cut off: the return starts its own
   };
   // The first check after the page is back on screen is tried twice before a
   // network failure counts: Safari often fails the first request on a
@@ -518,6 +521,8 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     sayHeld();
     emit();
     retrySoon();
+    if (dueCancel && !ops.some((op) => op.known && isLiveAdd(op))) stopDue(); // no stamp waits any more
+    if (!wiped && freeLines()) track(flush());
   }
 
   // Lines held back (heldBack): state.held for You's Forget row, and the bar
@@ -770,7 +775,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   // The saved form of one live add (see ownQueue).
   function liveEntry(op) {
     return op.kind === "payment"
-      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost, ...(op.known ? { known: op.known.slice() } : {}), ...(op.misses ? { misses: op.misses } : {}) }
+      ? { payment: op.args.payment, stampedAt: op.after.stampedAt, stampedBy: op.after.stampedBy, sent: op.inFlight || op.lost, ...(op.known ? { known: op.known.slice() } : {}), ...(op.movedAt ? { movedAt: op.movedAt } : {}), ...(op.triedAt ? { triedAt: op.triedAt } : {}) }
       : op.kind === "stamp"
       ? { stamp: op.args, who: op.after.who, sent: op.inFlight || op.lost }
       : op.kind === "ticket"
@@ -1563,7 +1568,12 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       return;
     }
     if (r.rev !== state.rev || reloadAfter !== null) {
-      await movedLoad();
+      // What waits goes now, not after the load: it can hang where this
+      // answered. A stamp still waits for it, until its time is over.
+      const load = movedLoad();
+      moved();
+      if (state.status === "ready" && somethingWaits()) track(flush());
+      await load;
       return;
     }
     // Nothing new: the trip here is the latest, as of now (#146). Not saved
@@ -1574,16 +1584,14 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     afterContact();
   }
 
+  const somethingWaits = () => resolving.length > 0 || ops.some((op) => isLiveAdd(op) && op.status === "queued");
+
   // The load after a check that said the trip has moved. One at a time: a
-  // stamp's look and the app's own check share it. With no answer (a big
-  // reply can hang where a small one comes) it counts against every stamp
-  // that was waiting on it (STAMP_LOADS), and what waits is sent all the same:
-  // the check did answer. Not when the page was hidden meanwhile: the phone
-  // may have cut it off.
+  // stamp's look, the app's own check and the opening share it. Resolves
+  // whether it answered.
   let movedRun = null;
   function movedLoad() {
     if (movedRun) return movedRun;
-    const hiddenAt = hiddenCount;
     const waiting = ops.filter((o) => o.known && isLiveAdd(o) && !o.inFlight);
     const run = (async () => {
       let ok = false;
@@ -1592,18 +1600,67 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       } finally {
         if (movedRun === run) movedRun = null;
       }
-      if (ok || wiped || state.status !== "ready" || doubtStart() !== null || hiddenCount !== hiddenAt || isHidden()) return;
-      for (const op of waiting) {
-        op.misses = (op.misses || 0) + 1;
-        op.waited = true;
-        op.again = true;
+      if (!ok && !wiped && waiting.length) {
+        for (const op of waiting) op.waited = true;
+        changed();
       }
-      saveQueue();
-      changed();
-      if (resolving.length > 0 || ops.some((op) => isLiveAdd(op) && op.status === "queued")) track(flush());
+      return ok;
     })();
     movedRun = run;
     return run;
+  }
+
+  // A check has just said the trip has moved: noted with every stamp that
+  // waits, the first time (op.movedAt, kept in mat.queue: a reload, a closed
+  // app or a hidden page changes nothing). op.due: STAMP_WAIT_MS have passed
+  // since, so it goes at this answer. A clock set back since starts the time
+  // again, once.
+  function moved() {
+    const t = now();
+    let left = Infinity;
+    let noted = false;
+    for (const op of ops) {
+      if (!op.known || !isLiveAdd(op) || op.inFlight || heldBack(op)) continue;
+      delete op.lookedAt; // that look is out of date
+      if (!(op.movedAt <= t)) {
+        op.movedAt = t;
+        noted = true;
+      }
+      op.due = t - op.movedAt >= STAMP_WAIT_MS;
+      if (op.due) op.again = op.status === "queued";
+      else left = Math.min(left, op.movedAt + STAMP_WAIT_MS - t);
+    }
+    if (noted) saveQueue();
+    if (left === Infinity) return;
+    stopDue();
+    dueCancel = later(() => {
+      dueCancel = null;
+      if (!isHidden() && state.hasNetwork) track(askForStamps());
+    }, left);
+  }
+  let dueCancel = null;
+  function stopDue() {
+    if (dueCancel) dueCancel();
+    dueCancel = null;
+  }
+
+  // A check for the stamps alone, with no load behind it: when their time is
+  // over (moved), and when the app opens with one waiting, beside its load.
+  async function askForStamps() {
+    if (wiped || state.status !== "ready" || !ops.some((op) => op.known && isLiveAdd(op))) return;
+    const askedAt = now();
+    let r;
+    try {
+      r = await call("rev", {});
+    } catch {
+      return; // the usual tries go on
+    }
+    if (r.rev === state.rev && reloadAfter === null) {
+      state.checkedAt = askedAt;
+      lookedAtStamps(askedAt);
+    } else moved();
+    changed();
+    if (somethingWaits()) track(flush());
   }
 
   // After the backend refused an undo as stale or gone: say so and show what
@@ -1675,7 +1732,8 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
         });
         // Closed or reloaded before it was saved: still looked at first (#164).
         if (Array.isArray(q.known)) op.known = q.known.filter((id) => typeof id === "string");
-        if (Number.isInteger(q.misses) && q.misses > 0) op.misses = q.misses;
+        if (Number.isFinite(q.movedAt)) op.movedAt = q.movedAt; // its time runs on (moved)
+        if (Number.isFinite(q.triedAt)) op.triedAt = q.triedAt;
         op.waited = true;
         op.status = "queued";
         op.lost = q.sent !== false;
@@ -1856,6 +1914,8 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     heldKey = key || null;
     keyDoubtAt = null; // a doubt from before a reload is in mat.keyDoubt (doubtStart)
     doubtKept = false;
+    movedRun = null; // an earlier key's load is not this one's
+    stopDue();
     myName = getItem("mat.me");
     state.told = key ? savedTold() : [];
     const seen = Number(getItem("mat.seen"));
@@ -1928,7 +1988,9 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     }
     if (typeof candidate === "string" && candidate !== "" && candidate !== key) await tryCandidate(candidate);
     if (mine !== boots) return; // a later boot (a link pasted meanwhile) carries on from here
-    if (await refresh()) await flush();
+    const load = movedLoad();
+    if (ops.some((op) => op.known)) track(askForStamps());
+    if (await load) await flush();
   }
 
   // ---- writes ----
@@ -1978,6 +2040,30 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     return op.token;
   }
 
+  // This phone's own money lines made after a stamp go after it: an expense
+  // that lowers what is owed, sent first, would have the backend refuse the
+  // stamp. The line waits until the stamp is in, withdrawn, refused or undone,
+  // or has been sent with no reply after its time is over (op.over). Lines
+  // made before the stamp, and all that is not money, never wait for it.
+  const isMoneyAdd = (op) => isAdd(op) && (op.kind === "expense" || op.kind === "payment");
+  function stampAhead(op) {
+    for (const o of ops) {
+      if (o === op) return false;
+      if (o.known && isLiveAdd(o) && !o.over && !heldBack(o)) return true;
+    }
+    return false;
+  }
+  // The lines that waited for a stamp and need not any more: true when there
+  // are some. Each is told once; after that it waits like any other line.
+  function freeLines() {
+    const free = ops.filter((op) => op.behind && op.status === "queued" && isLiveAdd(op) && !heldBack(op) && !stampAhead(op));
+    for (const op of free) {
+      op.behind = false;
+      op.again = true;
+    }
+    return free.length > 0;
+  }
+
   function send(op) {
     return enqueue(chainKey(op.kind, op.id), () => runWrite(op));
   }
@@ -1989,6 +2075,15 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     if (isAdd(op) && heldBack(op)) {
       op.status = "queued";
       settleTicket(op, { saved: false, reason: "queued" });
+      changed();
+      return;
+    }
+    // A money line made after a stamp that is not in yet waits for it (stampAhead).
+    op.behind = op.again = false;
+    if (isMoneyAdd(op) && stampAhead(op)) {
+      op.behind = true;
+      op.status = "queued";
+      saveQueue();
       changed();
       return;
     }
@@ -2049,10 +2144,13 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       if (fateUnknown(err)) op.lost = true;
       if (op.undone && isAdd(op)) {
         // finishUndo decides what still has to happen
-      } else if (isAdd(op) && (noReply(err) || (op.kind === "ticket" && transient(err)))) {
-        // A picture that met a busy trip sheet waits too (fix round 1, I1): nothing else could send it again.
+      } else if (isAdd(op) && (noReply(err) || ((op.kind === "ticket" || op.kind === "payment") && transient(err)))) {
+        // A picture or a payment that met a busy trip sheet waits too (fix round 1, I1): nothing else could send it again.
         op.status = "queued"; // the same id resent later is safe
         op.waited = true;
+        // Tried again, and its time is over (op.triedAt: when its wait began):
+        // what was made after it need not wait for it any more.
+        if (op.known) op.over = op.over || now() - op.triedAt >= STAMP_WAIT_MS;
         settleTicket(op, { saved: false, reason: "queued", busy: codeOf(err) === "busy" });
       } else if (op.api === "addTicket") {
         // Refused: gone from the screen. The sheet that sent it says why;
@@ -2164,6 +2262,20 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     });
   }
 
+  // An edit of a line that waits for a stamp (stampAhead) and has never been
+  // sent: the backend does not have it yet, so the line itself is put right,
+  // here and in mat.queue, and goes as edited. null: any other line.
+  function editBehind(id, patch) {
+    const op = ops.find((o) => o.behind && o.id === id && isLiveAdd(o) && !o.inFlight && !o.lost);
+    if (!op) return null;
+    Object.assign(op.args.expense, copy(patch));
+    Object.assign(op.after, copy(patch));
+    if (state.lastChange && state.lastChange.token === op.token) showChange(op, op.after);
+    saveQueue();
+    changed();
+    return op.token;
+  }
+
   function addExpense(draft) {
     const expense = { id: newId(), ...copy(draft) };
     return begin(addOp(expense, { addedBy: myName }));
@@ -2260,8 +2372,9 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   // drawn stamp, never sent, and what happened is said until it is read
   // (tell). op.known: the ids of the payments between the two this phone knew
   // of at the tap, kept in mat.queue too, so a reload or a day with no signal
-  // changes nothing. With no answer it waits in the queue, unsent, and the
-  // rest of the queue goes past it.
+  // changes nothing. With no answer it waits in the queue, unsent, for
+  // STAMP_WAIT_MS at most once the backend answers at all; this phone's later
+  // money lines wait behind it (stampAhead), and nothing else does.
   function stampFresh({ from, to, cad, jpy, rate }) {
     const payment = newPayment({ from, to, cad, jpy, rate });
     const op = stampOp(payment, { stampedBy: myName });
@@ -2276,13 +2389,14 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   }
 
   // The payment that stops this stamp: the same one, made on another phone.
-  // Between the same two people, the same way, the same amount in the same
-  // currency, and not one this phone knew of at the tap; newest first. Any
-  // other amount is another payment, and both count. null: none, or this
-  // stamp is on the backend already (its reply was lost).
+  // Between the same two people, the same way, within C$1.00 (the backend's
+  // own allowance, Pure.js OVERPAY_SLACK_CENTS_), and not one this phone knew
+  // of at the tap; newest first. One in yen counts as the dollars of its own
+  // rate (its cad). Any other amount is another payment, and both count.
+  // null: none, or this stamp is on the backend already (its reply was lost).
   const inYen = (p) => (positive(p.jpy) ? Number(p.jpy) : 0);
-  const centsIn = (p) => Math.round(Number(p.cad) * 100);
-  const samePayment = (a, b) => (inYen(a) || inYen(b) ? inYen(a) === inYen(b) : centsIn(a) === centsIn(b));
+  const centsIn = (p) => Math.round((inYen(p) && positive(p.rate) ? p.jpy / p.rate : Number(p.cad)) * 100);
+  const samePayment = (a, b) => Math.abs(centsIn(a) - centsIn(b)) <= 100;
   const newestStamp = (a, b) => String(b.stampedAt || "").localeCompare(String(a.stampedAt || ""));
   // The live payments between a payment's two people that the trip here holds.
   const pairPayments = (p) => (base && Array.isArray(base.payments) ? base.payments : []).filter((x) => !x.removed && x.id !== p.id && x.from === p.from && x.to === p.to).sort(newestStamp);
@@ -2315,7 +2429,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       // One that got no reply may be on its way in still: taken back on the backend too, as Undo does.
       if (op.lost) startResolving(op);
       if (state.lastChange && state.lastChange.token === op.token) state.lastChange = null;
-      tell({ id: op.id, kind: "same", by: since.stampedBy || since.from, at: since.stampedAt });
+      tell({ id: op.id, kind: "same", by: since.stampedBy || since.from, at: since.stampedAt, cad: since.cad, ...(inYen(since) ? { jpy: since.jpy } : {}) });
       gone = true;
     }
     if (gone) saveQueue();
@@ -2324,22 +2438,22 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
 
   // Before a slip's stamp is sent: true when it may go. A look that answered
   // moments ago is enough; else a check, and only when the trip has moved a
-  // load, which is not waited for here (movedLoad sends what waits when it
-  // ends). false: withdrawn or taken back meanwhile, or not ready (op.skip: it
-  // waits, unsent, and the rest of the queue goes on).
+  // load, which is not waited for here (what waits is sent when it answers).
+  // One whose time is over goes at the check that answered (op.due, moved).
+  // false: withdrawn or taken back meanwhile, or not ready: it waits, unsent.
   async function lookFirst(op) {
     op.again = false;
-    op.skip = false;
+    let due = op.due === true; // goes by its time, not by a look
+    op.due = false;
     const notReady = (waited = true) => {
       op.status = "queued";
-      op.skip = true;
       if (waited) op.waited = true;
       saveQueue();
       changed();
       return false;
     };
     const age = typeof op.lookedAt === "number" ? now() - op.lookedAt : -1;
-    if (!(age >= 0 && age <= STAMP_FRESH_MS)) {
+    if (!due && !(age >= 0 && age <= STAMP_FRESH_MS)) {
       if (movedRun) return notReady(!!op.waited);
       const askedAt = now();
       let r;
@@ -2352,9 +2466,13 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       if (r.rev === state.rev && reloadAfter === null) {
         state.checkedAt = askedAt;
         if (lookedAtStamps(askedAt)) changed();
-      } else if ((op.misses || 0) < STAMP_LOADS) {
-        track(movedLoad());
-        return notReady(!!op.misses);
+      } else {
+        moved();
+        if (!op.due) {
+          track(movedLoad());
+          return notReady(!!op.waited);
+        }
+        due = true;
       }
     }
     if (op.undone || !ops.includes(op)) return false;
@@ -2364,7 +2482,12 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       changed();
       return false;
     }
-    return heldBack(op) ? notReady() : true;
+    if (heldBack(op)) return notReady();
+    const t = now();
+    if (!(op.triedAt <= t)) op.triedAt = op.movedAt <= t ? op.movedAt : t;
+    op.due = false;
+    if (!due) delete op.movedAt; // looked at and on its way: that wait is over
+    return true;
   }
 
   // ---- a payment that did not go through is said until it is read ----
@@ -2401,9 +2524,12 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     if (state.lastChange && state.lastChange.token === op.token) state.lastChange = null;
     tell({
       id: p.id, kind: "refused", from: p.from, to: p.to, cad: p.cad, ...(inYen(p) ? { jpy: p.jpy } : {}),
-      why: (err && err.message) || UNCONFIRMED, others: d ? [{ by: d.by, at: d.at }] : [], ...(over ? { open: now(), known: op.known || null } : {}),
+      others: d ? [{ by: d.by, at: d.at }] : [], ...(over ? { over: true, open: now(), known: op.known || null } : {}),
     });
-    if (!over) return;
+    if (!over) {
+      state.notice = (err && err.message) || UNCONFIRMED; // why, once; that it is not saved stays
+      return;
+    }
     nameOthers(-Infinity);
     track(refresh());
   }
@@ -2928,18 +3054,23 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     if (doubtStart() !== null) return Promise.resolve();
     if (dropStalePresses()) changed();
     flushing = (async () => {
+      let stuck = false; // a line got no answer: only the stamps still go
       for (const op of ops.slice()) {
-        if (!isAdd(op) || op.status !== "queued") continue;
+        if (!isAdd(op) || op.status !== "queued" || (stuck && !op.known)) continue;
         dropTakenBack(); // taken back in another tab since (#111)
         if (op.undone || !ops.includes(op)) continue; // undone since the pass began
         if (heldBack(op)) continue; // another person's line: held on the phone
         await send(op);
         if (op.keepWait) continue; // its picture could not be read from the keep: the rest still go
-        // A stamp not ready to go (lookFirst) stops nothing behind it. Its own
-        // undo runs on its chain, after it, and never before.
-        if (op.skip && op.status === "queued" && state.online) continue;
-        if (op.status === "queued" && !op.undone) return; // still no signal
+        // A stamp not in yet, or a line that waits for it (stampAhead), stops
+        // nothing else. Its own undo runs on its chain, after it, never before.
+        if (op.status === "queued" && (op.behind || (op.kind === "payment" && state.online))) continue;
+        if (op.status === "queued" && !op.undone) {
+          if (!state.online) return; // still no signal
+          stuck = true;
+        }
       }
+      if (stuck) return;
       for (const op of resolving.slice()) {
         if (!op.resolving) continue;
         const result = await enqueue(chainKey(op.kind, op.id), () => finishUndo(op, true));
@@ -2947,8 +3078,12 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       }
     })().finally(() => {
       flushing = null;
-      // Its look came while this pass was past it: another pass.
-      if (!wiped && ops.some((op) => op.again && isLiveAdd(op) && op.status === "queued" && !heldBack(op))) track(flush());
+      // Its look came, or its stamp went, while this pass was past it: another
+      // pass. Not after one that got no answer: the next contact sends it.
+      freeLines();
+      const again = ops.filter((op) => op.again && isLiveAdd(op) && op.status === "queued" && !heldBack(op));
+      for (const op of again) op.again = false; // once: a pass that stops short of it does not start another
+      if (!wiped && state.online && again.length) track(flush());
     });
     return flushing;
   }
@@ -3376,7 +3511,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     // phone knows the rate.
     updateExpense: (id, patch) => {
       const unrated = state.noRate.some((x) => x.id === id) && positive(state.rateToday);
-      return change("expense", id, "edit", "updateExpense", patch, unrated ? { extra: { rate: state.rateToday } } : {});
+      return editBehind(id, patch) || change("expense", id, "edit", "updateExpense", patch, unrated ? { extra: { rate: state.rateToday } } : {});
     },
     deleteExpense: (id) => takeBackLive("expense", id) || change("expense", id, "delete", "deleteExpense", { deleted: true }),
     restoreExpense: (id) => change("expense", id, "restore", "restoreExpense", { deleted: false }),
