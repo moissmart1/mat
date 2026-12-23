@@ -7595,6 +7595,31 @@ test("re-review 1: the same with loads that hang: at the time limit the stamp fi
   assert.equal(saidOf(p), "");
 });
 
+test("review of 79f7442, 1: after a long wait with no signal the first payment request is dropped: the expense made after it still waits, and the payment is saved", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await p.go(2000); // the trip has moved; the load is still out
+  for (const a of ["rev", "load", "addPayment", "addExpense"]) p.down.add(a);
+  p.store.addExpense(ramen());
+  await p.go(120000);
+  p.slow.load = 1;
+  for (const a of ["rev", "load", "addExpense"]) p.down.delete(a);
+  const n = p.calls.length;
+  const adds = () => p.calls.slice(n).filter((c) => /^add/.test(c.action)).map((c) => c.action);
+  await p.go(60000, () => adds().length > 0);
+  await p.go(2); // that one request gets no reply
+  p.down.clear();
+  await p.go(60000);
+  assert.deepEqual(adds(), ["addPayment", "addPayment", "addExpense"]);
+  assert.equal(liveRows(p.fake).length, 1, "the payment is in");
+  assert.equal(saidOf(p), "");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
 test("re-review 1: a money line made before the stamp, and what is not money, never wait for it", async () => {
   const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
   p.open();

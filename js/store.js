@@ -2068,7 +2068,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   // This phone's own money lines made after a stamp go after it: an expense
   // that lowers what is owed, sent first, would have the backend refuse the
   // stamp. The line waits until the stamp is in, withdrawn, refused or undone,
-  // or has been sent with no reply after its time is over (op.over). Lines
+  // or has had no answer for STAMP_WAIT_MS since its first send (op.over). Lines
   // made before the stamp, and all that is not money, never wait for it.
   const isMoneyAdd = (op) => isAdd(op) && (op.kind === "expense" || op.kind === "payment");
   function stampAhead(op) {
@@ -2143,6 +2143,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     }
     op.status = "sending";
     if (op.known && !(await lookFirst(op))) return;
+    if (op.known && !(op.triedAt <= now())) op.triedAt = now(); // its first send, not when its wait began
     op.inFlight = true;
     if (isAdd(op)) saveQueue();
     try {
@@ -2173,7 +2174,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
         // A picture or a payment that met a busy trip sheet waits too (fix round 1, I1): nothing else could send it again.
         op.status = "queued"; // the same id resent later is safe
         op.waited = true;
-        // Tried again, and its time is over (op.triedAt: when its wait began):
+        // STAMP_WAIT_MS since its first send (op.triedAt), and still no answer:
         // what was made after it need not wait for it any more.
         if (op.known) op.over = op.over || now() - op.triedAt >= STAMP_WAIT_MS;
         settleTicket(op, { saved: false, reason: "queued", busy: codeOf(err) === "busy" });
@@ -2508,8 +2509,6 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       return false;
     }
     if (heldBack(op)) return notReady();
-    const t = now();
-    if (!(op.triedAt <= t)) op.triedAt = op.movedAt <= t ? op.movedAt : t;
     op.due = false;
     if (!due) {
       delete op.movedAt; // looked at and on its way: that wait is over
