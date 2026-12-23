@@ -48,7 +48,7 @@ const NOT_CONNECTED = "This app isn’t connected yet.";
 // itself when a check gets through (issue #85, js/store.js linkKept). The field
 // is hidden: nothing more to paste.
 export const LINK_KEPT = "Your link is kept. MAT opens by itself when signal is back.";
-// Kept, but the trip sheet answered with an error (the phone has signal).
+// Kept, but the trip sheet answered with an error, or not at all while the phone reports a connection.
 export const LINK_KEPT_SHEET = "Your link is kept. The trip sheet isn’t answering yet. MAT keeps trying.";
 // Right after Open (or a start with a key and no trip), until the load answers
 // or CHECK_SAY_MS pass with no answer; then the kept sentence.
@@ -58,6 +58,7 @@ const CHECK_SAY_MS = 8000;
 export const OTHER_LINK = "Use a different link";
 // With issue 84's glass (調整中) on this screen, its two small lines say this.
 export const GLASS_KEPT = { mark: "調整中", top: "Link kept", under: "Waiting for signal" };
+export const GLASS_KEPT_SHEET = { ...GLASS_KEPT, under: "Waiting for the trip sheet" };
 const MEMORY_KEPT = "Unsent changes are only in this app’s memory: don’t close it until the trip opens.";
 // Never loaded (issue 84): no key and nothing refused. The strip's glass reads
 // 調整中 (a machine not yet in service) above the paper. Its two small lines
@@ -273,7 +274,7 @@ export function mountFirst(root, store, { connected = true, onKey = () => {} } =
     let say = blocked;
     if (checking) say = CHECKING;
     else if (kept) {
-      const why = s.linkKept === true && s.linkFault === "sheet" ? LINK_KEPT_SHEET : LINK_KEPT;
+      const why = s.hasNetwork || (s.linkKept === true && s.linkFault === "sheet") ? LINK_KEPT_SHEET : LINK_KEPT;
       say = s.queueStorageFailed ? why + " " + MEMORY_KEPT : why;
     } else if (blocked && keyless && s.queueStorageFailed) say = blocked + " " + MEMORY_ONLY;
     gate.hidden = !blocked;
@@ -285,7 +286,7 @@ export function mountFirst(root, store, { connected = true, onKey = () => {} } =
     glass.hidden = !glassOn;
     gateNote.hidden = !showNew;
     gate.classList.toggle("rdy-gate", glassOn);
-    setGlass(kept || checking ? GLASS_KEPT : GLASS_NEW);
+    setGlass(!kept && !checking ? GLASS_NEW : s.hasNetwork ? GLASS_KEPT_SHEET : GLASS_KEPT);
     const sayKey = showNew ? (standalone() ? "new-home" : "new-safari") : say;
     if (sayKey && sayKey !== said) {
       if (showNew) {

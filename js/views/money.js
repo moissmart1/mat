@@ -210,7 +210,7 @@ function drawLine(e, ctx) {
     row.setAttribute("aria-label", e.title + ", " + typed(e) + ", held: no rate yet, not in the dollar totals");
   }
   if (e.failed) t.append(el("small", "rc-fail", "not saved, tap to retry"));
-  else if (e.pending && !ctx.online) t.append(el("small", "rc-wait", "will send when signal returns"));
+  else if (e.pending && !ctx.online) t.append(el("small", "rc-wait", ctx.hasNetwork ? "will send when the trip sheet answers" : "will send when signal returns"));
   row.append(fillSeal(el("span", "mini"), payer, e.paidBy, { named: true }), t, fig("span", "rc-amt", typed(e)));
   return row;
 }
@@ -557,7 +557,7 @@ export function mountMoney(root, store, { onRing = () => {}, onLine = () => {}, 
     asideNote.hidden = !aside;
     if (asideNote.textContent !== aside) asideNote.textContent = aside;
 
-    const ctx = { me: s.me, online: s.online, seenAt: s.seenAt, people: s.people, names, days: s.days, nowMs: now(), held: new Set(held), provisional };
+    const ctx = { me: s.me, online: s.online, hasNetwork: s.hasNetwork, seenAt: s.seenAt, people: s.people, names, days: s.days, nowMs: now(), held: new Set(held), provisional };
     // The one count of what is new: lines and stamps by someone else since you looked.
     const fresh = live.concat(held).filter((e) => isNewLine(e, s.me, s.seenAt)).length + s.payments.filter((p) => isNewStamp(p, s.me, s.seenAt)).length;
     histN.textContent = String(fresh);

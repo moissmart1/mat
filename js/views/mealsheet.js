@@ -36,6 +36,7 @@
 
 import { mealsFor, mapsUrl, LABEL, photoOf, photoCredit } from "../meals.js";
 import { dayHead } from "../format.js";
+import { phoneOnline } from "../api.js";
 import { keyJp } from "../keyjp.js";
 
 // How long an answer is used again (an ok photo) or not asked again (none,
@@ -94,7 +95,7 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
   // Place ids whose picture is loading.
   const loading = new Set();
 
-  const online = () => store.state.online !== false && !(typeof navigator !== "undefined" && navigator.onLine === false);
+  const online = () => store.state.online !== false && phoneOnline();
   const freshPhoto = (id) => shown.has(id) && now() - shown.get(id).at < FRESH_MS;
   const isQuiet = (id) => quiet.has(id) && now() - quiet.get(id) < FRESH_MS;
 
@@ -121,7 +122,7 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
     }
     top.append(names);
     p.append(top);
-    if (pick.placeId && !dark && !online()) p.append(el("div", "mls-nop", "No photo without signal."));
+    if (pick.placeId && !dark && !online()) p.append(el("div", "mls-nop", phoneOnline() ? "Can’t load the photo right now." : "No photo without signal."));
     for (const [word, text] of [["Why", pick.why], ["Order", pick.order], ["Walk", pick.walk], ["Know", pick.note]]) {
       if (!text) continue;
       const r = el("p");
@@ -272,7 +273,7 @@ export function mountMealSheet(phone, store, { onStaff = () => {}, photos = null
   }
 
   function signature(e) {
-    return JSON.stringify([at, e && e.picks, online()]);
+    return JSON.stringify([at, e && e.picks, online(), phoneOnline()]);
   }
 
   function draw() {

@@ -3,7 +3,7 @@
 // the list, and taking it all back. Everything is made up.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BATCH_KEY, BATCH_MAX, batchOf, readBatches, writeBatches, addBatch, loadBatches, saveBatches, printOf, planOf, stopFree, resultText, rowText, NO_SIGNAL, NOT_LOOKED_UP } from "../js/bulkbatch.js";
+import { BATCH_KEY, BATCH_MAX, batchOf, readBatches, writeBatches, addBatch, loadBatches, saveBatches, printOf, planOf, stopFree, resultText, rowText, cantUndo, NOT_LOOKED_UP } from "../js/bulkbatch.js";
 import { createTakeBack } from "../js/takeback.js";
 
 const id = (n) => "pictureid" + String(n).padStart(4, "0");
@@ -104,7 +104,8 @@ test("the words: the result, and the row on the added screen and in History", ()
   assert.equal(resultText({ total: 10, back: 10, put: 2 }), "Undone: 10 tickets. 2 old pictures put back.");
   assert.equal(resultText({ total: 10, back: 10, put: 1, lost: 1 }), "Undone: 10 tickets. 1 old picture put back. The rest have their own line in History.");
   assert.equal(resultText({ total: 3, back: 3, stays: 1 }), "Undone: 3 tickets. The stay it added is left on.");
-  assert.equal(NO_SIGNAL, "No signal. Undo it from History when there is signal.");
+  assert.equal(cantUndo({ hasNetwork: false }), "No signal. Undo it from History when there is signal.");
+  assert.equal(cantUndo({ hasNetwork: true }), "Can’t reach the trip sheet. Undo it from History later.");
   const b = batchOf(fields({ n: 10 }));
   const r = rowText(b, "sheet");
   assert.match(r.time, /^\d\d:\d\d$/);
@@ -260,15 +261,15 @@ test("the runner: an old picture's lookup fails: nothing is taken back, and it i
   assert.equal(store.calls.some((c) => /^(removeTicket|undoEntry|deleteStop)/.test(c)), false);
   assert.equal(tb.list()[0].back, "");
   store.state.online = false;
-  assert.equal(await tb.run(AT), NO_SIGNAL);
+  assert.equal(await tb.run(AT), cantUndo({}));
 });
 
 test("the runner: no signal and something sent: nothing is tried; a wipe empties the memory", async () => {
   const store = fakeStore({ online: false, tickets: [{ id: id(1), stop: "s" }] });
   const tb = createTakeBack(store, { storage: memory(), wait: noWait });
   tb.record(fields({ removed: [], stops: [], stays: [] }));
-  assert.equal(await tb.run(AT), NO_SIGNAL);
-  assert.deepEqual(store.calls, ["notify:" + NO_SIGNAL]);
+  assert.equal(await tb.run(AT), cantUndo({}));
+  assert.deepEqual(store.calls, ["notify:" + cantUndo({})]);
   assert.equal(tb.list()[0].back, "");
   store.state.status = "nokey";
   store.emit();

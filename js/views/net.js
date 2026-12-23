@@ -30,15 +30,18 @@
 //   has online check-in open (js/checkin.js, #180 C): the same amber line, "搭乗手続 Check-in is open · Kumo Air
 //   204 · airline app", no key; a tap opens that flight's stub. Any no-signal, saving or storage line takes the
 //   strip first; this comes back when it clears.
+// Wherever a line above says "No signal", it says "Can’t reach the trip sheet"
+// instead while the phone itself reports a connection (js/format.js offWord),
+// without the mark 圏外 (out of range).
 // The unsent count and the queue warning are added as before.
 
 import { stripWords, WORDS } from "../checkin.js";
+import { offWord } from "../format.js";
 
 const CHECKIN_OPEN = WORDS.strip;
 const AIRLINE_APP = WORDS.app;
 
-const SHOWING_LAST = "No signal. Showing what this phone last saw.";
-const NOTHING_YET = "No signal.";
+const SHOWING_LAST = " Showing what this phone last saw.";
 export const KEEP_OPEN = "Couldn’t save unsent changes on this device. Keep the app open to avoid losing them.";
 
 export function mountNet(root, store, { ready = null, hideSaving = () => false, flights = null, onFlight = () => {}, clock = null } = {}) {
@@ -158,7 +161,9 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false, 
       return;
     }
     let look = "";
-    let message = s.online ? "" : s.loadedAt === null ? NOTHING_YET : SHOWING_LAST;
+    // "No signal." only when the phone says so itself; else "Can’t reach the trip sheet."
+    const off = offWord(s) + ".";
+    let message = s.online ? "" : s.loadedAt === null ? off : off + SHOWING_LAST;
     let jp = "";
     if (m && m.strip && offline && m.kind === "ready-off") {
       look = "green";
@@ -171,9 +176,9 @@ export function mountNet(root, store, { ready = null, hideSaving = () => false, 
       look = "amber";
     } else if (m && offline && m.kind === "nokeep" && m.why === "cache") {
       // The plan here is older than one this phone saw (issue #126): said in the plain strip, never the green line.
-      message = NOTHING_YET + " " + m.l1 + ".";
+      message = off + " " + m.l1 + ".";
     }
-    if (s.queueStorageFailed) message = s.online ? KEEP_OPEN : (look === "green" ? message : NOTHING_YET) + " " + KEEP_OPEN;
+    if (s.queueStorageFailed) message = s.online ? KEEP_OPEN : (look === "green" ? message : off) + " " + KEEP_OPEN;
     // Check-in open for a flight of this person's: the amber line, when nothing else has the strip.
     const flight = !message && look === "" && flights ? flights()[0] || null : null;
     flightId = flight ? flight.id : null;

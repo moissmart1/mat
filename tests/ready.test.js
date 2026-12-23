@@ -387,3 +387,21 @@ test("#191: no signal with a boarding pass still in the airline's app says what 
   // With signal the line never says "everything".
   assert.equal(phoneReady(state({ stops: flight() }), DAY12, env()).ext, false);
 });
+
+// ---- no answer while the phone itself reports a connection: never "No signal" ----
+
+test("with a connection and no answer, the strip, the You row, the notice and the sheet say the trip sheet can't be reached", () => {
+  const off = { online: false, hasNetwork: true };
+  const at = (e, s = off) => phoneReady(state(s), WEEKS, env(e));
+  const saved = at({});
+  assert.deepEqual([saved.kind, saved.jp, saved.l1], ["ready-off", "", "Can’t reach the trip sheet · everything is on this phone"]);
+  assert.equal(saved.aria, "Can’t reach the trip sheet. Everything is on this phone. Details");
+  const three = at({ have: lacking("s1", "s2", "s3") });
+  assert.deepEqual([three.kind, three.l1], ["wait", "3 pictures come when the trip sheet answers"]);
+  assert.equal(at({ have: lacking("s1") }).l1, "1 picture comes when the trip sheet answers");
+  assert.equal(at({ have: lacking("s1"), mode: "open" }).l1, "1 picture is not on this phone yet");
+  assert.deepEqual(slipLine(three), { jp: "", text: "Can’t reach the trip sheet. 3 come when it answers.", right: "", pct: null });
+  for (const m of [saved, three]) assert.doesNotMatch(JSON.stringify([m, slipLine(m), youRow(m), sheetFor(m)]), /[Nn]o signal now|No signal[.·" ]|圏外|Needs signal/);
+  // The phone's own word that it has no network: as before.
+  assert.equal(at({}, { online: false, hasNetwork: false }).l1, "No signal · everything is on this phone");
+});

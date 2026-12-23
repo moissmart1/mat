@@ -427,7 +427,7 @@ export function addedSlip({ items = [], state = {}, at = "" }) {
     if (mine.some((i) => i.replaced)) how.push("old pictures replaced");
     if (mine.some((i) => i.made === "stop")) how.push("stop added");
     if (mine.some((i) => i.made === "stay")) how.push("stay added");
-    if (waiting) how.push(plural(waiting, "picture", "pictures") + " waiting for signal");
+    if (waiting) how.push(plural(waiting, "picture", "pictures") + (state.hasNetwork ? " waiting for the trip sheet" : " waiting for signal"));
     return { ...c, out: false, how: how.join(" · ") };
   });
   const stops = new Set(ok.filter((i) => !isStay(i)).map(placeKey)).size;

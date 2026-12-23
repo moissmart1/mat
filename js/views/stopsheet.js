@@ -47,17 +47,17 @@
 // phone has changed that field since. Only then does the sheet say "Your
 // unsaved changes are back." at the top and offer Discard draft.
 
-import { dayHead } from "../format.js";
+import { dayHead, offWord } from "../format.js";
 import { newId } from "../time.js";
 import { pointFromLink, linkProblem } from "../geo.js";
 import { manageUrl } from "../tickets.js";
 import { mountTicketPart } from "./ticketpart.js";
 
-const NO_SIGNAL = "No signal. Stops need a connection.";
+const NO_SIGNAL = ". Stops need a connection."; // after why: offWord
 const GONE = "Someone removed this stop, so it can’t be saved.";
 const SAVING = "Saving…";
 const CHECKING = "No answer from the trip sheet yet. Checking whether it was saved…";
-const NO_SIGNAL_UNSAVED = "No signal. That wasn’t saved.";
+const NO_SIGNAL_UNSAVED = ". That wasn’t saved.";
 const notSaved = (word) => "That wasn’t saved. Tap " + word + " to try again.";
 // Said on the undo bar when the sheet was closed while still checking, and
 // the check then showed the stop did not land.
@@ -484,7 +484,7 @@ export function mountStopSheet(root, store, { keep = null, storage = null } = {}
     const gone = mode === "edit" && !current();
     save.disabled = off || gone || f.title.value.trim() === "";
     del.disabled = off || gone;
-    msg.textContent = off ? (unsaved ? NO_SIGNAL_UNSAVED : NO_SIGNAL) : gone ? GONE : refused || (unsaved ? notSaved(saveWord) : "");
+    msg.textContent = off ? offWord(store.state) + (unsaved ? NO_SIGNAL_UNSAVED : NO_SIGNAL) : gone ? GONE : refused || (unsaved ? notSaved(saveWord) : "");
   }
 
   const render = update;

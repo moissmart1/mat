@@ -139,12 +139,13 @@ function deskLines(stay, today) {
 // A picture's place while it is not on this phone: saving now (with signal),
 // or it needs signal once. until: what to show meanwhile, said after it ("" for nothing).
 export const UNTIL_BELOW = " Until then, show the booking ref below; staff can find it.";
-export function missNode(saving, until = UNTIL_BELOW) {
+// reach: the phone has a connection, so it is not signal that is missing.
+export function missNode(saving, until = UNTIL_BELOW, reach = false) {
   const m = el("div", "miss");
   if (saving) {
     m.append("Saving to this phone", el("div", "bar-p"), el("span", "", "Once, then it works with no signal."));
   } else {
-    m.append("The picture is not on this phone yet.", el("span", "", "It saves the first time this phone opens MAT with signal." + until));
+    m.append("The picture is not on this phone yet.", el("span", "", (reach ? "It saves when the trip sheet answers." : "It saves the first time this phone opens MAT with signal.") + until));
   }
   return m;
 }
@@ -392,7 +393,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       lack: () => {
         const saving = online() && !failedNow.has(pic.id);
         if (saving) fetchNow();
-        return missNode(saving);
+        return missNode(saving, undefined, store.state.hasNetwork === true);
       },
     });
   }
@@ -542,7 +543,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
         paper && [paper.kind, paper.title, paper.note],
         picsOf().map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
         (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
-        store.state.me, online(), store.state.trip && [store.state.trip.start, store.state.trip.end],
+        store.state.me, online(), store.state.hasNetwork, store.state.trip && [store.state.trip.start, store.state.trip.end],
       ]);
     }
     if (mode === "stay") {
@@ -551,7 +552,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       return JSON.stringify([
         stay && [stay.name, stay.nameJp, stay.firstNight, stay.lastNight, stay.tkRef, stay.tkName, stay.tkPeople, stay.tkRoom],
         picsOf().map((t) => [t.id, t.who, t.page, keep.have(t.id)]),
-        stay ? nightOf(stay, { today: now.date, minutes: now.minutes }) : null, now.date, online(),
+        stay ? nightOf(stay, { today: now.date, minutes: now.minutes }) : null, now.date, online(), store.state.hasNetwork,
       ]);
     }
     const stop = stopOf();
@@ -562,7 +563,7 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
       stop && store.state.viewer !== true ? [flightNo(stop), (store.state.bags || []).filter((r) => r && r.flight === flightNo(stop))] : null, // bags-signature
       pics.map((t) => [t.id, t.who, t.seat, t.page, keep.have(t.id)]),
       (store.state.people || []).map((p) => [p.name, p.photo ? p.photo.length + ":" + p.photo.slice(-16) : ""]),
-      store.state.me, online(),
+      store.state.me, online(), store.state.hasNetwork,
     ]);
   }
 

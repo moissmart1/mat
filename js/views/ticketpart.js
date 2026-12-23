@@ -44,7 +44,7 @@
 import { LIMITS, NOT_A_TICKET, sniff, shrink, shrinkCanvas, pdfPages, keptOrLate, isBooking, pictureNumbers, byPageThenId, letGoUrls } from "../tickets.js";
 import { newId } from "../time.js";
 import { fillSeal } from "../picture.js";
-import { allOf } from "../format.js";
+import { allOf, onceBack } from "../format.js";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -77,11 +77,12 @@ const mb = (chars) => {
 // (not a lack of signal), or they wait for signal. Not kept on this phone
 // (out.unkept: the keep's write failed or never ended, or only the memory
 // keep): never "Saved on this phone"; closing MAT would lose it.
-export function waitingSentence(out) {
+// s: the store's state (whether it is signal that is missing: onceBack).
+export function waitingSentence(out, s = null) {
   if (out.waiting > 0 && out.busy === out.waiting) return "The trip sheet is busy. It will go up in a moment." + (out.unkept ? " Keep MAT open until it goes up." : "");
   if (out.unkept) return "Keep MAT open until it goes up.";
-  if (out.busy > 0) return "Saved on this phone. It goes up in a moment, or when there is signal.";
-  return "Saved on this phone. It goes up when there is signal.";
+  if (out.busy > 0) return "Saved on this phone. It goes up in a moment, or " + onceBack(s) + ".";
+  return "Saved on this phone. It goes up " + onceBack(s) + ".";
 }
 
 export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
@@ -590,11 +591,11 @@ export function mountTicketPart(box, store, keep, { on = "stop" } = {}) {
     // Only "waiting on this phone" once they are in the keep: closing MAT before then would lose them.
     if (waitingKept.length) out.unkept = (await keptOrLate(keep, waitingKept)) !== true;
     // The sheet closes when nothing failed, so this is said on the bar too.
-    if (out.unkept) store.notify(waitingSentence(out));
+    if (out.unkept) store.notify(waitingSentence(out, store.state));
     say.textContent = out.failed
       ? (out.failed === 1 ? "One picture wasn’t saved. " : out.failed + " pictures weren’t saved. ") + W.rest
       : out.waiting
-      ? waitingSentence(out)
+      ? waitingSentence(out, store.state)
       : "";
     return out;
   }

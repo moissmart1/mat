@@ -80,7 +80,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
     return JSON.stringify([
       stop && [stop.title, stop.time, stop.date, stop.tkRef, stop.tkName, stop.tkPeople, stop.tkSeat, stop.tkHow, stop.tkManage],
       pagesOf().map((t) => [t.id, t.page, t.mime, keep.have(t.id)]),
-      online(),
+      online(), store.state.hasNetwork,
     ]);
   }
 
@@ -169,7 +169,7 @@ export function mountBookingSheet(phone, store, keep, { onPage = () => {}, befor
             const saving = online() && !failedNow.has(t.id);
             if (saving) fetchNow();
             // The number stands above the pages here, and only when there is one (review M7).
-            return missNode(saving, str(stop.tkRef) ? " Until then, show the booking ref above; staff can find it." : "");
+            return missNode(saving, str(stop.tkRef) ? " Until then, show the booking ref above; staff can find it." : "", store.state.hasNetwork === true);
           },
         }));
       }

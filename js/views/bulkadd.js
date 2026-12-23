@@ -60,6 +60,7 @@ import { parseList, sortFiles, viewerLoad, factsFor, stayFactsFor, seatFor, stop
 import { newId } from "../time.js";
 import { minutesOf } from "../plan.js";
 import { detailKey, placedDetailLines, listPlan, byHand, noticeText, readSkip, writeSkip } from "../autoadd.js";
+import { offWord, onceBack } from "../format.js";
 import { slipModel, toAnswers, extrasOf, skipsOf, addedSlip, SAVED } from "../bulkslip.js";
 import { printOf, rowText } from "../bulkbatch.js";
 
@@ -400,7 +401,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     try {
       got = await store.listTicketFile(file.h);
     } catch (err) {
-      return { why: err && err.code === "network" ? "no signal: Check the list again later" : (err && err.message) || "it couldn’t be fetched" };
+      return { why: err && err.code === "network" ? (store.state.hasNetwork ? "the trip sheet didn’t answer" : "no signal") + ": Check the list again later" : (err && err.message) || "it couldn’t be fetched" };
     }
     return { got };
   }
@@ -421,7 +422,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       phase = "empty";
       mode = "drop";
       draw();
-      say.textContent = listErr || "The list couldn’t be looked at. Try again when there is signal.";
+      say.textContent = listErr || "The list couldn’t be looked at. Try again " + (store.state.hasNetwork ? "later." : "when there is signal.");
       return;
     }
     // A line whose stop was filled by hand is not even fetched (the owner's rule): said in the asides.
@@ -1011,7 +1012,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       // Fix round 1 (I2): until every picture is kept on this phone, MAT must stay open; after that nothing confirmed is lost.
       if (a.step === "making") nodes.push(progress("Making pictures: " + a.made + " of " + a.total, "Keep MAT open until they are all added. Nothing is sent yet.", a.made, a.total));
       else if (a.step === "off") nodes.push(progress("Taking pictures off: " + a.off, "The old ones, as you said. They can be put back from History.", a.off, a.off + 1));
-      else if (a.step === "sending") nodes.push(progress("While adding: " + a.settled + " of " + plural(a.pics, "picture", "pictures"), "Keep MAT open until they are all added. One that can’t go up now is kept on this phone and goes up when MAT next has signal.", a.settled, a.pics));
+      else if (a.step === "sending") nodes.push(progress("While adding: " + a.settled + " of " + plural(a.pics, "picture", "pictures"), "Keep MAT open until they are all added. One that can’t go up now is kept on this phone and goes up " + onceBack(store.state) + ".", a.settled, a.pics));
       else if (a.step === "stay") nodes.push(progress("Adding the stay…", "A stay from the list, so its booking has a card to go on.", 0, 1));
       else if (a.step === "stop") nodes.push(progress("Adding the stop…", "A stop from the list, so its ticket has somewhere to go.", 0, 1));
       else nodes.push(progress("Filling in the stops’ details…", "From the list, only where a stop’s field is empty.", 1, 1));
@@ -1032,7 +1033,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
         const s = el("p", "ba-done-s");
         s.append(el("b", "", plural(pics, "picture", "pictures")), ", kept in the trip. Every phone shows them on its stubs the next time it opens MAT with signal.");
         if (waiting && a.unkept) s.append(" Keep MAT open until " + (waiting === 1 ? "it goes" : "they go") + " up.");
-        else if (waiting) s.append(" " + (waiting === pics ? "They wait" : waiting + " wait") + " on this phone" + (a.busy && a.busy === waiting ? " and go up in a moment." : " and go up when there is signal."));
+        else if (waiting) s.append(" " + (waiting === pics ? "They wait" : waiting + " wait") + " on this phone" + (a.busy && a.busy === waiting ? " and go up in a moment." : " and go up " + onceBack(store.state) + "."));
         nodes.push(s);
         const sure = ok.filter((i) => i.from === "sure").length;
         // The list's slip again, read only (bulk C), in place of the punched bundle.
@@ -1055,12 +1056,12 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
       // Fix round 1 (I2): which ones wait on this phone for signal, by name.
       const waitingNow = ok.filter((i) => i.waiting > 0);
       if (waitingNow.length) {
-        nodes.push(el("div", "ba-h", "Waiting for signal · " + waitingNow.length));
+        nodes.push(el("div", "ba-h", (store.state.hasNetwork ? "Waiting for the trip sheet · " : "Waiting for signal · ") + waitingNow.length));
         const box = el("div", "ba-next is-flat ba-wait");
         for (const it of waitingNow) {
           const d = el("div");
           const lab = placeLabel(it);
-          d.append(el("span", "", [it.rowIds.join(" ") || it.file.name, lab.there ? lab.title : ""].filter(Boolean).join(" · ")), el("i", "", (it.waiting === it.saved + it.waiting ? "" : it.waiting + " of " + (it.saved + it.waiting) + " ") + (a.unkept ? "not on this phone yet, keep MAT open" : "on this phone, goes up " + (it.busy === it.waiting ? "in a moment" : "when there is signal"))));
+          d.append(el("span", "", [it.rowIds.join(" ") || it.file.name, lab.there ? lab.title : ""].filter(Boolean).join(" · ")), el("i", "", (it.waiting === it.saved + it.waiting ? "" : it.waiting + " of " + (it.saved + it.waiting) + " ") + (a.unkept ? "not on this phone yet, keep MAT open" : "on this phone, goes up " + (it.busy === it.waiting ? "in a moment" : onceBack(store.state)))));
           box.append(d);
         }
         nodes.push(box);
@@ -1737,7 +1738,7 @@ export function mountBulkAdd(root, store, keep, { onOpenDay = () => {}, onClose 
     const got = await checkList({ force: true });
     if (phase !== "empty") return;
     if (!got || !got.ok) {
-      say.textContent = got && got.code === "network" ? "No signal: the list can’t be looked at now." : (got && got.message) || listErr || "The list can’t be looked at now.";
+      say.textContent = got && got.code === "network" ? offWord(store.state) + ": the list can’t be looked at now." : (got && got.message) || listErr || "The list can’t be looked at now.";
       return;
     }
     if (noticeNow()) return openSlip();
