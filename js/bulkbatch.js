@@ -25,7 +25,7 @@
 //   the batch left it, no picture on it but the batch's own being taken off.
 // - resultText(...) / rowText(batch, where) -> the words.
 
-import { clock, dayHead, localDay } from "./format.js";
+import { clock, dayHead, localDay, offWord } from "./format.js";
 
 export const BATCH_KEY = "mat.bulkBatch";
 export const BATCH_MAX = 5;
@@ -140,7 +140,8 @@ export function ticketsBack(batch, isOn) {
   return batch.items.filter((one) => one.every((id) => !isOn(id))).length;
 }
 
-export const NO_SIGNAL = "No signal. Undo it from History when there is signal.";
+// Why nothing was undone: no signal, or the trip sheet not answering. s: the store's state.
+export const cantUndo = (s) => offWord(s) + (s && s.hasNetwork === true ? ". Undo it from History later." : ". Undo it from History when there is signal.");
 export const NOT_LOOKED_UP = "The old pictures couldn’t be looked up, so nothing was undone. Retry.";
 
 // back: the batch's tickets now off the trip, of total (tickets, not pages);

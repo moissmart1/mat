@@ -3,10 +3,10 @@
 // the store, mounts the screens (Days, Before we go, Tickets and Money) and boots.
 
 import { API_URL } from "./config.js";
-import { createApi } from "./api.js";
+import { createApi, phoneOnline } from "./api.js";
 import { createStore } from "./store.js";
 import { createClock } from "./clock.js";
-import { freshText } from "./format.js";
+import { freshText, offWord } from "./format.js";
 import { defaultRingDay, tripDay } from "./time.js";
 import { mountDays } from "./views/days.js";
 import { mountMoney } from "./views/money.js";
@@ -385,6 +385,7 @@ function start() {
       },
       isViewer: () => store.state.viewer === true,
       isOnline: () => store.state.online !== false && !(navigator.onLine === false),
+      hasNetwork: phoneOnline,
       isBusy: photoBusy,
       isHeld: photoHeld,
       isVisible: () => document.visibilityState !== "hidden",
@@ -479,6 +480,7 @@ function start() {
     durableStorage,
     planKeep,
     isHidden: () => document.visibilityState === "hidden",
+    hasNetwork: phoneOnline,
     clear: (queue, opts) => {
       compass?.close(false);
       keyHere = null;
@@ -576,7 +578,7 @@ function start() {
 
   const phone = document.getElementById("phone");
   // #phone carries is-viewer while on a look-only link (from the saved trip on, before the first load answers).
-  // Its line at the foot (look A) says when the plan was last up to date, or No signal; not announced.
+  // Its line at the foot (look A) says when the plan was last up to date, or why it can't be (offWord); not announced.
   const vwLine = document.getElementById("vwLine");
   const vwFresh = document.getElementById("vwFresh");
   const markViewer = () => {
@@ -584,7 +586,7 @@ function start() {
     phone.classList.toggle("is-viewer", on);
     if (!on || !vwFresh) return;
     const s = store.state;
-    const words = s.online === false ? "No signal" : typeof s.checkedAt === "number" ? freshText(s.checkedAt) : "";
+    const words = s.online === false ? offWord(s) : typeof s.checkedAt === "number" ? freshText(s.checkedAt) : "";
     if (vwFresh.textContent !== words) vwFresh.textContent = words;
     const label = "View-only link" + (words ? ". " + words : "");
     if (vwLine.getAttribute("aria-label") !== label) vwLine.setAttribute("aria-label", label);
@@ -1867,7 +1869,7 @@ function start() {
   }
   const noSignalNow = () => {
     const m = ready.model();
-    if (store.state.online === false && m && m.kind === "ready-off" && ready.decided()) tip("nosignal", document.getElementById("net"), "below");
+    if (store.state.online === false && !store.state.hasNetwork && m && m.kind === "ready-off" && ready.decided()) tip("nosignal", document.getElementById("net"), "below");
   };
   const findLineSeen = typeof IntersectionObserver === "function" ? new IntersectionObserver((seen) => {
     if (seen.some((e) => e.isIntersecting)) findItemSoon();
@@ -2004,8 +2006,15 @@ function start() {
       }
     }
   });
+  // No signal and no answer are told apart by the phone's own word on its network (js/format.js offWord).
+  window.addEventListener("offline", () => {
+    if (!connected) return;
+    store.networkChanged();
+    if (photoDesk) photoDesk.nudge(); // a waiting shot's words follow
+  });
   window.addEventListener("online", () => {
     if (!connected) return;
+    store.networkChanged();
     // A photo waiting out its pause goes now (it still waits for the store to be done).
     if (photoDesk) photoDesk.nudge({ clearWait: true });
     // Photos open with no frames in yet: asked at once, not at the next minute (iPhone audit, Dec 12).

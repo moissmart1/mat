@@ -14,7 +14,7 @@
 // import time, so tests import this module in Node.
 
 import { owedList, direct, routedVia, balances, tripSimplify } from "../money.js";
-import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName } from "../format.js";
+import { dollars, yen, pt, dayHead, localDay, tripSpan, issuer, ownerName, willSend } from "../format.js";
 import { paidStampSVG, boxSealSVG } from "../stamp.js";
 import { wetInk } from "../fx.js";
 import { thud } from "../sound.js";
@@ -36,7 +36,7 @@ const MAX_CENTS = 10000000; // $100,000, the backend's limit
 const ASK = "Pay each person directly? You’ll make more payments. The totals are the same.";
 const ENTER = "Enter what was sent.";
 const SENDING = "Sending…";
-const CHECKING = "Checking…"; // a stamp waiting on a fresh load (#164)
+const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const NOT_STAMPED = "That wasn’t stamped. Tap the spot to stamp it again.";
 
 // "250", "250.3", "250.30", "250,30" (a decimal comma, as some keypads type)
@@ -255,7 +255,7 @@ function read(s) {
   // The Simplify switch is the owner's alone (#165): the first person by order,
   // on their own link (the backend takes it from no other key; review M5).
   const owner = s.personal === true && s.people.length && s.me && s.people[0].name === s.me;
-  return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()) };
+  return { me: s.me, owner: !!owner, ownerName: ownerName(s.people), simplify, provisional, bal, people: s.people, live, payments: s.payments, open, stamps, address, purpose: purposeLine(s.trip, s.people), mark: issuer(s.people), rate: stampRate(s.rateToday), rateWords: rateWords(s.rateSource, s.loadedAt, Date.now()), waits: capital(willSend(s)) };
 }
 
 // onAddress(): the viewer's own e-Transfer address field, opened (#166).
@@ -265,8 +265,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   // cur: what the armed amount is in, "CAD" (always on arming) or "JPY" (#100;
   // amt is then whole yen, digits only). swap: { cur, amt, shown } from the
   // last press of the key, so pressing it back gives the figure that was there.
-  // checking: the transfer whose stamp waits on a fresh load (#164).
-  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null, checking: null };
+  const ui = { armed: null, amt: "", typed: false, err: false, work: null, lines: false, rm: null, older: false, ask: false, cur: "CAD", swap: null };
   let fresh = new Set(); // payment ids to draw with the hit, once
   let armTimer = null;
   const notice = el("p", "slip-provisional", "Provisional. Some changes haven’t synced. Check the amount again before sending money.");
@@ -280,7 +279,9 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   // down, once (any later draw of the sealed phase draws its end state).
   // gone: the receipt has torn off, so the fold is empty until Open. hold:
   // the filing draw, before the fold starts to close.
-  const seal = { phase: null, unfiled: false, land: false, gone: false, hold: false };
+  // owed: nothing is left open here, but a stamp is not saved yet and could
+  // still be withdrawn (#164): the seal waits for it.
+  const seal = { phase: null, unfiled: false, land: false, gone: false, hold: false, owed: false };
   let sealTimers = [];
 
   function disarm() {
@@ -327,10 +328,11 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   function clearSeal() {
     sealTimers.forEach(clearTimeout);
     sealTimers = [];
-    Object.assign(seal, { phase: null, unfiled: false, land: false, gone: false, hold: false });
+    Object.assign(seal, { phase: null, unfiled: false, land: false, gone: false, hold: false, owed: false });
   }
 
-  // Follows the slip into and out of being settled. Settled when first drawn
+  // Follows the slip into and out of being settled. Nothing while a stamp is
+  // still on its way: the seal comes once every one is saved. Settled when first drawn
   // (or after a reload): filed at once. Settled while on screen: the big seal
   // comes down and the receipt tears off (all CSS keyframes from the one
   // draw), then the slip is filed; with reduced motion it is simply filed.
@@ -341,7 +343,13 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       return;
     }
     if (seal.phase) return;
-    if (!(before && before.open.length) || calm()) {
+    const here = seal.owed || !!(before && before.open.length); // settled while on screen
+    if (v.stamps.some((p) => p.pending)) {
+      seal.owed = here;
+      return;
+    }
+    seal.owed = false;
+    if (!here || calm()) {
       seal.phase = "filed";
       return;
     }
@@ -448,7 +456,6 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       amt.innerHTML = pt(dollars(t.cents)); // pt() escapes before adding its spans
       amt.setAttribute("aria-expanded", String(ui.work === t.key));
       left.append(amt);
-      if (ui.checking === t.key) left.append(el("div", "s-sub", CHECKING));
     }
     if (t.via) left.append(fillParts(el("p", "s-route"), routeSentence(t, t.via, v.me, v.bal)));
     if (v.me && t.to === v.me && t.from !== v.me) {
@@ -490,7 +497,8 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function paidRow(v, p, hit) {
-    // A stamp the backend has not confirmed yet is drawn faded, "Sending…".
+    // A stamp the backend has not confirmed yet is drawn faded, "Sending…", or
+    // what a waiting line on the receipt says while it waits on the phone.
     const row = el("div", "s-row is-paid" + (p.pending ? " is-pending" : ""));
     row.dataset.pid = p.id;
     const left = el("div", "s-l");
@@ -525,7 +533,7 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
   }
 
   function paidSub(v, p) {
-    if (p.pending) return SENDING;
+    if (p.pending) return p.waiting ? v.waits : SENDING;
     const done = !v.open.some((t) => t.from === p.from && t.to === p.to);
     return paidDay(v, p) + (done ? " Nothing more to send." : "");
   }
@@ -826,34 +834,26 @@ export function mountSlip(slip, store, { onAddress = () => {} } = {}) {
       return;
     }
     // Disarmed before anything is sent, so a second tap finds no armed spot:
-    // one payment per stamp. While the trip is loaded first (#164) the row
-    // says it is checking and its spot takes no tap.
+    // one payment per stamp. The stamp lands with the tap; whether another
+    // phone stamped it first is looked at behind it, before it is sent (#164,
+    // js/store.js stampFresh), and one that did takes it off again.
     disarm();
-    ui.checking = key;
-    draw(true);
     const payment = inYen > 0 ? { from: t.from, to: t.to, cad: cents / 100, jpy: inYen, rate } : { from: t.from, to: t.to, cad: cents / 100 };
-    Promise.resolve()
-      .then(() => store.stampFresh(payment))
-      .catch(() => {
-        // Never dropped without a word (review M2): said, and the row is back to stamp again.
-        store.notify(NOT_STAMPED);
-        return null;
-      })
-      .then((token) => {
-        ui.checking = null;
-        // Stamped on another phone since this one loaded: nothing saved; the
-        // undo bar says who and when, and the slip is drawn as it is now.
-        if (!token) return draw(true);
-        const lc = store.state.lastChange;
-        if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
-        draw(true);
-        thud();
-        if (!calm()) setTimeout(shake, 130);
-      });
+    try {
+      store.stampFresh(payment);
+    } catch {
+      // Never dropped without a word (review M2): said, and the row is back to stamp again.
+      store.notify(NOT_STAMPED);
+      return draw(true);
+    }
+    const lc = store.state.lastChange;
+    if (lc && lc.action === "stamp" && lc.item) fresh.add(lc.item.id);
+    draw(true);
+    thud();
+    if (!calm()) setTimeout(shake, 130);
   }
 
   function tapSpot(key) {
-    if (ui.checking === key) return; // its stamp is on its way
     if (ui.armed === key) return stamp(key);
     const t = view.open.find((x) => x.key === key);
     if (!t) return;

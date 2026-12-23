@@ -487,12 +487,12 @@ module.exports = [
       await openAdd(page);
       await page.fill("#stWhat", "Tower Records");
       assert.equal(await disabled(page, "#stSave"), true);
-      assert.ok((await text(page, "#stop")).includes("No signal. Stops need a connection."), await text(page, "#stop"));
+      assert.ok((await text(page, "#stop")).includes("Can’t reach the trip sheet. Stops need a connection."), await text(page, "#stop"));
       // Signal back: Save comes on, and the words go.
       backend.failWith = null;
       await advance(page, backend, 20000);
       await until(async () => !(await disabled(page, "#stSave")), "Save comes on with signal");
-      assert.equal((await text(page, "#stop")).includes("No signal."), false);
+      assert.equal((await text(page, "#stop")).includes("Can’t reach the trip sheet"), false);
     },
   },
   {

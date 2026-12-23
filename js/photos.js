@@ -39,11 +39,13 @@
 //
 // A waiting shot in model() says why (why): "offline" (no signal, or its own
 // last try got no answer and nothing has answered since: the only
-// time the view says "Waiting for signal."), "queued" (online, its turn has
+// time the view says "Waiting for signal."), "noanswer" (the same while the
+// phone itself reports a connection: "Waiting for the trip sheet."), "queued" (online, its turn has
 // not come) or "failed" (it went and did not land: message says why, Retry
 // sends it now; it also tries again by itself).
 
 import { newId } from "./time.js";
+import { offWord } from "./format.js";
 import { letGoUrls } from "./tickets.js";
 
 export const LIMITS = {
@@ -78,6 +80,7 @@ export const SAY = {
   noKeep: "This browser can’t keep photos for later. Add it when you have signal.",
   bad: "That photo couldn’t be used. Try another.",
   noSignal: "No signal. Try again.",
+  noAnswer: "Can’t reach the trip sheet. Try again.",
   sendingNow: "That one is sending right now. Try again in a moment.",
   // Why a shot that went did not land (it tries again by itself; Retry sends it now).
   noReach: "Couldn’t reach the Photo Desk.",
@@ -369,6 +372,9 @@ export function createPhotoDesk({
   // When the app last heard the backend (the store's checks), in ms or 0:
   // a request that got no answer counts as no signal until an answer since.
   lastContact = () => 0,
+  // Whether the phone itself reports a connection: then no answer is the trip
+  // sheet not answering, never "No signal" (js/format.js offWord).
+  hasNetwork = () => false,
   now = () => Date.now(),
   onBadKey = () => {},
   locks = globalThis.navigator && globalThis.navigator.locks,
@@ -460,6 +466,8 @@ export function createPhotoDesk({
     if (!l) return false;
     return answers === l.n && !(Number(safe(lastContact, 0)) > l.at);
   }
+  const reach = () => safe(hasNetwork, false) === true;
+  const sayOff = () => (reach() ? SAY.noAnswer : SAY.noSignal);
   const heard = () => {
     answers++;
   };
@@ -483,7 +491,7 @@ export function createPhotoDesk({
       // Why it waits: never "offline" while the phone is online (hotfix, Dec 12),
       // unless its own last try got no answer and nothing has answered since:
       // that is no signal too, said at once (iPhone audit, Dec 12).
-      const why = state !== "waiting" ? "" : noSignal(r.lost || null) ? "offline" : (r.tries || 0) > 0 ? "failed" : "queued";
+      const why = state !== "waiting" ? "" : noSignal(r.lost || null) ? (reach() ? "noanswer" : "offline") : (r.tries || 0) > 0 ? "failed" : "queued";
       photos.push({ id: r.id, frame: r.frame, by: r.by, at: r.at, w: r.w, h: r.h, state, why, message: r.message || "", memory: !keep.lasting });
     }
     return { on: true, frames: index.frames.slice(), photos, stars: index.stars.slice(), picks: index.picks.slice(), quiet: index.quiet.slice(), me: who, owner: boss, isOwner };
@@ -785,7 +793,7 @@ export function createPhotoDesk({
   // nothing. -> { ok, message }.
   async function mark(frame, id, kind) {
     if (!available() || !me()) return { ok: false, message: "" };
-    if (!safe(isOnline, false)) return { ok: false, message: SAY.noSignal };
+    if (!safe(isOnline, false)) return { ok: false, message: sayOff() };
     try {
       await api("photoMark", { frame, id, kind });
     } catch (err) {
@@ -798,7 +806,7 @@ export function createPhotoDesk({
         off = true;
         tell();
       }
-      return { ok: false, message: code === "network" ? SAY.noSignal : (err && err.message) || SAY.noSignal };
+      return { ok: false, message: code === "network" ? sayOff() : (err && err.message) || sayOff() };
     }
     const who = me();
     let { stars, picks } = index;
@@ -835,14 +843,14 @@ export function createPhotoDesk({
     }
     const p = index.photos.find((x) => x.id === id);
     if (!p || p.by !== who) return { ok: false, message: "" };
-    if (!safe(isOnline, false)) return { ok: false, message: SAY.noSignal };
+    if (!safe(isOnline, false)) return { ok: false, message: sayOff() };
     try {
       await api("removePhoto", { id });
     } catch (err) {
       if (!(err && err.code === "not_found")) {
         if (err && err.code === "photo_off") off = true;
         tell();
-        return { ok: false, message: err && err.code === "network" ? SAY.noSignal : (err && err.message) || SAY.noSignal };
+        return { ok: false, message: err && err.code === "network" ? sayOff() : (err && err.message) || sayOff() };
       }
     }
     index = { ...index, mark: "", photos: index.photos.filter((x) => x.id !== id) };
@@ -919,7 +927,7 @@ export function createPhotoDesk({
     if (rec && rec.data) return { url: asUrl(rec.data) };
     const k = await keep.getFull(id).catch(() => null);
     if (k) return { url: asUrl(k) };
-    if (!safe(isOnline, false)) return { url: null, message: "No signal. This one isn’t on this phone yet." };
+    if (!safe(isOnline, false)) return { url: null, message: offWord({ hasNetwork: reach() }) + ". This one isn’t on this phone yet." };
     try {
       const r = await api("photo", { ids: [id] });
       const data = r && r.data && r.data.photos && r.data.photos[id];
@@ -928,7 +936,7 @@ export function createPhotoDesk({
       return { url: asUrl(data) };
     } catch (err) {
       if (err && err.code === "bad_key") halt();
-      return { url: null, message: err && err.code === "network" ? "No signal. This one isn’t on this phone yet." : (err && err.message) || SAY.noSignal };
+      return { url: null, message: err && err.code === "network" ? offWord({ hasNetwork: reach() }) + ". This one isn’t on this phone yet." : (err && err.message) || sayOff() };
     }
   }
 
@@ -938,7 +946,7 @@ export function createPhotoDesk({
       for (const [id, r] of out) if (r.state !== "refused" && (r.next || 0) > now()) out.set(id, { ...r, next: 0 });
     }
     // Signal came or went: a waiting shot's words follow (offline or not).
-    const on = safe(isOnline, false);
+    const on = safe(isOnline, false) + "|" + reach();
     if (on !== wasOnline) {
       wasOnline = on;
       if (out.size) tell();
@@ -963,7 +971,9 @@ export function createPhotoDesk({
     nudge,
     // No signal as far as the desk knows: the phone says so, or its last
     // request got no answer and nothing has answered since.
-    noSignal: () => noSignal(),
+    noSignal: () => noSignal() && !reach(),
+    // The same while the phone itself reports a connection: the trip sheet does not answer.
+    noAnswer: () => noSignal() && reach(),
     // How long ago the index last answered (Infinity: never in this visit).
     indexAge: () => (index.at ? now() - index.at : Infinity),
     // Waiting shots kept only in memory (no IndexedDB): a reload would lose them.

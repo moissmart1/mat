@@ -34,8 +34,9 @@ const watchOff = (page) => page.evaluate(() => {
 const wentOff = (page) => page.evaluate(() => window.__wentOff === true);
 const strip = (page) => page.evaluate(() => {
   const n = document.getElementById("net");
-  return !!n && n.getClientRects().length > 0 && /No signal/.test(n.textContent || "");
+  return !!n && n.getClientRects().length > 0 && /No signal|Can’t reach the trip sheet/.test(n.textContent || "");
 });
+const stripSays = (page) => page.evaluate(() => document.getElementById("net").textContent || "");
 const setHidden = (page, hidden) => page.evaluate((h) => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -146,20 +147,21 @@ module.exports = [
     },
   },
   {
-    name: "really no signal on screen (every request fails): No signal shows at once",
+    name: "really no signal on screen (every request fails): the strip shows at once, and never calls it No signal while the phone reports a connection",
     async run({ page }) {
       const backend = await ready(page, SEED);
       backend.failWith = "network";
       await advance(page, backend, 20000);
       await until(async () => (await online(page)) === false, "no signal");
-      await until(() => strip(page), "the strip says No signal");
+      await until(() => strip(page), "the strip shows");
+      assert.match(await stripSays(page), /^Can’t reach the trip sheet/);
       backend.failWith = null;
       await advance(page, backend, 20000);
       await until(async () => (await online(page)) === true, "signal back");
     },
   },
   {
-    name: "really no signal back on screen: No signal shows once the first seconds are over",
+    name: "really no signal back on screen: the strip shows once the first seconds are over",
     async run({ page }) {
       const backend = await ready(page, SEED);
       await setHidden(page, true);
@@ -171,7 +173,8 @@ module.exports = [
       assert.equal(await online(page), true, "not yet: the first seconds back");
       await advance(page, backend, 1600);
       await until(async () => (await online(page)) === false, "no signal once confirmed");
-      await until(() => strip(page), "the strip says No signal");
+      await until(() => strip(page), "the strip shows");
+      assert.match(await stripSays(page), /^Can’t reach the trip sheet/);
     },
   },
   {
@@ -183,7 +186,7 @@ module.exports = [
       await phoneOnline(page, false);
       await setHidden(page, false);
       await until(async () => (await online(page)) === false, "no signal at once, with no waiting");
-      await until(() => strip(page), "the strip says No signal");
+      await until(async () => /No signal/.test(await stripSays(page)), "the strip says No signal");
       await phoneOnline(page, true);
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await advance(page, backend, 1500); // the check back on screen still waits for its second try

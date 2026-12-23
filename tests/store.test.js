@@ -53,7 +53,7 @@ const firstRefusedAgo = (storage, at = NOW) => storage.setItem("mat.keyDoubt", S
 // payment is never more than is owed now).
 const OWES = { expenses: [{ id: "exp00009", day: "pre", title: "Lodge", amount: 3000, currency: "CAD", paidBy: "Mika", split: ["Mika", "Aron"] }] };
 
-function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep, stampCheckMs } = {}) {
+function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs = NOW, clock, timeoutMs, ticketData, isHidden, getReady, reloadPage, onWait, planKeep, later } = {}) {
   fake = fake || createFakeBackend(seed);
   storage = storage || memStorage({ "mat.key": KEY, "mat.me": me });
   const net = { offline: false, knownOffline: false, failing: new Set(), lose: new Set(), garble: new Set(), override: null, holds: [], sent: [] };
@@ -80,7 +80,7 @@ function phone({ seed, fake, storage, me = "Mika", durableStorage = true, nowMs 
   };
   const api = createApi({ url: URL, getKey: () => storage.getItem("mat.key"), getActor: () => storage.getItem("mat.me"), fetchImpl, isOnline: () => !net.knownOffline, ...(timeoutMs ? { timeoutMs } : {}) });
   const waits = [];
-  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}), ...(stampCheckMs ? { stampCheckMs } : {}) });
+  const store = createStore({ api, storage, durableStorage, now: clock || (() => nowMs), wait: async (ms) => { waits.push(ms); if (onWait) await onWait(ms); }, ...(ticketData ? { ticketData } : {}), ...(isHidden ? { isHidden } : {}), ...(getReady ? { getReady } : {}), ...(reloadPage ? { reloadPage } : {}), ...(planKeep ? { planKeep } : {}), hasNetwork: () => !net.knownOffline, ...(later ? { later } : {}) });
   return { fake, storage, net, api, store, waits };
 }
 
@@ -6910,6 +6910,9 @@ test("#94 fix 1: this phone tells the backend it knows papers on every History r
 
 // ---- #164: no double stamp of one transfer ----
 
+// What is said of a payment that did not go through, until it is read (the bar's Close).
+const saidOf = (p) => p.store.toldNow().map((t) => t.text).join(" | ");
+
 test("#164 stampFresh: a transfer stamped on another phone since this one loaded is not stamped again; it says who and when", async () => {
   const a = phone({ seed: OWES, me: "Mika" });
   await a.store.boot();
@@ -6918,22 +6921,22 @@ test("#164 stampFresh: a transfer stamped on another phone since this one loaded
   a.store.addPayment({ from: "Aron", to: "Mika", cad: 1500 });
   await a.store.idle();
   const sent = b.net.sent.length;
-  const token = await b.store.stampFresh({ from: "Aron", to: "Mika", cad: 1500 });
-  assert.equal(token, null);
-  assert.match(b.store.state.notice, /^Mika already stamped this at \d\d:\d\d$/);
-  assert.deepEqual(b.net.sent.slice(sent).map((x) => x.action), ["load"], "a load, and no stamp sent");
+  b.store.stampFresh({ from: "Aron", to: "Mika", cad: 1500 });
+  await b.store.idle();
+  assert.match(saidOf(b), SAID);
+  assert.deepEqual(b.net.sent.slice(sent).map((x) => x.action), ["rev", "load"], "the trip had moved: a load, and no stamp sent");
   assert.equal(a.fake.tables.Settlements.length, 1);
   assert.equal(b.store.state.payments.length, 1, "the slip shows the one stamp");
 });
 
-test("#164 stampFresh: nothing new between the two: stamped as addPayment does, after a load", async () => {
+test("#164 stampFresh: nothing new between the two: a small check, no load, then the stamp", async () => {
   const p = phone({ seed: OWES, me: "Aron" });
   await p.store.boot();
   const sent = p.net.sent.length;
   const token = await p.store.stampFresh({ from: "Aron", to: "Mika", cad: 100 });
   assert.equal(typeof token, "string");
   await p.store.idle();
-  assert.deepEqual(p.net.sent.slice(sent).map((x) => x.action), ["load", "addPayment"]);
+  assert.deepEqual(p.net.sent.slice(sent).map((x) => x.action), ["rev", "addPayment"]);
   assert.equal(p.fake.tables.Settlements.length, 1);
 });
 
@@ -6953,28 +6956,941 @@ test("#164 stampFresh with no signal stamps as before; the queued stamp, refused
   b.net.knownOffline = false;
   await b.store.flush();
   await b.store.idle();
-  assert.match(b.store.state.notice, /^Mika already stamped this at \d\d:\d\d$/);
+  assert.match(saidOf(b), SAID);
   assert.equal(a.fake.tables.Settlements.length, 1, "nothing written");
-  b.store.clearNotice();
+  b.store.readTold(b.store.toldNow()[0].id);
   const tries = b.net.sent.filter((x) => x.action === "addPayment").length;
   await b.store.flush();
   await b.store.checkRev();
   await b.store.idle();
   assert.equal(b.net.sent.filter((x) => x.action === "addPayment").length, tries, "never sent again");
-  assert.equal(b.store.state.notice, null, "said once");
+  assert.equal(saidOf(b), "", "said once");
   assert.equal(b.store.state.payments.filter((x) => !x.removed).length, 1, "only Mika's stamp on the slip");
 });
 
-test("#164 stampFresh on weak signal: a load slower than the check's limit does not hold the stamp; it is made and sent", async () => {
-  const p = phone({ seed: OWES, me: "Aron", stampCheckMs: 30 });
-  await p.store.boot();
-  const release = p.net.hold("load");
-  const token = await p.store.stampFresh({ from: "Aron", to: "Mika", cad: 100 });
-  assert.equal(typeof token, "string", "stamped without waiting for the load");
-  assert.equal(p.store.state.payments.length, 1);
+// ---- the stamp lands on the tap; the check runs behind it, before it is sent ----
+
+const PAY = { from: "Aron", to: "Mika", cad: 100 };
+const payRows = (fake) => (fake.tables.Settlements || []).map((r) => ({ id: r.id, live: !r.removed_at, by: r.stamped_by }));
+const liveRows = (fake) => payRows(fake).filter((r) => r.live);
+const pays = (p) => p.net.sent.filter((x) => x.action === "addPayment");
+// Mika's phone stamps part of what Aron owes: with C$1,500 owed the backend's own net would take a second one.
+async function otherStamps(fake, cad = 100) {
+  const a = phone({ fake, me: "Mika" });
+  await a.store.boot();
+  a.store.addPayment({ from: "Aron", to: "Mika", cad });
+  await a.store.idle();
+}
+async function twoPhones(over = {}) {
+  const b = phone({ seed: OWES, me: "Aron", ...over });
+  await b.store.boot();
+  return b;
+}
+const reopen = (p, over = {}) => phone({ fake: p.fake, storage: p.storage, me: "Aron", ...over });
+// (The fake backend dates by the real clock, the phone by a made-up one: the day may be said.)
+const SAID = /^Mika already stamped C\$1(?:00|,500)\.00 (?:on \w+ \w+ \d+ )?at \d\d:\d\d$/;
+
+test("the stamp is drawn and kept in the same tick as the tap, and sent only once the check behind it has answered", async () => {
+  const p = await twoPhones();
+  const release = p.net.hold("rev");
+  const token = p.store.stampFresh(PAY);
+  assert.equal(typeof token, "string", "a token at once, not a promise");
+  assert.deepEqual(p.store.state.payments.map((x) => [x.cad, x.pending]), [[100, true]]);
+  assert.equal(p.store.state.lastChange.token, token, "with its Undo on the bar");
+  assert.equal(queueOf(p.storage)[0].sent, false, "kept on the phone, said to be unsent");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(pays(p).length, 0, "held while the check is out, however slow");
   release();
   await p.store.idle();
-  assert.equal(p.fake.tables.Settlements.length, 1);
+  assert.equal(pays(p).length, 1);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("a match found behind the drawn stamp withdraws it: never sent, never drawn beside the other, and the bar says who and when", async () => {
+  const p = await twoPhones();
+  await otherStamps(p.fake);
+  let most = 0;
+  p.store.subscribe((s) => { most = Math.max(most, s.payments.filter((x) => !x.removed).length); });
+  p.store.stampFresh(PAY);
+  assert.equal(p.store.state.payments.length, 1, "drawn at once");
+  await p.store.idle();
+  assert.match(saidOf(p), SAID);
+  assert.equal(p.store.state.lastChange, null, "no Undo left for a stamp that is gone");
+  assert.equal(pays(p).length, 0);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(most, 1, "one stamp on the slip at every draw");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("no answer to the check: the stamp waits unsent, and the same part payment made meanwhile on another phone still stops it", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  assert.equal(pays(p).length, 0, "never sent unchecked");
+  assert.deepEqual(p.store.outbox(), { unsent: 1, waiting: 1 });
+  await otherStamps(p.fake);
+  p.net.offline = false;
+  await p.store.flush(); // the page's online event sends before it checks
+  await p.store.idle();
+  assert.match(saidOf(p), SAID);
+  assert.equal(liveRows(p.fake).length, 1, "the backend's net would have taken it: C$1,400 is still owed");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("no answer to the check and nobody else's stamp: sent once at the next answer", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  p.net.offline = false;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(pays(p).length, 1);
+});
+
+test("the app closed or reloaded during the check: the stamp is kept, still checked, then sent once", async () => {
+  const p = await twoPhones();
+  p.net.hold("rev"); // never answers: the page goes
+  p.store.stampFresh({ ...PAY, jpy: 11100, rate: 111 });
+  const again = reopen(p);
+  await again.store.boot();
+  await again.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(again.store.state.payments.map((x) => [x.cad, x.jpy, x.rate, x.pending]), [[100, 11100, 111, undefined]]);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("the app closed during the check, another phone stamps, then it opens again: withdrawn, with the words", async () => {
+  const p = await twoPhones();
+  p.net.hold("rev");
+  p.store.stampFresh(PAY);
+  await otherStamps(p.fake);
+  const again = reopen(p);
+  await again.store.boot();
+  await again.store.idle();
+  assert.match(saidOf(again), SAID);
+  assert.equal(pays(again).length, 0);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("Undo during the check: nothing is ever sent", async () => {
+  const p = await twoPhones();
+  const release = p.net.hold("rev");
+  const token = p.store.stampFresh(PAY);
+  p.store.undo(token);
+  assert.equal(p.store.state.payments.length, 0);
+  release();
+  await p.store.idle();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(pays(p).length, 0);
+  assert.equal(payRows(p.fake).length, 0);
+  assert.equal(saidOf(p), "");
+});
+
+test("two part payments from one phone, one straight after the other, do not withdraw each other", async () => {
+  const p = await twoPhones();
+  p.net.failing.add("rev");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  p.net.failing.clear();
+  p.store.stampFresh({ ...PAY, cad: 50 });
+  await p.store.idle();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 2);
+  assert.equal(saidOf(p), "");
+});
+
+test("a stamp undone, then stamped again while the undo is still on its way: the new one is saved", async () => {
+  const p = await twoPhones();
+  const first = p.store.stampFresh(PAY);
+  await p.store.idle();
+  const release = p.net.hold("undo");
+  p.store.undo(first);
+  p.store.stampFresh(PAY);
+  await until(() => pays(p).length === 2);
+  release();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(saidOf(p), "");
+});
+
+test("a match that lands while the page is hidden: the stamp stays, unsent, and is withdrawn with its words once the page is back", async () => {
+  let hidden = false;
+  const p = await twoPhones({ isHidden: () => hidden });
+  await otherStamps(p.fake);
+  const release = p.net.hold("load");
+  p.store.stampFresh(PAY);
+  hidden = true;
+  p.store.pageHidden();
+  release();
+  await p.store.idle();
+  assert.equal(saidOf(p), "", "nobody would see it");
+  assert.equal(pays(p).length, 0);
+  assert.equal(queueOf(p.storage).length, 1, "still kept");
+  hidden = false;
+  p.store.pageShown();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.match(saidOf(p), SAID);
+  assert.equal(pays(p).length, 0);
+  assert.equal(liveRows(p.fake).length, 1);
+});
+
+test("a stamp whose reply was lost is on the backend: settled by the same id, not withdrawn for a later stamp", async () => {
+  const p = await twoPhones();
+  p.net.lose.add("addPayment");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  await otherStamps(p.fake, 50);
+  p.net.lose.clear();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 2, "both are real payments");
+  assert.equal(new Set(pays(p).map((x) => x.args.payment.id)).size, 1, "one id throughout");
+  assert.equal(saidOf(p), "");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("a stamp whose request failed on the way, stamped by another phone before the retry: one live payment, and the words", async () => {
+  const p = await twoPhones();
+  p.net.failing.add("addPayment");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  await otherStamps(p.fake);
+  p.net.failing.clear();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.match(saidOf(p), SAID);
+  assert.deepEqual(liveRows(p.fake).map((r) => r.by), ["Mika"]);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("two phones stamp the whole of it at the same moment, both checks clean: the backend takes one, the other is told", async () => {
+  const p = await twoPhones();
+  const a = phone({ fake: p.fake, me: "Mika" });
+  await a.store.boot();
+  const goA = a.net.hold("addPayment");
+  const goB = p.net.hold("rev");
+  a.store.stampFresh({ ...PAY, cad: 1500 });
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await new Promise((r) => setTimeout(r, 10));
+  goA();
+  await a.store.idle();
+  goB();
+  await p.store.idle();
+  assert.equal(saidOf(p), "C$1,500.00 not saved. Mika stamped C$1,500.00. Check what’s owed.");
+  assert.equal(liveRows(p.fake).length, 1);
+});
+
+// ---- trying again soon while something waits ----
+
+// The store's own timers, run by hand: later.due is the one waiting, { ms, go }.
+function handTimers() {
+  const later = (fn, ms) => {
+    if (ms > 20000) return () => {}; // a stamp's 60 seconds: simTimers below
+    const t = { ms, go: () => { later.due = null; fn(); } };
+    later.due = t;
+    return () => { if (later.due === t) later.due = null; };
+  };
+  later.due = null;
+  return later;
+}
+
+test("a waiting stamp is tried again after 5, 10 and 20 seconds, then left to the usual look; the answer sends it once", async () => {
+  const later = handTimers();
+  const p = await twoPhones({ later });
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  const seen = [];
+  while (later.due && seen.length < 9) {
+    seen.push(later.due.ms);
+    later.due.go();
+    await p.store.idle();
+  }
+  assert.deepEqual(seen, [5000, 10000, 20000]);
+  p.net.offline = false;
+  await p.store.checkRev(); // the usual look
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(later.due, null, "nothing waits any more");
+});
+
+test("a try that is answered sends what waits and ends the tries; a payment whose reply was lost is saved once", async () => {
+  const later = handTimers();
+  const p = await twoPhones({ later });
+  p.net.lose.add("addPayment");
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  p.net.lose.clear();
+  assert.equal(later.due.ms, 5000);
+  later.due.go();
+  await p.store.idle();
+  assert.equal(payRows(p.fake).length, 1);
+  assert.deepEqual(p.store.outbox(), { unsent: 0, waiting: 0 });
+  assert.equal(later.due, null);
+});
+
+test("no tries while the page is hidden or the phone has no network; coming back starts again from 5 seconds", async () => {
+  const later = handTimers();
+  let hidden = false;
+  const p = await twoPhones({ later, isHidden: () => hidden });
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  later.due.go();
+  await p.store.idle();
+  assert.equal(later.due.ms, 10000);
+  hidden = true;
+  p.store.pageHidden();
+  assert.equal(later.due, null, "hidden: stopped");
+  hidden = false;
+  p.store.pageShown();
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(later.due.ms, 5000);
+  p.net.knownOffline = true;
+  p.store.networkChanged();
+  assert.equal(later.due, null, "no network: stopped");
+  p.net.knownOffline = false;
+  p.store.networkChanged();
+  assert.equal(later.due.ms, 5000);
+});
+
+test("nothing waiting: no tries of its own", async () => {
+  const later = handTimers();
+  const p = await twoPhones({ later });
+  p.net.offline = true;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(later.due, null);
+});
+
+// ---- review of 8c5f418 ----
+
+// A phone in made-up time: later, wait and the clock are one line of events,
+// run by go(ms) in order. The backend answers as slow[action] says (ms, or
+// Infinity: never, and the request gives up at 30 seconds, as the app's does).
+function simPhone({ fake, storage, time = { t: NOW }, isHidden = () => false } = {}) {
+  let list = [];
+  const at = (ms, fn) => {
+    const e = { t: time.t + ms, fn };
+    list.push(e);
+    return () => { list = list.filter((x) => x !== e); };
+  };
+  const slow = {};
+  const down = new Set();
+  const calls = [];
+  const api = (action, args, opts) => new Promise((ok, no) => {
+    calls.push({ action, args, at: time.t });
+    const fail = () => no(Object.assign(new Error("No answer"), { code: "network", notSent: false }));
+    const ms = slow[action] || 1;
+    if (down.has(action) || ms >= 30000) return void at(down.has(action) ? 1 : 30000, fail);
+    // The backend answers as it was half way: a write lands then, and a load reads then.
+    at(ms / 2, async () => {
+      const env = await fake({ key: KEY, actor: (opts && opts.actor) || "Aron", action, args });
+      at(ms / 2, () => (env.ok ? ok({ rev: env.rev, data: env.data }) : no(Object.assign(new Error(env.message), { code: env.error, detail: env.detail }))));
+    });
+  });
+  const store = createStore({ api, storage, durableStorage: true, now: () => time.t, wait: (ms) => new Promise((r) => at(ms, r)), later: (fn, ms) => at(ms, fn), isHidden, hasNetwork: () => true });
+  const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); };
+  // The app's own look, every 20 seconds, one at a time (js/app.js check).
+  let looking = false;
+  const look = () => {
+    if (!isHidden() && !looking && store.state.status === "ready") {
+      looking = true;
+      store.checkRev().finally(() => { looking = false; });
+    }
+  };
+  const tick = () => { look(); at(20000, tick); };
+  return {
+    fake, storage, store, slow, down, calls, time, at, look, settle,
+    open() { store.boot(); at(20000, tick); },
+    returned() { looking = false; store.pageShown(); look(); },
+    async go(ms, done = () => false) {
+      const end = time.t + ms;
+      await settle();
+      while (!done()) {
+        const next = list.reduce((m, e) => (!m || e.t < m.t ? e : m), null);
+        if (!next || next.t > end) break;
+        list = list.filter((e) => e !== next);
+        time.t = Math.max(time.t, next.t);
+        next.fn();
+        await settle();
+      }
+      if (!done()) time.t = Math.max(time.t, end);
+    },
+    close() { list = []; },
+  };
+}
+const aronStorage = () => memStorage({ "mat.key": KEY, "mat.me": "Aron" });
+const sentTimes = (p, action) => p.calls.filter((c) => c.action === action).map((c) => c.at - NOW);
+const mikaBuys = (fake, id, cad = 10) => backend(fake, "addExpense", { expense: draft({ id, title: "Tea", amount: cad, currency: "CAD", paidBy: "Mika", split: ["Mika"] }) }, "Mika");
+const ramen = (over = {}) => draft({ title: "Ramen", amount: 60, currency: "CAD", paidBy: "Aron", split: ["Aron", "Mika"], ...over });
+
+test("re-review 2: loads hang while small requests answer, and the trip has moved: the stamp goes 60 seconds after that was first said, once", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(300000, () => liveRows(p.fake).length > 0);
+  const took = p.time.t - NOW - 1000;
+  assert.ok(took >= 60000 && took <= 61000, "saved after " + took);
+  await p.go(120000);
+  assert.equal(sentTimes(p, "addPayment").length, 1);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("re-review 2: visits of 15 to 25 seconds, the page hidden before any load answers: the 60 seconds run on between them", async () => {
+  let hidden = false;
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage(), isHidden: () => hidden });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  let visits = 1;
+  const landed = () => liveRows(p.fake).length > 0;
+  for (; visits <= 40; visits++) {
+    await p.go(15000 + (visits % 3) * 5000, landed);
+    if (landed()) break;
+    hidden = true;
+    p.store.pageHidden();
+    await p.go(40000);
+    hidden = false;
+    p.returned();
+  }
+  assert.equal(visits, 2, "20 seconds, 40 hidden, and it goes as the page comes back");
+  assert.equal(sentTimes(p, "addPayment").length, 1);
+});
+
+test("re-review 2: the app closed and opened again each time, no load ever answering: the time is kept, and the stamp goes at the opening's check", async () => {
+  const fake = createFakeBackend(OWES);
+  const storage = aronStorage();
+  const time = { t: NOW };
+  let p = simPhone({ fake, storage, time });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(15000);
+  assert.equal(queueOf(storage)[0].movedAt, NOW + 1001);
+  let opened = 0;
+  while (!liveRows(fake).length && opened < 40) {
+    p.close();
+    time.t += 20000;
+    p = simPhone({ fake, storage, time });
+    p.slow.load = Infinity;
+    p.open();
+    opened += 1;
+    await p.go(15000);
+  }
+  assert.equal(opened, 2);
+  assert.equal(liveRows(fake).length, 1);
+  assert.deepEqual(queueOf(storage), []);
+});
+
+// Aron's stamp of C$100 waits with its load unanswered; the app is closed (or
+// put away) at 10 seconds and Mika records what is given meanwhile. again():
+// the app opened again (or back in front), its loads as slow as said.
+async function putAway({ closed = true, cad = 100 } = {}) {
+  const fake = createFakeBackend(OWES);
+  const storage = aronStorage();
+  const time = { t: NOW };
+  let hidden = false;
+  let p = simPhone({ fake, storage, time, isHidden: () => hidden });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(10000);
+  const away = () => {
+    if (closed) return p.close();
+    hidden = true;
+    p.store.pageHidden();
+  };
+  away();
+  if (cad) await otherStamps(fake, cad);
+  const again = async (load, gap = 120000, down = []) => {
+    if (closed) {
+      time.t += gap;
+      p = simPhone({ fake, storage, time, isHidden: () => hidden });
+      p.slow.load = load;
+      for (const a of down) p.down.add(a);
+      p.open();
+    } else {
+      await p.go(gap);
+      hidden = false;
+      p.slow.load = load;
+      p.returned();
+    }
+    return p;
+  };
+  return { fake, storage, again, away };
+}
+
+test("the grace: the same part payment recorded by somebody else while the app was closed, or behind another, is matched on opening, not saved twice", async () => {
+  for (const closed of [true, false]) {
+    const w = await putAway({ closed });
+    const p = await w.again(3000);
+    await p.go(30000);
+    assert.deepEqual(liveRows(w.fake).map((r) => r.by), ["Mika"], closed ? "closed" : "hidden");
+    assert.equal(sentTimes(p, "addPayment").length, 0);
+    assert.match(saidOf(p), SAID);
+    assert.deepEqual(queueOf(w.storage), []);
+  }
+});
+
+test("the grace: the load answers and nothing matches: the stamp goes at once; no answer in 5 seconds: it goes then, and only one such wait an opening", async () => {
+  for (const [load, from, to] of [[3000, 3000, 3100], [Infinity, 5000, 5100]]) {
+    const w = await putAway({ cad: 40 });
+    const p = await w.again(load);
+    const t = p.time.t;
+    await p.go(60000, () => liveRows(w.fake).length === 2);
+    const took = p.time.t - t;
+    assert.ok(took >= from && took <= to, "after " + took);
+    await p.go(60000);
+    assert.equal(sentTimes(p, "addPayment").length, 1);
+  }
+  // Its request fails: the next tries of this opening do not wait 5 seconds again.
+  const w = await putAway({ cad: 0 });
+  const p = await w.again(Infinity);
+  p.down.add("addPayment");
+  await p.go(6000);
+  assert.equal(sentTimes(p, "addPayment").length, 1);
+  p.down.clear();
+  const t = p.time.t;
+  await p.go(60000, () => liveRows(w.fake).length === 1);
+  const answered = p.calls.filter((c) => c.action === "rev" && c.at > t)[0].at;
+  assert.ok(p.time.t - answered < 100, "at the next answer");
+});
+
+test("the grace: openings of 2 seconds, each over before a load can answer: after three the stamp goes at the fourth's first answer, once", async () => {
+  for (const closed of [true, false]) {
+    const w = await putAway({ closed, cad: 0 });
+    let n = 0;
+    let p;
+    while (n < 40 && !liveRows(w.fake).length) {
+      n += 1;
+      p = await w.again(Infinity, 20000 * (n === 1 ? 6 : 1));
+      await p.go(2000);
+      w.away();
+    }
+    assert.equal(n, 4, closed ? "closed" : "hidden");
+    assert.equal(p.fake.requests.filter((r) => r.action === "addPayment").length, 1);
+    assert.deepEqual(queueOf(w.storage), []);
+  }
+});
+
+test("the grace: an opening with no answer at all does not count as one of the three", async () => {
+  const w = await putAway();
+  for (let i = 0; i < 6; i++) {
+    const off = await w.again(1, i ? 20000 : 120000, ["rev", "load", "addPayment"]);
+    await off.go(2000);
+    w.away();
+  }
+  const p = await w.again(3000);
+  await p.go(10000);
+  assert.deepEqual(liveRows(w.fake).map((r) => r.by), ["Mika"]);
+  assert.match(saidOf(p), SAID);
+});
+
+test("re-review 2: somebody writes every 3 seconds and a load takes 8: the stamp goes at 60 seconds all the same", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  let n = 0;
+  const write = async () => { p.at(3000, write); await mikaBuys(p.fake, "writes" + String(++n).padStart(5, "0")); };
+  await write();
+  p.slow.load = 8000;
+  p.store.stampFresh(PAY);
+  await p.go(300000, () => liveRows(p.fake).length > 0);
+  const took = p.time.t - NOW - 1000;
+  assert.ok(took <= 61000, "saved after " + took);
+});
+
+test("re-review 2: a phone clock set back: at most another 60 seconds", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(30000);
+  // The page is opened again, its clock an hour back.
+  p.close();
+  const back = NOW - 3600000;
+  const q = simPhone({ fake: p.fake, storage: p.storage, time: { t: back } });
+  q.slow.load = Infinity;
+  q.open();
+  await q.go(300000, () => liveRows(p.fake).length > 0);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.ok(q.time.t - back <= 61000, "after " + (q.time.t - back));
+});
+
+test("re-review 2: sent by its time, with the same payment there already: refused by the backend when it is more than is owed, and said", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  await otherStamps(p.fake, 1500);
+  p.slow.load = Infinity;
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await p.go(90000);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(saidOf(p), "C$1,500.00 not saved. Mika stamped first. Check what’s owed.", "the amount is not known yet");
+  p.slow.load = 1;
+  await p.go(60000);
+  assert.equal(saidOf(p), "C$1,500.00 not saved. Mika stamped C$1,500.00. Check what’s owed.", "and it is, once a load answers");
+});
+
+test("re-review 1: a stamp then an expense that lowers what is owed, with no signal, and somebody else writes: the stamp goes first, then the line", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await p.store.idle();
+  p.store.addExpense(ramen());
+  await p.store.idle();
+  await mikaBuys(p.fake, "movedexp001");
+  p.net.offline = false;
+  const release = p.net.hold("load"); // the stamp's load is slow
+  p.store.flush();
+  await until(() => p.net.sent.some((x) => x.action === "load"));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(p.net.sent.filter((x) => x.action === "addExpense").length, 0, "the line waits for the stamp");
+  release();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1, "the payment is in");
+  assert.equal(saidOf(p), "");
+  assert.deepEqual(p.net.sent.filter((x) => /^add/.test(x.action)).map((x) => x.action), ["addPayment", "addExpense"]);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("re-review 1: the same with loads that hang: at the time limit the stamp first, then the lines in order", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  for (const a of ["rev", "addExpense", "load", "addPayment"]) p.down.add(a);
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await p.go(1000);
+  p.store.addExpense(ramen({ title: "Ramen" }));
+  p.store.addExpense(ramen({ title: "Gyoza" }));
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.down.clear();
+  p.slow.load = Infinity;
+  const tries = p.calls.length;
+  await p.go(300000, () => sent(p.fake, "addExpense") === 3);
+  assert.deepEqual(p.calls.slice(tries).filter((c) => /^add/.test(c.action)).map((c) => (c.args.expense ? c.args.expense.title : "stamp")), ["stamp", "Ramen", "Gyoza"]);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(saidOf(p), "");
+});
+
+test("review of 79f7442, 1: after a long wait with no signal the first payment request is dropped: the expense made after it still waits, and the payment is saved", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh({ ...PAY, cad: 1500 });
+  await p.go(2000); // the trip has moved; the load is still out
+  for (const a of ["rev", "load", "addPayment", "addExpense"]) p.down.add(a);
+  p.store.addExpense(ramen());
+  await p.go(120000);
+  p.slow.load = 1;
+  for (const a of ["rev", "load", "addExpense"]) p.down.delete(a);
+  const n = p.calls.length;
+  const adds = () => p.calls.slice(n).filter((c) => /^add/.test(c.action)).map((c) => c.action);
+  await p.go(60000, () => adds().length > 0);
+  await p.go(2); // that one request gets no reply
+  p.down.clear();
+  await p.go(60000);
+  assert.deepEqual(adds(), ["addPayment", "addPayment", "addExpense"]);
+  assert.equal(liveRows(p.fake).length, 1, "the payment is in");
+  assert.equal(saidOf(p), "");
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("review of 79f7442, 2: a queue left by version 99, a payment and an expense after it: the first payment request dropped, the expense still waits, for 60 seconds at most", async () => {
+  for (const dead of [false, true]) {
+    const fake = createFakeBackend(OWES);
+    const storage = aronStorage();
+    const old = simPhone({ fake, storage });
+    old.open();
+    await old.go(1000);
+    for (const a of ["rev", "load", "addPayment", "addExpense"]) old.down.add(a);
+    old.store.stampFresh({ ...PAY, cad: 1500 });
+    await old.go(1000);
+    old.store.addExpense(ramen());
+    await old.go(1000);
+    old.close();
+    // Version 99 kept these of a payment, and nothing else.
+    const queue = queueOf(storage).map((q) => (q.payment ? { payment: q.payment, stampedAt: q.stampedAt, stampedBy: q.stampedBy, sent: q.sent } : q));
+    assert.deepEqual(queue.map((q) => Object.keys(q)[0]), ["payment", "expense"]);
+    storage.setItem("mat.queue", JSON.stringify(queue));
+    const p = simPhone({ fake, storage, time: { t: NOW + 120000 } });
+    p.down.add("addPayment");
+    p.open();
+    const adds = () => p.calls.filter((c) => /^add/.test(c.action)).map((c) => c.action);
+    await p.go(60000, () => adds().length > 0);
+    await p.go(2);
+    if (dead) {
+      await p.go(50000);
+      assert.equal(sent(fake, "addExpense"), 0);
+      await p.go(50000);
+      assert.equal(sent(fake, "addExpense"), 1, "past 60 seconds the line goes");
+      continue;
+    }
+    p.down.clear();
+    await p.go(60000);
+    assert.deepEqual(adds(), ["addPayment", "addPayment", "addExpense"]);
+    assert.equal(liveRows(fake).length, 1, "the payment is in");
+    assert.equal(saidOf(p), "");
+    assert.deepEqual(queueOf(storage), []);
+  }
+});
+
+test("re-review 1: a money line made before the stamp, and what is not money, never wait for it", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  p.down.add("addExpense");
+  p.store.addExpense(ramen({ title: "Before" }));
+  await p.go(500);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  p.store.addExpense(ramen({ title: "After" }));
+  p.down.clear();
+  const edit = p.store.updateExpense("exp00009", { note: "Two nights" });
+  await p.go(50000);
+  const lines = p.calls.filter((c) => c.action === "addExpense").map((c) => c.args.expense.title);
+  assert.deepEqual([...new Set(lines)], ["Before"]);
+  assert.ok(sent(p.fake, "addExpense") === 2, "Mika's and the one before");
+  assert.ok(edit && sent(p.fake, "updateExpense") === 1);
+  assert.equal(liveRows(p.fake).length, 0, "the stamp still waits");
+  await p.go(30000);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.equal(sent(p.fake, "addExpense"), 3);
+});
+
+test("re-review 1: with signal, a line added while the stamp is still being checked goes right after it; one undone lets it go", async () => {
+  for (const undo of [false, true]) {
+    const p = await twoPhones();
+    const release = p.net.hold("rev");
+    const token = p.store.stampFresh({ ...PAY, cad: 1500 });
+    p.store.addExpense(ramen());
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(p.net.sent.filter((x) => x.action === "addExpense").length, 0);
+    if (undo) p.store.undo(token);
+    release();
+    await p.store.idle();
+    assert.deepEqual(p.net.sent.filter((x) => /^add/.test(x.action)).map((x) => x.action), undo ? ["addExpense"] : ["addPayment", "addExpense"]);
+    assert.deepEqual(queueOf(p.storage), []);
+  }
+});
+
+test("re-review 1: a line waiting for a stamp can be edited or deleted meanwhile, a reload included", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  p.store.addExpense(ramen());
+  const id = idOf(p.store);
+  p.store.addExpense(ramen({ title: "Gyoza" }));
+  const gone = idOf(p.store);
+  await p.go(3000);
+  p.store.updateExpense(id, { note: "Extra egg", amount: 62 });
+  p.store.deleteExpense(gone);
+  await p.go(1000);
+  assert.equal(p.store.state.notice, null);
+  assert.deepEqual(byId(p.store.state.expenses, id).note, "Extra egg");
+  p.close();
+  const q = simPhone({ fake: p.fake, storage: p.storage, time: p.time });
+  q.open();
+  await q.go(5000);
+  assert.deepEqual(p.fake.tables.Expenses.filter((r) => r.paid_by === "Aron").map((r) => [r.title, r.note, Number(r.amount)]), [["Ramen", "Extra egg", 62]]);
+  assert.equal(sent(p.fake, "updateExpense"), 0);
+  assert.equal(liveRows(p.fake).length, 1);
+});
+
+test("re-review 2: a line ahead that gets no answer while the checks do neither holds the stamp nor is sent again and again", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  p.down.add("addExpense");
+  p.store.addExpense(ramen());
+  await p.go(500);
+  await mikaBuys(p.fake, "movedexp001");
+  p.slow.load = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(100000);
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.ok(sentTimes(p, "addExpense").length < 20, "tried " + sentTimes(p, "addExpense").length + " times in 100 seconds");
+  p.down.clear();
+  await p.go(30000);
+  assert.equal(sent(p.fake, "addExpense"), 2);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("re-review 7: a stamp answered busy again and again stays queued, is not said to be lost, and is saved once when there is room", async () => {
+  const p = await twoPhones();
+  p.net.override = (b) => (b.action === "addPayment" ? { ok: false, error: "busy", message: "Busy" } : null);
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  assert.equal(pays(p).length, 4);
+  assert.equal(saidOf(p), "");
+  assert.deepEqual(p.store.state.payments.map((x) => [x.cad, !!x.pending]), [[100, true]]);
+  assert.equal(queueOf(p.storage).length, 1);
+  p.net.override = null;
+  await p.store.checkRev();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 1);
+  assert.deepEqual(queueOf(p.storage), []);
+});
+
+test("re-review 7: busy past the time limit, the lines after the stamp no longer wait", async () => {
+  const p = simPhone({ fake: createFakeBackend(OWES), storage: aronStorage() });
+  const real = p.fake;
+  p.open();
+  await p.go(1000);
+  p.slow.addPayment = Infinity; // it never answers
+  p.store.stampFresh(PAY);
+  p.store.addExpense(ramen());
+  await p.go(55000);
+  assert.equal(sent(real, "addExpense"), 0);
+  await p.go(60000);
+  assert.equal(sent(real, "addExpense"), 1);
+  assert.equal(queueOf(p.storage).length, 1, "the stamp is still kept");
+});
+
+test("review 2: a stamp undone while it is not ready is not sent, and what follows still goes", async () => {
+  const p = await twoPhones();
+  await backend(p.fake, "addExpense", { expense: draft({ id: "movedexp001", split: ["Mika"] }) }, "Mika");
+  const release = p.net.hold("load");
+  const token = p.store.stampFresh(PAY);
+  await until(() => p.net.sent.some((x) => x.action === "rev"));
+  p.store.undo(token);
+  p.store.addExpense(draft({ title: "Ramen", paidBy: "Aron", split: ["Aron"] }));
+  release();
+  await p.store.idle();
+  assert.equal(pays(p).length, 0);
+  assert.equal(sent(p.fake, "addExpense"), 2);
+});
+
+test("review 3: a payment of another amount between the two does not stop this one: both are saved", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh({ ...PAY, cad: 50 });
+  await p.store.idle();
+  await otherStamps(p.fake, 40);
+  p.net.offline = false;
+  await p.store.flush();
+  await p.store.idle();
+  assert.equal(liveRows(p.fake).length, 2);
+  assert.equal(saidOf(p), "");
+  assert.deepEqual(p.store.state.payments.map((x) => x.cad).sort(), [40, 50]);
+});
+
+test("re-review 3: the same payment typed twice is one: within C$1.00 in dollars, each in yen at its own rate; further apart they are two", async () => {
+  const YEN = { cad: 50, jpy: 5550, rate: 111 };
+  for (const [mine, theirs, saved] of [
+    [{ cad: 50 }, { cad: 50.25 }, 1],
+    [{ cad: 50 }, { cad: 51 }, 1],
+    [{ cad: 50 }, { cad: 51.01 }, 2],
+    [{ cad: 50 }, YEN, 1],
+    [YEN, { cad: 50.4 }, 1],
+    [YEN, { cad: 50.91, jpy: 5600, rate: 110 }, 1],
+    [YEN, { cad: 60, jpy: 6660, rate: 111 }, 2],
+  ]) {
+    const p = await twoPhones();
+    p.net.offline = true;
+    p.store.stampFresh({ ...PAY, ...mine });
+    await p.store.idle();
+    const a = phone({ fake: p.fake, me: "Mika" });
+    await a.store.boot();
+    a.store.addPayment({ ...PAY, ...theirs });
+    await a.store.idle();
+    p.net.offline = false;
+    await p.store.flush();
+    await p.store.idle();
+    const what = JSON.stringify([mine, theirs]);
+    assert.equal(liveRows(p.fake).length, saved, what);
+    if (saved === 1) assert.ok(saidOf(p).startsWith("Mika already stamped " + (theirs.jpy ? "¥" + theirs.jpy.toLocaleString("en-US") : "C$" + theirs.cad.toFixed(2)) + " "), saidOf(p));
+    else assert.equal(saidOf(p), "");
+  }
+});
+
+test("review 3: refused as more than is owed: taken back, both amounts and who said, kept through a reload until it is read", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  p.store.stampFresh({ ...PAY, cad: 1480 });
+  await p.store.idle();
+  await otherStamps(p.fake, 40);
+  p.net.offline = false;
+  await p.store.flush();
+  await p.store.idle();
+  const WORDS = /^C\$1,480\.00 not saved\. Mika stamped C\$40\.00\. Check what’s owed\.$/;
+  assert.match(saidOf(p), WORDS);
+  assert.deepEqual(p.store.state.payments.map((x) => x.cad), [40]);
+  assert.deepEqual(queueOf(p.storage), []);
+  const again = reopen(p);
+  await again.store.boot();
+  await again.store.idle();
+  assert.match(saidOf(again), WORDS, "closing the app does not lose it");
+  again.store.readTold(again.store.toldNow()[0].id);
+  p.store.storageEvent({ key: "mat.told", newValue: null });
+  assert.equal(saidOf(p), "", "read in one tab: gone in the other");
+  assert.equal(saidOf(again), "");
+  assert.equal(p.storage.getItem("mat.told"), null);
+});
+
+test("review 3: any other refusal of a payment is said until it is read too", async () => {
+  const p = await twoPhones();
+  p.net.override = (b) => (b.action === "addPayment" ? { ok: false, error: "bad_input", message: "That can’t be saved" } : null);
+  p.store.stampFresh(PAY);
+  await p.store.idle();
+  assert.equal(saidOf(p), "C$100.00 not saved. Stamp it again.");
+  assert.equal(p.store.state.notice, "That can’t be saved", "why, once");
+  assert.equal(p.store.state.payments.length, 0);
+});
+
+test("review 5: a stamp says it is sending on its first try, and that it waits from the first that gets no answer, during the next tries too", async () => {
+  const p = await twoPhones();
+  const one = () => p.store.state.payments.map((x) => [!!x.pending, !!x.waiting]);
+  p.net.offline = true;
+  p.store.stampFresh(PAY);
+  assert.deepEqual(one(), [[true, false]]);
+  await p.store.idle();
+  assert.deepEqual(one(), [[true, true]]);
+  p.net.offline = false;
+  const release = p.net.hold("rev");
+  p.store.flush();
+  await until(() => p.net.sent.length && p.net.holds[0].used);
+  assert.deepEqual(one(), [[true, true]], "still waiting while it is tried again");
+  release();
+  await p.store.idle();
+  assert.deepEqual(one(), [[false, false]]);
+});
+
+test("hasNetwork is the phone's own word, whatever the trip sheet does", async () => {
+  const p = await twoPhones();
+  p.net.offline = true;
+  await p.store.checkRev();
+  assert.deepEqual([p.store.state.online, p.store.state.hasNetwork], [false, true]);
+  p.net.knownOffline = true;
+  assert.deepEqual([p.store.state.online, p.store.state.hasNetwork], [false, false]);
 });
 
 // ---------- #146: Up to date means last checked ----------

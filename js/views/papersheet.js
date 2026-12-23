@@ -18,6 +18,7 @@
 // "saved" or "removed"; a close the app makes itself says nothing.
 // Every word typed goes in and out with .value or textContent.
 
+import { offWord } from "../format.js";
 import { mountTicketPart } from "./ticketpart.js";
 import { newId } from "../time.js";
 
@@ -30,10 +31,10 @@ const KINDS = [
 ];
 const nameOf = (kind) => (KINDS.find((k) => k[0] === kind) || KINDS[4])[2];
 
-const NO_SIGNAL = "No signal. Documents need a connection.";
+const NO_SIGNAL = ". Documents need a connection."; // after why: offWord
 const SAVING = "Saving…";
 const CHECKING = "No answer from the trip sheet yet. Checking whether it was saved…";
-const NO_SIGNAL_UNSAVED = "No signal. That wasn’t saved.";
+const NO_SIGNAL_UNSAVED = ". That wasn’t saved.";
 const NOT_SAVED = "That wasn’t saved. Tap Save to try again.";
 const LEFT_UNSAVED = "That document wasn’t saved.";
 const NEEDS_NAME = "Give the document a name.";
@@ -147,7 +148,7 @@ export function mountPaperSheet(root, store, keep, { onClose = () => {} } = {}) 
       return;
     }
     save.disabled = off;
-    msg.textContent = off ? (unsaved ? NO_SIGNAL_UNSAVED : NO_SIGNAL) : refused || (unsaved ? NOT_SAVED : "");
+    msg.textContent = off ? offWord(store.state) + (unsaved ? NO_SIGNAL_UNSAVED : NO_SIGNAL) : refused || (unsaved ? NOT_SAVED : "");
   }
 
   function show() {

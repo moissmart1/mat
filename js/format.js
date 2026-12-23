@@ -95,10 +95,47 @@ export function clock(ms) {
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 
+// Why the trip is not answering, in the words every screen uses. "No signal"
+// only when the phone itself reports no network; with a connection (wifi,
+// say) and still no answer, that is what is said. s: the store's state.
+export const offWord = (s) => (s && s.hasNetwork === true ? "Can’t reach the trip sheet" : "No signal");
+// When what waits on this phone will go: "It goes up when there is signal."
+export const onceBack = (s) => (s && s.hasNetwork === true ? "when the trip sheet answers" : "when there is signal");
+
 // A stamp refused because the same transfer was stamped already (#164):
 // "Aron already stamped this at 14:30", the time on this phone's clock.
-export function stampedText(by, ms) {
-  return by + " already stamped this at " + clock(ms);
+export function stampedText(by, ms, nowMs = ms, what = "this") {
+  return by + " already stamped " + what + " " + atText(ms, nowMs);
+}
+
+// "at 14:30", or "on Sat Dec 12 at 14:30" when that is not today, on this phone's clock.
+export function atText(ms, nowMs) {
+  const day = localDay(ms);
+  return (day && day !== localDay(nowMs) ? "on " + dayHead(day).en + " " : "") + "at " + clock(ms);
+}
+
+// What a line waiting on this phone says, on the receipt and on the slip.
+export const willSend = (s) => "will send when " + (s && s.hasNetwork === true ? "the trip sheet answers" : "signal returns");
+
+// A payment as it was handed over: "C$50.00", or in yen "¥24,000".
+const handed = (p) => (Number(p.jpy) > 0 ? yen(p.jpy) : dollars(Math.round(p.cad * 100)));
+
+// What a payment that did not go through says, until it is read
+// (js/store.js told). Short: at most two lines of the bar at 390 px and three
+// at 320 px, so it never covers a sheet's Done. t: { kind: "same", by, at,
+// cad, jpy } the same payment is there already; { kind: "refused", from, cad,
+// jpy, over, others } the backend refused it, over: as more than is owed.
+// others: [{ by, at, cad, jpy }], the payments recorded meanwhile, newest
+// first (no cad: the amount is not known yet). me: this phone's person.
+export function toldText(t, me, nowMs) {
+  if (t.kind === "same") return stampedText(t.by, Date.parse(t.at), nowMs, Number(t.cad) > 0 ? handed(t) : "this");
+  const lead = handed(t) + " not saved. ";
+  const others = Array.isArray(t.others) ? t.others : [];
+  if (!others.length) return lead + (t.over ? "It’s more than is owed now." : "Stamp it again.");
+  const names = [...new Set(others.map((o) => (o.by === me ? "You" : o.by)))];
+  const known = others.every((o) => Number(o.cad) > 0);
+  const sum = others.length === 1 ? handed(others[0]) : dollars(others.reduce((n, o) => n + Math.round(o.cad * 100), 0));
+  return lead + (names.length === 1 ? names[0] : "Others") + " stamped " + (known ? sum : "first") + ". Check what’s owed.";
 }
 
 // "Fri Dec 20, 14:12 Japan time": a moment in Japan's time (UTC+9, no summer

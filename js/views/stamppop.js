@@ -146,7 +146,7 @@ export function mountStampPop(phone, store, { now = () => Date.now(), where = nu
       document.createTextNode(
         pressed
           ? offline
-            ? "You’re in, " + s.me + ". " + owner0 + " sees it when this phone next has signal."
+            ? "You’re in, " + s.me + ". " + owner0 + (s.hasNetwork ? " sees it when the trip sheet answers." : " sees it when this phone next has signal.")
             : "You’re in, " + s.me + ". " + owner0 + "’s check-in shows your stamp, and this won’t come up again."
           : owner0 + " is checking that everyone has MAT working" + (started() ? "." : " before the trip."),
       ),

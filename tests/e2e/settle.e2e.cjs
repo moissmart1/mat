@@ -39,6 +39,21 @@ async function slipReady(page, opts) {
   return backend;
 }
 
+// Every check and load waits until release(); count(): how many wait.
+function holdLooks(backend) {
+  const real = backend.handle;
+  let go;
+  let n = 0;
+  const gate = new Promise((r) => (go = r));
+  backend.handle = async (body) => {
+    if (body.action !== "load" && body.action !== "rev") return real(body);
+    n += 1;
+    await gate;
+    return real(body);
+  };
+  return { count: () => n, release() { backend.handle = real; go(); } };
+}
+
 async function stampIt(page, key) {
   await page.click(spot(key));
   await until(() => page.evaluate((k) => !!document.querySelector('#slip .spot.is-armed[data-key="' + k + '"]'), key), key + " is armed");
@@ -62,7 +77,7 @@ module.exports = [
       await waitRows(other, ["You → Mika C$100.00"]);
       const before = backend.fake.tables.Settlements.length;
       await stampIt(other, "Aron>Mika");
-      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
       await idle(other);
       assert.equal(backend.fake.tables.Settlements.length, before, "nothing saved");
       assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1, "Aron's phone sent no stamp");
@@ -83,7 +98,7 @@ module.exports = [
       await until(() => saved(backend).length === 1, "Mika's stamp is saved");
       await idle(page);
       await stampIt(other, "Aron>Mika");
-      await expectText(other, "#ubarT", "Mika already stamped this at 13:20");
+      await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
       await idle(other);
       await waitRows(other, []);
       await expectText(other, "#say", "You’re square.");
@@ -95,6 +110,136 @@ module.exports = [
       await until(() => other.evaluate(() => document.getElementById("slip").classList.contains("is-filed")), "filed");
       await expectText(other, "#slip .stub b", "Settled Sat Dec 12");
       assert.equal(await other.locator("#bigSeal, #slip .tp").count(), 0, "the big seal has gone with the receipt");
+    },
+  },
+  {
+    name: "a stamp lands on the tap while the check behind it hangs: stamped, Sending…, not sent; saved once when it answers",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      const h = holdLooks(backend);
+      await stampIt(page, "Aron>Mika");
+      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending .stamp")), "stamped at once", 1000);
+      assert.match(await text(page, "#slip .s-row.is-paid"), /Sending…/);
+      assert.equal((await text(page, "#slip")).includes("Checking…"), false);
+      await until(() => h.count() === 1, "the check is out");
+      // All that is owed is stamped, but it could still be withdrawn: no seal yet.
+      await advance(page, backend, 2000);
+      assert.equal(await page.locator("#bigSeal").count(), 0, "no seal for a stamp not saved yet");
+      assert.equal(backend.requests.some((r) => r.action === "addPayment"), false, "held until the check answers");
+      h.release();
+      await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid:not(.is-pending)")), "saved");
+      await idle(page);
+      assert.equal(saved(backend).length, 1);
+      await advance(page, backend, 900);
+      await until(() => page.evaluate(() => !!document.getElementById("bigSeal")), "the seal comes down once it is saved");
+    },
+  },
+  {
+    name: "a stamp drawn at once, a match found behind it: withdrawn, never sent, only the other phone's stamp left, who and when said",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      await stampIt(page, "Aron>Mika");
+      await until(() => saved(backend).length === 1, "Mika's stamp is saved");
+      await idle(page);
+      const theirs = saved(backend)[0].id;
+      const h = holdLooks(backend);
+      await stampIt(other, "Aron>Mika");
+      await until(() => other.evaluate(() => !!document.querySelector("#slip .s-row.is-paid.is-pending")), "drawn at once", 1000);
+      h.release();
+      await expectText(other, "#ubarT", "Mika already stamped C$100.00 at 13:20");
+      await idle(other);
+      assert.deepEqual(await other.$$eval("#slip .s-row.is-paid", (r) => r.map((x) => x.dataset.pid)), [theirs]);
+      assert.equal(await other.locator("#slip .is-pending").count(), 0);
+      assert.equal(backend.requests.filter((r) => r.action === "addPayment").length, 1, "only Mika's was ever sent");
+      assert.equal(saved(backend).length, 1);
+    },
+  },
+  {
+    name: "a payment the backend refuses: taken back, both amounts said with Close, still there after 6 seconds and a reload, gone once read",
+    async run({ page, newPhone }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Mika" });
+      const other = await newPhone();
+      await slipReady(other, { backend, me: "Aron" });
+      // Mika records C$40.00 of it; Aron's phone, not loaded since, stamps the whole.
+      await page.click(spot("Aron>Mika"));
+      await until(() => page.locator("#stampAmt").count(), "armed");
+      await page.fill("#stampAmt", "40");
+      await page.click(spot("Aron>Mika"));
+      await until(() => saved(backend).length === 1, "Mika's part is saved");
+      await idle(page);
+      await stampIt(other, "Aron>Mika");
+      const WORDS = "C$100.00 not saved. Mika stamped C$40.00. Check what’s owed.";
+      await expectText(other, "#ubarT", WORDS);
+      await idle(other);
+      assert.equal(saved(backend).length, 1);
+      await waitRows(other, ["You → Mika C$60.00"]);
+      await advance(other, backend, 10000);
+      await expectText(other, "#ubarT", WORDS);
+      await other.reload();
+      await expectText(other, "#ubarT", WORDS);
+      assert.equal(await text(other, "#ubarU"), "Close");
+      await other.click("#ubarU");
+      await until(async () => !(await visible(other, "#ubar")), "read: it goes");
+      await other.reload();
+      await until(() => other.evaluate(() => document.querySelectorAll("#slip .s-row").length > 0), "the slip draws");
+      assert.equal(await visible(other, "#ubar"), false, "and does not come back");
+    },
+  },
+  ...[{ width: 390, height: 844, most: 2 }, { width: 320, height: 568, most: 3 }].map(({ width, height, most }) => ({
+    name: "the longest message about a payment, over an open sheet, " + width + " wide: " + most + " lines at most, and the sheet’s Done can be tapped",
+    viewport: { width, height },
+    async run({ page }) {
+      const at = new Date(NOON12 - 86400000).toISOString();
+      const refused = { id: "toldpay0001", kind: "refused", from: "Aron", to: "Mika", cad: 1480, over: true, others: [{ by: "Yasmina", at, cad: 1040 }] };
+      const same = { id: "toldpay0002", kind: "same", by: "Yasmina", at, cad: 1480 };
+      await slipReady(page, { seed: OWES, me: "Aron", storage: { "mat.told": JSON.stringify([refused, same]) } });
+      for (const words of ["C$1,480.00 not saved. Yasmina stamped C$1,040.00. Check what’s owed.", /^Yasmina already stamped C\$1,480\.00 on \w+ \w+ \d+ at \d\d:\d\d$/]) {
+        await page.dispatchEvent("#youBtn", "click");
+        await atRest(page, "#you");
+        await expectText(page, "#ubarT", words);
+        const m = await page.evaluate(() => {
+          const line = parseFloat(getComputedStyle(document.getElementById("ubarT")).lineHeight);
+          const bar = document.getElementById("ubar").getBoundingClientRect();
+          const done = document.getElementById("youDone").getBoundingClientRect();
+          const hit = document.elementFromPoint(done.left + done.width / 2, done.top + done.height / 2);
+          return { lines: Math.round(document.getElementById("ubarT").getBoundingClientRect().height / line), bar: bar.bottom, done: done.top, hit: hit && hit.id };
+        });
+        assert.ok(m.lines <= most, JSON.stringify(m));
+        assert.ok(m.bar <= m.done, "the bar ends above Done: " + JSON.stringify(m));
+        assert.equal(m.hit, "youDone");
+        await page.click("#youDone");
+        await atRest(page, "#you", { open: false });
+        await expectText(page, "#ubarT", words);
+        await page.click("#ubarU"); // Close: the next one
+      }
+      await until(async () => !(await visible(page, "#ubar")), "both read");
+    },
+  })),
+  {
+    name: "the bar with a stamp waiting: Can’t reach the trip sheet while the phone reports a connection, No signal when it does not; sent soon after an answer",
+    async run({ page }) {
+      const backend = await slipReady(page, { seed: OWES, me: "Aron" });
+      backend.failWith = "network";
+      await stampIt(page, "Aron>Mika");
+      await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "no answer");
+      await idle(page);
+      await expectText(page, "#net", /^Can’t reach the trip sheet.* 1 to send\.$/);
+      await expectText(page, "#slip .s-row.is-pending .s-sub", "Will send when the trip sheet answers");
+      await page.context().setOffline(true);
+      await expectText(page, "#net", /No signal.* 1 to send\.$/);
+      await expectText(page, "#slip .s-row.is-pending .s-sub", "Will send when signal returns");
+      await page.context().setOffline(false);
+      await expectText(page, "#net", /^Can’t reach the trip sheet.* 1 to send\.$/);
+      await idle(page);
+      assert.equal(saved(backend).length, 0);
+      backend.failWith = null;
+      await advance(page, backend, 5000); // the first try, sooner than the usual 20 seconds
+      await until(() => saved(backend).length === 1, "sent");
+      await idle(page);
+      await until(async () => !(await visible(page, "#net")), "the bar goes");
+      assert.equal(saved(backend).length, 1);
     },
   },
   {

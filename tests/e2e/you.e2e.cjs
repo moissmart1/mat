@@ -574,7 +574,7 @@ module.exports = [
       await page.evaluate(() => navigator.clipboard.writeText("before"));
       backend.failWith = "network";
       await page.click("#setClaude");
-      await expectText(page, "#ubarT", "No signal. Try again.");
+      await expectText(page, "#ubarT", "Can’t reach the trip sheet. Try again.");
       await page.evaluate(() => globalThis.__matTest.store.idle());
       assert.equal(await clipboard(page), "before", "nothing was copied");
       await until(async () => !(await page.isDisabled("#setClaude")), "the row comes back");

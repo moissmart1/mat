@@ -359,7 +359,7 @@ cases.push({
     // No signal after a tap: said.
     backend.failWith = "network";
     await page.click("#setFreshRow");
-    await until(async () => (await say()).text === "No signal.", "no signal is said");
+    await until(async () => (await say()).text === "Can’t reach the trip sheet.", "no answer is said");
     backend.failWith = null;
   },
 });

@@ -29,15 +29,15 @@
 // hotel card again then. A close the app makes itself (another sheet, the
 // trip taken off this phone) says nothing.
 
-import { dayHead } from "../format.js";
+import { dayHead, offWord } from "../format.js";
 import { staySpan, nightOf } from "../plan.js";
 import { mountTicketPart } from "./ticketpart.js";
 import { ownerOf } from "../check.js";
 
-const NO_SIGNAL = "No signal. Stays need a connection.";
+const NO_SIGNAL = ". Stays need a connection."; // after why: offWord
 const SAVING = "Saving…";
 const CHECKING = "No answer from the trip sheet yet. Checking whether it was saved…";
-const NO_SIGNAL_UNSAVED = "No signal. That wasn’t saved.";
+const NO_SIGNAL_UNSAVED = ". That wasn’t saved.";
 const NOT_SAVED = "That wasn’t saved. Tap Save to try again.";
 const LEFT_UNSAVED = "That stay’s booking wasn’t saved.";
 
@@ -159,7 +159,7 @@ export function mountStaySheet(root, store, keep, { onClose = () => {} } = {}) {
     }
     const off = !online();
     save.disabled = off;
-    msg.textContent = off ? (unsaved ? NO_SIGNAL_UNSAVED : NO_SIGNAL) : refused || (unsaved ? NOT_SAVED : "");
+    msg.textContent = off ? offWord(store.state) + (unsaved ? NO_SIGNAL_UNSAVED : NO_SIGNAL) : refused || (unsaved ? NOT_SAVED : "");
   }
 
   function fill(stay) {

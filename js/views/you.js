@@ -48,7 +48,7 @@ import { screenNumbers } from "../diag.js";
 import { soundOn, setSound } from "../sound.js";
 import { fetchMode, setFetchMode } from "../tickets.js";
 import { youRow } from "../ready.js";
-import { clock, dayHead, dayShort, localDay, freshText, historySentence, ownerName, theOthers } from "../format.js";
+import { clock, dayHead, dayShort, localDay, freshText, historySentence, ownerName, theOthers, offWord } from "../format.js";
 import { HOW_LINES, standalone } from "./first.js";
 import { copyText } from "../clip.js";
 import { heldLine } from "../store.js";
@@ -58,7 +58,7 @@ const NOT_YET = "Not updated yet";
 const HISTORY_UNAVAILABLE = "history unavailable";
 const NO_KEY = "This phone has no trip key, so there is no link to copy.";
 const COPY_FAILED = "Couldn’t copy. Try again.";
-const NO_SIGNAL = "No signal. Try again.";
+const TRY_AGAIN = ". Try again."; // after why: offWord
 const REPORT_LINES = 5;
 
 // The word on the right of a row that copies or fetches answers the tap:
@@ -71,11 +71,10 @@ const IMPORT = "Import";
 const IMPORTING = "Importing…";
 const REFRESHING = "Refreshing…";
 const FETCHED = "Up to date ✓";
-const NO_SIGNAL_WORD = "No signal";
+const NO_ANSWER_WORD = "No answer"; // the phone has a connection: beside "No signal", as short
 const SAID_MS = 2000; // how long a row says it worked
 // What a screen reader is told about Last updated (the time itself is not read out on every sync).
 const HEARD_FETCHED = "Up to date.";
-const HEARD_NO_SIGNAL = "No signal.";
 const HEARD_NEW = "New lines came in.";
 const FAILED_MS = 3000; // how long a row says it did not
 const PULLED_MS = 4000; // how long Planner payments says what came in
@@ -293,7 +292,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     const lost = heardOnline && !online;
     heardOnline = online;
     if (!opened) return;
-    if (lost) tell(HEARD_NO_SIGNAL);
+    if (lost) tell(offWord(s) + ".");
     else if (grew) tell(HEARD_NEW);
   }
 
@@ -697,8 +696,8 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     } finally {
       fetching = false;
     }
-    say(fresh, ok ? FETCHED : NO_SIGNAL_WORD, SAID_MS, () => freshWord(store.state));
-    tell(ok ? HEARD_FETCHED : HEARD_NO_SIGNAL);
+    say(fresh, ok ? FETCHED : store.state.hasNetwork ? NO_ANSWER_WORD : offWord(store.state), SAID_MS, () => freshWord(store.state));
+    tell(ok ? HEARD_FETCHED : offWord(store.state) + ".");
   });
   how.addEventListener("click", () => setHow(howLines.hidden));
   tipsRow.addEventListener("click", () => {
@@ -756,7 +755,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
   async function copyClaude() {
     if (claudeBusy) return;
     if (globalThis.navigator && navigator.onLine === false) {
-      store.notify(NO_SIGNAL);
+      store.notify(offWord(store.state) + TRY_AGAIN);
       said(claudeV, false);
       return;
     }
@@ -781,7 +780,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
       if (asked !== session) return; // Settings closed meanwhile: nothing to say
       ok = copied;
       if (copied) store.notify("Claude link copied.");
-      else if (failed) store.notify(failed.code === "network" ? NO_SIGNAL : failed.message || COPY_FAILED);
+      else if (failed) store.notify(failed.code === "network" ? offWord(store.state) + TRY_AGAIN : failed.message || COPY_FAILED);
       else store.notify(COPY_FAILED);
     } catch {
       if (asked === session) ok = false;

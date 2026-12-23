@@ -389,7 +389,8 @@ export function mountDays(root, store, { clock, where = null, storage = null, on
     const a = el("span");
     const box = el("i", "box", line.jp);
     box.setAttribute("aria-hidden", "true");
-    a.append(box, document.createTextNode(line.text));
+    if (line.jp) a.append(box);
+    a.append(document.createTextNode(line.text));
     const parts = [a];
     if (line.right) parts.push(el("span", "", line.right));
     if (line.pct !== null) {

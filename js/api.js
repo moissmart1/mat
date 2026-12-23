@@ -17,7 +17,8 @@ function fail(code, message, notSent = false) {
 }
 
 const UNREACHABLE = "Couldn’t reach the trip sheet.";
-const phoneOnline = () => !(globalThis.navigator && globalThis.navigator.onLine === false);
+// Whether the phone itself reports a connection.
+export const phoneOnline = () => !(globalThis.navigator && globalThis.navigator.onLine === false);
 // How long one request may take, reply included, before it counts as no
 // signal. Weak signal must not leave requests piling up.
 export const API_TIMEOUT_MS = 30000;

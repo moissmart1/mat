@@ -434,10 +434,10 @@ cases.push({
     await page.evaluate(() => { globalThis.__slowBytes = 800; });
     await page.click("#bulkPunch");
     await added(page);
-    await expectText(page, "#bulk .sl.is-done .sl-c", "D3 Sat 10:00Aonami Museum1 picture waiting for signal");
+    await expectText(page, "#bulk .sl.is-done .sl-c", "D3 Sat 10:00Aonami Museum1 picture waiting for the trip sheet");
     // Said to wait on this phone only once it is in the keep (not "Keep MAT open").
     const said = await texts(page, "#bulk .ba-done-s");
-    assert.ok(said.some((t) => /They wait on this phone and go up when there is signal\.$/.test(t)), JSON.stringify(said));
+    assert.ok(said.some((t) => /They wait on this phone and go up when the trip sheet answers\.$/.test(t)), JSON.stringify(said));
     assert.equal(calls(backend, "addTicket").length, 0, "never sent");
     // MAT closed at once (a reload), then signal back. On a slow start the
     // keep's database can answer after its 3 seconds (2026-11-21, CI): the

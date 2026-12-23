@@ -9,7 +9,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ORIGIN, SEED, NOON12, open, advance, until, expectText, visible } = require("./helpers.cjs");
 
-const KEPT = "Your link is kept. MAT opens by itself when signal is back.";
+// These cases' backend does not answer while the page itself reports a connection
+// (backend.failWith), so what is said is the trip sheet, not signal.
+const KEPT = "Your link is kept. The trip sheet isn’t answering yet. MAT keeps trying.";
 const NO_KEY_SAFARI = "Nothing of the trip is on this phone yet. Open your MAT link from your email again, or paste it here.";
 const NO_KEY_HOME = "The Home Screen app keeps its own sign-in. Find the email or message with your MAT link, press and hold the link or its button, choose Copy Link, then paste it here.";
 const REFUSED = "That trip link didn’t work. Ask for the current one.";
@@ -77,7 +79,7 @@ module.exports = [
       await page.click("#keyGo");
       await expectText(page, "#gate p", CHECKING);
       // The glass says the link is kept while it is being checked, never "Not set up yet".
-      await expectText(page, "#gateGlass", "調整中Link keptWaiting for signal");
+      await expectText(page, "#gateGlass", "調整中Link keptWaiting for the trip sheet");
       assert.equal(await visible(page, "#gateNote"), false, "the never-loaded note is only for a phone with no link");
       assert.equal(await visible(page, "#keyPaste"), false, "not the instructions with an emptied field");
       assert.equal(await visible(page, "#keyOther"), false);
@@ -86,7 +88,7 @@ module.exports = [
       await expectText(page, "#gate p", CHECKING);
       await advance(page, backend, 1000);
       await expectText(page, "#gate p", KEPT);
-      await expectText(page, "#gateGlass", "調整中Link keptWaiting for signal");
+      await expectText(page, "#gateGlass", "調整中Link keptWaiting for the trip sheet");
       assert.equal(await visible(page, "#gateNote"), false);
       assert.ok(await visible(page, "#keyOther"));
       await shot(page, "pasteoffline-checking-then-kept.png");

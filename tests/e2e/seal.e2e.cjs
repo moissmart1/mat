@@ -53,6 +53,8 @@ async function stampLast(page) {
   await until(() => page.evaluate(() => !!document.querySelector("#slip .spot.is-armed")), "armed");
   await page.click(SPOT);
   await until(() => page.evaluate(() => document.querySelectorAll("#slip .s-row.is-open").length === 0), "nothing left open");
+  // The seal waits until the stamp is saved: one that is not can still be withdrawn (#164).
+  await page.evaluate(() => globalThis.__matTest.store.idle());
 }
 
 // js/views/slip.js: the last stamp -> the big seal starts (SEAL_MS), the seal

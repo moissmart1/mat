@@ -150,7 +150,7 @@ module.exports = [
     },
   },
   {
-    name: "Last updated: Fetching… while it loads (a second tap starts nothing), Up to date ✓, then the time; a failed fetch says No signal and comes back",
+    name: "Last updated: Fetching… while it loads (a second tap starts nothing), Up to date ✓, then the time; a failed fetch says No answer and comes back",
     async run({ page }) {
       const backend = await ready(page);
       // The time changes under every sync, so it is not a live region; what a tap said is in the status line (tests/e2e/polish.e2e.cjs).
@@ -172,7 +172,7 @@ module.exports = [
 
       backend.failWith = "network";
       await page.click("#setFreshRow");
-      await expectText(page, "#setFresh", "No signal");
+      await expectText(page, "#setFresh", "No answer");
       backend.failWith = null;
       await advance(page, backend, 2000);
       await expectText(page, "#setFresh", /^Up to date \d\d:\d\d$/);
@@ -221,7 +221,7 @@ module.exports = [
       await page.click("#setPlanner");
       await expectText(page, "#setPlannerV", "Not imported");
       await page.click("#setFreshRow");
-      await expectText(page, "#setFresh", "No signal");
+      await expectText(page, "#setFresh", "No answer");
       await advance(page, backend, 4000);
       await expectText(page, "#setPlannerV", "Import");
       await expectText(page, "#setFresh", /^Up to date \d\d:\d\d$/);

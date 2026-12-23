@@ -223,7 +223,7 @@ module.exports = [
     },
   },
   {
-    name: 'no signal: "No photo without signal." in the picks with a place id, no ask made, the Photos key there; signal back with the slip up: the photo arrives and the line goes',
+    name: 'no signal: "Can’t load the photo right now." in the picks with a place id, no ask made, the Photos key there; signal back with the slip up: the photo arrives and the line goes',
     async run({ page }) {
       const backend = await ready(page);
       google(backend);
@@ -235,12 +235,12 @@ module.exports = [
       await openSlip(page, "lunch");
       await page.waitForTimeout(200);
       let s = await slip(page);
-      assert.deepEqual(s.map((p) => [p.fig, p.nop, p.more.text]), [[false, "No photo without signal.", "写真 Photos on Google Maps ↗"], [false, "No photo without signal.", "写真 Photos on Google Maps ↗"]]);
+      assert.deepEqual(s.map((p) => [p.fig, p.nop, p.more.text]), [[false, "Can’t load the photo right now.", "写真 Photos on Google Maps ↗"], [false, "Can’t load the photo right now.", "写真 Photos on Google Maps ↗"]]);
       assert.deepEqual(s[0].parts, ["mls-pk-h", "mls-top", "mls-nop", "p", "p", "p", "p", "mls-keys"], "under the names");
       await closeSlip(page);
       await openSlip(page, "dinner");
       s = await slip(page);
-      assert.deepEqual(s.map((p) => p.nop), [null, "No photo without signal."], "only a pick with a place id");
+      assert.deepEqual(s.map((p) => p.nop), [null, "Can’t load the photo right now."], "only a pick with a place id");
       await closeSlip(page);
       await openSlip(page, "lunch");
       assert.equal(sent.filter((a) => a === "mealPhoto").length, 0, "no ask made or queued");

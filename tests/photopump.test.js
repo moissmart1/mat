@@ -25,8 +25,8 @@ const tick = async (n = 20) => {
 
 // answers: action -> (args, opts) => value | Promise | throws.
 // held: undefined leaves isHeld out (everything busy holds, the old rule); a boolean passes isHeld.
-function world({ answers = {}, online = true, busy = false, held, viewer = false, idb = fakePhotoIDB(), locks = null } = {}) {
-  const w = { online, busy, held, viewer, visible: true, contact: 0, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
+function world({ answers = {}, online = true, network = false, busy = false, held, viewer = false, idb = fakePhotoIDB(), locks = null } = {}) {
+  const w = { online, network, busy, held, viewer, visible: true, contact: 0, t: Date.parse("2037-12-12T04:00:00Z"), calls: [], timers: [], hold: null };
   const api = async (action, args = {}, opts = {}) => {
     w.calls.push({ action, args, opts });
     if (!w.online) throw fail("network");
@@ -48,6 +48,7 @@ function world({ answers = {}, online = true, busy = false, held, viewer = false
     getMe: () => "Mika",
     isViewer: () => w.viewer,
     isOnline: () => w.online,
+    hasNetwork: () => w.network,
     isBusy: () => w.busy,
     isHeld: held === undefined ? undefined : () => w.held,
     isVisible: () => w.visible,
@@ -399,6 +400,18 @@ test("structure: js/app.js gives the desk isHeld, and ticket pictures and waitin
   assert.doesNotMatch(held[1], /isFetching|outbox|backgroundCalls/, "ticket pictures and waiting lines never hold a photo");
   for (const a of ["ticket", "listTickets", "listTicketFile"]) assert.ok(PHOTO_BACKGROUND_ACTIONS.has(a), a);
   assert.match(app, /PHOTO_BACKGROUND_ACTIONS\.has\(args\[0\]\)/);
+});
+
+test("a shot with no answer while the phone reports a connection waits for the trip sheet, never for signal", async () => {
+  const w = await started(world({ network: true, answers: { addPhoto: () => { throw fail("network"); } } }));
+  await w.desk.add(1, [file()]);
+  await tick();
+  const one = () => w.desk.model().photos[0];
+  assert.equal(one().why, "noanswer");
+  assert.deepEqual([w.desk.noSignal(), w.desk.noAnswer()], [false, true]);
+  w.network = false;
+  assert.equal(one().why, "offline");
+  assert.deepEqual([w.desk.noSignal(), w.desk.noAnswer()], [true, false]);
 });
 
 // The view's words: "Waiting for signal." only for why offline.

@@ -20,7 +20,7 @@
 // (Forget this phone, a refused key) empties the memory; storage was
 // cleared with every other mat.* key.
 
-import { batchOf, addBatch, loadBatches, saveBatches, planOf, stopFree, resultText, ticketsBack, picturesOf, NO_SIGNAL, NOT_LOOKED_UP } from "./bulkbatch.js";
+import { batchOf, addBatch, loadBatches, saveBatches, planOf, stopFree, resultText, ticketsBack, picturesOf, cantUndo, NOT_LOOKED_UP } from "./bulkbatch.js";
 
 // wait(ms): the pause before a refused take-off is tried once more (a passing "busy" looks the same).
 export function createTakeBack(store, { storage = null, now = () => Date.now(), wait = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
@@ -83,8 +83,9 @@ export function createTakeBack(store, { storage = null, now = () => Date.now(), 
     const unsent = new Set(picturesOf(b).filter((id) => typeof store.unsaved === "function" && store.unsaved(id)));
     const plan = planOf(b, store.state, { unsent });
     if (plan.blocked) {
-      store.notify(NO_SIGNAL);
-      return NO_SIGNAL;
+      const text = cantUndo(store.state);
+      store.notify(text);
+      return text;
     }
     busy.add(at);
     emit();
@@ -98,7 +99,7 @@ export function createTakeBack(store, { storage = null, now = () => Date.now(), 
         try {
           got = await store.historyFor(id);
         } catch {
-          const text = store.state.online === false ? NO_SIGNAL : NOT_LOOKED_UP;
+          const text = store.state.online === false ? cantUndo(store.state) : NOT_LOOKED_UP;
           store.notify(text);
           return text;
         }

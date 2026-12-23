@@ -267,7 +267,7 @@ cases.push({
     await advance(page, backend, 20000);
     await until(() => page.evaluate(() => globalThis.__matTest.store.state.online === false), "the app learns it is offline");
     await until(() => page.evaluate(() => document.getElementById("sySave").disabled), "Save is off");
-    assert.ok((await text(page, "#staySheet")).includes("No signal. Stays need a connection."), await text(page, "#staySheet"));
+    assert.ok((await text(page, "#staySheet")).includes("Can’t reach the trip sheet. Stays need a connection."), await text(page, "#staySheet"));
     assert.equal(await page.evaluate(() => document.querySelectorAll("#syTix .tkp-picked .file").length), 1, "the picture stays picked");
     // Signal back, but the picture's own add gets no answer: it waits on the phone.
     backend.failWith = null;
