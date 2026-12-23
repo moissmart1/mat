@@ -7428,6 +7428,37 @@ test("B: two payments a second apart, and a line after them: nothing says they w
   assert.deepEqual(said(p), calmly("saved, saved"));
 });
 
+test("back from a locked phone after 10 seconds with no answer yet: the row, the strip and Provisional say it waits at once", async () => {
+  const p = await aronOpen();
+  p.slow.rev = Infinity;
+  p.store.stampFresh(PAY);
+  await p.go(2000);
+  assert.deepEqual(said(p), calmly("on its way"));
+  p.time.t += 60000; // asleep: the clock runs, no timer does
+  const seen = hears(p);
+  p.returned();
+  assert.deepEqual(said(p), { strip: "1 to send", provisional: true, rows: "waits" });
+  assert.equal(seen.length, 1, "and the page is told");
+});
+
+test("a refusal doubted: a line behind a stamp then undone is said to wait", async () => {
+  const real = createFakeBackend(OWES);
+  let refuse = false;
+  const p = simPhone({ fake: async (body) => (refuse ? { ok: false, error: "bad_key", message: "test" } : real(body)), storage: aronStorage() });
+  p.open();
+  await p.go(1000);
+  refuse = true;
+  p.store.checkRev().catch(() => {});
+  await p.go(100);
+  assert.equal(p.store.state.notice, KEY_DOUBTED);
+  p.slow.rev = 5000;
+  const token = p.store.stampFresh(PAY);
+  p.store.addExpense(ramen());
+  p.store.undo(token);
+  await p.go(6000);
+  assert.deepEqual(said(p), { strip: "1 to send", provisional: true, rows: "" });
+});
+
 // The traces below were recorded from the store as it was before those words changed (07c7f70), and hold for it too.
 test("only the words changed: what is sent, when, and what is kept on the phone, in A, in B, and with a load that never comes", async () => {
   const a = await aronOpen();

@@ -302,6 +302,11 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
     retryFirst = true;
     shownAt = now();
     opening();
+    // Asleep past a stamp's 10 seconds: said at once, not at the next answer.
+    if (!wiped && ops.some((op) => op.known && !op.late)) {
+      derive();
+      emit();
+    }
   };
   const RETURN_RETRY_MS = 1500;
   // Set once the trip was taken off this phone: nothing more is written to
@@ -555,7 +560,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   // waits for nothing but the stamps made before it (stampAhead), none of them late.
   function inTurn(op) {
     if (op.known) return !op.late;
-    if (!op.behind && !op.again) return false;
+    if (op.delayed || (!op.behind && !op.again) || doubtStart() !== null) return false;
     return state.online && state.hasNetwork && !heldBack(op) && !ops.slice(0, ops.indexOf(op)).some((o) => goesFirst(o) && !(o.known && !o.late));
   }
 
