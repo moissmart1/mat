@@ -25,6 +25,7 @@ const WEBKIT_FILES = [
   "frames", // the photo frames on the stop and ride cards
   "passcase", // the pass case friends open at the ticket gate
   "photodesk", // Photos
+  "settle", // settling up: the stamp from the tap to saved, late, refused
   "slip", // the settlement slip
   "stamp", // the 済 stamp on a payment
   "tickets", // the Tickets tab
