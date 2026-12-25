@@ -56,7 +56,7 @@
 //                  over: nothing more will come (switched off, or taken off
 //                  this phone).
 //   about(what)    { title, poster, video: { secs, w, h } } once known, or null.
-//                  For a card's id: its own video's, with no poster.
+//                  For a card's id: its own video's; poster null where it has none.
 //   parts()        for a way in: { v, title, poster, cards: how many, cover: { id,
 //                  focus, pic: its Blob once here } or null (a picture for the
 //                  whole), videos: [{ what, name, secs, poster, focus }] }: the
@@ -694,7 +694,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     held = null;
     if (was) again(was.assets);
     run = { who: name, wants: [what || "whole"], was, list: null, assets: new Map(), out: new Set(), running: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), rate: pace, begun: "", lasts: "", sleepers: new Set() };
-    tell();
+    if (!was || was.list.v !== known.v) tell(); // else begin() has the list in hand at once, and says so
     begin(run, was);
   }
 
@@ -774,7 +774,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       const { title, poster, cards } = run.list;
       const own = what === "video" ? null : cards.find((c) => c.id === what);
       const video = what === "video" ? run.list.video : own && own.clip;
-      return video && { title, poster: own ? null : poster, video: { secs: video.secs, w: video.w, h: video.h } };
+      return video && { title, poster: own ? own.clip.poster : poster, video: { secs: video.secs, w: video.w, h: video.h } };
     },
     file(what) {
       const a = run && run.list && videoOf(run, what);

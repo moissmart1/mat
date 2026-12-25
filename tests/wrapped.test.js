@@ -1237,6 +1237,12 @@ test("the list alone: what there is, with its names and stills, and not one piec
   assert.equal(p.w.asked("wrapped"), 1);
   p.wrapped.stop();
   assert.equal(p.wrapped.parts().videos.length, 2, "closed, and still in memory");
+  const said = [];
+  const off = p.wrapped.subscribe(() => said.push(p.wrapped.parts() !== null));
+  p.wrapped.start("list");
+  off();
+  assert.ok(said.length && said.every(Boolean), "begun again from memory: at no moment without it");
+  p.wrapped.stop();
   p.who = "Aron";
   assert.equal(p.wrapped.parts(), null, "not this person's");
 });
