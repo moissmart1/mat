@@ -45,7 +45,7 @@ export async function stateAt({ i, step, inApp }) {
     nodes: nodes.map((n) => {
       const r = n.getBoundingClientRect();
       const s = getComputedStyle(n);
-      return { tag: n.localName, box: r.width || r.height ? [r.left - from.left, r.top - from.top, r.width, r.height] : [0, 0, 0, 0], look: [s.fontFamily, s.fontSize, s.color, s.backgroundColor] };
+      return { tag: n.localName, box: r.width || r.height ? [r.left - from.left, r.top - from.top, r.width, r.height] : [0, 0, 0, 0], look: r.width || r.height ? [s.fontFamily, s.fontSize, s.color, s.backgroundColor] : [] }; // one that is not drawn has no look: WebKit leaves what it says there as it was
     }),
   };
 }

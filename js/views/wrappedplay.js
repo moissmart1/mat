@@ -227,7 +227,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
   const played = new Set(); // the questions heard once
   const refused = new Set(); // the browser would not play it, or it was not here: Play
   let film = null; // { card, v, url }
-  let now = null; // what is playing: { ask, seen, from, to }
+  let now = null; // what is playing: { ask, seen, from, to, on: it has begun }
 
   const blobOf = (card) => (films.get(card) ? wrapped.clip(films.get(card)) : null);
   const inHand = (card) => (!!film && film.card === card) || !!blobOf(card);
@@ -258,7 +258,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
       if (gone() || !now) f.v.pause(); // from the lock screen
     });
     on("pause", () => {
-      if (now && f.v.paused) quiet();
+      if (now && now.on && f.v.paused) quiet(); // not the word, come late, of the part before it
     });
     on("ended", quiet);
     on("timeupdate", look);
@@ -322,7 +322,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     const place = (seen && ask.querySelector(".vp")) || card;
     v.classList.add(HIDDEN);
     if (v.parentNode !== place) place.append(v);
-    const mine = { ask, seen, from, to };
+    const mine = { ask, seen, from, to, on: false };
     now = mine;
     if (!seen) played.add(ask);
     v.muted = false;
@@ -340,9 +340,11 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
       return;
     }
     if (p && p.then) p.then(() => guard(() => {
+      mine.on = true;
       refused.delete(ask);
       if (now === mine) label(ask);
     }), () => guard(no));
+    else mine.on = true;
     ask.dataset.snd = "playing";
     label(ask);
     const frame = () => guard(() => {

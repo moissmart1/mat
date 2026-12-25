@@ -16,6 +16,7 @@ const TYPES = {
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".mp4": "video/mp4",
 };
 
 function send(res, status, body, type = "text/plain; charset=utf-8") {
@@ -32,7 +33,15 @@ async function serve(root, req, res) {
     const info = await stat(file);
     if (!info.isFile()) return send(res, 404, "Not found");
     const body = await readFile(file);
-    send(res, 200, body, TYPES[extname(file)] || "application/octet-stream");
+    const type = TYPES[extname(file)] || "application/octet-stream";
+    // A video in the parts it is asked for: WebKit plays none from a server that sends only the whole.
+    const part = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+    if (part && Number(part[1]) < body.length) {
+      const [from, to] = [Number(part[1]), Math.min(part[2] ? Number(part[2]) : Infinity, body.length - 1)];
+      res.writeHead(206, { "Content-Type": type, "Cache-Control": "no-store", "Content-Range": "bytes " + from + "-" + to + "/" + body.length });
+      return res.end(body.subarray(from, to + 1));
+    }
+    send(res, 200, body, type);
   } catch {
     send(res, 404, "Not found");
   }
