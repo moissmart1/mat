@@ -1327,3 +1327,80 @@ test("a pack from before there were clips stays readable beside one with a clip:
     assert.deepEqual(parts.map((p) => idOf(Buffer.from(p[2], "base64"))), made === next ? [clip.id] : [], "not by a pack that does not name it");
   }
 });
+
+// ---------- the videos' names, and a clip's own still ----------
+
+const STILL = { w: 540, h: 960, data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from("a made-up still")]).toString("base64") };
+const withNames = (viewer, more = {}) => {
+  const made = withClips({ c01: { viewer } });
+  Object.assign(made.pack, { videoName: "Paper film" });
+  Object.assign(clipOf(made, "c01"), { name: "Kite film", poster: { ...STILL }, ...more });
+  return made;
+};
+
+test("the videos may have names and a clip a still of its own: each may be left out, and is checked when it is there", () => {
+  const said = (edit) => {
+    const { pack } = withNames(true);
+    edit(pack, pack.cards[0].clip);
+    const r = P.validateWrappedPack(pack);
+    return r.ok ? "" : r.message;
+  };
+  for (const fine of [() => {}, (p) => { delete p.videoName; }, (p, c) => { delete c.name; }, (p, c) => { delete c.poster; }, (p) => { p.videoName = "x".repeat(40); }, (p, c) => { c.poster.data = "/9j/" + "A".repeat(L.posterChars - 4); }]) assert.equal(said(fine), "");
+  for (const bad of ["", "x".repeat(41), "two\nlines", 7, null, undefined]) {
+    assert.equal(said((p) => { p.videoName = bad; }), "videoName", String(bad));
+    assert.equal(said((p, c) => { c.name = bad; }), "card 1: clip", String(bad));
+  }
+  for (const bad of [null, "secretword", {}, { ...STILL, more: 1 }, { ...STILL, w: 0 }, { ...STILL, h: 4097 }, { ...STILL, data: "" }, { ...STILL, data: "se?" }, { ...STILL, data: "/9j/" + "A".repeat(L.posterChars) }, { ...STILL, data: "R0lGODlh" }]) assert.equal(said((p, c) => { c.poster = bad; }), "card 1: clip");
+  assert.equal(said((p) => { p.videoname = "x"; }), "its fields");
+});
+
+test("who is told of them: the clip's go only where the clip goes, and a pack without them answers as it always did", () => {
+  const names = withNames(false).pack;
+  const own = P.wrappedFor(names, "owner", "Mika");
+  assert.deepEqual([own.videoName, own.cards[0].clip.name, own.cards[0].clip.poster], ["Paper film", "Kite film", STILL]);
+  const viewer = P.wrappedFor(names, "viewer", "");
+  assert.equal(viewer.videoName, "Paper film");
+  assert.equal(JSON.stringify(viewer).includes("Kite film") || JSON.stringify(viewer).includes(STILL.data), false);
+  const given = P.wrappedFor(withNames(true).pack, "viewer", "").cards[0].clip;
+  assert.deepEqual([given.name, given.poster], ["Kite film", STILL]);
+  const bare = P.wrappedFor(withClips({ c01: { viewer: true } }).pack, "owner", "Mika");
+  assert.equal("videoName" in bare, false);
+  assert.equal(Object.keys(bare.cards[0].clip).join(" "), "id bytes secs w h");
+});
+
+test("through the real answers: two stills as big as they may be are kept and answered whole, and stay out of the index kept for the pieces", async () => {
+  const made = withClips({ c01: { viewer: true }, c02: { viewer: true, bytes: Buffer.concat([CLIP, Buffer.from("2")]) } });
+  const still = (ch) => ({ w: 540, h: 960, data: "/9j/" + ch.repeat(L.posterChars - 4) });
+  Object.assign(clipOf(made, "c01"), { name: "Kite film", poster: still("A") });
+  Object.assign(clipOf(made, "c02"), { name: "Boat film", poster: still("B") });
+  const w = world("all", { pack: made });
+  const list = (await w.as("viewer", "wrapped", {})).data;
+  assert.deepEqual(list.cards.filter((c) => c.clip).map((c) => [c.clip.name, c.clip.poster.data.length, c.clip.poster.data.slice(-1)]), [["Kite film", L.posterChars, "A"], ["Boat film", L.posterChars, "B"]]);
+  const kept = w.fake.cache["wrap_ix_" + made.pack.v];
+  assert.ok(JSON.stringify(kept).length < 20000, "the index alone");
+  assert.equal((await w.as("viewer", "wrappedPieces", { v: made.pack.v, want: [[clipOf(made, "c01").id, 0]] })).data.parts.length, 1);
+});
+
+// ---------- the lead picture ----------
+
+test("the lead picture: one of the cards' own, by its id, with a focus point; a look-only link is told of it only when it gets that picture", () => {
+  const led = (card, more = {}) => {
+    const made = makePack();
+    made.pack.lead = { ...made.pack.cards.find((c) => c.id === card).pics[0], focus: "50% 40%", ...more };
+    return made.pack;
+  };
+  const said = (pack) => { const r = P.validateWrappedPack(pack); return r.ok ? "" : r.message; };
+  assert.equal(said(led("c01")), "");
+  for (const bad of [{ focus: "" }, { focus: "50%" }, { focus: "50% 140%" }, { focus: "url(x) 5%" }, { focus: 5 }, { id: "f".repeat(32) }, { bytes: 7 }, { more: 1 }]) assert.equal(said(led("c01", bad)), "lead", JSON.stringify(bad));
+  for (const bad of [null, "secretword", []]) assert.equal(said({ ...makePack().pack, lead: bad }), "lead");
+  assert.equal(said({ ...makePack().pack, lead: { ...makePack().pack.css, focus: "50% 40%" } }), "lead", "not the styles");
+  const shown = led("c01");
+  for (const view of ["owner", "person", "viewer"]) assert.deepEqual(P.wrappedFor(shown, view, "").lead, shown.lead);
+  const hidden = led("c05");
+  const its = hidden.lead.id;
+  assert.equal(hidden.cards.filter((c) => c.viewer).some((c) => c.pics.some((p) => p.id === its)), false);
+  assert.deepEqual(P.wrappedFor(hidden, "owner", "").lead, hidden.lead);
+  assert.equal(JSON.stringify(P.wrappedFor(hidden, "viewer", "")).includes(its), false);
+  assert.equal(P.wrappedAllowed(hidden, "viewer")[its], undefined);
+  assert.equal("lead" in P.wrappedFor(makePack().pack, "owner", ""), false);
+});

@@ -21,13 +21,15 @@
 //   seen(), markSeen()  once per phone (mat.wrappedSeen).
 //   start(what, { alone })  begin fetching: "whole" (the default), or one of
 //                  its videos by itself: "video", the first one, or a card's id,
-//                  that card's own. Under way already: what is not wanted yet
+//                  that card's own; or "list": only what there is, with the
+//                  stills. Under way already: what is not wanted yet
 //                  comes after the rest. alone: nothing else is asked for any
 //                  more. With no what, one under way carries on as it was, its
 //                  speed measured anew. Safe to call again.
 //   first(what)    the order of the whole: "video" (the default) first, "cards"
 //                  first, or "ready": what lets it open with nothing to wait
-//                  for (the look, the pictures, the video, the cards' videos).
+//                  for (the lead picture, the look, the pictures, the video, the cards' videos);
+//                  or a card's id: that card's own video first, then as "ready".
 //   standing(what) { ready, got, total, why: ""|"offline"|"failed", none } of the
 //                  same three. ready: it may open now and nothing in it has to
 //                  wait. got, of total: bytes. none: there is no such thing, or
@@ -52,6 +54,10 @@
 //                  this phone).
 //   about(what)    { title, poster, video: { secs, w, h } } once known, or null.
 //                  For a card's id: its own video's, with no poster.
+//   parts()        { v, title, cards: how many, lead: { focus, pic } or null (pic: its
+//                  Blob once here), videos: [{ what, name, secs, poster }] } for a way in: the first video and every card's own, what as in
+//                  start(), name "" and poster null where the pack has none.
+//                  Null until the list is known; true of what is in memory too.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
 //   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
 //   subscribe(fn), stop() (it was closed), wipe() (the app forgets everything).
@@ -107,6 +113,7 @@ const isText = (x, max) => typeof x === "string" && x.length <= max;
 const isCount = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
 const V = /^[0-9a-f]{12}$/;
 const ID = /^[0-9a-f]{32}$/;
+const CARD = /^c\d{2}$/;
 
 const titleFrom = (t) =>
   isObject(t) && /^[A-Z]{1,8}$/.test(t.word) && [t.side, t.name, t.dates].every((x) => isText(x, 40)) ? { word: t.word, side: t.side, name: t.name, dates: t.dates } : null;
@@ -118,6 +125,8 @@ export function wordFrom(raw) {
   return title ? { on: true, v: raw.v, label: raw.label, title } : null;
 }
 
+const stillOf = (p) => (isObject(p) && typeof p.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(p.data) ? { w: p.w, h: p.h, data: p.data } : null);
+const nameOf = (x) => (isText(x, 40) ? x : ""); // "": the pack has none, or is from before there were any
 // The answer to "wrapped", checked; null when it cannot be used.
 function listFrom(raw) {
   const asset = (a) => (isObject(a) && ID.test(a.id) && isCount(a.bytes, 40e6) && a.bytes > 0 ? { id: a.id, bytes: a.bytes } : null);
@@ -140,11 +149,12 @@ function listFrom(raw) {
     const own = asset(clip);
     if (!own || taken.has(own.id) || ![clip.secs, clip.w, clip.h].every((x) => Number.isFinite(x) && x > 0)) return;
     taken.add(own.id);
-    cards[i].clip = { ...own, secs: clip.secs, w: clip.w, h: clip.h };
+    cards[i].clip = { ...own, secs: clip.secs, w: clip.w, h: clip.h, name: nameOf(clip.name), poster: stillOf(clip.poster) };
   });
-  const p = raw.poster;
-  const poster = isObject(p) && typeof p.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(p.data) ? { w: p.w, h: p.h, data: p.data } : null;
-  return { v: raw.v, piece: raw.piece, title, poster, video: { ...video, secs, w, h }, css, fonts, cards };
+  // The lead picture is one of the cards' own.
+  const led = asset(raw.lead);
+  const lead = led && cards.some((c) => c.pics.some((p) => p.id === led.id)) ? { id: led.id, focus: /^\d{1,3}% \d{1,3}%$/.test(raw.lead.focus) ? raw.lead.focus : "50% 50%" } : null;
+  return { v: raw.v, piece: raw.piece, title, lead, poster: stillOf(raw.poster), video: { ...video, secs, w, h, name: nameOf(raw.videoName) }, css, fonts, cards };
 }
 
 // How bytes are cut: the base64 characters of each piece.
@@ -441,7 +451,10 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // What is wanted, in order. The whole: the video, the look, the pictures, the cards' own videos (first()).
   const LOOK = ["css", "font", "tree"];
   const ORDERS = { video: [["video"], LOOK, ["pic"], ["clip"]], cards: [LOOK, ["pic"], ["clip"], ["video"]], ready: [LOOK, ["pic"], ["video"], ["clip"]] };
-  const wanted = (r) => r.wants.flatMap((what) => (what === "whole" ? ORDERS[order].flatMap((k) => ofKind(r, ...k)) : videoOf(r, what) || []));
+  // One of its videos may be first in it instead: that one, then as for "ready".
+  const inOrder = (r) => (order === "ready" ? inReady(r) : ORDERS[order] ? ORDERS[order].flatMap((k) => ofKind(r, ...k)) : [videoOf(r, order) || [], inReady(r)].flat());
+  const inReady = (r) => [(r.list.lead && r.assets.get(r.list.lead.id)) || [], ...ORDERS.ready.flatMap((k) => ofKind(r, ...k))].flat();
+  const wanted = (r) => new Set(r.wants.flatMap((what) => (what === "whole" ? inOrder(r) : videoOf(r, what) || [])));
   function want(r, what, alone) {
     if (alone || what === "whole") r.wants = r.wants.length === 1 && r.wants[0] === what ? r.wants : [what];
     else if (!r.wants.includes("whole") && !r.wants.includes(what)) r.wants = [...r.wants, what];
@@ -571,10 +584,21 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     return true;
   }
 
+  // Closed, and its last opening is still in memory and good.
+  const kept = () => (!run && known && held && held.list && held.list.v === known.v ? held : null);
+
+  function parts() {
+    const r = run || kept();
+    if (!r || !r.list || r.who !== String(who() || "")) return null;
+    const one = (what, { name, secs }, poster) => ({ what, name, secs, poster });
+    const { lead } = r.list;
+    return { v: r.list.v, title: r.list.title, cards: r.list.cards.length, lead: lead && { focus: lead.focus, pic: r.assets.get(lead.id).data }, videos: [one("video", r.list.video, r.list.poster), ...r.list.cards.filter((c) => c.clip).map((c) => one(c.id, c.clip, c.clip.poster))] };
+  }
+
   function standing(what = "whole") {
     const name = String(who() || "");
     // Closed, and still in memory: as if it were just begun.
-    const left = !run && known && held && held.list && held.list.v === known.v ? { ...held, wants: [], out: new Set(), phase: "idle", why: "", over: false, rate: pace, begun: "", lasts: "" } : null;
+    const left = kept() && { ...held, wants: [], out: new Set(), phase: "idle", why: "", over: false, rate: pace, begun: "", lasts: "" };
     const r = run || left;
     const none = { ready: false, got: 0, total: 0, why: "", none: !!r && r.over };
     if (!r || r.who !== name) return none;
@@ -703,7 +727,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     },
     start,
     first(what) {
-      order = what in ORDERS ? what : "video";
+      order = Object.prototype.hasOwnProperty.call(ORDERS, what) || CARD.test(what) ? what : "video";
     },
     retry() {
       const r = run;
@@ -716,6 +740,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     },
     state,
     standing,
+    parts,
     about(what = "video") {
       if (!run || !run.list) return null;
       const { title, poster, cards } = run.list;

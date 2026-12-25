@@ -548,3 +548,57 @@ test("pack refuses a video that is not the phone's copy: HDR, or too long, or sa
   assert.equal(packVideoFault(is), "");
   for (const [over, words] of [[{ transfer: "arib-std-b67" }, /colour.*encode/], [{ transfer: "" }, /colour.*encode/], [{ bytes: 24 * 810000 + 1 }, /25 pieces.*encode/], [{ tags: ["com.apple.quicktime.location.ISO6709"] }, /where.*encode/]]) assert.match(packVideoFault({ ...is, ...over }), words);
 });
+
+// ---------- the videos' names, and a clip's own still ----------
+
+const wide = (name) => ({ w: 540, h: 960, bytes: pic(name) });
+
+test("pack.json may name the videos and say where a clip's still is cut; without them the pack is as it was", () => {
+  const said = { ...named({ clipName: "Kite film", clipPosterAt: 1.5 }) };
+  said.sidecar.videoName = "Paper film";
+  said.clips.c02.poster = wide("own still");
+  const { pack, assets } = build(withClip(), said);
+  assert.equal(pack.videoName, "Paper film");
+  assert.deepEqual([pack.cards[1].clip.name, pack.cards[1].clip.poster], ["Kite film", { w: 540, h: 960, data: pic("own still").toString("base64") }]);
+  const { list } = privateWordsOf({ pack, assets });
+  for (const word of ["Paper film", "Kite film"]) assert.ok(list.includes(word), "the scan knows it");
+  const bare = build(withClip(), named()).pack;
+  assert.equal("videoName" in bare || "name" in bare.cards[1].clip || "poster" in bare.cards[1].clip, false);
+});
+
+test("a name or a still that is not right is refused, by its field and card, never by what it says", () => {
+  const refuse = (c02, side, words, clip = {}) => {
+    const over = named(c02);
+    Object.assign(over.sidecar, side);
+    Object.assign(over.clips.c02, clip);
+    assert.throws(() => build(withClip(), over), (e) => words.test(e.message) && !/secretword/.test(e.message), JSON.stringify([c02, side]));
+  };
+  for (const videoName of ["", 7, null, "secretword".repeat(5), "secretword\nsecretword"]) refuse({}, { videoName }, /pack\.json: videoName/);
+  for (const clipName of ["", 7, null, "secretword".repeat(5)]) refuse({ clipName }, {}, /pack\.json: cards\.c02: clipName/);
+  for (const clipPosterAt of ["1", -1, null, NaN]) refuse({ clipPosterAt }, {}, /pack\.json: cards\.c02: clipPosterAt/);
+  refuse({ clip: undefined, clipName: "secretword" }, {}, /cards\.c02: clipName and clipPosterAt go with clip/);
+  refuse({ clipPosterAt: 1 }, {}, /card c02: the still of its video is not there/);
+  refuse({ clipPosterAt: 1 }, {}, /card c02: the still of its video: it is not a JPEG/, { poster: { w: 1, h: 1, bytes: Buffer.from("secretword") } });
+});
+
+test("a clip's still is cut only where pack.json asks for one", () => {
+  const good = { bytes: CLIP.length, secs: 3.2, w: 180, h: 320, transfer: "bt709", tags: ["major_brand"] };
+  const dir = mkdtempSync(join(tmpdir(), "wrapped-"));
+  writeFileSync(join(dir, "secretword.mp4"), CLIP);
+  const asked = [];
+  const cut = (file, at, what) => {
+    asked.push([file, at, what]);
+    return wide("own still");
+  };
+  const got = clipsOf(dir, { cards: { c01: { clip: "secretword.mp4" }, c12: { clip: "secretword.mp4", clipPosterAt: 0 } } }, () => good, undefined, cut);
+  assert.deepEqual([got.c01.poster, got.c12.poster.w], [undefined, 540]);
+  assert.deepEqual(asked, [[join(dir, "secretword.mp4"), 0, "cards.c12: clipPosterAt"]]);
+});
+
+test("pack.json's lead: a picture that is on a card, with its focus point; anything else is refused without its name", () => {
+  const lead = (l) => build(two(), { sidecar: { lead: l } });
+  const { pack } = lead({ pic: "kite", focus: "50% 30%" });
+  assert.deepEqual(pack.lead, { ...pack.cards[1].pics[0], focus: "50% 30%" });
+  assert.equal(lead({ pic: "kite" }).pack.lead.focus, "50% 50%");
+  for (const bad of [null, "kite", {}, { pic: 7 }, { pic: "../secretword" }, { pic: "kite", focus: "top" }, { pic: "kite", more: 1 }, { pic: "secretword" }]) assert.throws(() => lead(bad), (e) => /pack\.json: lead/.test(e.message) && !/secretword/.test(e.message), JSON.stringify(bad));
+});

@@ -1163,3 +1163,72 @@ test("opened by hand meanwhile, or a screen that cannot be made: not by itself a
   await q.load();
   assert.deepEqual([q.opened, q.prepared, q.w.log.length, q.wrapped.seen()], [[], 1, n, false]);
 });
+
+test("the list alone: what there is, with its names and stills, and not one piece; the rest carries on from it", async () => {
+  const p = phone({ fixture: load({ change: (src) => { src.videoName = "Paper film"; withClip({ name: "Kite film", still: "red.jpg" })(src); } }), whole: false });
+  p.shown = false;
+  p.wrapped.loaded(wordOf(p.w.live));
+  assert.equal(p.wrapped.parts(), null);
+  p.wrapped.start("list");
+  await settle();
+  assert.deepEqual([p.w.asked("wrapped"), p.w.asked("wrappedPieces"), p.said().phase], [1, 0, "idle"]);
+  const { pack } = p.w.live;
+  assert.deepEqual(p.wrapped.parts(), { v: pack.v, title: pack.title, cards: pack.cards.length, lead: null, videos: [
+    { what: "video", name: "Paper film", secs: pack.video.secs, poster: pack.poster },
+    { what: "c02", name: "Kite film", secs: 3.2, poster: pack.cards[1].clip.poster },
+  ] });
+  assert.equal(p.wrapped.standing("whole").ready, false);
+  p.wrapped.start("c02");
+  await settle();
+  assert.deepEqual([...new Set(p.wants().flat().map(([id]) => id))], [pack.cards[1].clip.id]);
+  p.wrapped.start("whole");
+  await settle();
+  assert.equal(p.wrapped.standing("whole").ready, true);
+  assert.equal(p.w.asked("wrapped"), 1);
+  p.wrapped.stop();
+  assert.equal(p.wrapped.parts().videos.length, 2, "closed, and still in memory");
+  p.who = "Aron";
+  assert.equal(p.wrapped.parts(), null, "not this person's");
+});
+
+test("a pack with no names and no still of its own, as one made before there were any: the parts say so", async () => {
+  const p = await started({ fixture: load({ change: withClip() }) });
+  assert.deepEqual(p.wrapped.parts().videos.map((x) => [x.what, x.name, x.poster && x.poster.w]), [["video", "", p.w.live.pack.poster.w], ["c02", "", null]]);
+});
+
+test("one of its videos asked for while the whole is on its way comes before the rest, and nothing twice", async () => {
+  const p = phone({ fixture: load({ change: (src) => { src.piece = 540000; src.video.pad = 1500000; withClip({ pad: 900000 })(src); } }), whole: false });
+  p.shown = false;
+  p.wrapped.loaded(wordOf(p.w.live));
+  let go;
+  const shut = new Promise((r) => (go = r));
+  p.w.gate = async ({ n }) => { if (n > 1) await shut; };
+  p.wrapped.first("ready");
+  p.wrapped.start("whole");
+  await settle();
+  const before = p.wants().length;
+  p.wrapped.first("c02");
+  p.wrapped.start("c02");
+  go();
+  await settle();
+  const { pack } = p.w.live;
+  const clip = pack.cards[1].clip.id;
+  assert.deepEqual(p.wants().slice(before, before + 2).map((want) => want.map(([id]) => id)), [[clip], [clip]]);
+  const all = p.wants().flat().map(String);
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(p.wrapped.standing("whole").ready, true, "and the rest after it");
+});
+
+test("the lead picture is the first thing fetched, once; without one there is none", async () => {
+  const p = phone({ fixture: load({ change: (src) => { src.lead = { pic: src.cards.flatMap((c) => c.pics || []).pop() || "red", focus: "40% 30%" }; } }), whole: false });
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("ready");
+  p.wrapped.start("whole");
+  await settle();
+  const { pack } = p.w.live;
+  const all = p.wants().flat();
+  assert.deepEqual(all[0], [pack.lead.id, 0]);
+  assert.equal(new Set(all.map(String)).size, all.length);
+  const { lead } = p.wrapped.parts();
+  assert.deepEqual([lead.focus, lead.pic.size], ["40% 30%", pack.lead.bytes]);
+});

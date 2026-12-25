@@ -18,12 +18,16 @@
 // <pageDir> holds index.html (the cards as .stage > section.card, the styles in
 // the page), the pictures as p/<name>.jpg, and pack.json: label, title { word,
 // side, name, dates }, video (a path), posterAt (seconds), people (data-who ->
-// a name in People), and cards: { "c04": { "viewer": false, "flash": 0 } }.
+// a name in People), videoName (what the video is called) and cards: { "c04": { "viewer": false, "flash": 0 } }.
 // A card may have a video of its own: "clip" (a path, a file encode made) and
 // "clipViewer" (look-only links get it too; false when left out). On the page
 // that card has one element with the class wv-slot (a still in it), one
 // <button data-act="clip">Play</button>, and may have one
 // <button data-act="clip-stop"> and one element with the class wv-time.
+// "clipName" is what it is called and "clipPosterAt" (seconds) where its small
+// still is cut. "lead": { "pic": "name", "focus": "50% 40%" } is the large
+// picture of the Wrapped tab, one that is on a card, and where it is held
+// when its box cuts it. videoName, lead and these two may be left out.
 //
 // Generic, so it may be public: everything it packs is private and stays
 // outside the repository (~/.config/mat/wrapped/ unless told otherwise; it
@@ -178,13 +182,13 @@ export function writePack(outDir, { pack, assets }) {
 }
 
 // The still: 540 wide, as good as fits in its cells.
-function posterOf(video, at) {
+function posterOf(video, at, what = "posterAt") {
   for (const q of [3, 5, 7, 10, 14, 19, 25, 31]) {
     const tmp = mkdtempSync(join(tmpdir(), "wrapped-"));
     try {
       const file = join(tmp, "poster.jpg");
       tool("ffmpeg", ["-y", "-ss", String(at), "-i", video, "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", String(q), "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", file]);
-      if (!existsSync(file)) stop("pack.json: posterAt is past the end of the video.");
+      if (!existsSync(file)) stop("pack.json: " + what + " is past the end of the video.");
       const bytes = readFileSync(file);
       const { w, h } = probe(file);
       if (Math.ceil(bytes.length / 3) * 4 <= L.posterChars) return { w, h, bytes };
@@ -204,9 +208,9 @@ export function packVideoFault(is, piece, full) {
 // The same for a card's own video, which is shorter.
 export const clipFault = (is, piece) => packVideoFault(is, piece, L.clipPieces);
 
-// The videos pack.json names for cards: { c02: { bytes, secs, w, h } }. What is
+// The videos pack.json names for cards: { c02: { bytes, secs, w, h, poster } }. What is
 // wrong with an entry itself packPage says.
-export function clipsOf(pageDir, side, look = probe, piece) {
+export function clipsOf(pageDir, side, look = probe, piece, cut = posterOf) {
   const out = {};
   for (const [id, c] of Object.entries(side.cards || {})) {
     if (!/^c\d{2}$/.test(id) || !c || typeof c.clip !== "string" || !c.clip) continue;
@@ -216,6 +220,7 @@ export function clipsOf(pageDir, side, look = probe, piece) {
     const fault = clipFault(is, piece);
     if (fault) stop("card " + id + ": " + fault);
     out[id] = { bytes: readFileSync(file), secs: is.secs, w: is.w, h: is.h };
+    if (Number.isFinite(c.clipPosterAt) && c.clipPosterAt >= 0) out[id].poster = cut(file, c.clipPosterAt, "cards." + id + ": clipPosterAt");
   }
   return out;
 }

@@ -182,17 +182,27 @@ export function pictureFault(buf, max = L.pictureBytes) {
 
 // ---- the cards ----
 
-const SIDE_KEYS = ["label", "title", "video", "posterAt", "people", "cards"];
+const SIDE_KEYS = ["label", "title", "video", "videoName", "posterAt", "lead", "people", "cards"];
+const NAME = "a name of 1 to " + L.label + " characters, on one line";
+const isName = (s) => P.wrappedLine_(s, 1, L.label);
 
 function sidecarFault(side, count) {
   if (!side || typeof side !== "object" || Object.keys(side).some((k) => !SIDE_KEYS.includes(k))) return "it has a field that is not one of " + SIDE_KEYS.join(", ");
+  if (side.videoName !== undefined && !isName(side.videoName)) return "videoName is " + NAME;
+  if (side.lead !== undefined) {
+    const { pic, focus = "50% 50%", ...more } = side.lead || {};
+    if (typeof pic !== "string" || !/^[A-Za-z0-9_-]+$/.test(pic) || !P.WRAPPED_FOCUS_RE_.test(focus) || Object.keys(more).length) return "lead: pic (the name of a picture of a card) and focus (as 50% 40%), no more";
+  }
   for (const [id, c] of Object.entries(side.cards || {})) {
     if (!/^c\d{2}$/.test(id) || Number(id.slice(1)) < 1 || Number(id.slice(1)) > count) return "cards: one of them is not a card of the page (c01 to c" + String(count).padStart(2, "0") + ")";
-    if (!c || typeof c !== "object" || Object.keys(c).some((k) => !["viewer", "flash", "clip", "clipViewer"].includes(k))) return "cards." + id + ": only viewer, flash, clip and clipViewer";
+    if (!c || typeof c !== "object" || Object.keys(c).some((k) => !["viewer", "flash", "clip", "clipViewer", "clipName", "clipPosterAt"].includes(k))) return "cards." + id + ": only viewer, flash, clip, clipViewer, clipName and clipPosterAt";
     if (c.viewer !== undefined && typeof c.viewer !== "boolean") return "cards." + id + ": viewer is true or false";
     if (c.flash !== undefined && !(Number.isInteger(c.flash) && c.flash >= 0 && c.flash <= 40)) return "cards." + id + ": flash is a whole number, 0 to 40";
     if (c.clip !== undefined && (typeof c.clip !== "string" || !c.clip)) return "cards." + id + ": clip is the path of a video";
     if (c.clipViewer !== undefined && typeof c.clipViewer !== "boolean") return "cards." + id + ": clipViewer is true or false";
+    if (c.clipName !== undefined && !isName(c.clipName)) return "cards." + id + ": clipName is " + NAME;
+    if (c.clipPosterAt !== undefined && !(Number.isFinite(c.clipPosterAt) && c.clipPosterAt >= 0)) return "cards." + id + ": clipPosterAt is a time in seconds";
+    if ((c.clipName !== undefined || c.clipPosterAt !== undefined) && !c.clip) return "cards." + id + ": clipName and clipPosterAt go with clip";
     if (c.clipViewer !== undefined && !c.clip) return "cards." + id + ": clipViewer goes with clip";
     if (c.clipViewer && c.viewer === false) return "cards." + id + ": clipViewer is true and viewer false: a look-only link can't have the video of a card it does not get";
   }
@@ -228,7 +238,8 @@ function placesFault(tree, named) {
 //     { t, a: { every attribute }, k: [text or element] }
 //   css: the page's style text; sidecar: pack.json (see README)
 //   readPicture(name), readFont(src) -> Buffer; video { bytes, secs, w, h }; poster { w, h, bytes }
-//   clips: { c02: { bytes, secs, w, h } }, the video of each card pack.json names one for
+//   clips: { c02: { bytes, secs, w, h, poster } }, the video of each card pack.json names one for, and its
+//     still { w, h, bytes } when clipPosterAt asks for one
 export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, clips = {}, piece = L.pieceChars }) {
   if (!cards.length || cards.length > L.cards) stop("the page has " + cards.length + " cards (1 to " + L.cards + ")");
   const wrong = sidecarFault(sidecar, cards.length);
@@ -334,6 +345,13 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
       if (!film) no("its video is not there");
       if (assets.has(assetId(film.bytes)) || film.bytes.equals(video.bytes)) no("its video is in the pack already");
       out.clip = { ...keep(film.bytes), secs: film.secs, w: film.w, h: film.h, viewer: extra.clipViewer === true };
+      if (extra.clipName !== undefined) out.clip.name = extra.clipName;
+      if (extra.clipPosterAt !== undefined) {
+        if (!film.poster) no("the still of its video is not there");
+        const bad = pictureFault(film.poster.bytes);
+        if (bad) no("the still of its video: " + bad);
+        out.clip.poster = { w: film.poster.w, h: film.poster.h, data: film.poster.bytes.toString("base64") };
+      }
     }
     return out;
   });
@@ -352,6 +370,18 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     fonts: styles.fonts.map((f) => ({ ...keep(readFont(f.src)), family: f.family, weight: f.weight, stretch: f.stretch, style: f.style })),
     cards: outCards,
   };
+  if (sidecar.videoName !== undefined) pack.videoName = sidecar.videoName;
+  if (sidecar.lead) {
+    let id = "";
+    try {
+      id = assetId(readPicture(sidecar.lead.pic));
+    } catch {
+      // not there: said below
+    }
+    const own = outCards.flatMap((c) => c.pics).find((p) => p.id === id);
+    if (!own) stop("pack.json: lead: that picture is on no card");
+    pack.lead = { ...own, focus: sidecar.lead.focus || "50% 50%" };
+  }
   pack.v = packVersion(pack);
   const said = P.validateWrappedPack(pack);
   if (!said.ok) stop("the pack is not right: " + said.message);
@@ -494,7 +524,7 @@ export function packSummary(pack) {
 
 // { list, left }: every card text of three words or more, every one with a
 // digit and five characters or more, a sentence broken by tags as one, the
-// pictures' words, the title strings, the label and the people's names. The
+// pictures' words, the title strings, the label, the videos' names and the people's names. The
 // scan looks for each anywhere in the public files, in any case, so one that
 // is in the published code already (isPublic) would only stop every release:
 // it is left out, and counted.
@@ -513,7 +543,7 @@ export function privateWordsOf({ pack, assets, people = {} }, isPublic = () => f
     (o.k || []).forEach(walk);
   };
   treesOf(pack, assets).forEach(walk);
-  for (const s of [pack.label, ...Object.values(pack.title), ...Object.values(people)]) if (tidy(s)) out.add(tidy(s));
+  for (const s of [pack.label, ...Object.values(pack.title), pack.videoName, ...pack.cards.map((c) => c.clip && c.clip.name), ...Object.values(people)].filter(Boolean)) if (tidy(s)) out.add(tidy(s));
   const list = [...out].filter((w) => !isPublic(w));
   return { list, left: out.size - list.length };
 }

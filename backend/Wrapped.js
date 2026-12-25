@@ -142,7 +142,7 @@ function wrappedGet_(ctx, book, ranges) {
 }
 
 // The pack that is up, { pack, at }, from its row (one request); busy when
-// the row is not whole. Its index (without the poster, unfiltered: every
+// the row is not whole. Its index (without the stills, unfiltered: every
 // answer is filtered after it) is kept in the script cache for 6 hours.
 function wrappedPack_(ctx) {
   var got = wrappedPackFrom(wrappedGet_(ctx, 0, ["Packs!A" + ctx.live.row + ":K" + ctx.live.row])[0][0], ctx.live.v);
@@ -150,10 +150,8 @@ function wrappedPack_(ctx) {
     wrappedReport_("wrappedPack_", "the row is not whole", ctx.books);
     throw WRAPPED_BUSY_;
   }
-  var bare = {};
-  Object.keys(got.pack).forEach(function (k) { if (k !== "poster") bare[k] = got.pack[k]; });
   try {
-    cachePut_("wrap_ix_" + ctx.live.v, JSON.stringify({ row: ctx.live.row, pack: bare, at: got.at }), 21600);
+    cachePut_("wrap_ix_" + ctx.live.v, JSON.stringify({ row: ctx.live.row, pack: wrappedBare(got.pack), at: got.at }), 21600);
   } catch (e) {
     // too big to keep, or no cache: read each time
   }
