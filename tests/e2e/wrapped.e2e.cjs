@@ -322,6 +322,7 @@ const fetching = (page, w) => until(async () => {
   return w.asked("wrappedPieces") > 1;
 }, "it is being fetched");
 const eight = () => load({ change: (s) => { s.video.pad = 3000000; } }); // eight pieces, half a second in each
+const eightMore = (tail) => load({ change: (s) => { s.video.pad = 3000000; s.video.tail = tail; s.video.file = "v.mp4"; } }); // another version of it
 const videoPieces = (w) => w.log.flatMap((r) => (r.args.want || []).filter(([id]) => id === w.live.pack.video.id)).length;
 
 // Opened from its row to the first card, with `css` among the content's own styles, before the player's -> where the X is.
@@ -561,6 +562,7 @@ module.exports = [
   },
   {
     name: "Skip and the X work while it has run out; a piece that fails for good then leads to the cards",
+    timeout: 50000, // videos played for real on more than one phone: 20 to 30 s on a slow GitHub Mac (run 51833655570)
     async run({ page, newPhone }) {
       const fixture = eight();
       const id = fixture.pack.video.id;
@@ -590,14 +592,13 @@ module.exports = [
     },
   },
   {
-    name: "another version goes up while the video arrives: never pieces of both; before Play it starts over with the new one, while it plays the cards follow",
-    async run({ page, newPhone }) {
-      const other = (tail) => load({ change: (s) => { s.video.pad = 3000000; s.video.tail = tail; s.video.file = "v.mp4"; } });
+    name: "another version goes up while the video arrives, before Play: it starts over with the new one, never pieces of both",
+    async run({ page }) {
       const d = drip(3);
       await watchVideo(page);
-      const { backend, w } = await byHand(page, { fixture: eight(), gate: d.gate });
+      const { w } = await byHand(page, { fixture: eight(), gate: d.gate });
       await mode(page, "first");
-      await w.publish(other("second cut"));
+      await w.publish(eightMore("second cut"));
       d.let(Infinity);
       await until(() => w.asked("wrapped") === 2, "it asks what there is now");
       await until(async () => (await page.evaluate(() => globalThis.__matTest.wrapped.video())).id === w.live.pack.video.id, "the player has the new one");
@@ -607,17 +608,21 @@ module.exports = [
       const { at: end, did } = await ends(page);
       assert.equal(end.length, 1, "it played to its end: " + did);
       assert.equal(await page.evaluate(() => globalThis.__made.includes("video/mp4")), false, "and never as a whole file: the first was put down, not lost");
-      const again = drip(w.log.length + 3);
-      w.gate = again.gate;
-      const second = await newPhone();
-      await byHand(second, { backend });
-      await mode(second, "first");
-      await second.click("#wrapPlay");
-      await mode(second, "play");
-      await w.publish(other("third cut"));
-      again.let(Infinity);
-      await onCard(second, "opener");
-      assert.deepEqual((await ends(second)).at, [], "the cards, not a mixture");
+    },
+  },
+  {
+    name: "another version goes up while the video plays and still arrives: the cards follow, never pieces of both",
+    async run({ page }) {
+      const d = drip(3);
+      await watchVideo(page);
+      const { w } = await byHand(page, { fixture: eight(), gate: d.gate });
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await w.publish(eightMore("second cut"));
+      d.let(Infinity);
+      await onCard(page, "opener");
+      assert.deepEqual((await ends(page)).at, [], "the cards, not a mixture");
     },
   },
   {
@@ -656,6 +661,7 @@ module.exports = [
   },
   {
     name: "the browser lets go of the first video while the cards show: Watch again gets it back from what is here, as it arrived or as one file, and nothing is fetched",
+    timeout: 50000, // videos played for real on more than one phone: 20 to 30 s on a slow GitHub Mac (run 51833655570)
     async run({ page, newPhone }) {
       const { backend, w } = await phone(page);
       const second = await newPhone();
@@ -693,6 +699,7 @@ module.exports = [
   },
   {
     name: "a browser that cannot play it as it arrives, or will not take it: the whole file, then the same",
+    timeout: 50000, // videos played for real on more than one phone: 20 to 30 s on a slow GitHub Mac (run 51833655570)
     async run({ page, newPhone }) {
       await watchVideo(page, { without: ["MediaSource", "ManagedMediaSource"] });
       const h = hold(4);
@@ -1145,6 +1152,7 @@ module.exports = [
   },
   {
     name: "a card's own video the browser will not play, or a list that has none for the card: the card with its still, nothing said",
+    timeout: 50000, // videos played for real on more than one phone: 20 to 30 s on a slow GitHub Mac (run 51833655570)
     async run({ page, newPhone }) {
       // Sound refused, only for the ones on cards.
       await page.addInitScript(() => {
@@ -1793,6 +1801,7 @@ module.exports = [
   },
   {
     name: "each part broken in turn: the app is never held up, and what can still be shown is",
+    timeout: 50000, // videos played for real on more than one phone: 20 to 30 s on a slow GitHub Mac (run 51833655570)
     async run({ newPhone, page }) {
       const breaks = async (p, how, opts) => {
         if (how) await p.addInitScript(how);
