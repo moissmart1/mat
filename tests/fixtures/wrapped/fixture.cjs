@@ -6,6 +6,10 @@
 //   video, another wording); after(pack, swap, assets) alters what the tool made, for
 //   what the tool would refuse: swap(ref, buffer) puts other bytes under a ref
 //   of the pack. Whatever is changed, the pack has another v.
+// withClip({ pad, viewer }) -> a change for load: the second card gets a video
+//   of its own (clip.mp4), a slot round its picture, Play, Done and a time line.
+//   pad: about so many bytes longer, for several pieces. viewer: look-only
+//   links get it too. Without it no card has one, as in a pack made before there were any.
 // desk(backend, fixture, { to }) -> puts that pack (null: none yet) up on
 //   a helpers' backend through the real actions (backend/Wrapped.js), and:
 //   to          "off" | "owner" | "all": the switch, may be set at any time.
@@ -57,6 +61,18 @@ function longer(bytes, pad, tail) {
   return Buffer.concat([first, ...(second ? [second] : []), ...rest.flatMap((b) => [empty(""), b]), empty(tail)]);
 }
 
+function withClip({ pad = 0, viewer = false, tail = "" } = {}) {
+  return (src) => {
+    const card = src.cards[1];
+    card.clip = { file: "clip.mp4", secs: 3.2, w: 180, h: 320, pad, tail, viewer };
+    card.tree.k[0].c += " wv-slot";
+    card.tree.k.splice(1, 0,
+      { t: "p", c: "wv-time", k: ["0:03, with sound"] },
+      { t: "div", c: "row", k: [{ t: "button", a: { act: "clip" }, k: ["Play"] }, { t: "button", a: { act: "clip-stop" }, k: ["Done"] }] });
+    src.css.push(".wv-slot{position:relative}", ".folder[data-clip=playing] .wv-slot{height:42cqh;width:100%}");
+  };
+}
+
 function load({ change = null, after = null } = {}) {
   const src = JSON.parse(read("pack.json").toString("utf8"));
   if (change) change(src);
@@ -66,11 +82,12 @@ function load({ change = null, after = null } = {}) {
     piece: src.piece,
     css: src.css.join("\n"),
     cards: src.cards.map((c) => element(c.tree, c)),
-    sidecar: { label: src.label, title: src.title, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer }])) },
+    sidecar: { label: src.label, title: src.title, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer }) }])) },
     readPicture: (name) => read(name + ".jpg"),
     readFont: (from) => fs.readFileSync(require.resolve(from)),
     video: { bytes: longer(read(file), pad, tail), ...video },
     poster: { ...poster, bytes: read(still) },
+    clips: Object.fromEntries(src.cards.filter((c) => c.clip).map(({ id, clip: { file: own, pad: more, tail: end, secs, w, h } }) => [id, { bytes: longer(read(own), more, end), secs, w, h }])),
   });
   const assets = Object.fromEntries(made);
   if (after) {
@@ -136,4 +153,4 @@ function desk(backend, fixture, { to = "all" } = {}) {
   return w;
 }
 
-module.exports = { load, desk, sha };
+module.exports = { load, withClip, desk, sha };

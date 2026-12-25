@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ORIGIN } = require("./helpers.cjs");
 const { packFolder, walkCards } = require("../../scripts/wrapped.mjs");
+const { packPage } = require("../../scripts/wrapped-lib.mjs");
 const { compareStates, openCards } = require("../../scripts/wrapped-compare.mjs");
 
 const DIR = path.join(__dirname, "..", "fixtures", "wrapped");
@@ -33,4 +34,28 @@ module.exports = [
     const { differ } = await compareStates(alone, page);
     assert.deepEqual(differ.map((line) => line.split(": element")[0]), ["c01 step 0", "c01 step 1", "c03 step 0", "c05 step 0", "c05 step 1"]);
   },
-}));
+})).concat({
+  name: "the same with a video of its own on one card, before it plays",
+  async run({ page, newPhone }) {
+    const alone = await newPhone();
+    const html = fs.readFileSync(path.join(PAGE, "index.html"), "utf8")
+      .replace("</style>", ".wv-slot{position:relative}\n</style>")
+      .replace('<figure class="ph">', '<figure class="ph wv-slot">')
+      .replace("</figure>", '</figure><p class="wv-time fact">0:03, with sound</p><div class="row"><button type="button" data-act="clip">Play</button></div>');
+    const sidecar = JSON.parse(fs.readFileSync(path.join(PAGE, "pack.json"), "utf8"));
+    sidecar.cards.c04.clip = "clip.mp4";
+    const made = packPage({
+      ...(await alone.evaluate(walkCards, html)), ...media, sidecar,
+      clips: { c04: { bytes: fs.readFileSync(path.join(DIR, "clip.mp4")), secs: 3.2, w: 180, h: 320 } },
+      readPicture: (name) => fs.readFileSync(path.join(PAGE, "p", name + ".jpg")),
+      readFont: (src) => fs.readFileSync(path.join(PAGE, src)),
+    });
+    for (const p of [page, alone]) await p.emulateMedia({ reducedMotion: "reduce" });
+    const address = ORIGIN + "/tests/fixtures/wrapped/page/index.html";
+    await alone.route(address, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+    await alone.goto(address);
+    await openCards(page, made);
+    assert.deepEqual(await compareStates(alone, page), { total: 10, differ: [] });
+    assert.deepEqual(await page.evaluate(() => { globalThis.__matTest.wrapped.go(3); return globalThis.__matTest.wrapped.clip(); }), { state: "before", video: false });
+  },
+});

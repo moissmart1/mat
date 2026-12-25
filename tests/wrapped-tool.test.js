@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { packPage, packSummary, parseStyle, pictureFault, privateWordsOf, repoFault, rewriteCss, stylesTell, treesOf } from "../scripts/wrapped-lib.mjs";
-import { encodeArgs, packFolder, packVideoFault, pieceArg, run, videoFault, walkPage, writePack } from "../scripts/wrapped.mjs";
+import { clipFault, clipsOf, encodeArgs, packFolder, packVideoFault, pieceArg, run, smallArg, videoFault, walkPage, writePack } from "../scripts/wrapped.mjs";
 import { differenceOf, forAll } from "../scripts/wrapped-compare.mjs";
 import { privateWords } from "../scripts/scan.mjs";
 
@@ -18,6 +18,7 @@ const require = createRequire(import.meta.url);
 const P = require("../backend/Pure.js");
 const { createFakeBackend } = require("./fake-backend.cjs");
 const PLAN = require("./fixtures/plan.json");
+const { load: fixturePack } = require("./fixtures/wrapped/fixture.cjs");
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 7, 0x4a, 0x46, 0x49, 0x46, 0]);
 const END = Buffer.from([0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9]);
@@ -30,7 +31,7 @@ const build = (cards, over = {}) => packPage({
   piece: over.piece,
   cards, css: over.css || ":root{--ink:#111}\n.fact{margin:0}\n", sidecar: { ...SIDE, cards: cards.length > 1 ? SIDE.cards : {}, ...(over.sidecar || {}) },
   readPicture: over.readPicture || ((name) => pic(name)), readFont: () => Buffer.from("a made-up font"),
-  video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, poster: { w: 540, h: 960, bytes: pic("poster") },
+  video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, clips: over.clips, poster: { w: 540, h: 960, bytes: pic("poster") },
 });
 const two = () => [card({ "data-steps": "1" }, el("p", { class: "fact" }, "paper ", el("b", {}, "cranes"), " on the ferry")), card({ "data-who": "a" }, el("img", { src: "p/kite.jpg", alt: "A green kite" }))];
 
@@ -184,7 +185,9 @@ test("the fixture page, read by Chrome and packed: five cards that use every att
     if (/Chromium distribution 'chrome' is not found/.test(String(e && e.message))) return t.skip("no Google Chrome here");
     throw e;
   }
+  // From any commit before a card could carry a clip: the same page, the same pack.
   const { pack, assets } = packFolder(FIX, walked, { video: { bytes: Buffer.alloc(9, 1), secs: 2, w: 180, h: 320 }, poster: { w: 540, h: 960, bytes: pic("poster") } });
+  assert.equal(pack.v, "deddfb88526a");
   assert.deepEqual(pack.cards.map((c) => [c.id, c.steps, c.flash, c.viewer, c.who]), [["c01", 1, 0, true, ""], ["c02", 3, 2, true, ""], ["c03", 0, 0, true, "Mika"], ["c04", 0, 0, false, "Aron"], ["c05", 1, 0, false, "Tess"]]);
   const trees = treesOf(pack, assets);
   const used = new Set();
@@ -384,6 +387,136 @@ test("switch: off and owner only; all asks nothing of the backend and says how i
   await assert.rejects(w.run("switch"), /off or owner/);
   assert.match(await w.run("switch", "off"), /off/);
   await assert.rejects(w.run("back", "nonsense"), /version/);
+});
+
+// ---------- a card's own video ("clip") ----------
+
+const CLIP = readFileSync(join(ROOT, "tests", "fixtures", "wrapped", "clip.mp4"));
+const film = (tail = "") => ({ bytes: Buffer.concat([CLIP, Buffer.from(tail)]), secs: 3.2, w: 180, h: 320 });
+const slot = (...k) => el("div", { class: "ph wv-slot" }, ...(k.length ? k : [el("span", {}, el("img", { src: "p/still.jpg", alt: "A still" }))]));
+const play = (a = {}, ...k) => el("button", { "data-act": "clip", type: "button", ...a }, ...(k.length ? k : ["Play"]));
+const withClip = (...more) => [card({}, "x"), card({}, slot(), play(), ...more), card({}, "y")];
+const named = (c02 = {}, rest = {}) => ({ sidecar: { cards: { c02: { clip: "secretword.mp4", ...c02 }, ...rest } }, clips: { c02: film() } });
+
+test("a page without a clip packs to the pack it always was, to the byte", () => {
+  assert.equal(build(two()).pack.v, "c524f01993aa");
+  assert.equal(fixturePack().pack.v, "dadc728a9659");
+  assert.equal(JSON.stringify(build(two()).pack).includes("clip"), false);
+  const lines = checkLines(build(two()));
+  assert.equal(lines.some((l) => /videos on cards|the video of/.test(l)), false);
+});
+
+function checkLines(made) {
+  const dir = join(mkdtempSync(join(tmpdir(), "wrapped-")), "out");
+  writePack(dir, made);
+  const lines = [];
+  run(["check", dir], { log: (s) => lines.push(s) });
+  return lines;
+}
+
+test("a card with a clip: the last key of its card, an asset of its own, for look-only links only when the sidecar says so", () => {
+  for (const [side, viewer] of [[{}, false], [{ clipViewer: false }, false], [{ clipViewer: true }, true]]) {
+    const { pack, assets } = build(withClip(el("button", { "data-act": "clip-stop" }, "Done"), el("p", { class: "wv-time" }, "0:03")), named(side));
+    const c = pack.cards[1];
+    assert.equal(Object.keys(c).pop(), "clip");
+    assert.deepEqual(c.clip, { id: P.wrappedAssets(pack).pop().id, bytes: CLIP.length, secs: 3.2, w: 180, h: 320, viewer });
+    assert.ok(assets.get(c.clip.id).equals(CLIP));
+    assert.deepEqual(pack.cards.map((x) => "clip" in x), [false, true, false]);
+    assert.deepEqual(treesOf(pack, assets)[1].k[1], { t: "button", a: { act: "clip" }, k: ["Play"] });
+  }
+});
+
+test("a clip and its places on the card go together, one of each; every refusal names the card and never the file", () => {
+  const stopBtn = (t = "button") => el(t, { "data-act": "clip-stop" }, "Done");
+  const time = el("p", { class: "wv-time" }, "0:03");
+  const refuse = (cards, over, words) => assert.throws(() => build(cards, over), (e) => words.test(e.message) && !/secretword/.test(e.message), String(words));
+  const only = (...k) => [card({}, "x"), card({}, ...k), card({}, "y")];
+  // Named, but not drawn right.
+  for (const [cards, words] of [
+    [only("x"), /card c02: .*Play/], [only(slot()), /card c02: .*Play/], [only(slot(), play(), play()), /card c02: .*Play/], [only(slot(), el("span", { "data-act": "clip" }, "Play")), /card c02: .*Play/],
+    [only(slot(), play({}, "secretword")), /card c02: .*Play/], [only(slot(), play({}, el("b", {}, "Play"))), /card c02: .*Play/],
+    [only(play()), /card c02: .*wv-slot/], [only(slot(), slot(), play()), /card c02: .*wv-slot/], [only(slot("no still"), play()), /card c02: .*wv-slot/], [[card({}, "x"), card({ class: "card wv-slot" }, el("img", { src: "p/still.jpg" }), play()), card({}, "y")], /card c02: .*wv-slot/],
+    [withClip(stopBtn(), stopBtn()), /card c02: .*clip-stop/], [withClip(stopBtn("span")), /card c02: .*clip-stop/], [withClip(time, time), /card c02: .*wv-time/],
+  ]) refuse(cards, named(), words);
+  // Drawn, but not named.
+  for (const k of [slot(), play(), stopBtn(), time]) refuse([card({}, "x"), card({}, k)], { sidecar: { cards: {} } }, /card c02: it has a place for a video and pack\.json names none/);
+  // A class that only begins like it is not one.
+  assert.equal("clip" in build([card({}, el("p", { class: "wv-slots my-wv-time" }, "x"))]).pack.cards[0], false);
+  // The sidecar.
+  const side = (c02) => ({ ...named(), sidecar: { cards: { c02 } } });
+  for (const c02 of [{ clip: "" }, { clip: 7 }, { clip: null }, { clip: "secretword.mp4", clipViewer: "yes" }, { clip: "secretword.mp4", clipViewer: true, viewer: false }, { clipViewer: true }, { clipviewer: true }]) refuse(withClip(), side(c02), /pack\.json: cards\.c02: /);
+  refuse(withClip(), { ...named(), clips: {} }, /card c02: its video is not there/);
+  // Three of them, or the same one twice, or the main one again.
+  const all = () => [1, 2, 3].map(() => card({}, slot(), play()));
+  const cards = { c01: { clip: "secretword.mp4" }, c02: { clip: "secretword.mp4" }, c03: { clip: "secretword.mp4" } };
+  refuse(all(), { sidecar: { cards }, clips: { c01: film("a"), c02: film("b"), c03: film("c") } }, /at most 2/);
+  refuse(all().slice(0, 2), { sidecar: { cards: { c01: cards.c01, c02: cards.c02 } }, clips: { c01: film(), c02: film() } }, /card c02: its video is in the pack already/);
+  refuse(withClip(), { ...named(), video: film() }, /card c02: its video is in the pack already/);
+  assert.equal(build(all().slice(0, 2), { sidecar: { cards: { c01: cards.c01, c02: cards.c02 } }, clips: { c01: film("a"), c02: film("b") } }).pack.cards.length, 2);
+});
+
+test("the files of the clips: read from the page's folder, and refused, by the card alone, when they are not what encode makes", () => {
+  const good = { bytes: CLIP.length, secs: 3.2, w: 180, h: 320, transfer: "bt709", tags: ["major_brand"] };
+  assert.equal(clipFault(good), "");
+  assert.equal(clipFault({ ...good, bytes: 8100000 }), "");
+  for (const [over, words] of [[{ transfer: "arib-std-b67" }, /colour/], [{ transfer: "" }, /colour/], [{ bytes: 8100001 }, /11 pieces; at most 10/], [{ tags: ["com.apple.quicktime.location.ISO6709"] }, /where/], [{ tags: ["com.apple.quicktime.make"] }, /what it was made/]]) {
+    assert.match(clipFault({ ...good, ...over }), words);
+    assert.match(clipFault({ ...good, ...over }), /Run encode on it first\.$/);
+  }
+  const dir = mkdtempSync(join(tmpdir(), "wrapped-"));
+  writeFileSync(join(dir, "secretword.mp4"), CLIP);
+  const side = (clip) => ({ cards: { c01: { viewer: false }, c12: { clip } } });
+  for (const path of ["secretword.mp4", join(dir, "secretword.mp4")]) {
+    const got = clipsOf(dir, side(path), () => good);
+    assert.deepEqual(Object.keys(got), ["c12"]);
+    assert.ok(got.c12.bytes.equals(CLIP));
+    assert.deepEqual([got.c12.secs, got.c12.w, got.c12.h, "tags" in got.c12], [3.2, 180, 320, false]);
+  }
+  assert.deepEqual(clipsOf(dir, { cards: {} }, () => good), {});
+  assert.deepEqual(clipsOf(dir, {}, () => good), {});
+  assert.throws(() => clipsOf(dir, side("secretword2.mp4"), () => good), (e) => /card c12: its video is not there/.test(e.message) && !/secretword/.test(e.message));
+  assert.throws(() => clipsOf(dir, side("secretword.mp4"), () => ({ ...good, transfer: "" })), (e) => /card c12: .*Run encode/.test(e.message) && !/secretword/.test(e.message));
+});
+
+test("check: which cards have a video, how big, and whether look-only links get it; ids and sizes only", () => {
+  const lines = (side) => checkLines(build(withClip(), side)).join("\n");
+  const none = lines(named());
+  assert.match(none, /videos on cards: c02 \(0\.0 MB, 1 piece\)/);
+  assert.match(none, /look-only links get the video of: no card\n +they get c02 with its still and no Play/);
+  const given = lines(named({ clipViewer: true }));
+  assert.match(given, /look-only links get the video of: c02\b/);
+  assert.equal(/no Play/.test(given), false);
+  const hidden = lines(named({ viewer: false }));
+  assert.match(hidden, /look-only links get the video of: no card/);
+  assert.equal(/no Play/.test(hidden), false, "they do not get that card at all");
+  for (const word of ["secretword", "mp4", "Ferry", "FERRY", "still.jpg", "A still"]) assert.equal((none + given + hidden).includes(word), false, word);
+  // It is no picture, and a request of its own.
+  const with1 = packSummary(build(withClip(), named()).pack);
+  assert.deepEqual([with1.pictures, with1.requests], [1, 5]);
+  assert.deepEqual(with1.clips, [{ id: "c02", bytes: CLIP.length, pieces: 1, viewer: false, shown: true }]);
+});
+
+test("a pack with a clip goes up, and only the clip goes up again when only the clip changed", async () => {
+  const w = await desk();
+  const over = (tail) => ({ ...named({ clipViewer: true }), clips: { c02: film(tail) } });
+  const a = folder(withClip(), over(""));
+  await w.run("upload", a.dir);
+  await w.run("publish", a.dir);
+  await w.run("switch", "owner");
+  assert.match(await w.run("verify", a.dir), /came back whole/);
+  assert.match(await w.run("upload", folder(withClip(), over("another cut")).dir), /; 1 piece to send/);
+});
+
+test("encode --small: the same passes at 540 wide; the flag anywhere, and no other", () => {
+  const [one, two] = encodeArgs("in.mov", "out.mp4", "/tmp/x", true);
+  const [big1, big2] = encodeArgs("in.mov", "out.mp4", "/tmp/x");
+  const swap = { "1300k": "620k", "1950k": "930k", "3900k": "1860k", "128k": "96k" };
+  const small = (args) => args.map((a) => swap[a] || a.replace("scale=720:1280", "scale=540:960"));
+  assert.deepEqual([one, two], [small(big1), small(big2)]);
+  assert.ok(one.join(" ").includes("scale=540:960:flags=lanczos") && two.includes("96k") && one.includes("620k"));
+  assert.deepEqual(smallArg(["a", "b", "--small"]), { rest: ["a", "b"], small: true });
+  assert.deepEqual(smallArg(["a", "b"]), { rest: ["a", "b"], small: false });
+  for (const bad of [["a", "b", "--tiny"], ["a", "b", "--small", "--small"]]) assert.throws(() => smallArg(bad), /only --small/);
 });
 
 // ---------- pictures and the video, refused before they are packed ----------

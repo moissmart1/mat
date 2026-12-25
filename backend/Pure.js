@@ -3373,6 +3373,8 @@ var WRAPPED_LIMITS = {
   pieceSizes: [1080000, 540000],
   books: 8, bookChars: 14040000, bookRows: 80,
   videoPieces: 24,
+  // A card's own video ("clip"): at most this many full pieces, and this many in a pack.
+  clipPieces: 10, clips: 2,
   assets: 200, cards: 40, picsPerCard: 24, fonts: 4,
   pictureBytes: 600000, fontBytes: 200000, cssBytes: 200000, treeBytes: 60000, posterChars: 90000,
   nodes: 600, depth: 12, text: 2000,
@@ -3649,10 +3651,13 @@ function validateWrappedPack(pack) {
   }
   if (!Array.isArray(pack.cards) || pack.cards.length < 1 || pack.cards.length > L.cards) return fail_("cards");
   var ids = {};
+  var clips = [];
   for (var c = 0; c < pack.cards.length; c++) {
     var card = pack.cards[c];
     var where = "card " + (c + 1);
-    if (!wrappedKeys_(card, ["id", "steps", "flash", "tree", "pics", "viewer", "who"])) return fail_(where + ": its fields");
+    // clip is left out by a card that has none, and by every pack made before there were any.
+    var hasClip = isObj_(card) && Object.prototype.hasOwnProperty.call(card, "clip");
+    if (!wrappedKeys_(card, ["id", "steps", "flash", "tree", "pics", "viewer", "who"].concat(hasClip ? ["clip"] : []))) return fail_(where + ": its fields");
     if (typeof card.id !== "string" || !/^c\d{2}$/.test(card.id) || ids[card.id]) return fail_(where + ": id");
     ids[card.id] = true;
     if (!wholeIn_(card.steps, 0, 40) || !wholeIn_(card.flash, 0, 40)) return fail_(where + ": steps");
@@ -3663,6 +3668,25 @@ function validateWrappedPack(pack) {
     for (var k = 0; k < card.pics.length; k++) {
       if (!wrappedKeys_(card.pics[k], ["id", "bytes"]) || !asset(card.pics[k], L.pictureBytes)) return fail_(where + ": pics");
     }
+    if (hasClip) {
+      var clip = card.clip;
+      if (!wrappedKeys_(clip, ["id", "bytes", "secs", "w", "h", "viewer"]) || !asset(clip, L.clipPieces * L.pieceChars / 4 * 3)) return fail_(where + ": clip");
+      if (typeof clip.secs !== "number" || !(clip.secs > 0 && clip.secs <= 600) || !wholeIn_(clip.w, 1, 4096) || !wholeIn_(clip.h, 1, 4096)) return fail_(where + ": clip");
+      if (typeof clip.viewer !== "boolean" || (clip.viewer && !card.viewer)) return fail_(where + ": clip");
+      clips.push({ id: clip.id, where: where });
+    }
+  }
+  if (clips.length > L.clips) return fail_("too many clips");
+  // A clip is nothing else in the pack: what it is filed as decides who may have it.
+  var others = {};
+  [video, pack.css].concat(pack.fonts).forEach(function (o) { others[o.id] = true; });
+  pack.cards.forEach(function (o) {
+    others[o.tree.id] = true;
+    o.pics.forEach(function (x) { others[x.id] = true; });
+  });
+  for (var q = 0; q < clips.length; q++) {
+    if (others[clips[q].id]) return fail_(clips[q].where + ": clip");
+    others[clips[q].id] = true;
   }
   if (count > L.assets) return fail_("too many assets");
   return { ok: true, value: pack };
@@ -3682,7 +3706,14 @@ function wrappedAssets(pack) {
   pack.cards.forEach(function (c) { add(c.tree); });
   add(pack.video);
   pack.cards.forEach(function (c) { c.pics.forEach(add); });
+  pack.cards.forEach(function (c) { if (c.clip) add(c.clip); });
   return out;
+}
+
+// Whether this view gets the clip of a card it gets: a look-only link only
+// when the clip itself is marked for it.
+function wrappedClipFor_(card, view) {
+  return !!card.clip && (view !== "viewer" || card.clip.viewer === true);
 }
 
 // The one place the cards are filtered and ordered. A look-only link: only
@@ -3720,7 +3751,9 @@ function wrappedFor(pack, view, name) {
     fonts: pack.fonts.map(function (f) { return { id: f.id, bytes: f.bytes, family: f.family, weight: f.weight, stretch: f.stretch, style: f.style }; }),
     // By place for a look-only link: a number left out would say a card is hidden.
     cards: wrappedCards_(pack, view, name).map(function (c, i) {
-      return { id: view === "viewer" ? "c" + (i < 9 ? "0" : "") + (i + 1) : c.id, steps: c.steps, flash: c.flash, tree: asset(c.tree), pics: c.pics.map(asset) };
+      var out = { id: view === "viewer" ? "c" + (i < 9 ? "0" : "") + (i + 1) : c.id, steps: c.steps, flash: c.flash, tree: asset(c.tree), pics: c.pics.map(asset) };
+      if (wrappedClipFor_(c, view)) out.clip = { id: c.clip.id, bytes: c.clip.bytes, secs: c.clip.secs, w: c.clip.w, h: c.clip.h };
+      return out;
     }),
   };
 }
@@ -3736,6 +3769,7 @@ function wrappedAllowed(pack, view) {
   wrappedCards_(pack, view, "").forEach(function (c) {
     out[c.tree.id] = true;
     c.pics.forEach(function (p) { out[p.id] = true; });
+    if (wrappedClipFor_(c, view)) out[c.clip.id] = true;
   });
   return out;
 }

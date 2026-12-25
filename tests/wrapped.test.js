@@ -9,7 +9,7 @@ import { fakePhotoIDB } from "./photo-idb.mjs";
 import { AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, PIECE_TIMEOUT_MS, RETRIES, SEEN_KEY, STEADY, createWrapped, handheld, partsOf, planRequests, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
 
 const require = createRequire(import.meta.url);
-const { desk, load, sha } = require("./fixtures/wrapped/fixture.cjs");
+const { desk, load, sha, withClip } = require("./fixtures/wrapped/fixture.cjs");
 const { makeBackend, ownKey } = require("./e2e/helpers.cjs");
 const SEED = require("./fixtures/seed.json");
 
@@ -458,6 +458,162 @@ test("an asset whose hash is wrong is fetched once more, then counts as failed",
   assert.equal(c.said().cards.ready, true);
   const d = await wrong((pack) => pack.cards[1].tree.id);
   assert.deepEqual((await d.wrapped.cards()).cards.map((x) => x.id), ["c01", "c04", "c03", "c05"], "a card that will not come is left out");
+});
+
+// ---- a card's own video ----
+
+const CLIP = () => load({ change: withClip({ pad: 1000000 }) }); // three pieces
+const clipOf = (p) => p.w.live.pack.cards[1].clip;
+const ownClip = (p) => p.said().clips[clipOf(p).id];
+
+test("a card's own video comes last of all, or before the rest of the first one once the cards are wanted; never before a picture, nor in one request with one", async () => {
+  for (const order of ["video", "cards"]) {
+    const p = phone({ fixture: CLIP() });
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    p.wrapped.first(order);
+    await settle();
+    const { pack } = p.w.live;
+    const pics = new Set(pack.cards.flatMap((c) => c.pics.map((x) => x.id)));
+    const clip = clipOf(p).id;
+    const flat = p.wants().flat().map(([id]) => id);
+    assert.equal(flat.filter((id) => id === clip).length, 3);
+    assert.ok(flat.findLastIndex((id) => pics.has(id)) < flat.indexOf(clip), order + ": after the last picture");
+    const last = flat.lastIndexOf(pack.video.id);
+    assert.ok(order === "video" ? last < flat.indexOf(clip) : last > flat.lastIndexOf(clip), order + ": its place beside the first video");
+    assert.ok(p.wants().every((want) => new Set(want.map(([id]) => id === clip)).size === 1), "on its own");
+    const { type } = p.wrapped.clip(clip);
+    assert.deepEqual([type, sha(await text(p.wrapped.clip(clip)))], ["video/mp4", clip]);
+    assert.deepEqual(ownClip(p), { got: clipOf(p).bytes, total: clipOf(p).bytes, state: "here" });
+    const { cards } = await p.wrapped.cards();
+    assert.deepEqual(cards.map((c) => c.clip), [null, null, { id: clip, secs: 3.2 }, null, null]);
+  }
+});
+
+test("the cards and the opening screen's figures do not wait for a card's own video", async () => {
+  const plain = await started();
+  const p = phone({ fixture: CLIP() });
+  p.w.gate = ({ args }) => ((args.want || []).some(([id, n]) => id === clipOf(p).id && n > 0) ? new Promise(() => {}) : undefined);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  const s = p.said();
+  assert.deepEqual([s.phase, s.cards, s.video], ["loading", plain.said().cards, plain.said().video]);
+  assert.deepEqual(ownClip(p), { got: 405000, total: clipOf(p).bytes, state: "wait" });
+  assert.equal(p.wrapped.clip(clipOf(p).id), null);
+  assert.deepEqual([plain.said().clips, plain.wrapped.clip("no")], [{}, null], "a pack without any");
+});
+
+test("a list whose card names a video that can't be one is a list without it", async () => {
+  const { pack } = load();
+  const good = { id: "a".repeat(32), bytes: 9, secs: 3, w: 1, h: 1 };
+  for (const bad of [null, "x", [], {}, { ...good, id: "../x" }, { ...good, bytes: 0 }, { ...good, secs: 0 }, { ...good, secs: "3" }, { ...good, w: NaN }, { ...good, h: -1 }, { ...good, id: pack.video.id }, { ...good, id: pack.css.id }, { ...good, id: pack.cards[0].tree.id }, { ...good, id: pack.cards[4].pics[0].id }]) {
+    const p = phone();
+    p.w.answered = (action, data) => {
+      if (action === "wrapped") data.cards[1].clip = bad;
+      return data;
+    };
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await settle();
+    assert.deepEqual([p.said().phase, p.said().cards.ready, p.said().video.ready, p.said().clips], ["idle", true, true, {}], JSON.stringify(bad));
+    assert.ok((await p.wrapped.cards()).cards.every((c) => c.clip === null));
+  }
+});
+
+test("a card's own video that comes wrong: once, it is fetched again; twice, it is broken and the rest goes on; Try again fetches it, and nothing else", async () => {
+  const spoiled = async (times) => {
+    const p = phone({ fixture: CLIP() });
+    p.w.answered = (action, data) => {
+      if (action === "wrappedPieces") data.parts = data.parts.map(([id, n, b64]) => (id === clipOf(p).id && n === 0 && times-- > 0 ? [id, n, "A".repeat(b64.length)] : [id, n, b64]));
+      return data;
+    };
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.first("cards");
+    p.wrapped.start();
+    await settle();
+    return p;
+  };
+  const once = await spoiled(1);
+  assert.equal(ownClip(once).state, "here");
+  const twice = await spoiled(2);
+  const s = twice.said();
+  assert.deepEqual([s.phase, s.why, s.cards.ready, s.video.ready], ["idle", "", true, true]);
+  assert.deepEqual([ownClip(twice).state, twice.wrapped.clip(clipOf(twice).id)], ["broken", null]);
+  const before = twice.wants().length;
+  twice.wrapped.retry();
+  await settle();
+  assert.equal(ownClip(twice).state, "here");
+  assert.deepEqual([...new Set(twice.wants().slice(before).flat().map(([id]) => id))], [clipOf(twice).id]);
+});
+
+test("a card's own video that will not come holds nothing up: the rest of the first one is fetched, and Try again carries on where it was", async () => {
+  const p = phone({ fixture: CLIP() });
+  p.w.gate = ({ args }) => ((args.want || []).some(([id, n]) => id === clipOf(p).id && n > 0) ? "server" : undefined);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("cards");
+  p.wrapped.start();
+  await settle();
+  for (const ms of RETRIES) await p.pass(ms);
+  const s = p.said();
+  assert.deepEqual([s.phase, s.why, s.cards.ready, s.video.ready], ["idle", "", true, true]);
+  assert.equal(ownClip(p).state, "broken");
+  const before = p.wants().length;
+  p.w.gate = null;
+  p.wrapped.retry();
+  p.wrapped.retry();
+  await settle();
+  assert.equal(ownClip(p).state, "here");
+  assert.deepEqual(p.wants().slice(before).flat().map(([, n]) => n), [1, 2], "the piece that was here is kept, and nothing asked twice");
+});
+
+test("no signal on the way to a card's own video: it says so and carries on by itself; closed and opened again nothing is fetched", async () => {
+  const p = phone({ fixture: CLIP() });
+  p.w.gate = ({ args }) => {
+    if (!(args.want || []).some(([id, n]) => id === clipOf(p).id && n > 0) || p.t) return undefined;
+    p.online = false;
+    return "network";
+  };
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  assert.deepEqual([p.said().phase, p.said().why, ownClip(p).state, p.said().cards.ready], ["stalled", "offline", "wait", true]);
+  p.online = true;
+  await p.pass(5000);
+  assert.deepEqual([p.said().phase, ownClip(p).state], ["idle", "here"]);
+  p.wrapped.stop();
+  const n = p.w.log.length;
+  p.wrapped.start();
+  await settle();
+  assert.deepEqual([p.w.log.length, ownClip(p).state], [n, "here"]);
+});
+
+test("another version goes up while a card's own video arrives: the same one is carried on with, another is fetched and the first is gone", async () => {
+  for (const [name, change, same] of [
+    ["the same", (s) => (s.cards[0].tree.k[2].k = ["of ribbon, end to end."]), true],
+    ["another", withClip({ pad: 1000000, tail: "second cut" }), false],
+  ]) {
+    const p = phone({ fixture: CLIP() });
+    const first = clipOf(p).id;
+    const next = load({ change: (s) => {
+      if (same) withClip({ pad: 1000000 })(s);
+      change(s);
+    } });
+    let up = false;
+    p.w.gate = async ({ args }) => {
+      if (up || !(args.want || []).some(([id, n]) => id === first && n === 1)) return;
+      up = true;
+      await p.w.publish(next);
+    };
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await settle();
+    assert.equal(p.w.asked("wrapped"), 2, name);
+    assert.deepEqual([p.said().phase, p.said().cards.ready, Object.keys(p.said().clips), ownClip(p).state], ["idle", true, [clipOf(p).id], "here"], name);
+    assert.equal(clipOf(p).id === first, same);
+    if (!same) assert.equal(p.wrapped.clip(first), null);
+    assert.equal(p.wants().flat().filter(([id, n]) => id === first && n === 0).length, 1, name);
+  }
 });
 
 test("another pack goes live meanwhile: it is asked for, what both share is kept, the rest dropped", async () => {

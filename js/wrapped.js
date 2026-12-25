@@ -24,16 +24,21 @@
 //                  piece's bytes (null: not here), and only their lengths are
 //                  checked. After whole() (this browser can't) it is handed out
 //                  in one, checked, by video(); so it stays for the visit.
-//   retry()        after a stop: start, with whatever came wrong fetched again.
+//   retry()        after a stop: start, with whatever came wrong fetched again;
+//                  else a card's own video that would not come, once more.
 //   state()        { phase: "idle"|"loading"|"stalled", why: ""|"offline"|"failed",
-//                  over, video: { id, got, total, ready, have, pieces }, cards: { got, total, ready } }.
+//                  over, video: { id, got, total, ready, have, pieces }, cards: { got, total, ready },
+//                  clips: { [id]: { got, total, state: "wait"|"here"|"broken" } } }.
 //                  video counts the bytes in a row from its start, towards
 //                  what has to be here before it may begin (ready); have, of
 //                  pieces: how many are here in a row. In one: all its bytes.
-//                  cards count pictures. over: nothing more
-//                  will come (switched off, or taken off this phone).
+//                  cards count pictures. clips: the cards' own videos, in
+//                  bytes; nothing else waits for them or fails with them.
+//                  over: nothing more will come (switched off, or taken off
+//                  this phone).
 //   about()        { title, poster, video: { secs, w, h } } once known, or null.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
+//   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
 //   subscribe(fn), stop() (it was closed), wipe() (the app forgets everything).
 // who(): whose link this phone is on. The list was made for that person
 // (their own card first), so for another it is all asked for again.
@@ -101,9 +106,17 @@ function listFrom(raw) {
   const fonts = raw.fonts.map((f) => asset(f) && { ...asset(f), family: String(f.family), weight: String(f.weight), stretch: String(f.stretch), style: String(f.style) });
   const cards = raw.cards.map((c) => {
     if (!isObject(c) || !asset(c.tree) || !Array.isArray(c.pics) || !c.pics.every(asset)) return null;
-    return { id: String(c.id), steps: isCount(c.steps, 40) ? c.steps : 0, flash: isCount(c.flash, 40) ? c.flash : 0, tree: asset(c.tree), pics: c.pics.map(asset) };
+    return { id: String(c.id), steps: isCount(c.steps, 40) ? c.steps : 0, flash: isCount(c.flash, 40) ? c.flash : 0, tree: asset(c.tree), pics: c.pics.map(asset), clip: null };
   });
   if (fonts.includes(null) || cards.includes(null)) return null;
+  // A card's own video: one that can't be used is as none, and it is nothing else in the list.
+  const taken = new Set([video, css, ...fonts, ...cards.flatMap((c) => [c.tree, ...c.pics])].map((a) => a.id));
+  raw.cards.forEach(({ clip }, i) => {
+    const own = asset(clip);
+    if (!own || taken.has(own.id) || ![clip.secs, clip.w, clip.h].every((x) => Number.isFinite(x) && x > 0)) return;
+    taken.add(own.id);
+    cards[i].clip = { ...own, secs: clip.secs };
+  });
   const p = raw.poster;
   const poster = isObject(p) && typeof p.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(p.data) ? { w: p.w, h: p.h, data: p.data } : null;
   return { v: raw.v, piece: raw.piece, title, poster, video: { ...video, secs, w, h }, css, fonts, cards };
@@ -235,8 +248,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
 
   // One question until it is answered; take(data) reads the answer and throws
-  // on one it cannot use. Null: given up (run says why), or the run is over.
-  async function ask(r, action, args, take) {
+  // on one it cannot use. Null: given up (giveUp; run says why), or the run is over.
+  async function ask(r, action, args, take, giveUp = () => stall(r, "failed")) {
     let tries = 0;
     let busySince = null;
     for (;;) {
@@ -267,7 +280,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       if (code === "busy") {
         if (busySince === null) busySince = now();
         if (now() - busySince >= BUSY_MAX_MS) {
-          stall(r, "failed");
+          giveUp();
           return null;
         }
         await sleep(r, BUSY_WAIT_MS);
@@ -276,7 +289,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       if (!online()) continue;
       // The first question answered wrongly is not worth 17 seconds of waiting; no answer is.
       if (tries >= RETRIES.length || (action === "wrapped" && code !== "network")) {
-        stall(r, "failed");
+        giveUp();
         return null;
       }
       await sleep(r, RETRIES[tries++]);
@@ -319,6 +332,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     list.cards.forEach((c) => add("tree")(c.tree));
     add("video")(list.video);
     list.cards.forEach((c) => c.pics.forEach(add("pic")));
+    list.cards.forEach((c) => c.clip && add("clip")(c.clip));
     r.list = list;
     r.was = null;
     r.assets = assets;
@@ -348,7 +362,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     a.parts.clear();
     if (hash === null || String(hash).startsWith(a.id)) {
       a.state = "ok";
-      a.data = a.kind === "video" ? new Blob([whole], { type: "video/mp4" }) : a.kind === "pic" ? new Blob([whole], { type: "image/jpeg" }) : whole;
+      a.data = a.kind === "video" || a.kind === "clip" ? new Blob([whole], { type: "video/mp4" }) : a.kind === "pic" ? new Blob([whole], { type: "image/jpeg" }) : whole;
     } else a.state = ++a.wrong > 1 ? "broken" : "part";
   }
   const again = (assets) => {
@@ -359,18 +373,18 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     }
   };
 
-  // The pieces still to ask for: the video, the look, the pictures; or the video last.
+  // The pieces still to ask for: the video, the look, the pictures, the cards' own videos; or the video last.
   function pending(r) {
-    const cards = [["css", "font", "tree"], ["pic"]];
+    const cards = [["css", "font", "tree"], ["pic"], ["clip"]];
     const kinds = order === "cards" ? [...cards, ["video"]] : [["video"], ...cards];
     const out = [];
     for (const a of kinds.flatMap((k) => ofKind(r, ...k))) {
       if (a.state !== "part") continue;
       a.chars.forEach((chars, n) => {
-        if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) out.push({ id: a.id, n, chars });
+        if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) out.push({ id: a.id, n, chars, clip: a.kind === "clip" });
       });
     }
-    return out;
+    return out.filter((x) => x.clip === out[0].clip); // a card's own video is asked for by itself
   }
 
   function pump(r) {
@@ -388,6 +402,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       }
     }
     tell();
+  }
+
+  // A card's own video that will not come is no reason to stop the rest. What is here of it is kept.
+  function clipsGone(assets, want) {
+    for (const [id] of want) if (assets.get(id).state === "part") assets.get(id).state = "broken";
   }
 
   async function fetchPieces(r, want) {
@@ -411,7 +430,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       }
       if (!parts.length) throw unusable();
       return parts;
-    });
+    }, assets.get(want[0][0]).kind === "clip" ? () => clipsGone(assets, want) : undefined);
     if (Array.isArray(got)) {
       const whole = new Set();
       for (const [a, n, buffer] of got) {
@@ -458,6 +477,10 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const list = r && r.list;
     const pics = list ? ofKind(r, "pic") : [];
     const look = list ? ofKind(r, "css", "font", "tree") : [];
+    const clips = (list ? ofKind(r, "clip") : []).map((a) => {
+      const got = a.data ? a.bytes : [...a.parts.values()].reduce((n, buffer) => n + buffer.byteLength, 0);
+      return [a.id, { got, total: a.bytes, state: a.state === "ok" ? "here" : a.state === "broken" ? "broken" : "wait" }];
+    });
     return {
       phase: r ? r.phase : "idle",
       why: r ? r.why : "",
@@ -468,6 +491,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         total: pics.length,
         ready: !!list && look.every(settled) && pics.every(settled) && r.assets.get(list.css.id).state === "ok" && list.cards.some((c) => r.assets.get(c.tree.id).state === "ok"),
       },
+      clips: Object.fromEntries(clips),
     };
   }
 
@@ -549,10 +573,12 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     },
     retry() {
       const r = run;
-      if (r && r.phase === "stalled") {
-        again(r.assets);
-      }
+      const stalled = !!r && r.phase === "stalled";
+      if (r) again(stalled ? r.assets : ofKind(r, "clip"));
       start();
+      if (!r || stalled || !live(r)) return;
+      r.phase = "loading";
+      pump(r);
     },
     state,
     about() {
@@ -591,10 +617,14 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         }
         const pics = {};
         for (const { id } of c.pics) if (assets.get(id).data) pics[id] = assets.get(id).data;
-        cards.push({ id: c.id, steps: c.steps, flash: c.flash, tree, pics });
+        cards.push({ id: c.id, steps: c.steps, flash: c.flash, tree, pics, clip: c.clip && { id: c.clip.id, secs: c.clip.secs } });
       }
       const fonts = list.fonts.filter((f) => assets.get(f.id).data).map(({ id, bytes, ...f }) => ({ ...f, buffer: assets.get(id).data }));
       return { css: read.decode(assets.get(list.css.id).data), fonts, cards };
+    },
+    clip(id) {
+      const a = run && run.assets.get(id);
+      return a && a.kind === "clip" ? a.data : null;
     },
     subscribe(fn) {
       subs.add(fn);

@@ -10,7 +10,7 @@
 //                    Call wrapped.start() before it.
 //   close()          takes it down, and says nothing of having been seen.
 //   isOpen()
-//   test             go(card, step), state() and video(), for the click-through tests.
+//   test             go(card, step), state(), video(), clips() and clip(), for the click-through tests.
 // phone: #phone, which is inert and has the class wrapped-open while it is
 // open; that class holds a new version's reload (js/app.js safeToReload).
 // reduce(): whether this phone asks for less motion.
@@ -47,7 +47,8 @@ const BURST_MS = 78; // each of the quick pictures before a card
 // css/wrapped.css says of the rest: nothing to select, drag or hold down. A tap on a picture is the card's.
 const OWN_CSS = ".wr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
   "*{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-user-drag:none!important}" +
-  "img:not([data-pick]):not([data-act]){pointer-events:none!important}";
+  "img:not([data-pick]):not([data-act]){pointer-events:none!important}" +
+  ".wv-slot>video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none!important}";
 const NOT_HERE = ["contextmenu", "copy", "cut", "selectstart", "dragstart"];
 const ON_TOP = "matWrapped"; // our state in the browser's history, so Back closes it
 
@@ -57,6 +58,10 @@ const clockText = (t) => {
 };
 const MORE = 2; // pieces: once it has run out, it goes on when so many more are here
 const mb = (n) => (n / 1e6).toFixed(1);
+const getting = (offline) => (offline ? offWord({ hasNetwork: false }) + "." : "Getting the video");
+const NOT_GOT = "Couldn’t get the video.";
+// What a card's own video says of itself (the card's data-clip, for its styles) -> the words on its button.
+const CLIP_WORDS = { wait: "Play", failed: "Try again", before: "Play", playing: "Pause", paused: "Play", ended: "Watch again" };
 
 export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
   const doc = body.ownerDocument;
@@ -89,6 +94,16 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     n.append(...kids);
     return n;
   }
+  // A video with none of the browser's own keys on it, played in its place on the page.
+  function player(props) {
+    const v = el("video", { playsInline: true, preload: "auto", disablePictureInPicture: true, disableRemotePlayback: true, ...props });
+    v.setAttribute("controlslist", "nodownload noplaybackrate noremoteplayback");
+    v.setAttribute("x-webkit-airplay", "deny");
+    v.setAttribute("playsinline", "");
+    v.setAttribute("webkit-playsinline", "");
+    v.setAttribute("aria-hidden", "true");
+    return v;
+  }
   const cross = () => svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, svg("path", { d: "M1 1l10 10M11 1L1 11" }));
 
   // ---- opening and closing ----
@@ -118,7 +133,9 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       host.append(cover);
       const away = (yes) => {
         cover.hidden = !yes;
+        c.gone = yes;
         c.take.away(yes);
+        if (c.shown) c.shown.away(yes);
       };
       const hidden = () => doc.visibilityState === "hidden";
       listen(c, doc, "visibilitychange", () => away(hidden()));
@@ -230,7 +247,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       c.about = about;
       c.take.known(about);
     }
-    const waiting = c.wanted ? !s.cards.ready : !s.video.ready;
+    const waiting = c.shown ? false : c.wanted ? !s.cards.ready : !s.video.ready;
     // Nothing more will come, or nothing at all could be had: the app, as if it had never opened.
     if (waiting && (s.over || (c.auto && s.why === "failed" && !about))) {
       close();
@@ -253,7 +270,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     // Made ready beforehand, so they are there the moment they are wanted.
     if (s.cards.ready && !c.deck) c.deck = makeCards(c).catch(() => null);
     c.take.feed();
-    if (c.wanted && c.deck) showCards(c);
+    if (c.shown) c.shown.told();
+    else if (c.wanted && c.deck) showCards(c);
   }
   // A video that will not open: the cards, nothing said.
   function noFilm(c) {
@@ -336,14 +354,14 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       return urls.get(id);
     };
     const list = [];
-    for (const { id, steps, flash, tree, pics } of made.cards) {
+    for (const { id, steps, flash, tree, pics, clip } of made.cards) {
       const card = drawCard(tree, { doc, picUrl: (pic) => picUrl(pics, pic) });
       if (!card) continue;
       if (steps && !card.dataset.steps) card.dataset.steps = String(steps);
       if (flash && !card.dataset.flash) card.dataset.flash = String(flash);
       const burst = (card.dataset.burst || "").split(",").filter(Boolean).map((pic) => picUrl(pics, pic)).filter(Boolean);
       imgs.push(...card.querySelectorAll("img"), ...burst.map((url) => el("img", { src: url })));
-      list.push({ id, card, burst });
+      list.push({ id, card, burst, clip });
     }
     if (!list.length) return null;
     // What the content's styles do stays inside the inner box; the clear button lies over it, on the X.
@@ -445,6 +463,145 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       }
       paint();
     }
+    // ---- a card's own video ----
+    // Whole, in memory; in the page only while it plays or is held, on the one card that is on. mode: "",
+    // "playing", "paused" or "ended"; with "" the card says how far the fetching is.
+    const films = list.flatMap(({ card, clip }) => {
+      const act = (name) => within(card, "[data-act=" + name + "]").find((n) => n instanceof win.HTMLButtonElement) || null;
+      const f = { card, id: clip && clip.id, secs: clip && clip.secs, button: act("clip"), stop: act("clip-stop"), slot: card.querySelector(".wv-slot"), time: card.querySelector(".wv-time"), mode: "", v: null, url: "" };
+      if (!clip || !f.button || !f.slot) {
+        if (f.time) f.time.remove(); // beside a plain still it would promise a video
+        return [];
+      }
+      f.own = f.time ? [...f.time.childNodes] : [];
+      return [f];
+    });
+    const here = () => films.find((f) => f.card === all[at]);
+    function told() {
+      const f = here();
+      if (f) say(f);
+    }
+    function say(f) {
+      const s = wrapped.state();
+      const is = s.clips[f.id];
+      const held = !!is && is.state === "here";
+      if (!f.v && !held && (s.over || !is)) {
+        // It will never come: the card with its still, and no word of a video.
+        films.splice(films.indexOf(f), 1);
+        delete f.card.dataset.clip;
+        f.card.style.removeProperty("--got");
+        for (const n of [f.time, f.button, f.stop]) if (n) n.remove();
+        return;
+      }
+      const stalled = s.phase === "stalled" ? s.why : "";
+      const state = f.mode || (held ? "before" : is.state === "broken" || stalled === "failed" ? "failed" : "wait");
+      f.card.dataset.clip = state;
+      if (state === "wait") f.card.style.setProperty("--got", String(is.total ? is.got / is.total : 0));
+      else f.card.style.removeProperty("--got");
+      const words = CLIP_WORDS[state];
+      if (f.button.textContent !== words) f.button.textContent = words;
+      f.button.setAttribute("aria-label", words);
+      f.button.disabled = state === "wait";
+      if (f.v) clock(f);
+      else if (f.time && (state === "wait" || state === "failed")) f.time.textContent = state === "wait" ? getting(stalled === "offline") : NOT_GOT;
+      else if (f.time) f.time.replaceChildren(...f.own);
+      if (f.card.isConnected) overX();
+    }
+    // How far it has played: in words, and as the width of this card's bar.
+    function clock(f) {
+      const long = Number.isFinite(f.v.duration) && f.v.duration > 0 ? f.v.duration : f.secs;
+      if (f.time) f.time.textContent = clockText(f.v.currentTime) + " / " + clockText(Math.round(long));
+      fills[at].style.width = Math.min(100, (100 * f.v.currentTime) / long) + "%";
+    }
+    // Its button. The video is made in the tap itself, so that it may have sound.
+    function press(f) {
+      if (busy || f !== here()) return;
+      if (f.v) {
+        if (f.v.paused) run(f, () => {});
+        else f.v.pause();
+        return;
+      }
+      const blob = wrapped.clip(f.id);
+      if (!blob) {
+        if (f.card.dataset.clip === "failed") wrapped.retry();
+        return;
+      }
+      if (c.gone) return;
+      const v = player();
+      const on = (type, fn) => v.addEventListener(type, () => guard(c, () => {
+        if (f.v === v) fn();
+      }));
+      const fails = () => {
+        takeOut(f);
+        say(f);
+      };
+      const mode = () => {
+        if (v.ended) return;
+        f.mode = v.paused ? "paused" : "playing";
+        say(f);
+      };
+      on("play", () => {
+        if (c.gone) v.pause(); // from the lock screen
+        mode();
+      });
+      on("pause", mode);
+      on("timeupdate", () => clock(f));
+      on("error", fails);
+      on("ended", () => {
+        takeOut(f);
+        f.mode = "ended";
+        if (step < steps(f.card)) setStep(f.card, step + 1);
+        say(f);
+      });
+      f.v = v;
+      f.url = win.URL.createObjectURL(blob);
+      f.mode = "playing";
+      v.src = f.url;
+      f.slot.append(v);
+      run(f, fails);
+      if (f.v) say(f);
+    }
+    function run(f, refused) {
+      const { v } = f;
+      let p = null;
+      try {
+        p = v.play();
+      } catch {
+        refused();
+      }
+      if (p && p.catch) p.catch((e) => guard(c, () => {
+        if (f.v === v && e.name !== "AbortError") refused(); // aborted: held or put away before it had begun
+      }));
+    }
+    function takeOut(f) {
+      const { v, url } = f;
+      f.mode = "";
+      if (!v) return;
+      f.v = null;
+      f.url = "";
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+      v.remove();
+      win.setTimeout(() => letGoUrls([url]), 0);
+      if (at >= 0) paint();
+    }
+    // A tap on, back or on Done while it plays or is held: it goes. True: there was one.
+    function halt() {
+      const f = here();
+      if (!f || !f.v) return false;
+      takeOut(f);
+      say(f);
+      return true;
+    }
+    // The card is leaving: the next time it is on, it starts over.
+    function putBack() {
+      const f = here();
+      if (!f) return;
+      takeOut(f);
+      say(f);
+    }
+
     const light = (opacity, duration, easing = "linear") => {
       if (!calm) flash.animate([{ opacity }, { opacity: 0 }], { duration, easing });
     };
@@ -497,6 +654,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     function show(i, dir) {
       if (i < 0 || i >= all.length) return;
       const old = all[at];
+      putBack();
       let from = null;
       if (old && dir > 0 && !calm) {
         const h = old.querySelector("[data-hero]");
@@ -509,6 +667,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
           old.remove(); // what grows into the next one is that one's own picture
         }
         at = i;
+        told();
         card.classList.add("on");
         stage.append(card);
         for (const node of [card, ...within(card, ".picked")]) node.classList.remove("picked");
@@ -527,6 +686,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     }
     function next() {
       if (busy || at < 0) return;
+      halt();
       const card = all[at];
       if (step >= steps(card)) {
         show(at + 1, 1);
@@ -536,7 +696,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       if (step < Number(card.dataset.flash || 0)) light(0.5, 110);
     }
     function back() {
-      if (busy || at < 0) return;
+      if (busy || at < 0 || halt()) return;
       if (step > 0) setStep(all[at], step - 1);
       else show(at - 1, -1);
     }
@@ -555,16 +715,23 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
         next();
       });
     }
+    const known = new Set(films.flatMap((f) => [f.button, f.stop]));
     for (const b of inAll("[data-act]")) {
       if (b.dataset.act === "again") tap(b, () => watchAgain(c));
-      else b.remove(); // it leads to something this version does not have
+      else if (!known.has(b)) b.remove(); // it leads to something this version, or this list, does not have
     }
+    for (const f of films) {
+      tap(f.button, () => press(f));
+      if (f.stop) tap(f.stop, halt);
+    }
+    c.undo.push(() => films.forEach(takeOut));
     tap(goBack, back);
     tap(goNext, next);
     tap(x, leave);
 
     // None of them in the page.
     function off() {
+      putBack();
       round++;
       for (const card of all) {
         card.classList.remove("on");
@@ -584,6 +751,13 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       back,
       first,
       off,
+      told,
+      // Out of sight it is held where it is, and does not go on by itself afterwards.
+      away(yes) {
+        const f = here();
+        if (yes && f && f.v) f.v.pause();
+      },
+      film: () => ({ state: all[at] ? all[at].dataset.clip || "" : "", video: !!root.querySelector("video") }),
       state: () => ({ at, step, n: all.length }),
       go(i, n = 0) {
         const was = calm;
@@ -626,12 +800,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
 
     // the picture: the still stands in until the silent video runs
     const still = el("img", { alt: "" });
-    const v = el("video", { muted: true, playsInline: true, preload: "auto", disablePictureInPicture: true, disableRemotePlayback: true });
-    v.setAttribute("controlslist", "nodownload noplaybackrate noremoteplayback");
-    v.setAttribute("x-webkit-airplay", "deny");
-    v.setAttribute("playsinline", "");
-    v.setAttribute("webkit-playsinline", "");
-    v.setAttribute("aria-hidden", "true");
+    const v = player({ muted: true });
     const frame = el("div", { id: "wrapFrame" }, still, v);
 
     // under a wide picture played upright
@@ -762,7 +931,6 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       frame.style.transform = move;
     }
 
-    const getting = (offline) => (offline ? offWord({ hasNetwork: false }) + "." : "Getting the video");
     // Words and figures while something is still to come: the video, or the pictures once the cards are wanted.
     function say(s) {
       const pictures = isMode("wait");
@@ -779,7 +947,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       const set = (n, t) => {
         if (n.textContent !== t) n.textContent = t;
       };
-      set(line, failed ? (pictures ? "Couldn’t get the pictures." : "Couldn’t get the video.") : offline || !pictures ? getting(offline) : "Getting the pictures");
+      set(line, failed ? (pictures ? "Couldn’t get the pictures." : NOT_GOT) : offline || !pictures ? getting(offline) : "Getting the pictures");
       set(num, failed || !total ? "" : pictures ? got + " of " + total : mb(got) + " of " + mb(total) + " MB");
       set(note, offline ? "It carries on when you’re back." : "");
       again.hidden = !failed;
@@ -853,6 +1021,11 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
         feed();
       });
       listen(c, source, "startstreaming", feed);
+      // The browser let go of it, perhaps in the middle of a piece whose updateend then never comes: it would wait
+      // for that for good. Put down by us it is no longer the tube.
+      listen(c, source, "sourceclose", () => {
+        if (tube === t) unstream();
+      });
       show(win.URL.createObjectURL(source));
       return true;
     }
@@ -1128,7 +1301,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       win.requestAnimationFrame(() => win.requestAnimationFrame(() => guard(c, () => wake(url))));
     });
     listen(c, v, "play", () => {
-      if (gone) v.pause(); // from the lock screen
+      if (gone || c.shown) v.pause(); // from the lock screen, or from a headset's key under the cards
       pauseWords();
     });
     listen(c, v, "pause", pauseWords);
@@ -1175,6 +1348,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     },
     state: () => (cur && cur.shown ? cur.shown.state() : null),
     video: () => ({ id: cur && cur.take.playing() }),
+    clips: () => Object.values(wrapped.state().clips).every((x) => x.state === "here"),
+    clip: () => (cur && cur.shown ? cur.shown.film() : null),
   };
   return { open, close, isOpen: () => cur !== null, test };
 }

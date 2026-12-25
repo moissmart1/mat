@@ -188,10 +188,38 @@ function sidecarFault(side, count) {
   if (!side || typeof side !== "object" || Object.keys(side).some((k) => !SIDE_KEYS.includes(k))) return "it has a field that is not one of " + SIDE_KEYS.join(", ");
   for (const [id, c] of Object.entries(side.cards || {})) {
     if (!/^c\d{2}$/.test(id) || Number(id.slice(1)) < 1 || Number(id.slice(1)) > count) return "cards: one of them is not a card of the page (c01 to c" + String(count).padStart(2, "0") + ")";
-    if (!c || typeof c !== "object" || Object.keys(c).some((k) => k !== "viewer" && k !== "flash")) return "cards." + id + ": only viewer and flash";
+    if (!c || typeof c !== "object" || Object.keys(c).some((k) => !["viewer", "flash", "clip", "clipViewer"].includes(k))) return "cards." + id + ": only viewer, flash, clip and clipViewer";
     if (c.viewer !== undefined && typeof c.viewer !== "boolean") return "cards." + id + ": viewer is true or false";
     if (c.flash !== undefined && !(Number.isInteger(c.flash) && c.flash >= 0 && c.flash <= 40)) return "cards." + id + ": flash is a whole number, 0 to 40";
+    if (c.clip !== undefined && (typeof c.clip !== "string" || !c.clip)) return "cards." + id + ": clip is the path of a video";
+    if (c.clipViewer !== undefined && typeof c.clipViewer !== "boolean") return "cards." + id + ": clipViewer is true or false";
+    if (c.clipViewer !== undefined && !c.clip) return "cards." + id + ": clipViewer goes with clip";
+    if (c.clipViewer && c.viewer === false) return "cards." + id + ": clipViewer is true and viewer false: a look-only link can't have the video of a card it does not get";
   }
+  return "";
+}
+
+// Why a card's places for a video are not right, or "": the slot with its
+// still, Play, and at most one Done and one time line when pack.json names a
+// video for it; none of them when it does not.
+function placesFault(tree, named) {
+  const all = [];
+  const walk = (o, root) => {
+    if (typeof o === "string") return;
+    all.push({ o, root, act: o.a && o.a.act, names: (o.c || "").split(" ") });
+    (o.k || []).forEach((k) => walk(k, false));
+  };
+  walk(tree, true);
+  const acts = (act) => all.filter((x) => x.act === act);
+  const classed = (name) => all.filter((x) => x.names.includes(name));
+  const [plays, stops, slots, times] = [acts("clip"), acts("clip-stop"), classed("wv-slot"), classed("wv-time")];
+  if (!named) return plays.length + stops.length + slots.length + times.length ? "it has a place for a video and pack.json names none" : "";
+  const hasPicture = (o) => typeof o === "object" && (o.t === "img" || (o.k || []).some(hasPicture));
+  const text = (o) => (o.k || []).every((k) => typeof k === "string") && (o.k || []).join("").trim();
+  if (plays.length !== 1 || plays[0].o.t !== "button" || text(plays[0].o) !== "Play") return "a video needs one button data-act=\"clip\", its text plainly Play";
+  if (slots.length !== 1 || slots[0].root || !hasPicture(slots[0].o)) return "a video needs one element with the class wv-slot inside the card, with a still in it";
+  if (stops.length > 1 || stops.some((x) => x.o.t !== "button")) return "at most one data-act=\"clip-stop\", and it is a button";
+  if (times.length > 1) return "at most one element with the class wv-time";
   return "";
 }
 
@@ -200,7 +228,8 @@ function sidecarFault(side, count) {
 //     { t, a: { every attribute }, k: [text or element] }
 //   css: the page's style text; sidecar: pack.json (see README)
 //   readPicture(name), readFont(src) -> Buffer; video { bytes, secs, w, h }; poster { w, h, bytes }
-export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, piece = L.pieceChars }) {
+//   clips: { c02: { bytes, secs, w, h } }, the video of each card pack.json names one for
+export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, clips = {}, piece = L.pieceChars }) {
   if (!cards.length || cards.length > L.cards) stop("the page has " + cards.length + " cards (1 to " + L.cards + ")");
   const wrong = sidecarFault(sidecar, cards.length);
   if (wrong) stop("pack.json: " + wrong);
@@ -221,6 +250,8 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
   };
 
   const people = sidecar.people || {};
+  const named = Object.values(sidecar.cards || {}).filter((c) => c.clip).length;
+  if (named > L.clips) stop("pack.json: " + named + " cards have a video (at most " + L.clips + ")");
   const outCards = cards.map((section, i) => {
     const id = "c" + String(i + 1).padStart(2, "0");
     const no = (why) => stop("card " + id + ": " + why);
@@ -295,7 +326,16 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     const fault = P.wrappedTreeFault(tree, pics.map((p) => p.id));
     if (fault) no("it can't be drawn: " + fault);
     const whole = (v) => (/^\d{1,2}$/.test(v || "0") ? Number(v || 0) : no("its steps or flash is not a whole number"));
-    return { id, steps: whole(tree.a && tree.a.steps), flash: whole(tree.a && tree.a.flash), tree: keep(Buffer.from(JSON.stringify(tree))), pics, viewer: extra.viewer !== false, who };
+    const places = placesFault(tree, !!extra.clip);
+    if (places) no(places);
+    const out = { id, steps: whole(tree.a && tree.a.steps), flash: whole(tree.a && tree.a.flash), tree: keep(Buffer.from(JSON.stringify(tree))), pics, viewer: extra.viewer !== false, who };
+    if (extra.clip) {
+      const film = clips[id];
+      if (!film) no("its video is not there");
+      if (assets.has(assetId(film.bytes)) || film.bytes.equals(video.bytes)) no("its video is in the pack already");
+      out.clip = { ...keep(film.bytes), secs: film.secs, w: film.w, h: film.h, viewer: extra.clipViewer === true };
+    }
+    return out;
   });
 
   // An inline style beats every class rule; four times its class does as well here.
@@ -430,7 +470,9 @@ export function packSummary(pack) {
   const trees = pack.cards.map((c) => c.tree.id);
   const small = all.filter((a) => a.id === pack.css.id || trees.includes(a.id) || pack.fonts.some((f) => f.id === a.id));
   const film = all.filter((a) => a.id === pack.video.id);
-  const pics = all.filter((a) => !small.includes(a) && !film.includes(a));
+  const clips = pack.cards.filter((c) => c.clip).map((c) => ({ id: c.id, bytes: c.clip.bytes, pieces: P.wrappedPartChars(c.clip.bytes, pack.piece).length, viewer: c.clip.viewer, shown: c.viewer }));
+  const theirs = all.filter((a) => pack.cards.some((c) => c.clip && c.clip.id === a.id));
+  const pics = all.filter((a) => !small.includes(a) && !film.includes(a) && !theirs.includes(a));
   const shown = new Set(pack.cards.filter((c) => c.viewer).flatMap((c) => c.pics.map((p) => p.id)));
   const hidden = new Set(pack.cards.filter((c) => !c.viewer).flatMap((c) => c.pics.map((p) => p.id)));
   // In empty books; then a second pack that differs in its video alone, one as long.
@@ -441,10 +483,10 @@ export function packSummary(pack) {
     v: pack.v, cards: pack.cards.length,
     viewerCards: pack.cards.filter((c) => c.viewer).map((c) => c.id), hiddenCards: pack.cards.filter((c) => !c.viewer).map((c) => c.id),
     sharedPictures: [...hidden].filter((id) => shown.has(id)).length,
-    pictures: pics.length, fonts: pack.fonts.length, bytes: all.reduce((n, a) => n + a.bytes, 0),
+    clips, pictures: pics.length, fonts: pack.fonts.length, bytes: all.reduce((n, a) => n + a.bytes, 0),
     pieces: all.reduce((n, a) => n + P.wrappedPartChars(a.bytes, pack.piece).length, 0),
     chars, full, room: L.books * L.bookChars, fits, second: fits && placeAll(film, use, pack.piece),
-    requests: 1 + [small, film, pics].reduce((n, list) => n + requestsFor(list, pack.piece).length, 0),
+    requests: 1 + [small, film, pics, theirs].reduce((n, list) => n + requestsFor(list, pack.piece).length, 0),
   };
 }
 

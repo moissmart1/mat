@@ -3,7 +3,8 @@
 // through every card and step with less motion on, and every element's place,
 // size, font and colours are compared.
 //
-// Known and left out of it: the page's link to every day (the app has none).
+// Known and left out of it: the page's link to every day (the app has none),
+// and how a card's own video looks while it plays: each card is measured before Play.
 // It says card ids, steps and what kind of thing differs, never a word of the
 // content.
 
@@ -23,6 +24,7 @@ export async function stateAt({ i, step, inApp }) {
   const stage = root.querySelector(".stage");
   const card = stage.querySelector(".card.on");
   if (!card) return null;
+  if (inApp && card.querySelector("video")) throw new Error("a card's own video is in the page before Play");
   await Promise.all([...card.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
   await document.fonts.ready;
   // What moves is put where it ends; what never ends, at its start.
@@ -105,6 +107,7 @@ export async function openCards(page, { pack, assets }) {
   await soon(() => !document.getElementById("wrapped").hidden, "it opens");
   await page.click("#wrapSkip");
   await soon(() => { const at = document.getElementById("wrapCards"); return !!at && !at.closest("[hidden]"); }, "the cards are on");
+  await soon(() => globalThis.__matTest.wrapped.clips(), "every card's own video is here");
 }
 
 // The command: a page's folder against a pack, in Chrome and in WebKit, at three sizes.

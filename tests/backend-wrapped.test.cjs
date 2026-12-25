@@ -1190,3 +1190,140 @@ test("structure: Wrapped.js takes no lock, moves no rev, writes no Log, never op
   const actions = fs.readFileSync(path.join(__dirname, "..", "backend", "Actions.js"), "utf8");
   for (const l of actions.match(/var (CHECK|CLAUDE|VIEWER)_ACTIONS_ = \[[^\]]*\]/g)) assert.equal(/wrapped/i.test(l), false);
 });
+
+// ---------- a card's own video ("clip") ----------
+
+const CLIP = fs.readFileSync(path.join(__dirname, "fixtures", "wrapped", "clip.mp4"));
+// makePack with a clip on some cards: { c01: { viewer, bytes? } }.
+const withClips = (on, opts = {}) => makePack({ ...opts, edit: (pack, keep) => {
+  for (const [id, { viewer = false, bytes = CLIP }] of Object.entries(on)) pack.cards.find((c) => c.id === id).clip = { ...keep(bytes), secs: 3.2, w: 180, h: 320, viewer };
+} });
+const clipOf = (made, id) => made.pack.cards.find((c) => c.id === id).clip;
+
+test("a card may name one clip: checked field by field; a card without one has no such key, and is as it was", () => {
+  assert.deepEqual([L.clipPieces, L.clips], [10, 2]);
+  const fault = (edit) => {
+    const made = withClips({ c01: { viewer: true } });
+    const pack = clone(made.pack);
+    edit(pack.cards[0].clip, pack, pack.cards[0]);
+    const said = P.validateWrappedPack(pack);
+    return said.ok ? "" : said.message;
+  };
+  assert.equal(P.validateWrappedPack(makePack().pack).ok, true);
+  assert.equal(fault(() => {}), "");
+  assert.equal(fault((c) => { c.viewer = false; }), "");
+  assert.equal(fault((c) => { c.secs = 600; c.bytes = 8100000; }), "");
+  const wrong = {
+    "more keys": (c) => { c.more = 1; }, "no viewer": (c) => { delete c.viewer; }, "no secs": (c) => { delete c.secs; }, "a key named like a prototype": (c, p, card) => { card.clip = JSON.parse(JSON.stringify(c).replace("{", '{"__proto__":{},')); },
+    "too big": (c) => { c.bytes = 8100001; }, "no bytes": (c) => { c.bytes = 0; }, "no seconds": (c) => { c.secs = 0; }, "too long": (c) => { c.secs = 600.1; }, "secs a text": (c) => { c.secs = "3"; }, "no width": (c) => { c.w = 0; }, "height": (c) => { c.h = 4097; }, "half a pixel": (c) => { c.w = 1.5; },
+    "id": (c) => { c.id = "secretword"; }, "viewer a word": (c) => { c.viewer = "yes"; }, "viewer 1": (c) => { c.viewer = 1; },
+    "null": (c, p, card) => { card.clip = null; }, "a list": (c, p, card) => { card.clip = [c]; }, "a text": (c, p, card) => { card.clip = "secretword"; }, "false": (c, p, card) => { card.clip = false; },
+    "for a link that does not get the card": (c, p, card) => { card.viewer = false; },
+    "the video's": (c, p) => { Object.assign(c, { id: p.video.id, bytes: p.video.bytes }); }, "the styles'": (c, p) => { Object.assign(c, { id: p.css.id, bytes: p.css.bytes }); }, "a font's": (c, p) => { Object.assign(c, { id: p.fonts[0].id, bytes: p.fonts[0].bytes }); },
+    "its own tree's": (c, p, card) => { Object.assign(c, card.tree); }, "another card's tree": (c, p) => { Object.assign(c, p.cards[4].tree); }, "a picture's": (c, p, card) => { Object.assign(c, card.pics[0]); }, "a hidden card's picture": (c, p) => { Object.assign(c, p.cards[4].pics[0]); },
+    "another clip's": (c, p) => { p.cards[1].clip = { ...c }; },
+  };
+  for (const [name, edit] of Object.entries(wrong)) {
+    const said = fault(edit);
+    assert.match(said, /^card [12]: clip$/, name);
+  }
+  assert.equal(fault((c, p, card) => { card.klip = c; delete card.clip; }), "card 1: its fields");
+  const at = (n) => ({ viewer: false, bytes: Buffer.from("made-up bytes " + n) });
+  assert.equal(P.validateWrappedPack(withClips({ c01: at(1), c05: at(2) }).pack).ok, true);
+  assert.equal(P.validateWrappedPack(withClips({ c01: at(1), c02: at(2), c05: at(3) }).pack).message, "too many clips");
+});
+
+test("who is told of a clip, and may ask for it: a look-only link only when both its card and the clip are for it", () => {
+  const hex = (o) => JSON.stringify(o);
+  for (const [name, card, viewer, gets] of [["card shown, clip not for it", "c01", false, false], ["card shown, clip for it", "c01", true, true], ["card hidden", "c05", false, false]]) {
+    const made = withClips({ [card]: { viewer } });
+    const clip = clipOf(made, card);
+    const own = made.pack.cards.find((c) => c.id === card).tree.id;
+    assert.equal(P.wrappedAssets(made.pack).pop().id, clip.id, "last of all");
+    for (const view of ["owner", "person"]) {
+      const m = P.wrappedFor(made.pack, view, "Tess");
+      assert.deepEqual(m.cards.find((c) => c.tree.id === own).clip, { id: clip.id, bytes: clip.bytes, secs: 3.2, w: 180, h: 320 }, name);
+      assert.equal(m.cards.filter((c) => "clip" in c).length, 1);
+      assert.equal(/"viewer"/.test(hex(m)), false);
+      assert.equal(P.wrappedAllowed(made.pack, view)[clip.id], true);
+    }
+    const m = P.wrappedFor(made.pack, "viewer", "");
+    assert.deepEqual(m.cards.filter((c) => "clip" in c).map((c) => [c.tree.id, c.clip.id, Object.keys(c.clip).join(" ")]), gets ? [[own, clip.id, "id bytes secs w h"]] : [], name);
+    assert.equal(hex(m).includes(clip.id), gets);
+    assert.equal(/"viewer"/.test(hex(m)), false);
+    assert.equal(P.wrappedAllowed(made.pack, "viewer")[clip.id], gets ? true : undefined, name);
+    for (const view of [null, undefined, "", "check", "shared", "claude"]) {
+      assert.equal(P.wrappedFor(made.pack, view, ""), null);
+      assert.deepEqual(Object.keys(P.wrappedAllowed(made.pack, view)), []);
+    }
+  }
+  // The fourth case cannot be stored (above); were it there all the same, the card's own flag decides.
+  const odd = withClips({ c05: { viewer: true } });
+  assert.equal(P.validateWrappedPack(odd.pack).ok, false);
+  assert.equal(hex(P.wrappedFor(odd.pack, "viewer", "")).includes(clipOf(odd, "c05").id), false);
+  assert.equal(P.wrappedAllowed(odd.pack, "viewer")[clipOf(odd, "c05").id], undefined);
+  // And only the word true opens it.
+  for (const v of [1, "true", {}, null]) {
+    const loose = clone(withClips({ c01: { viewer: true } }).pack);
+    loose.cards[0].clip.viewer = v;
+    assert.equal(hex(P.wrappedFor(loose, "viewer", "")).includes(loose.cards[0].clip.id), false);
+    assert.equal(P.wrappedAllowed(loose, "viewer")[loose.cards[0].clip.id], undefined);
+  }
+});
+
+test("through the real answers: a look-only link asking for a clip that is not for it is told what an unknown id is told, whoever asked before", async () => {
+  const long = Buffer.concat([CLIP, Buffer.alloc(900000, 7)]); // two pieces
+  for (const [card, viewer, gets] of [["c01", false, false], ["c05", false, false], ["c01", true, true]]) {
+    const made = withClips({ [card]: { viewer, bytes: long } });
+    const clip = clipOf(made, card);
+    const v = made.pack.v;
+    const want = [[clip.id, 0], [clip.id, 1]];
+    const unknown = [["f".repeat(32), 0], ["f".repeat(32), 1]];
+    for (const first of [["viewer"], ["Tess", "viewer"], ["Mika", "Tess", "viewer"]]) {
+      const w = world("all", { pack: made }); // each with an index no one has read yet
+      for (const who of first.slice(0, -1)) {
+        const got = [];
+        for (const one of want) got.push((await w.as(who, "wrappedPieces", { v, want: [one] })).data.parts[0][2]);
+        assert.equal(idOf(Buffer.from(got.join(""), "base64")), clip.id, who + " gets it whole");
+      }
+      const said = await w.as("viewer", "wrappedPieces", { v, want });
+      if (!gets) assert.equal(JSON.stringify(said), JSON.stringify(await w.as("viewer", "wrappedPieces", { v, want: unknown })), first.join(" "));
+      else assert.deepEqual(said.data.parts.map((p) => [p[0], p[1]]), [[clip.id, 0]]);
+      const mixed = await w.as("viewer", "wrappedPieces", { v, want: [...want, [made.pack.css.id, 0]] });
+      if (!gets) assert.deepEqual(mixed.data.parts.map((p) => p[0]), [made.pack.css.id]);
+      for (const args of [{}, { v }, { v: "0".repeat(12) }]) assert.equal(JSON.stringify(await w.as("viewer", "wrapped", args)).includes(clip.id), gets && args.v !== v);
+      assert.equal(JSON.stringify(await w.as("viewer", "load")).includes(clip.id), false);
+    }
+    // Closed is closed, for a clip that is for look-only links too.
+    const shut = world("owner", { pack: made });
+    for (const who of ["viewer", "Tess", "shared", "check", "claude"]) assert.equal(JSON.stringify(await shut.as(who, "wrappedPieces", { v, want })), JSON.stringify(await shut.as(who, "noSuchThing", { v, want })), who);
+  }
+});
+
+test("a pack from before there were clips stays readable beside one with a clip: up, back, forward, and clean spares both", async () => {
+  const w = empty();
+  const old = makePack();
+  const next = withClips({ c02: { viewer: true } });
+  await upload(w, old);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: old.pack })).ok, true);
+  await w.as("Mika", "wrappedSwitch", { to: "owner" });
+  w.fake.ms += 60000;
+  assert.equal(/clip/.test(JSON.stringify(tab(w, 0, "Packs"))), false);
+  assert.equal(/clip/.test(JSON.stringify((await w.as("Mika", "wrapped", {})).data)), false);
+  // The clip is the one thing not there yet.
+  assert.match((await w.as("Mika", "wrappedPublish", { pack: next.pack })).message, /not uploaded: 1\b/);
+  await upload(w, next);
+  const said = await w.as("Mika", "wrappedPublish", { pack: next.pack });
+  assert.deepEqual(said.data, { v: next.pack.v, cards: 5, viewerCards: 3, pieces: P.wrappedAssets(old.pack).length + 1 });
+  const clip = clipOf(next, "c02");
+  w.fake.ms += 60000;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 0 });
+  for (const made of [old, next, old]) {
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedLive", { v: made.pack.v })).ok, true);
+    const m = (await w.as("Mika", "wrapped", {})).data;
+    assert.deepEqual(m, clone(P.wrappedFor(made.pack, "owner", "Mika")));
+    const parts = (await w.as("Mika", "wrappedPieces", { v: m.v, want: [[clip.id, 0]] })).data.parts;
+    assert.deepEqual(parts.map((p) => idOf(Buffer.from(p[2], "base64"))), made === next ? [clip.id] : [], "not by a pack that does not name it");
+  }
+});

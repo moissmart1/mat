@@ -1,7 +1,8 @@
 // The optional section's tool (README, "An optional extra section"): packs a
 // page of cards and its video, and puts the pack up on the live backend.
 //
-//   node scripts/wrapped.mjs encode <in> <out>     the phone's copy of the video
+//   node scripts/wrapped.mjs encode <in> <out>     the phone's copy of the video;
+//                                                  --small makes it 540 wide
 //   node scripts/wrapped.mjs pack <pageDir> [out]  the pack, from index.html, p/*.jpg and pack.json;
 //                                                  --piece 540000 cuts it in half pieces
 //   node scripts/wrapped.mjs check <packDir>       checked again, and what look-only links get
@@ -18,6 +19,11 @@
 // the page), the pictures as p/<name>.jpg, and pack.json: label, title { word,
 // side, name, dates }, video (a path), posterAt (seconds), people (data-who ->
 // a name in People), and cards: { "c04": { "viewer": false, "flash": 0 } }.
+// A card may have a video of its own: "clip" (a path, a file encode made) and
+// "clipViewer" (look-only links get it too; false when left out). On the page
+// that card has one element with the class wv-slot (a still in it), one
+// <button data-act="clip">Play</button>, and may have one
+// <button data-act="clip-stop"> and one element with the class wv-time.
 //
 // Generic, so it may be public: everything it packs is private and stays
 // outside the repository (~/.config/mat/wrapped/ unless told otherwise; it
@@ -50,19 +56,21 @@ const VF = "scale=720:1280:flags=lanczos,format=yuv420p,setparams=color_primarie
 
 // The two ffmpeg passes. setparams: a clip that has been through the look to
 // plain colour can keep its HDR tags. -map_metadata -1: no place, no device.
-export function encodeArgs(input, output, tmp) {
-  const same = ["-y", "-i", input, "-vf", VF, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-g", "48", "-b:v", "1300k", "-maxrate", "1950k", "-bufsize", "3900k"];
+// small: 540 wide and under half the size, for a card's own video.
+export function encodeArgs(input, output, tmp, small = false) {
+  const [vf, rate, max, buffer, sound] = small ? [VF.replace("720:1280", "540:960"), "620k", "930k", "1860k", "96k"] : [VF, "1300k", "1950k", "3900k", "128k"];
+  const same = ["-y", "-i", input, "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-g", "48", "-b:v", rate, "-maxrate", max, "-bufsize", buffer];
   const log = join(tmp, "wr");
   return [
     [...same, "-pass", "1", "-passlogfile", log, "-an", "-f", "null", "/dev/null"],
-    [...same, "-pass", "2", "-passlogfile", log, "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-map_metadata", "-1", "-map_chapters", "-1", output],
+    [...same, "-pass", "2", "-passlogfile", log, "-c:a", "aac", "-b:a", sound, "-ac", "2", "-ar", "48000", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-map_metadata", "-1", "-map_chapters", "-1", output],
   ];
 }
 
 // Why the phone's copy can't be used, or "".
-export function videoFault({ bytes, transfer }, piece = L.pieceChars) {
+export function videoFault({ bytes, transfer }, piece = L.pieceChars, full = L.videoPieces) {
   const pieces = P.wrappedPartChars(bytes, piece).length;
-  const most = P.wrappedVideoPieces(piece);
+  const most = full * L.pieceChars / piece;
   if (pieces > most) return "The video is " + mb(bytes) + ", " + pieces + " pieces; at most " + most + " fit.";
   if (transfer !== "bt709") return "The video's colour is not plain (bt709): a phone would show it wrong.";
   return "";
@@ -80,7 +88,14 @@ function probe(file) {
   return { bytes: Number(got.format.size), secs: Math.round(Number(got.format.duration) * 10) / 10, w: v.width, h: v.height, transfer: v.color_transfer || "", tags: Object.keys(got.format.tags || {}) };
 }
 
-function encode([input, output], { log }) {
+export function smallArg(args) {
+  const rest = args.filter((a) => a !== "--small");
+  if (args.length - rest.length > 1 || rest.some((a) => a.startsWith("--"))) stop("After the two files only --small, once.");
+  return { rest, small: rest.length < args.length };
+}
+
+function encode(args, { log }) {
+  const { rest: [input, output], small } = smallArg(args);
   if (!input || !output) stop("Say the video to read and the file to write.");
   outside(resolve(output));
   if (!existsSync(input)) stop("That video is not there.");
@@ -89,7 +104,7 @@ function encode([input, output], { log }) {
   const tmp = mkdtempSync(join(tmpdir(), "wrapped-"));
   try {
     const made = join(tmp, "out.mp4");
-    for (const args of encodeArgs(input, made, tmp)) tool("ffmpeg", args);
+    for (const pass of encodeArgs(input, made, tmp, small)) tool("ffmpeg", pass);
     const is = probe(made);
     const fault = videoFault(is);
     if (fault) stop(fault + " Nothing was written.");
@@ -181,9 +196,28 @@ function posterOf(video, at) {
 }
 
 // Why pack can't take this video, or "": it has to be what encode makes.
-export function packVideoFault(is, piece) {
-  const fault = is.tags.some((t) => /location|make|model/i.test(t)) ? "The video says where or with what it was made." : videoFault(is, piece);
+export function packVideoFault(is, piece, full) {
+  const fault = is.tags.some((t) => /location|make|model/i.test(t)) ? "The video says where or with what it was made." : videoFault(is, piece, full);
   return fault && fault + " Run encode on it first.";
+}
+
+// The same for a card's own video, which is shorter.
+export const clipFault = (is, piece) => packVideoFault(is, piece, L.clipPieces);
+
+// The videos pack.json names for cards: { c02: { bytes, secs, w, h } }. What is
+// wrong with an entry itself packPage says.
+export function clipsOf(pageDir, side, look = probe, piece) {
+  const out = {};
+  for (const [id, c] of Object.entries(side.cards || {})) {
+    if (!/^c\d{2}$/.test(id) || !c || typeof c.clip !== "string" || !c.clip) continue;
+    const file = isAbsolute(c.clip) ? c.clip : join(pageDir, c.clip);
+    if (!existsSync(file)) stop("card " + id + ": its video is not there.");
+    const is = look(file);
+    const fault = clipFault(is, piece);
+    if (fault) stop("card " + id + ": " + fault);
+    out[id] = { bytes: readFileSync(file), secs: is.secs, w: is.w, h: is.h };
+  }
+  return out;
 }
 
 function mediaOf(pageDir, piece) {
@@ -195,7 +229,7 @@ function mediaOf(pageDir, piece) {
   const fault = packVideoFault(is, piece);
   if (fault) stop(fault);
   const { secs, w, h } = is;
-  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt) };
+  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), clips: clipsOf(pageDir, side, probe, piece) };
 }
 
 // `--piece 540000`: half pieces, when full ones prove slow on the live web app.
@@ -255,6 +289,12 @@ function check([dir], { log }) {
   log("  not for look-only links: " + (s.hiddenCards.join(" ") || "none"));
   if (s.sharedPictures) log("  " + plural(s.sharedPictures, "picture") + " of those is on a card they do get as well, so they can have it");
   log("  the whole video and the whole style sheet go to look-only links too");
+  if (s.clips.length) {
+    log("  videos on cards: " + s.clips.map((c) => c.id + " (" + mb(c.bytes) + ", " + plural(c.pieces, "piece") + ")").join(" "));
+    log("  look-only links get the video of: " + (s.clips.filter((c) => c.viewer).map((c) => c.id).join(" ") || "no card"));
+    const still = s.clips.filter((c) => c.shown && !c.viewer).map((c) => c.id);
+    if (still.length) log("  they get " + still.join(" and ") + " with its still and no Play");
+  }
   const tell = stylesTell(made, assets);
   if (tell.length) log("  the style sheet has words of a hidden card in it (content: \"...\"): " + tell.join(" "));
   if (!s.fits) log("  " + s.pieces + " pieces: too much, it does not fit in the books even when they are empty");
