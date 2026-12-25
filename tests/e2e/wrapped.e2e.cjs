@@ -10,7 +10,7 @@
 // frame is moved on by `soon`; the video itself runs in real time.
 
 const assert = require("node:assert/strict");
-const { NOON12, WITH_PLAN, makeBackend, open, until, advance, atRest, refusedAMinuteAgo } = require("./helpers.cjs");
+const { NOON12, WITH_PLAN, makeBackend, open, until, advance, atRest, refusedAMinuteAgo, watchPlays, telling } = require("./helpers.cjs");
 const { desk, load, withClip } = require("../fixtures/wrapped/fixture.cjs");
 
 const TAKE = "#wrapTake";
@@ -1957,6 +1957,7 @@ module.exports = [
       const fixture = CLIP();
       const { id } = fixture.pack.cards[1].clip;
       const its = ({ args }) => (args.want || []).some(([x, n]) => x === id && n === 1);
+      await watchPlays(page);
       const { w } = await phone(page, { fixture, gate: (r) => (its(r) ? "server" : undefined) });
       await settled(page);
       const tries = () => w.log.filter(its).length;
@@ -1971,11 +1972,13 @@ module.exports = [
       await go(page, 2);
       const is = await clip(page);
       assert.deepEqual([is.state, is.words, is.time], ["failed", "Try again", "Couldn’t get the video."]);
-      w.gate = null;
-      await tapClip(page);
-      await clipIs(page, "before");
-      await tapClip(page);
-      await clipRuns(page);
+      await telling(page, async () => {
+        w.gate = null;
+        await tapClip(page);
+        await clipIs(page, "before");
+        await tapClip(page);
+        await clipRuns(page);
+      });
     },
   },
   {

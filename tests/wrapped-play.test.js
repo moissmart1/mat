@@ -60,6 +60,7 @@ test("attributes that do not go together: each is refused with its rule, and nev
     ["glide", (t) => (first(t, "slide").a.scrub = ""), /one thing to drag in another/],
     ["glide", (t) => (t.a.slide = ""), /data-slide goes on something in the card/],
     ["strip", (t) => delete first(t, "scrub").a.stops, /data-scrub needs data-stops/],
+    ["days", (t) => delete first(t, "scrub").a.stops, /data-scrub needs data-stops/],
     ["strip", (t) => (first(t, "scrub").a.stops = "4"), /a stop with no data-s/],
     ["strip", (t) => (first(t, "scrub").a.stops = "2"), /data-s past the last stop/],
     ["strip", (t) => delete first(t, "scrub").a.scrub, /with no data-scrub/],
@@ -140,7 +141,7 @@ test("what the page has for a screen reader: the words go along, the rest the pl
   }
 });
 
-test("a video played in parts: no place to play it whole, no name of its own, and the other one has a name", () => {
+test("a video played in parts: no place to play it whole, no name of its own, and look-only links never get it alone", () => {
   const round = (...k) => card({ "data-steps": "1", "data-clipfile": "secretword.mp4" }, el("div", { "data-ask": "0", "data-right": "a", "data-part": "0,2" }, el("div", { class: "vp" }, el("img", { src: "p/kite.jpg", alt: "" })), el("button", { "data-act": "part" }, "Play")), el("button", { "data-pick": "a" }, "A"), el("button", { "data-pick": "b" }, "B"), ...k);
   const { pack, assets } = build([round()], inParts);
   assert.equal(pack.cards[0].clip.secs, 9);
@@ -151,9 +152,18 @@ test("a video played in parts: no place to play it whole, no name of its own, an
   refuse([round(el("button", { "data-act": "clip" }, "Play"))], inParts, /played in parts/);
   refuse([round()], { side: { c01: { clip: "a.mp4", clipName: "secretword" } }, clips: inParts.clips }, /c01: its video is played in parts, so it has no clipName/);
   const whole = card({}, el("div", { class: "wv-slot" }, el("img", { src: "p/kite.jpg", alt: "" })), el("button", { "data-act": "clip" }, "Play"));
-  const both = (more) => ({ side: { c01: { clip: "a.mp4" }, c02: { clip: "b.mp4", ...more } }, clips: { c01: film(), c02: { ...film(), bytes: Buffer.alloc(901, 8) } } });
-  refuse([round(), whole], both({}), /c02: its video needs a clipName/);
-  assert.equal(build([round(), whole], both({ clipName: "The kite" })).pack.cards[1].clip.name, "The kite");
+  const both = (parts, other) => ({ side: { c01: { clip: "a.mp4", ...parts }, c02: { clip: "b.mp4", ...other } }, clips: { c01: film(), c02: { ...film(), bytes: Buffer.alloc(901, 8) } } });
+  assert.equal(build([round(), whole], both()).pack.cards.length, 2, "the other one needs no name");
+  // Look-only links: not the one in parts without the other.
+  refuse([round(), whole], both({ clipViewer: true }), /card c01: look-only links would get its video, which is played in parts, and not the video of c02/);
+  for (const [p, o] of [[{ clipViewer: true }, { clipViewer: true }], [{}, { clipViewer: true }]]) assert.equal(build([round(), whole], both(p, o)).pack.cards.length, 2);
+  assert.equal(build([round()], { side: { c01: { clip: "a.mp4", clipViewer: true } }, clips: inParts.clips }).pack.cards.length, 1);
+});
+
+test("cards that do not go together: a tally with no question in the whole pack, and a person's own card that would stay", () => {
+  const tally = card({}, el("p", { "data-tally": "" }, "x"));
+  assert.throws(() => build([tally]), /card c01: a data-tally and no card asks anything/);
+  assert.throws(() => build([card({ "data-who": "m", "data-stay": "" }, "x")]), /card c01: data-stay on somebody's own card/);
 });
 
 test("check says what there is to do on each card, and that the release comes first", () => {

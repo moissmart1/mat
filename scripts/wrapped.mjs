@@ -45,7 +45,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PRIVATE_DIR, ROOT, call, liveStamp, privateEnv, readConfig, withoutKeys, writtenBackendStamp } from "./release-lib.mjs";
-import { P, Stop, assetId, assetsFault, needsNew, packPage, packSummary, packVersion, partsFault, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell, treesOf } from "./wrapped-lib.mjs";
+import { P, Stop, assetId, assetsFault, needsNew, packPage, packSummary, packVersion, packFault, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell, treesOf } from "./wrapped-lib.mjs";
 import { hasParts, kindsOf, playFault } from "./wrapped-play.mjs";
 
 const L = P.WRAPPED_LIMITS;
@@ -293,7 +293,7 @@ export function readPack(dir) {
     const fault = P.wrappedTreeFault(trees[i], c.pics.map((p) => p.id)) || playFault(trees[i], c.clip ? c.clip.secs : 0);
     if (fault) stop("card " + c.id + ": " + fault);
   }
-  const apart = partsFault(made.cards, trees);
+  const apart = packFault(made.cards, trees);
   if (apart) stop(apart);
   return { pack: made, assets: new Map(P.wrappedAssets(made).map((a) => [a.id, read(a.id)])) };
 }
@@ -316,7 +316,8 @@ function check([dir], { log }) {
   const todo = made.cards.map((c, i) => [c.id, kindsOf(trees[i])]).filter(([, kinds]) => kinds.length);
   if (todo.length) log("  things to do: " + todo.map(([id, kinds]) => id + " (" + kinds.join(", ") + ")").join(" "));
   if (needsNew(trees)) log("  the app and the backend that take them have to be live before this is uploaded");
-  if (s.clips.length === 1 && made.cards.some((c, i) => c.clip && hasParts(trees[i]))) log("  the only video on a card is played in parts, and the Wrapped tab would offer it by itself");
+  const parted = made.cards.filter((c, i) => c.clip && hasParts(trees[i])).map((c) => c.id);
+  if (parted.length) log("  played in parts, and never offered by itself: the video of " + parted.join(" and "));
   const tell = stylesTell(made, assets);
   if (tell.length) log("  the style sheet has words of a hidden card in it (content: \"...\"): " + tell.join(" "));
   if (!s.fits) log("  " + s.pieces + " pieces: too much, it does not fit in the books even when they are empty");

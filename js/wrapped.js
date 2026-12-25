@@ -69,7 +69,9 @@
 //                  focus, pic: its Blob once here } or null (a picture for the
 //                  whole), videos: [{ what, name, secs, poster, focus }] }: the
 //                  first video and every card's own, what as in start(), name "" and poster null where the pack has none.
-//                  One with no name beside one that has a name is left out: its card plays it in parts.
+//                  One that its card plays in parts (data-part: the answers to its questions) is never among them. Its
+//                  card says so; from the list alone, one with a name or on a card with no steps is not, and for any
+//                  other "list" fetches the card too, and it is left out until that is here.
 //                  Null until the list is known; true of what is in memory too.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
 //   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
@@ -131,6 +133,11 @@ export function inPlace(cards) {
   const place = (c) => Number(c.id.slice(1)) - 1;
   for (const c of cards.filter(stays).sort((a, b) => place(a) - place(b))) out.splice(Math.max(0, place(c)), 0, c);
   return out;
+}
+
+// Whether a card plays its video in parts, by its tree.
+export function inParts(tree) {
+  return isObject(tree) && ((isObject(tree.a) && tree.a.part !== undefined) || (Array.isArray(tree.k) && tree.k.some(inParts)));
 }
 
 const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -490,7 +497,25 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const { cover } = r.list;
     return [own || [], own || order === "page" ? (cover && r.assets.get(cover.id)) || [] : [], (ORDERS[order] || ORDERS.page).flatMap((k) => ofKind(r, ...k))].flat();
   };
-  const wanted = (r) => new Set(r.wants.flatMap((what) => (what === "whole" ? inOrder(r) : videoOf(r, what) || [])));
+  const wanted = (r) => new Set(r.wants.flatMap((what) => (what === "whole" ? inOrder(r) : what === "list" ? unsure(r) : videoOf(r, what) || [])));
+
+  // Whether a card's video may be offered by itself: true, false (its card plays it in parts), or null: its card is not
+  // here to say. One in parts has no name (scripts/wrapped-lib.mjs), and its answers are at steps of its card.
+  function byItself(r, c) {
+    const a = r.assets.get(c.tree.id);
+    if (a && a.data) {
+      if (a.inParts === undefined) {
+        try {
+          a.inParts = inParts(JSON.parse(new TextDecoder().decode(a.data)));
+        } catch {
+          a.inParts = true; // it can't say, and no card of it is shown
+        }
+      }
+      return !a.inParts;
+    }
+    return c.clip.name || !c.steps ? true : null;
+  }
+  const unsure = (r) => r.list.cards.filter((c) => c.clip && byItself(r, c) === null).map((c) => r.assets.get(c.tree.id));
   function want(r, what, alone) {
     if (alone || what === "whole") r.wants = r.wants.length === 1 && r.wants[0] === what ? r.wants : [what];
     else if (!r.wants.includes("whole") && !r.wants.includes(what)) r.wants = [...r.wants, what];
@@ -646,11 +671,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!r || !r.list || r.who !== String(who() || "")) return null;
     const { v, title, cards, poster, cover, video, videoStill } = r.list;
     const one = (what, { name, secs }, still) => ({ what, name, secs, ...still });
-    const own = cards.filter((c) => c.clip);
-    const named = own.filter((c) => c.clip.name);
     return {
       v, title, poster, cards: cards.length, cover: cover && { ...cover, pic: r.assets.get(cover.id).data },
-      videos: [one("video", video, videoStill), ...(named.length ? named : own).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE }))],
+      videos: [one("video", video, videoStill), ...cards.filter((c) => c.clip && byItself(r, c)).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE }))],
     };
   }
 

@@ -328,4 +328,33 @@ function visible(page, selector) {
 // as a Safari keyboard user presses it. Chrome's Tab reaches them by itself.
 const tabKey = (page) => (page.context().browser().browserType().name() === "webkit" ? "Alt+Tab" : "Tab");
 
-module.exports = { tabKey, PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };
+// Why a video did not play, for the message of a case that failed: every play() asked for and how it went (a refusal's
+// name), what each player said (its error's code), and the taps that reached the page. Before the page is opened, and
+// after whatever else changes play().
+const watchPlays = (page) => page.addInitScript(() => {
+  const did = (globalThis.__plays = []);
+  const say = (what, v, more = "") => did.push([Math.round(performance.now()), what, v ? "at " + v.currentTime.toFixed(2) + (v.paused ? " paused" : "") + (v.seeking ? " seeking" : "") + " ready " + v.readyState : "", more].filter(Boolean).join(" "));
+  for (const type of ["pointerdown", "click"]) window.addEventListener(type, (e) => { const n = e.composedPath()[0]; say(type + " on " + (n.localName || "page") + " " + (n.dataset ? n.dataset.act || n.dataset.pick || "" : "")); }, true);
+  const [play, known] = [HTMLMediaElement.prototype.play, new WeakSet()];
+  HTMLMediaElement.prototype.play = function () {
+    if (!known.has(this)) {
+      known.add(this);
+      for (const type of ["loadedmetadata", "seeked", "playing", "waiting", "stalled", "pause", "ended"]) this.addEventListener(type, () => say(type, this));
+      this.addEventListener("error", () => say("error", this, "code " + (this.error ? this.error.code : "none")));
+    }
+    say("play()", this);
+    const p = play.call(this);
+    if (p) p.then(() => say("it began", this), (e) => say("REFUSED", this, e.name));
+    return p;
+  };
+});
+async function telling(page, run) {
+  try {
+    return await run();
+  } catch (e) {
+    e.message += "\n  what the videos and the taps did: " + (await page.evaluate(() => (globalThis.__plays || []).slice(-40).join("; ")).catch(() => "the page is gone"));
+    throw e;
+  }
+}
+
+module.exports = { watchPlays, telling, tabKey, PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };

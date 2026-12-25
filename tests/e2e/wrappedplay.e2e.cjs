@@ -6,7 +6,7 @@
 // The page's clock is paused (helpers.cjs open): `pass` moves it on; a video runs in real time.
 
 const assert = require("node:assert/strict");
-const { NOON12, WITH_PLAN, makeBackend, open, until, atRest } = require("./helpers.cjs");
+const { NOON12, WITH_PLAN, makeBackend, open, until, atRest, watchPlays, telling } = require("./helpers.cjs");
 const { desk, load } = require("../fixtures/wrapped/fixture.cjs");
 const { withPlay, withStay } = require("../fixtures/wrapped/play.cjs");
 
@@ -16,6 +16,7 @@ async function toCards(page, { own = "Mika", viewer = null, fixture = load({ cha
   const w = desk(backend, fixture, { to: "all" });
   if (gate) w.gate = gate;
   if (before) await page.addInitScript(before);
+  await watchPlays(page);
   await open(page, { backend, own: viewer ? null : own, viewer, tab: "days", ...(byHand && { storage: { "mat.wrappedSeen": "1" } }) });
   if (byHand) {
     await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true && !document.getElementById("setWrapped").hidden), "its row in Settings");
@@ -286,7 +287,7 @@ module.exports = [
     },
   })),
   {
-    name: "a guess by the keys: up and down move it, Enter shows the answer, right goes on without one",
+    name: "a guess by the keys: the arrows move it while it has the focus, Enter shows the answer; with the focus elsewhere right and left go on and back",
     async run({ page }) {
       await toCards(page);
       await go(page, 4, 1);
@@ -298,9 +299,24 @@ module.exports = [
       assert.equal((await is(page)).n[0], "0", "never past its end");
       await page.keyboard.press("Enter");
       assert.equal((await is(page)).step, 2);
+      // Right and left are a slider's own too, and it says which way it lies.
       await go(page, 4, 1);
-      await page.keyboard.press("ArrowRight");
+      const slider = (what) => cards(page, (root, what) => { const n = root.querySelector("[data-guess]"); if (what) n[what](); return [n.getAttribute("aria-orientation"), n.getAttribute("aria-valuenow"), root.activeElement === n]; }, what);
+      assert.deepEqual(await slider("focus"), ["horizontal", "0", true]);
+      for (const k of ["ArrowRight", "ArrowRight", "ArrowLeft"]) await page.keyboard.press(k);
+      s = await is(page);
+      assert.deepEqual([s.name, s.step, s.n[0], (await slider())[1]], ["scale", 1, "50", "50"]);
+      await page.keyboard.press("Enter");
       assert.equal((await is(page)).step, 2);
+      // Not at its step, though it still has the focus: the arrows go on and back.
+      await page.keyboard.press("ArrowLeft");
+      assert.equal((await is(page)).step, 1);
+      await slider("blur");
+      await page.keyboard.press("ArrowRight");
+      assert.deepEqual([(await is(page)).step, (await is(page)).n[0]], [2, "50"]);
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      assert.equal((await is(page)).step, 0);
     },
   },
   {
@@ -338,6 +354,7 @@ module.exports = [
   },
   {
     name: "a part to listen to: heard and not seen, to its end; the answer is seen in its place, and stops where it should",
+    timeout: 50000, // videos in real time, or two phones: the 30 s are tight on a slow Mac (as in wrapped.e2e.cjs)
     async run({ page }) {
       const { w } = await toCards(page);
       await go(page, 6);
@@ -382,6 +399,7 @@ module.exports = [
   },
   {
     name: "the video still on its way: Play waits for it, tapping goes on without it; one that will not come says Try again, and then it does",
+    timeout: 50000, // videos in real time, or two phones: the 30 s are tight on a slow Mac (as in wrapped.e2e.cjs)
     async run({ page }) {
       const fixture = load({ change: withPlay() });
       const id = fixture.pack.cards[6].clip.id;
@@ -410,6 +428,7 @@ module.exports = [
   },
   {
     name: "a video the browser will not play: its still stays, with a Play that tries again; tapping on goes on",
+    timeout: 50000, // videos in real time, or two phones: the 30 s are tight on a slow Mac (as in wrapped.e2e.cjs)
     async run({ page }) {
       await toCards(page, { before: () => {
         const play = HTMLMediaElement.prototype.play;
@@ -420,28 +439,58 @@ module.exports = [
           return globalThis.__refuse ? Promise.reject(no()) : play.call(this);
         };
       } });
-      await go(page, 6);
-      await page.evaluate(() => { globalThis.__refuse = true; });
-      await press(page, "[data-pick=kite]");
-      await waitFor(page, (x) => x.snd === "ended", "it was refused");
-      let s = await is(page);
-      assert.deepEqual([s.step, s.keys, s.video.seen, s.picked], [1, ["Play"], false, "kite"]);
-      await page.evaluate(() => { globalThis.__refuse = false; });
-      await press(page, ".rd.cur [data-act=part]");
-      await waitFor(page, (x) => x.video.seen, "it plays now");
-      assert.deepEqual((await is(page)).keys, ["Pause"]);
-      await tap(page);
-      s = await is(page);
-      assert.deepEqual([s.step, s.state, s.keys], [2, "asked", ["Play"]]);
-      // Refused a moment later, right after another part was stopped: the word of that one's end is not the answer's.
-      await press(page, ".rd.cur [data-act=part]");
-      await waitFor(page, (x) => x.video.at > 4.2, "the question is heard");
-      await page.evaluate(() => { globalThis.__refuse = "late"; });
-      await cards(page, (root) => { root.querySelector("video").addEventListener("pause", () => { globalThis.__paused = true; }); });
-      await press(page, "[data-pick=hat]");
-      await until(() => page.evaluate(() => globalThis.__paused === true), "the word of its end is there, before the refusal (the page's clock stands still)");
-      await waitFor(page, (x) => x.snd === "ended", "it was refused");
-      assert.deepEqual([(await is(page)).step, (await is(page)).keys], [3, ["Play"]]);
+      await telling(page, async () => {
+        await go(page, 6);
+        await page.evaluate(() => { globalThis.__refuse = true; });
+        await press(page, "[data-pick=kite]");
+        await waitFor(page, (x) => x.snd === "ended", "it was refused");
+        let s = await is(page);
+        assert.deepEqual([s.step, s.keys, s.video.seen, s.picked], [1, ["Play"], false, "kite"]);
+        await page.evaluate(() => { globalThis.__refuse = false; });
+        await press(page, ".rd.cur [data-act=part]");
+        await waitFor(page, (x) => x.video.seen, "it plays now");
+        assert.deepEqual((await is(page)).keys, ["Pause"]);
+        await tap(page);
+        s = await is(page);
+        assert.deepEqual([s.step, s.state, s.keys], [2, "asked", ["Play"]]);
+        // Refused a moment later, right after another part was stopped: the word of that one's end is not the answer's.
+        await press(page, ".rd.cur [data-act=part]");
+        await waitFor(page, (x) => x.video.at > 4.2, "the question is heard");
+        await page.evaluate(() => { globalThis.__refuse = "late"; });
+        await cards(page, (root) => { root.querySelector("video").addEventListener("pause", () => { globalThis.__paused = true; }); });
+        await press(page, "[data-pick=hat]");
+        await until(() => page.evaluate(() => globalThis.__paused === true), "the word of its end is there, before the refusal (the page's clock stands still)");
+        await waitFor(page, (x) => x.snd === "ended", "it was refused");
+        assert.deepEqual([(await is(page)).step, (await is(page)).keys], [3, ["Play"]]);
+      });
+    },
+  },
+  {
+    name: "a video that says it plays and does not move: after a while its still and Play are back, and the next tap plays it",
+    timeout: 50000, // videos in real time, or two phones: the 30 s are tight on a slow Mac (as in wrapped.e2e.cjs)
+    async run({ page }) {
+      await toCards(page, { before: () => {
+        const play = HTMLMediaElement.prototype.play;
+        globalThis.__stuck = false;
+        HTMLMediaElement.prototype.play = function () {
+          return globalThis.__stuck ? new Promise(() => {}) : play.call(this);
+        };
+      } });
+      await telling(page, async () => {
+        await go(page, 6);
+        for (const [tap, step] of [[".rd.cur [data-act=part]", 0], ["[data-pick=crane]", 1]]) {
+          await page.evaluate(() => { globalThis.__stuck = true; });
+          await press(page, tap);
+          await pass(page, 4000);
+          assert.deepEqual([(await is(page)).keys, (await is(page)).step], [["Pause"], step], "it is given a while");
+          await pass(page, 3000);
+          const s = await is(page);
+          assert.deepEqual([s.keys, s.step, s.snd, s.video], [["Play"], step, "ended", null], "then its still, and Play");
+          await page.evaluate(() => { globalThis.__stuck = false; });
+          await press(page, ".rd.cur [data-act=part]");
+          await waitFor(page, (x) => x.video && x.video.at > 1.3 && x.video.seen === (step === 1), "it plays now");
+        }
+      });
     },
   },
   {
@@ -465,6 +514,7 @@ module.exports = [
   },
   {
     name: "a look-only link without that video: the questions with their words and stills, and no button; with it, as everyone",
+    timeout: 50000, // videos in real time, or two phones: the 30 s are tight on a slow Mac (as in wrapped.e2e.cjs)
     async run({ page, newPhone }) {
       for (const [p, viewer] of [[page, false], [await newPhone(), true]]) {
         const { w } = await toCards(p, { viewer: "Nana", fixture: load({ change: withPlay({ viewer }) }) });
@@ -530,6 +580,7 @@ module.exports = [
   },
   {
     name: "a card that stays is right after the first of the people's, whoever that is",
+    timeout: 50000, // videos in real time, or two phones: the 30 s are tight on a slow Mac (as in wrapped.e2e.cjs)
     async run({ page, newPhone }) {
       for (const [p, own, first] of [[page, "Mika", "Mika"], [await newPhone(), "Aron", "Aron"]]) {
         const { w } = await toCards(p, { own, fixture: load({ change: withStay() }) });

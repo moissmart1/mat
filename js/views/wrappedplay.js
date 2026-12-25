@@ -26,6 +26,7 @@
 //   leave()         the card goes: its video is taken out
 //   drop()          whatever is being dragged is let go of, with nothing done
 //   away()          the app is not in front any more
+//   takes(node)     the arrow keys are this one's own: a guess that can be made now
 //   buttons         the buttons that are its own
 
 const ZONES = "[data-slide],[data-scrub],[data-guess]";
@@ -34,6 +35,7 @@ const EDGE = 16; // px from the side: the browser's own way back starts there
 const AFTER_MS = 350; // the click a drag leaves behind
 const HALF = 0.5;
 const KEY_UNITS = 5; // of a guess, for each press of an arrow
+const STUCK_MS = 6000; // a part that says it plays and does not move for so long: its still again, and Play
 const HIDDEN = "wr-snd"; // a video that is heard and not seen (OWN_CSS in js/views/wrapped.js)
 
 export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) {
@@ -151,10 +153,10 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     const { min, max, start, label } = zone.dataset;
     guesses.set(zone, Number(start));
     zone.tabIndex = 0;
-    for (const [k, v] of Object.entries({ role: "slider", "aria-label": label || "", "aria-valuemin": min, "aria-valuemax": max, "aria-valuenow": start })) zone.setAttribute(k, v);
+    for (const [k, v] of Object.entries({ role: "slider", "aria-orientation": "horizontal", "aria-label": label || "", "aria-valuemin": min, "aria-valuemax": max, "aria-valuenow": start })) zone.setAttribute(k, v);
     listen(zone, "keydown", (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
-      const way = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+      const way = ["ArrowUp", "ArrowRight"].includes(e.key) ? 1 : ["ArrowDown", "ArrowLeft"].includes(e.key) ? -1 : 0;
       if (e.key !== "Enter" && !(way && zoneOf(zone))) return;
       e.preventDefault();
       e.stopPropagation();
@@ -227,7 +229,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
   const played = new Set(); // the questions heard once
   const refused = new Set(); // the browser would not play it, or it was not here: Play
   let film = null; // { card, v, url }
-  let now = null; // what is playing: { ask, seen, from, to, on: it has begun }
+  let now = null; // what is playing: { ask, seen, from, to, on: it has begun, at, since: where it stands, and since when }
 
   const blobOf = (card) => (films.get(card) ? wrapped.clip(films.get(card)) : null);
   const inHand = (card) => (!!film && film.card === card) || !!blobOf(card);
@@ -265,15 +267,17 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     on("loadedmetadata", () => {
       if (now && Math.abs(f.v.currentTime - now.from) > 0.3) f.v.currentTime = now.from;
     });
-    on("error", () => {
-      const ask = now && now.ask;
-      if (ask) refused.add(ask);
-      takeOut();
-      if (ask) label(ask);
-    });
+    on("error", broke);
     f.v.className = HIDDEN;
     f.v.src = f.url;
     card.append(f.v);
+  }
+  // It does not play, whatever it says: out with it, its still is under it. The next tap has one made anew.
+  function broke() {
+    const ask = now && now.ask;
+    if (ask) refused.add(ask);
+    takeOut();
+    if (ask) label(ask);
   }
   function takeOut() {
     if (!film) return;
@@ -322,7 +326,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     const place = (seen && ask.querySelector(".vp")) || card;
     v.classList.add(HIDDEN);
     if (v.parentNode !== place) place.append(v);
-    const mine = { ask, seen, from, to, on: false };
+    const mine = { ask, seen, from, to, on: false, at: -1, since: 0 };
     now = mine;
     if (!seen) played.add(ask);
     v.muted = false;
@@ -350,7 +354,14 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     const frame = () => guard(() => {
       if (now !== mine) return;
       look();
-      if (now === mine) win.requestAnimationFrame(frame);
+      if (now !== mine) return;
+      const t = win.performance.now();
+      if (v.currentTime !== mine.at) Object.assign(mine, { at: v.currentTime, since: t });
+      else if (t - mine.since > STUCK_MS) {
+        broke();
+        return;
+      }
+      win.requestAnimationFrame(frame);
     });
     win.requestAnimationFrame(frame);
   }
@@ -383,6 +394,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
   }
 
   return {
+    takes: (node) => node instanceof win.Element && node.matches("[data-guess]") && zoneOf(node) === node,
     steps,
     buttons,
     drop,

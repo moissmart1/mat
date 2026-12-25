@@ -339,6 +339,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     // Space is the button's own on a button.
     if (e.key === " " && c.shown && !(e.composedPath()[0] instanceof win.HTMLButtonElement)) act = c.shown.next;
     if (!act || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (step && c.shown.takes(e.composedPath()[0])) return; // a slider's own, while it has the focus
     e.preventDefault();
     e.stopPropagation();
     act();
@@ -904,6 +905,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       },
       film: () => ({ state: all[at] ? all[at].dataset.clip || "" : "", video: !!root.querySelector("video") }),
       state: () => ({ at, step, n: all.length }),
+      takes: play.takes,
       go(i, n = 0) {
         const was = calm;
         calm = true;

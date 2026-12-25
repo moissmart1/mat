@@ -240,15 +240,22 @@ function placesFault(tree, named) {
   return "";
 }
 
-// Why the videos of the cards can't stand beside each other, or "": the Wrapped tab offers a card's video by itself
-// (js/wrapped.js parts()), which one played in parts must not be. It tells them by the name.
-export function partsFault(cards, trees) {
+// Why the cards of a pack do not go together, or "". A video played in parts is never offered by itself (js/wrapped.js
+// parts()): from the list alone the app takes one with a name for one that may be.
+export function packFault(cards, trees) {
+  const has = (o, k) => typeof o === "object" && ((!!o.a && k in o.a) || (o.k || []).some((x) => has(x, k)));
+  const tally = cards.findIndex((c, i) => has(trees[i], "tally"));
+  if (tally !== -1 && !trees.some((t) => has(t, "ask"))) return "card " + cards[tally].id + ": a data-tally and no card asks anything";
+  const stays = cards.find((c, i) => c.who && has(trees[i], "stay"));
+  if (stays) return "card " + stays.id + ": data-stay on somebody's own card, which comes first of the people's";
   const inParts = cards.filter((c, i) => c.clip && hasParts(trees[i]));
   if (!inParts.length) return "";
   const told = inParts.find((c) => c.clip.name !== undefined || c.clip.poster !== undefined);
   if (told) return "card " + told.id + ": its video is played in parts, so it has no clipName and no clipPosterAt";
-  const plain = cards.find((c) => c.clip && !inParts.includes(c) && c.clip.name === undefined);
-  return plain ? "card " + plain.id + ": its video needs a clipName, because another card plays its own in parts" : "";
+  // The answers in a row, and not the one there is to watch: that is the wrong way round.
+  const out = inParts.find((c) => c.clip.viewer);
+  const kept = out && cards.find((c) => c.clip && !inParts.includes(c) && !c.clip.viewer);
+  return kept ? "card " + out.id + ": look-only links would get its video, which is played in parts, and not the video of " + kept.id + " (clipViewer in pack.json)" : "";
 }
 
 // Whether any card has something to do that a backend and an app from before there was any would refuse.
@@ -394,7 +401,7 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     return out;
   });
 
-  const apart = partsFault(outCards, outCards.map((c) => JSON.parse(assets.get(c.tree.id).toString())));
+  const apart = packFault(outCards, outCards.map((c) => JSON.parse(assets.get(c.tree.id).toString())));
   if (apart) stop(apart);
 
   // An inline style beats every class rule; four times its class does as well here.
