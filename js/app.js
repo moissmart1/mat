@@ -681,7 +681,7 @@ function start() {
   // The optional section's way back on a look-only link, which has no Settings and no tabs: a slip above the foot
   // line, once it has been seen (js/views/wrappedtab.js).
   const slipEl = document.getElementById("wrappedSlip");
-  const slip = mountWays(slipEl, { wrapped, view: wrappedView, kind: "slip", open: openWay, byHand: () => takeover.byHand(), here: () => !slipEl.hidden && !wrappedView.isOpen(), clear: () => wrappedClear() });
+  const slip = mountWays(slipEl, { wrapped, view: wrappedView, kind: "slip", open: openWay, byHand: () => takeover.byHand(), stays: () => takeover.going(), here: () => !slipEl.hidden && !wrappedView.isOpen(), clear: () => wrappedClear() });
   const markWrapped = () => {
     const on = !!(viewer() && wrapped.word() && wrapped.seen());
     if (on !== slipEl.hidden) return;
@@ -697,9 +697,15 @@ function start() {
   wrapped.subscribe(markWrapped);
   markWrapped();
   function wrappedShown() {
-    if (!wrapped.word()) return;
+    if (!wrapped.word() || wrappedView.isOpen() || document.visibilityState === "hidden") return;
     if (tabs.tab() === "wrapped") wrappedPage.show();
     if (!slipEl.hidden) slip.show();
+  }
+  // The app is not in front: nothing more is fetched for them until it is again. One that is open is left as it is.
+  function wrappedAway() {
+    if (wrappedView.isOpen()) return;
+    wrappedPage.hide();
+    slip.hide();
   }
   // Is this phone ready for no signal (issue 84): its sheet, and what the
   // strip at the top says (js/views/ready.js).
@@ -844,7 +850,7 @@ function start() {
 
   // The Wrapped tab's page: fetched when the tab is opened, not before.
   const wrappedPage = mountWays(document.getElementById("vWrapped"), {
-    wrapped, view: wrappedView, kind: "page", open: openWay, byHand: () => takeover.byHand(),
+    wrapped, view: wrappedView, kind: "page", open: openWay, byHand: () => takeover.byHand(), stays: () => takeover.going(),
     here: () => tabs.tab() === "wrapped" && !wrappedView.isOpen(),
     clear: () => wrappedClear(),
     seal: settingsSeal("sealWrapped"),
@@ -2144,6 +2150,7 @@ function start() {
     if (document.visibilityState === "hidden") {
       store.markSeen();
       store.pageHidden();
+      wrappedAway();
       // (Each return while a check hangs starts a new one, on purpose: rev only reads.)
       inFlight = null; // a check running as the page left may be cut off: the return asks again, not joins it
       stopChecking();
@@ -2152,6 +2159,7 @@ function start() {
       look();
       startChecking();
       wrappedBack();
+      wrappedShown();
       // The Photo Desk: a waiting shot goes now; the index is asked again only
       // while the desk is open (it sends nothing else on its own).
       if (photoDesk) {

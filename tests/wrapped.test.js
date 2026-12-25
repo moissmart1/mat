@@ -1193,6 +1193,180 @@ test("switched off, or no longer due, on the way: nothing opens and nothing more
   assert.deepEqual([q.opened, q.said().v], [[], ""], "ready, and gone at the next load");
 });
 
+// Several phones on one backend, which answers twenty requests in a minute of the clock to all of them together. A
+// pack of the real one's shape: 18 pieces of video for 80 s, 11 of pictures, a card's own video of 7; each takes 3.1 s.
+async function together(starts) {
+  const id = (name) => sha(Buffer.from(name));
+  const PIECE = 40; // characters: 30 bytes
+  const of = (name, pieces) => ({ id: id(name), bytes: pieces * 30 });
+  const cards = Array.from({ length: 11 }, (_, i) => ({ id: "c" + String(i + 1).padStart(2, "0"), steps: 0, flash: 0, tree: { id: id("tree" + i), bytes: 3 }, pics: [of("pic" + i, 1)] }));
+  const clip = { ...of("clip", 7), secs: 29, w: 9, h: 16 };
+  cards[9].clip = clip;
+  const { title } = wordOf(load());
+  const list = { v: id("v").slice(0, 12), piece: PIECE, title, poster: null, video: { ...of("video", 18), secs: 80, w: 9, h: 16 }, css: { id: id("css"), bytes: 3 }, fonts: [], cards };
+  let t = 0;
+  let events = [];
+  const later = (fn, ms) => events.push({ at: t + ms, fn });
+  const minutes = {};
+  let refused = 0;
+  const all = starts.map((start) => {
+    const p = { opened: null, atOpen: null, came: new Map() };
+    const api = (action, args) => new Promise((yes, no) => {
+      const m = Math.floor(t / 60000);
+      minutes[m] = (minutes[m] || 0) + 1;
+      if (minutes[m] > 20) {
+        refused++;
+        later(() => no(Object.assign(new Error("busy"), { code: "busy" })), 600);
+        return;
+      }
+      later(() => {
+        if (action === "wrapped") return yes({ data: list });
+        for (const [x, n] of args.want) if (x === list.video.id) p.came.set(n, t);
+        const size = (x) => (x === list.css.id || cards.some((c) => c.tree.id === x) ? 4 : PIECE);
+        return yes({ data: { v: list.v, parts: args.want.map(([x, n]) => [x, n, "A".repeat(size(x))]) } });
+      }, 3100);
+    });
+    const wrapped = createWrapped({ api, storage: { getItem: () => null, setItem() {} }, online: () => true, now: () => t, later, digest: async () => null, indexedDB: { deleteDatabase() {} } });
+    const view = { prepare: () => true, ready: () => true, isOpen: () => p.opened !== null, close() {}, open: () => {
+      p.opened = t;
+      p.atOpen = { pictures: wrapped.state().cards.ready, clip: wrapped.state().clips[clip.id].state };
+    } };
+    const take = createTakeover({ wrapped, view, due: () => true, calm: () => true, later });
+    later(() => {
+      wrapped.loaded({ on: true, v: list.v, label: "x", title });
+      take.loaded();
+    }, start * 1000);
+    return p;
+  });
+  const ran = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+  while (events.length && t < 900000) {
+    t = Math.min(...events.map((e) => e.at));
+    const now = events.filter((e) => e.at === t);
+    events = events.filter((e) => e.at !== t);
+    for (const e of now) e.fn();
+    await ran();
+  }
+  return { refused, phones: all.map((p) => {
+    // Play tapped the moment it opened: how long the video then stands still, in all.
+    let clock = p.opened;
+    let stood = 0;
+    for (let n = 0; n < 18; n++) {
+      const came = p.came.get(n);
+      if (came > clock) {
+        stood += came - clock;
+        clock = came;
+      }
+      clock += 80000 / 18;
+    }
+    return { ...p.atOpen, opened: p.opened !== null, stood };
+  }) };
+}
+
+test("two or three phones at once share the backend's requests: each opens by itself, and in none of them anything then has to wait", async () => {
+  for (const starts of [[0, 0], [20, 23], [45, 50], [0, 2, 4], [15, 20, 25], [40, 41, 55]]) {
+    const { refused, phones } = await together(starts);
+    assert.ok(refused > 0, "they do get in each other's way");
+    for (const p of phones) assert.deepEqual(p, { pictures: true, clip: "here", opened: true, stood: 0 }, "started at " + starts);
+  }
+});
+
+test("it opens by itself only with all of the video and the cards' own here; a card's that will not come is tried again at the next load, one that is not what its name says holds nothing up", async () => {
+  const p = waiting({ fixture: CLIP(), whole: false });
+  const { video, cards } = p.w.live.pack;
+  let hold = [video.id, cards[1].clip.id];
+  const held = [];
+  p.w.gate = ({ args }) => ((args.want || []).some(([x, n]) => hold.includes(x) && (n >= 3 || x !== video.id)) ? new Promise((r) => held.push(r)) : undefined);
+  const letGo = async () => {
+    held.splice(0).forEach((r) => r());
+    await settle();
+    await p.look();
+  };
+  await p.load();
+  await p.look();
+  assert.deepEqual([p.said().video.have, p.said().video.ready, p.said().cards.ready, p.opened], [3, true, true, []], "the video could begin, but is not all here");
+  hold = [cards[1].clip.id];
+  await letGo();
+  assert.deepEqual([p.said().video.have === p.said().video.pieces, p.opened], [true, []], "nor is a card's own");
+  hold = [];
+  await letGo();
+  assert.equal(p.opened.length, 1);
+
+  const q = waiting({ fixture: CLIP(), whole: false });
+  const own = clipOf(q).id;
+  q.w.gate = ({ args }) => ((args.want || []).some(([x]) => x === own) ? "server" : undefined);
+  await q.load();
+  for (const ms of RETRIES) await q.pass(ms);
+  await q.look();
+  assert.deepEqual([q.said().clips[own].state, q.opened], ["broken", []]);
+  q.w.gate = null;
+  await q.load();
+  await q.look();
+  assert.deepEqual([q.said().clips[own].state, q.opened.length], ["here", 1]);
+
+  const wrong = waiting({ fixture: CLIP(), whole: false, digest: async (buffer) => (buffer.byteLength === clipOf(wrong).bytes ? "0".repeat(64) : hashOf(buffer)) });
+  await wrong.load();
+  await wrong.look();
+  assert.deepEqual([wrong.said().clips[clipOf(wrong).id].state, wrong.opened.length], ["broken", 1]);
+});
+
+test("ready to begin, and then the backend says busy: somebody else uses the minute too, so it is not ready any more until it is worked out anew", async () => {
+  const p = phone({ whole: false, fixture: load({ change: (s) => { s.video.pad = 3000000; } }) }); // eight pieces, 4 s
+  const { id } = p.w.live.pack.video;
+  let go;
+  const shut = new Promise((r) => (go = r));
+  p.w.gate = async ({ args }) => {
+    if (!(args.want || []).some(([x, n]) => x === id && n >= 2)) return undefined;
+    await shut;
+    return "busy";
+  };
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start("whole");
+  await settle();
+  assert.deepEqual([p.said().video.have, p.wrapped.standing("video").ready, p.wrapped.standing().ready], [2, true, true]);
+  go();
+  await settle();
+  assert.deepEqual([p.wrapped.standing("video").ready, p.wrapped.standing().ready], [false, false]);
+});
+
+test("switched off and on again in one visit while it was being fetched: it can be fetched again; nothing is until somebody asks", async () => {
+  // Off as a load says it.
+  const p = phone({ whole: false });
+  p.shown = false;
+  const more = drip(p, 3);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start("whole");
+  await settle();
+  p.wrapped.loaded(null);
+  await more(Infinity);
+  const n = p.w.log.length;
+  p.wrapped.loaded(wordOf(p.w.live));
+  await settle();
+  assert.deepEqual([p.w.log.length, p.wrapped.standing().none], [n, false], "not by itself");
+  p.wrapped.start("whole");
+  await settle();
+  assert.equal(p.wrapped.standing().ready, true);
+  // Off as an answer says it, under the page: on again, the page's fetching begins anew with the next load.
+  const q = phone({ whole: false });
+  q.shown = false;
+  q.w.gate = ({ n: k }) => {
+    if (k === 3) q.w.to = "off";
+  };
+  q.wrapped.loaded(wordOf(q.w.live));
+  q.wrapped.first("page");
+  q.wrapped.start("whole");
+  await settle();
+  assert.deepEqual([q.said().over, q.wrapped.standing().none], [true, true]);
+  q.w.gate = null;
+  q.w.to = "all";
+  q.wrapped.loaded(wordOf(q.w.live));
+  await settle();
+  assert.equal(q.wrapped.standing().ready, true);
+});
+
 test("opened by hand meanwhile, or a screen that cannot be made: not by itself any more in this visit", async () => {
   const p = waiting();
   const more = drip(p, 3);

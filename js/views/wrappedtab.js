@@ -5,10 +5,11 @@
 // video and a card's own, each opened by a tap. What they say comes from
 // js/wrapped.js parts(); the styles are css/wrapped.css.
 //
-// mountWays(root, { wrapped, view, open, byHand, kind, here, clear, seal }) -> the way in:
+// mountWays(root, { wrapped, view, open, byHand, stays, kind, here, clear, seal }) -> the way in:
 //   wrapped, view    js/wrapped.js and js/views/wrapped.js
 //   open(what, from) opens "whole", "video" or a card's id, inside a tap or after one
 //   byHand()         somebody asked for one: it does not open by itself any more
+//   stays()          it is on its way to opening by itself: its fetching is not this one's to stop
 //   kind             "page" or "slip"
 //   here()           it is on the screen, with nothing over the app
 //   clear()          the app is in front and nothing else is open
@@ -18,7 +19,9 @@
 //                    fetches everything, in the order that lets the first video
 //                    open soonest; the slip only the list with its stills, and
 //                    the rest of what a tap asks for.
-//   hide()           it is not: whoever waited, waits no more.
+//   hide()           it is not (left, or the app is not in front): whoever
+//                    waited, waits no more, and its fetching stops. What has
+//                    come is kept; show() goes on from there.
 //   update()         the load's word may have changed.
 //
 // A tap on what can play opens it at once. Tapped early, a button waits: it says
@@ -57,7 +60,7 @@ export function spokenTime(secs) {
   return m + (m === 1 ? " minute" : " minutes") + (rest ? " " + rest : "");
 }
 
-export function mountWays(root, { wrapped, view, open, byHand = () => {}, kind = "page", here, clear, seal = null }) {
+export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays = () => false, kind = "page", here, clear, seal = null }) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   const page = kind === "page";
@@ -65,6 +68,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, kind =
   const urls = new Map(); // a picture of the cards -> its address
   let waiting = null; // what somebody tapped before it could play
   let timer = 0;
+  let on = false; // from show() to hide()
   let version = ""; // of what is drawn
   let inked = 0; // how far down the letters are: never back
 
@@ -375,6 +379,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, kind =
 
   return {
     show() {
+      on = true;
       if (page) {
         wrapped.first("page");
         wrapped.start(WHOLE);
@@ -383,7 +388,11 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, kind =
       if (letters) letters.fit();
     },
     hide() {
+      if (!on) return;
+      on = false;
       drop();
+      if (!stays() && !view.isOpen()) wrapped.stop();
+      draw();
     },
     update() {
       if (waiting) look();
