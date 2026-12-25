@@ -690,7 +690,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     take.dataset.mode = "load";
     host.append(take);
     let address = ""; // the video's own, let go only once the player has put it down (Safari logs an error otherwise)
-    let tube = null; // { id, source, buffer, fed, short }: the video on its way into the player, piece by piece
+    let tube = null; // { id, source, buffer, fed, giving, short }: the video on its way into the player, piece by piece
     let inked = 0; // how far down the ink is: it never goes back
     function putDown() {
       tube = null;
@@ -832,7 +832,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       } catch {
         return false;
       }
-      const t = { id: wrapped.state().video.id, source, buffer: null, fed: 0, short: 0 };
+      const t = { id: wrapped.state().video.id, source, buffer: null, fed: 0, giving: false, short: 0 };
       tube = t;
       listen(c, source, "sourceopen", () => {
         if (tube !== t || t.buffer) return;
@@ -846,7 +846,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
         listen(c, t.buffer, "error", unstream); // before its updateend
         listen(c, t.buffer, "updateend", () => {
           if (tube !== t) return;
-          t.fed++;
+          if (t.giving) t.fed++;
+          t.giving = false;
           feed();
         });
         feed();
@@ -855,9 +856,12 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       show(win.URL.createObjectURL(source));
       return true;
     }
+    // The buffer's own "updating" is over a moment before its updateend: until that has come, the piece counts as
+    // on its way, or it would be given twice.
+    const busy = (t) => t.giving || t.buffer.updating;
     function feed() {
       const t = tube;
-      if (!t || !t.buffer || t.buffer.updating) return;
+      if (!t || !t.buffer || busy(t)) return;
       const s = wrapped.state();
       const { have, pieces } = s.video;
       if (s.video.id && s.video.id !== t.id) {
@@ -883,6 +887,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       if (t.fed >= have || t.source.streaming === false) return;
       try {
         t.buffer.appendBuffer(wrapped.piece(t.fed));
+        t.giving = true;
       } catch (e) {
         if (e.name !== "QuotaExceededError") unstream(); // full: again once some of it has played (tick)
       }
@@ -902,7 +907,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     // time; where the browser has dropped some of what it was given, it gets all of it again.
     function starved() {
       const t = tube;
-      if (!t || !t.buffer || t.buffer.updating || t.short) return;
+      if (!t || !t.buffer || busy(t) || t.short) return;
       const { have, pieces } = wrapped.state().video;
       const { ahead, end, later } = inHand();
       if (ahead > 0.2) return;

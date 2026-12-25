@@ -17,8 +17,8 @@ async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture 
   const backend = opts.backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: NOON12 });
   const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
   if (gate) w.gate = gate;
-  // What the player did, and where it stood: it was once read at 0 with the cards on (GitHub, 2026-12-24), cause not
-  // known, so a failure says all of it.
+  // What the player did, and where it stood: it was once read at 0 with the cards on (GitHub, 2026-12-24: a piece
+  // given to the browser twice), so a failure says all of it.
   await page.addInitScript(() => {
     window.__film = [];
     for (const type of ["ended", "error", "emptied", "seeking", "waiting", "playing"]) {
@@ -179,7 +179,7 @@ function drip(free) {
   } };
 }
 // What the page makes addresses of, and the buffers the video goes into.
-const watchVideo = (page, { without = [], refuse = false } = {}) => page.addInitScript(({ without, refuse }) => {
+const watchVideo = (page, { without = [], refuse = false, nudge = false } = {}) => page.addInitScript(({ without, refuse, nudge }) => {
   // An iPhone has the managed kind only.
   if (without.includes("MediaSource") && !without.includes("ManagedMediaSource") && !globalThis.ManagedMediaSource) without = [];
   const kinds = ["MediaSource", "ManagedMediaSource"].map((name) => globalThis[name]).filter(Boolean);
@@ -201,11 +201,13 @@ const watchVideo = (page, { without = [], refuse = false } = {}) => page.addInit
     on.addSourceBuffer = function (...args) {
       const b = add.apply(this, args);
       globalThis.__buffers.push(b);
+      // The buffer is free again, and has not yet said so: the player is asked for more just then.
+      if (nudge) b.addEventListener("update", () => this.dispatchEvent(new Event("startstreaming")));
       if (refuse) b.appendBuffer = () => { throw new DOMException("no", "InvalidStateError"); };
       return b;
     };
   }
-}, { without, refuse });
+}, { without, refuse, nudge });
 const eight = () => load({ change: (s) => { s.video.pad = 3000000; } }); // eight pieces, half a second in each
 const videoPieces = (w) => w.log.flatMap((r) => (r.args.want || []).filter(([id]) => id === w.live.pack.video.id)).length;
 
@@ -416,6 +418,20 @@ module.exports = [
       await onCard(page, "opener");
       const { at: end, did } = await ends(page);
       assert.equal(end.length, 1, "it went on, to its end: " + did);
+    },
+  },
+  {
+    name: "a piece that lands just as the one before is taken in: none is given to the browser twice, and it plays to its end",
+    async run({ page }) {
+      await watchVideo(page, { nudge: true });
+      await phone(page, { fixture: eight() });
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await onCard(page, "opener");
+      const { at: end, did } = await ends(page);
+      assert.equal(end.length, 1, "to its end: " + did);
+      assert.equal(await page.evaluate(() => globalThis.__made.includes("video/mp4")), false, "and never as a whole file instead");
     },
   },
   {
