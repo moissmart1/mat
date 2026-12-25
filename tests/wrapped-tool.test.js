@@ -193,7 +193,7 @@ test("the fixture page, read by Chrome and packed: five cards that use every att
   const used = new Set();
   const walk = (o) => { if (typeof o === "object") { Object.keys(o.a || {}).forEach((k) => used.add(k)); (o.k || []).forEach(walk); } };
   trees.forEach(walk);
-  assert.deepEqual([...used].sort(), [...P.WRAPPED_DATA_].sort());
+  assert.deepEqual([...used].sort(), P.WRAPPED_DATA_.filter((k) => !(k in P.WRAPPED_DATA_FORM_)).sort(), "those for things to do have cards of their own (tests/fixtures/wrapped/play.cjs)");
   assert.deepEqual(trees[0].k[1].k, [{ t: "img", pic: pack.cards[0].pics[0].id, alt: "A red door", s: { "object-position": "40% 50%" } }]);
   assert.ok(JSON.stringify(trees[0]).includes("ferry & counted twice"), "the browser's own reading of an entity");
   assert.equal(JSON.stringify(trees[4]).includes("Every day"), false);

@@ -305,6 +305,15 @@ test("wrappedTreeFault: an attribute that is read as a number is a plain one, in
   for (const [key, n, ok] of [["steps", 40, true], ["steps", 41, false], ["flash", 40, true], ["flash", 41, false]]) assert.equal(P.validateWrappedPack({ ...pack, cards: [{ ...pack.cards[0], [key]: n }] }).ok, ok, key + n);
 });
 
+test("wrappedTreeFault: the attributes for things to do, by their exact names and with nothing in them but what they need", () => {
+  const on = (a) => P.wrappedTreeFault({ c: "card", k: [{ t: "p", a }] }, []);
+  const good = [{ slide: "", on: "0", to: "1", dir: "left" }, { scrub: "", stops: "12" }, { scrub: "step", stops: "3" }, { s: "11" }, { guess: "", on: "2", min: "0", max: "2500", unit: "10", start: "612", label: "Guess the cranes" }, { "guess-out": "" }, { "guess-from": "", count: "9", from: "1", late: "3" }, { ask: "3", told: "5", right: "kite" }, { mark: "", label: "A hat" }, { "marked-count": "" }, { "last-if-marked": "" }, { part: "0.0,2.10", "part-told": "8.17,15.13" }, { tally: "" }, { "tally-right": "" }, { "tally-asked": "" }, { stay: "" }];
+  for (const a of good) assert.equal(on(a), "", JSON.stringify(a));
+  for (const name of ["slides", "Slide", "guessout", "guess_out", "guessOut", "asked", "parts", "part-tolds", "tally-", "marked", "last-if-mark", "stop", "clipfile", "onclick", "constructor"]) assert.equal(on({ [name]: "" }), "an attribute", name);
+  const bad = [{ slide: "secretword" }, { on: "41" }, { on: "" }, { to: "-1" }, { dir: "up" }, { scrub: "steps" }, { stops: "1" }, { s: "a" }, { min: "0.5" }, { max: "1e9" }, { unit: "0" }, { start: "12345678901" }, { label: "" }, { label: "a\nb" }, { label: "x".repeat(121) }, { right: "secret word" }, { right: "x".repeat(21) }, { ask: "one" }, { told: "2 " }, { part: "1" }, { part: "1,2,3" }, { "part-told": "2,b" }, { part: "url(x)" }, { mark: "1" }, { tally: "x" }, { stay: "2" }];
+  for (const a of bad) assert.equal(on(a), "what an attribute says", JSON.stringify(a).slice(0, 60));
+});
+
 test("wrappedTextOf: the text of the styles and the trees, not of anything else", () => {
   const text = "paper cranes, 折り鶴, \u{1F6A2} ’".repeat(4000);
   assert.equal(P.wrappedTextOf(Buffer.from(text).toString("base64")), text);
