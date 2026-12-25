@@ -59,7 +59,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 test("WRAPPED_LIMITS: a piece is 24 cells of 45,000 characters, 810,000 bytes; 13 of those a book, 8 books, 80 rows a book at most", () => {
   assert.equal(L.chunk * L.cells, L.pieceChars);
   assert.equal(L.pieceChars / 4 * 3, 810000);
-  assert.deepEqual([L.books, L.bookChars / L.pieceChars, L.bookRows, L.videoPieces, L.wantMax, L.apiPerMinute, L.assets, L.cards, L.picsPerCard, L.fonts, L.nodes, L.depth, L.text], [8, 13, 80, 24, 24, 20, 200, 40, 24, 4, 600, 12, 2000]);
+  assert.deepEqual([L.books, L.bookChars / L.pieceChars, L.bookRows, L.videoPieces, L.wantMax, L.assets, L.cards, L.picsPerCard, L.fonts, L.nodes, L.depth, L.text], [8, 13, 80, 24, 24, 200, 40, 24, 4, 600, 12, 2000]);
 });
 
 test("the switch: off unless exactly owner or all; who each position opens to", () => {
@@ -591,6 +591,7 @@ test("wrappedPieces: an old v is stale and gets nothing; a want that is no list,
 
 test("the pack's index is read once and then kept, whoever asks; a kept one from another row is not used", async () => {
   const w = world("all");
+  w.fake.world.cacheGetAll_ = () => ({}); // the pieces themselves are never kept here
   const ask = (who) => w.as(who, "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] });
   await ask("Aron");
   assert.deepEqual(w.fake.sheets.calls.map((c) => c.range.split("!")[0]), ["Packs", "Data"]);
@@ -610,15 +611,240 @@ test("the pack's index is read once and then kept, whoever asks; a kept one from
   for (let i = 0; i < 2; i++) assert.equal((await c.as("Aron", "wrappedPieces", { v: c.pack.v, want: [[c.pack.css.id, 0]] })).data.parts.length, 1);
 });
 
-test("the minute's budget: the 21st Sheets read is busy and never made; the next minute it goes on; load is not held up", async () => {
+// ---------- pieces kept in the script cache ----------
+
+const keptKeys = (w, v = w.pack.v) => Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_p_" + v + "_"));
+// Every piece this holder may have, one request after another -> { answers, calls: the Sheets requests it took }.
+async function getAll(w, who) {
+  const from = w.fake.sheets.calls.length;
+  const answers = [];
+  for (const id of Object.keys(w.assets)) {
+    for (let n = 0; n < Math.ceil(w.assets[id].length / 810000); n++) {
+      const r = await w.as(who, "wrappedPieces", { v: w.pack.v, want: [[id, n]] });
+      assert.equal(r.ok, true);
+      answers.push(clone(r.data.parts));
+    }
+  }
+  return { answers, calls: w.fake.sheets.calls.length - from };
+}
+
+test("wrappedKept: a piece's entries, the version in each; at most 480 a pack, counted in its own order, and none is over what an entry takes", () => {
+  const a = "a".repeat(32);
+  const b = "b".repeat(32);
+  const kept = clone(P.wrappedKept({ [a]: [[1, 2, L.pieceChars], [1, 3, 8]], [b]: [[2, 2, L.keptChars + 1]] }, "0123456789ab"));
+  assert.deepEqual(Object.keys(kept), [a + ":0", a + ":1", b + ":0"]);
+  assert.deepEqual([kept[a + ":0"].length, kept[a + ":1"].length, kept[b + ":0"].length], [11, 1, 2]);
+  assert.equal(kept[a + ":0"][10], "wrap_p_0123456789ab_" + a + "_0_10");
+  assert.ok(L.keptChars + 64 < 100000);
+  // A pack too long: the first 43 full pieces, then what still fits, and never more.
+  const long = P.wrappedKept({ [a]: Array.from({ length: 60 }, (_, i) => [1, i + 2, L.pieceChars]), [b]: [[2, 2, 8]] }, "0123456789ab");
+  assert.deepEqual([Object.keys(long).length, Object.values(long).flat().length, new Set(Object.values(long).flat()).size], [44, 474, 474]);
+  assert.ok(long[a + ":42"] && !long[a + ":43"] && long[b + ":0"]);
+});
+
+test("the second phone's pieces cost no Sheets request, and are the same to the last character", async () => {
+  const w = world("all", { pack: makePack({ videoBytes: 1000100 }) });
+  const first = await getAll(w, "Aron");
+  assert.ok(first.calls > 5);
+  assert.ok(keptKeys(w).length > 11);
+  assert.ok(keptKeys(w).every((k) => w.fake.cache[k].length < 100000 && k.length <= 250));
+  w.fake.ms += 60000;
+  for (const who of ["Tess", "Mika"]) assert.deepEqual(await getAll(w, who), { answers: first.answers, calls: 0 });
+  // Some kept, some not: only those cost anything, and the order asked is kept.
+  const [css, font] = [w.pack.css.id, w.pack.fonts[0].id];
+  delete w.fake.cache["wrap_p_" + w.pack.v + "_" + css + "_0_0"];
+  const from = w.fake.sheets.calls.length;
+  const r = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [[font, 0], [css, 0], [w.shared.id, 0]] });
+  assert.deepEqual(r.data.parts.map((p) => p[0]), [font, css, w.shared.id]);
+  assert.equal(w.fake.sheets.calls.length - from, 1);
+});
+
+test("kept pieces: switched off, or open to the owner only, or a link that is refused, they are given to nobody it is closed to", async () => {
   const w = world("all");
-  for (let i = 0; i < 20; i++) assert.equal((await w.as("Aron", "wrapped", {})).ok, true, "read " + (i + 1));
-  assert.equal(w.fake.sheets.calls.length, 20);
+  await getAll(w, "Tess");
+  const want = { v: w.pack.v, want: [[w.pack.css.id, 0]] };
+  const none = await w.as("Aron", "nosuchaction");
+  // The property alone, as the owner types it: every entry is still there.
+  for (const sw of ["off", "", "owner"]) {
+    w.fake.props.WRAPPED = sw;
+    for (const who of ["Aron", "viewer", "shared", "check", "claude", "none"]) {
+      const r = await w.as(who, "wrappedPieces", want);
+      assert.deepEqual([r.ok, "data" in r], [false, false], sw + " " + who);
+      if (who === "Aron") assert.deepEqual([r.error, r.message], [none.error, none.message]);
+    }
+    assert.equal((await w.as("Mika", "wrappedPieces", want)).ok, sw === "owner");
+  }
+  assert.ok(keptKeys(w).length > 5);
+  // Open again: a link taken back is refused while its pieces are kept, the others are served.
+  w.fake.props.WRAPPED = "all";
+  assert.equal((await w.as("Aron", "wrappedPieces", want)).data.parts.length, 1);
+  const from = w.fake.sheets.calls.length;
+  const renewed = w.fake.personKey("Aron");
+  const refused = await w.as("Aron", "wrappedPieces", want);
+  assert.deepEqual([refused.ok, "data" in refused], [false, false]);
+  assert.equal((await w.fake({ key: renewed, action: "wrappedPieces", args: want })).data.parts.length, 1);
+  assert.equal(w.fake.sheets.calls.length, from);
+  // Turned off through the action: what was kept is gone from the cache too.
+  assert.equal((await w.as("Mika", "wrappedSwitch", { to: "off" })).ok, true);
+  assert.equal(keptKeys(w).length, 0);
+});
+
+test("kept pieces: a look-only link is still given nothing of a hidden card, nor told that it is there", async () => {
+  const w = world("all");
+  await getAll(w, "Tess");
+  const hidden = [[treeOf(w, "c04"), 0], [treeOf(w, "c05"), 0], [w.only.id, 0]];
+  for (const [id] of hidden) assert.ok(keptKeys(w).some((k) => k.includes(id)), "kept");
+  const from = w.fake.sheets.calls.length;
+  assert.deepEqual((await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: hidden })).data, { v: w.pack.v, parts: [] });
+  const mixed = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [...hidden, [w.shared.id, 0]] });
+  assert.deepEqual(mixed.data.parts.map((p) => p[0]), [w.shared.id]);
+  assert.equal(w.fake.sheets.calls.length, from);
+});
+
+test("kept pieces: another version up, the old one's are given to nobody and are gone; an entry of the old one left behind is never read", async () => {
+  const w = world("all");
+  await getAll(w, "Tess");
+  const old = Object.fromEntries(keptKeys(w).map((k) => [k, w.fake.cache[k]]));
+  const next = makePack({ salt: " two" });
+  w.fake.ms += 60000;
+  await upload(w, next);
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: next.pack })).ok, true);
+  assert.equal(keptKeys(w).length, 0);
+  Object.assign(w.fake.cache, old); // one still on its way put them back
+  w.fake.ms += 60000;
+  const stale = await w.as("Tess", "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] });
+  assert.deepEqual(stale.data, { v: next.pack.v, stale: true, parts: [] });
+  const r = await w.as("Tess", "wrappedPieces", { v: next.pack.v, want: [[next.pack.css.id, 0], [w.pack.css.id, 0]] });
+  assert.deepEqual(clone(r.data.parts), [[next.pack.css.id, 0, next.assets[next.pack.css.id].toString("base64")]]);
+  // Back to the first: its own again, and the second's gone.
+  assert.equal((await w.as("Mika", "wrappedLive", { v: w.pack.v })).ok, true);
+  assert.equal(keptKeys(w, next.pack.v).length, 0);
+  assert.equal((await w.as("Tess", "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] })).data.parts.length, 1);
+});
+
+test("kept pieces: an entry gone, cut, changed or of another piece: read from the book again, whole, and kept anew; a cache that fails changes nothing", async () => {
+  // Bytes that never repeat, so that no two entries are alike.
+  const bytes = Buffer.alloc(810000);
+  for (let i = 0; i < bytes.length; i += 4) bytes.writeUInt32BE(i, i);
+  const w = world("all", { pack: makePack({ edit: (pack, keep) => Object.assign(pack.video, keep(bytes)) }) });
+  const vid = w.pack.video.id;
+  const ask = () => w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0]] });
+  const right = clone((await ask()).data.parts);
+  assert.equal(right[0][2].length, L.pieceChars);
+  const key = (k) => "wrap_p_" + w.pack.v + "_" + vid + "_0_" + k;
+  assert.ok(key(10) in w.fake.cache);
+  const good = { ...w.fake.cache };
+  const wrong = {
+    "the first gone": () => { delete w.fake.cache[key(0)]; },
+    "the last gone": () => { delete w.fake.cache[key(10)]; },
+    "one cut": () => { w.fake.cache[key(4)] = good[key(4)].slice(0, -4); },
+    "one character": () => { w.fake.cache[key(4)] = (good[key(4)][0] === "A" ? "B" : "A") + good[key(4)].slice(1); },
+    "the print": () => { w.fake.cache[key(0)] = "0".repeat(64) + good[key(0)].slice(64); },
+    "two swapped": () => { w.fake.cache[key(0)] = good[key(0)].slice(0, 64) + good[key(1)]; w.fake.cache[key(1)] = good[key(0)].slice(64); },
+    "empty": () => { w.fake.cache[key(2)] = ""; },
+  };
+  for (const [name, harm] of Object.entries(wrong)) {
+    w.fake.ms += 60000;
+    harm();
+    const from = w.fake.sheets.calls.length;
+    const parts = clone((await ask()).data.parts);
+    assert.ok(parts[0][2] === right[0][2], name);
+    assert.equal(w.fake.sheets.calls.length - from, 1, name);
+    assert.ok(Array.from({ length: 11 }, (_, k) => w.fake.cache[key(k)] === good[key(k)]).every(Boolean), name + ": kept anew");
+    const again = w.fake.sheets.calls.length;
+    await ask();
+    assert.equal(w.fake.sheets.calls.length, again, name);
+  }
+  const gone = () => { throw new Error("cache"); };
+  for (const name of ["cacheGetAll_", "cachePutAll_", "cacheDropAll_"]) {
+    const x = world("all");
+    x.fake.world[name] = gone;
+    for (let i = 0; i < 2; i++) assert.equal((await x.as("Aron", "wrappedPieces", { v: x.pack.v, want: [[x.pack.css.id, 0]] })).data.parts.length, 1, name);
+    assert.equal((await x.as("Mika", "wrappedSwitch", { to: "off" })).ok, true, name);
+  }
+});
+
+test("a piece its book no longer has whole is not kept, and a busy minute still answers what is kept", async () => {
+  const w = world("all");
+  const css = w.pack.css.id;
+  const row = w.fake.sheets.books[w.fake.wrappedBooks()[1]].tabs.Data.find((r) => r[0] === css + ":0");
+  const cell = row[1];
+  row[1] = cell.slice(0, -4);
+  const ask = (id) => w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[id, 0]] });
+  assert.deepEqual(clone((await ask(css)).data.parts), []);
+  assert.equal(keptKeys(w).length, 0);
+  row[1] = cell;
+  assert.equal((await ask(css)).data.parts.length, 1);
+  w.fake.sheets.fails = () => true;
+  assert.equal((await ask(css)).data.parts.length, 1);
+  assert.equal((await ask(w.shared.id)).error, "busy");
+});
+
+test("sheetsRoom: the section and the Photo Desk are 45 a minute together; 15 of them the section never gets, and the Photo Desk's own 30 stay its most", () => {
+  const S = P.SHEETS_MINUTE;
+  assert.deepEqual([S.all, S.photos, P.PHOTO_LIMITS.apiPerMinute], [45, 15, 30]);
+  const most = (who, used) => {
+    let n = 0;
+    while (P.sheetsRoom(used, who, n + 1)) n++;
+    return n;
+  };
+  // [the section's, the Photo Desk's] so far -> how many more the one and the other may make.
+  for (const [w, p, section, photos] of [[0, 0, 30, 30], [30, 0, 0, 15], [30, 15, 0, 0], [20, 15, 10, 10], [0, 30, 15, 0], [15, 30, 0, 0], [10, 20, 15, 10], [29, 3, 1, 13], [0, 14, 30, 16]]) {
+    assert.deepEqual([most("wrapped", { wrapped: w, photos: p }), most("photos", { wrapped: w, photos: p })], [section, photos], w + " and " + p);
+  }
+});
+
+test("one count for the section and the Photo Desk, through the real actions: neither gets past what both have used, and the Photo Desk is never without", async () => {
+  const both = () => world("all", { seed: { photoDesk: {} } });
+  const count = (w) => w.fake.sheets.calls.length;
+  // The section takes all it can: the Photo Desk still gets its 15, and not one more.
+  const w = both();
+  const open = (x) => x.as("Aron", "wrapped", {});
+  const photos = (x) => {
+    delete x.fake.cache.photo_index; // each look is a Sheets request
+    return x.as("Tess", "photos");
+  };
+  const all = async (x, ask) => {
+    const from = count(x);
+    while ((await ask(x)).ok) assert.ok(count(x) - from < 60);
+    const n = count(x) - from;
+    assert.equal((await ask(x)).error, "busy");
+    assert.equal(count(x) - from, n, "busy: not one more is made");
+    return n;
+  };
+  assert.equal(await all(w, open), 30);
+  assert.equal(await all(w, photos), 15);
+  assert.equal(count(w), 45);
+  // The trip is not part of it: read and written while both are told to wait.
+  assert.equal((await w.as("Aron", "load")).ok, true);
+  assert.equal((await w.as("Aron", "rev")).ok, true);
+  assert.equal(count(w), 45);
+  const dir = path.join(__dirname, "..", "backend");
+  const asks = fs.readdirSync(dir).filter((f) => f.endsWith(".js") && fs.readFileSync(path.join(dir, f), "utf8").includes("sheetsTake_"));
+  assert.deepEqual(asks.sort(), ["Photos.js", "Wrapped.js"], "nothing else asks the count for leave");
+  // The next minute, the other way round.
+  w.fake.ms += 60000;
+  assert.equal(await all(w, photos), 30);
+  assert.equal(await all(w, open), 15);
+  // A clean needs 18 at once: not in a minute the Photo Desk has used most of, and nothing is touched.
+  assert.equal((await w.as("Mika", "wrappedClean")).error, "busy");
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedClean")).ok, true);
+  // The count gone from the cache: it starts again, and nothing is refused.
+  for (const k of Object.keys(w.fake.cache)) if (/^(wrap|photo)_m_/.test(k)) delete w.fake.cache[k];
+  assert.equal((await open(w)).ok, true);
+});
+
+test("the minute's budget: the 31st Sheets read is busy and never made; the next minute it goes on; load is not held up", async () => {
+  const w = world("all");
+  for (let i = 0; i < 30; i++) assert.equal((await w.as("Aron", "wrapped", {})).ok, true, "read " + (i + 1));
+  assert.equal(w.fake.sheets.calls.length, 30);
   for (const [a, args] of [["wrapped", {}], ["wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] }]]) {
     const r = await w.as("viewer", a, args);
     assert.deepEqual([r.ok, r.error, r.message], [false, "busy", "Busy. Try again in a moment."]);
   }
-  assert.equal(w.fake.sheets.calls.length, 20);
+  assert.equal(w.fake.sheets.calls.length, 30);
   assert.equal((await w.as("Aron", "load")).data.trip.wrapped.on, true);
   assert.equal((await w.as("Aron", "wrapped", { v: w.pack.v })).data.same, true);
   w.fake.ms += 60000;
@@ -658,6 +884,7 @@ test("a data row that is not that piece, or not whole, is left out of the answer
 
 test("a look-only link's requests for the section are counted apart: five devices finish on one link, and load and rev never pay for them", async () => {
   const w = world("all");
+  w.fake.world.cacheGetAll_ = () => ({}); // the worst there is: no piece is ever kept
   w.fake.ms = 1e12 - (1e12 % 600000); // the start of a ten-minute window, and all of it in one
   const start = w.fake.ms;
   // Each device: 30 pieces, one after the other, busy asked again after 5 s; and the app's own rev every 20 s.
@@ -962,7 +1189,7 @@ test("room is counted in characters: a pack of a real shape and two more videos 
 test("a put is not started when the minute has no room to finish it; cut short after its bytes, it is sent again", async () => {
   const w = empty();
   const args = { id: idOf(Buffer.from("one")), n: 0, of: 1, data: b64(Buffer.from("one")) };
-  for (let i = 0; i < 18; i++) await w.as("Mika", "wrappedStatus");
+  for (let i = 0; i < 28; i++) await w.as("Mika", "wrappedStatus");
   w.fake.sheets.calls.length = 0;
   assert.equal((await w.as("Mika", "wrappedPut", args)).error, "busy");
   assert.deepEqual(w.fake.sheets.calls, []);
