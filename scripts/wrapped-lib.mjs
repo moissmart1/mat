@@ -182,16 +182,20 @@ export function pictureFault(buf, max = L.pictureBytes) {
 
 // ---- the cards ----
 
-const SIDE_KEYS = ["label", "title", "video", "videoName", "posterAt", "lead", "people", "cards"];
+const SIDE_KEYS = ["label", "title", "video", "videoName", "posterAt", "videoStill", "cover", "people", "cards"];
 const NAME = "a name of 1 to " + L.label + " characters, on one line";
 const isName = (s) => P.wrappedLine_(s, 1, L.label);
 
 function sidecarFault(side, count) {
   if (!side || typeof side !== "object" || Object.keys(side).some((k) => !SIDE_KEYS.includes(k))) return "it has a field that is not one of " + SIDE_KEYS.join(", ");
   if (side.videoName !== undefined && !isName(side.videoName)) return "videoName is " + NAME;
-  if (side.lead !== undefined) {
-    const { pic, focus = "50% 50%", ...more } = side.lead || {};
-    if (typeof pic !== "string" || !/^[A-Za-z0-9_-]+$/.test(pic) || !P.WRAPPED_FOCUS_RE_.test(focus) || Object.keys(more).length) return "lead: pic (the name of a picture of a card) and focus (as 50% 40%), no more";
+  if (side.videoStill !== undefined) {
+    const { at, focus = "50% 50%", ...more } = side.videoStill || {};
+    if (!(Number.isFinite(at) && at >= 0) || !P.WRAPPED_FOCUS_RE_.test(focus) || Object.keys(more).length) return "videoStill: at (a time in seconds) and focus (as 50% 40%), no more";
+  }
+  if (side.cover !== undefined) {
+    const { pic, focus = "50% 50%", ...more } = side.cover || {};
+    if (typeof pic !== "string" || !/^[A-Za-z0-9_-]+$/.test(pic) || !P.WRAPPED_FOCUS_RE_.test(focus) || Object.keys(more).length) return "cover: pic (the name of a picture of a card) and focus (as 50% 40%), no more";
   }
   for (const [id, c] of Object.entries(side.cards || {})) {
     if (!/^c\d{2}$/.test(id) || Number(id.slice(1)) < 1 || Number(id.slice(1)) > count) return "cards: one of them is not a card of the page (c01 to c" + String(count).padStart(2, "0") + ")";
@@ -240,7 +244,8 @@ function placesFault(tree, named) {
 //   readPicture(name), readFont(src) -> Buffer; video { bytes, secs, w, h }; poster { w, h, bytes }
 //   clips: { c02: { bytes, secs, w, h, poster } }, the video of each card pack.json names one for, and its
 //     still { w, h, bytes } when clipPosterAt asks for one
-export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, clips = {}, piece = L.pieceChars }) {
+//   videoStill: { w, h, bytes }, when pack.json's videoStill asks for one
+export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, videoStill = null, clips = {}, piece = L.pieceChars }) {
   if (!cards.length || cards.length > L.cards) stop("the page has " + cards.length + " cards (1 to " + L.cards + ")");
   const wrong = sidecarFault(sidecar, cards.length);
   if (wrong) stop("pack.json: " + wrong);
@@ -371,16 +376,22 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     cards: outCards,
   };
   if (sidecar.videoName !== undefined) pack.videoName = sidecar.videoName;
-  if (sidecar.lead) {
+  if (sidecar.videoStill) {
+    if (!videoStill) stop("pack.json: videoStill: the still is not there");
+    const bad = pictureFault(videoStill.bytes);
+    if (bad) stop("pack.json: videoStill: " + bad);
+    pack.videoStill = { w: videoStill.w, h: videoStill.h, data: videoStill.bytes.toString("base64"), focus: sidecar.videoStill.focus || "50% 50%" };
+  }
+  if (sidecar.cover) {
     let id = "";
     try {
-      id = assetId(readPicture(sidecar.lead.pic));
+      id = assetId(readPicture(sidecar.cover.pic));
     } catch {
       // not there: said below
     }
     const own = outCards.flatMap((c) => c.pics).find((p) => p.id === id);
-    if (!own) stop("pack.json: lead: that picture is on no card");
-    pack.lead = { ...own, focus: sidecar.lead.focus || "50% 50%" };
+    if (!own) stop("pack.json: cover: that picture is on no card");
+    pack.cover = { ...own, focus: sidecar.cover.focus || "50% 50%" };
   }
   pack.v = packVersion(pack);
   const said = P.validateWrappedPack(pack);

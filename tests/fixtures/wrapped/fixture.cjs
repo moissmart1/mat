@@ -83,11 +83,12 @@ function load({ change = null, after = null } = {}) {
     piece: src.piece,
     css: src.css.join("\n"),
     cards: src.cards.map((c) => element(c.tree, c)),
-    sidecar: { label: src.label, title: src.title, videoName: src.videoName, lead: src.lead, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer, clipName: c.clip.name, clipPosterAt: c.clip.still && 0 }) }])) },
+    sidecar: { label: src.label, title: src.title, videoName: src.videoName, videoStill: src.videoStill && { at: 0, focus: src.videoStill.focus }, cover: src.cover, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer, clipName: c.clip.name, clipPosterAt: c.clip.still && 0 }) }])) },
     readPicture: (name) => read(name + ".jpg"),
     readFont: (from) => fs.readFileSync(require.resolve(from)),
     video: { bytes: longer(read(file), pad, tail), ...video },
     poster: { ...poster, bytes: read(still) },
+    videoStill: src.videoStill && { ...poster, bytes: read(src.videoStill.file) },
     clips: Object.fromEntries(src.cards.filter((c) => c.clip).map(({ id, clip: { file: own, pad: more, tail: end, secs, w, h, still: own1 } }) => [id, { bytes: longer(read(own), more, end), secs, w, h, ...(own1 && { poster: { ...poster, bytes: read(own1) } }) }])),
   });
   const assets = Object.fromEntries(made);

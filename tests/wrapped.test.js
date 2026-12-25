@@ -1010,6 +1010,54 @@ test("this minute's requests used up by somebody: it is not ready until the vide
   assert.equal(p.wrapped.standing().ready, true, "a new minute, with room for the rest");
 });
 
+test("a piece asked for past what the minute allows is not counted on: it is likely to be told busy", async () => {
+  const p = phone({ whole: false, fixture: load({ change: (s) => { s.video.pad = 1300000; } }) }); // four pieces
+  const { id } = p.w.live.pack.video;
+  let go;
+  const shut = new Promise((r) => (go = r));
+  let used = 0;
+  p.w.gate = async ({ args }) => {
+    used++;
+    if ((args.want || []).some(([x, n]) => x === id && n >= 2)) await shut;
+  };
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("ready");
+  // Requests of the same minute, before these: the list alone, asked for again and again.
+  for (let i = 0; i < A_MINUTE - 5; i++) {
+    p.wrapped.start("list");
+    await settle();
+    p.wrapped.wipe();
+    p.wrapped.loaded(wordOf(p.w.live));
+  }
+  p.wrapped.first("ready");
+  p.wrapped.start("whole");
+  await settle();
+  assert.ok(used > A_MINUTE, "asked for more than that: " + used);
+  assert.deepEqual([p.said().video.have, p.said().video.pieces], [2, 4], "the other two on their way");
+  assert.deepEqual([p.said().video.ready, p.said().cards.ready, p.wrapped.standing().ready], [true, true, false]);
+  p.t = 60000;
+  assert.equal(p.wrapped.standing().ready, true);
+  go();
+  await settle();
+});
+
+test("the video could have begun before the pictures came; they used up the minute: then the whole is not ready on the strength of that", async () => {
+  const p = phone({ whole: false, fixture: load({ change: (s) => { s.video.pad = 3000000; } }) });
+  const { css, video } = p.w.live.pack;
+  let early = null;
+  p.w.gate = ({ args }) => {
+    if ((args.want || []).some(([x]) => x === css.id)) early = p.wrapped.standing("video").ready;
+    return (args.want || []).some(([x, n]) => x === video.id && n === 3) ? "busy" : undefined;
+  };
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start("whole");
+  await settle();
+  assert.deepEqual([early, p.said().video.ready, p.said().cards.ready, p.wrapped.standing().ready], [true, true, true, false]);
+  p.t = 60000;
+  assert.equal(p.wrapped.standing().ready, true);
+});
+
 test("stillness: no finger on it, and nothing touched, scrolled or typed for a second and a half", () => {
   const page = new EventTarget();
   let t = 0;
@@ -1165,7 +1213,7 @@ test("opened by hand meanwhile, or a screen that cannot be made: not by itself a
 });
 
 test("the list alone: what there is, with its names and stills, and not one piece; the rest carries on from it", async () => {
-  const p = phone({ fixture: load({ change: (src) => { src.videoName = "Paper film"; withClip({ name: "Kite film", still: "red.jpg" })(src); } }), whole: false });
+  const p = phone({ fixture: load({ change: (src) => { src.videoName = "Paper film"; src.videoStill = { file: "blue.jpg", focus: "50% 30%" }; withClip({ name: "Kite film", still: "red.jpg" })(src); } }), whole: false });
   p.shown = false;
   p.wrapped.loaded(wordOf(p.w.live));
   assert.equal(p.wrapped.parts(), null);
@@ -1173,9 +1221,11 @@ test("the list alone: what there is, with its names and stills, and not one piec
   await settle();
   assert.deepEqual([p.w.asked("wrapped"), p.w.asked("wrappedPieces"), p.said().phase], [1, 0, "idle"]);
   const { pack } = p.w.live;
-  assert.deepEqual(p.wrapped.parts(), { v: pack.v, title: pack.title, cards: pack.cards.length, lead: null, videos: [
-    { what: "video", name: "Paper film", secs: pack.video.secs, poster: pack.poster },
-    { what: "c02", name: "Kite film", secs: 3.2, poster: pack.cards[1].clip.poster },
+  const first = pack.cards.find((c) => c.pics.length).pics[0];
+  const { focus, ...still } = pack.videoStill;
+  assert.deepEqual(p.wrapped.parts(), { v: pack.v, title: pack.title, cards: pack.cards.length, poster: pack.poster, cover: { id: first.id, focus: "50% 50%", pic: null }, videos: [
+    { what: "video", name: "Paper film", secs: pack.video.secs, poster: still, focus },
+    { what: "c02", name: "Kite film", secs: 3.2, poster: pack.cards[1].clip.poster, focus: "50% 50%" },
   ] });
   assert.equal(p.wrapped.standing("whole").ready, false);
   p.wrapped.start("c02");
@@ -1219,16 +1269,23 @@ test("one of its videos asked for while the whole is on its way comes before the
   assert.equal(p.wrapped.standing("whole").ready, true, "and the rest after it");
 });
 
-test("the lead picture is the first thing fetched, once; without one there is none", async () => {
-  const p = phone({ fixture: load({ change: (src) => { src.lead = { pic: src.cards.flatMap((c) => c.pics || []).pop() || "red", focus: "40% 30%" }; } }), whole: false });
+test("for the page: the cover, the video as far as it has to be to begin, the rest of what the whole needs, then the rest of the video", async () => {
+  const p = phone({ fixture: load({ change: (src) => { src.piece = 540000; src.video.pad = 6 * 405000; src.cover = { pic: "red", focus: "40% 30%" }; withClip({ pad: 900000 })(src); } }), whole: false });
   p.wrapped.loaded(wordOf(p.w.live));
-  p.wrapped.first("ready");
+  p.wrapped.first("page");
   p.wrapped.start("whole");
   await settle();
   const { pack } = p.w.live;
   const all = p.wants().flat();
-  assert.deepEqual(all[0], [pack.lead.id, 0]);
-  assert.equal(new Set(all.map(String)).size, all.length);
-  const { lead } = p.wrapped.parts();
-  assert.deepEqual([lead.focus, lead.pic.size], ["40% 30%", pack.lead.bytes]);
+  assert.deepEqual(all[0], [pack.cover.id, 0]);
+  assert.equal(new Set(all.map(String)).size, all.length, "nothing twice");
+  const { cover, videos } = p.wrapped.parts();
+  assert.deepEqual([cover.focus, cover.pic.size], ["40% 30%", pack.cover.bytes]);
+  assert.deepEqual([videos[0].poster, videos[0].focus], [pack.poster, "50% 50%"], "no still of its own: the main one");
+  const at = (id, n) => all.findIndex((x) => x[0] === id && x[1] === n);
+  const pics = pack.cards.flatMap((c) => c.pics).filter((x) => x.id !== pack.cover.id);
+  assert.ok(at(pack.video.id, 1) < at(pack.css.id, 0), "enough of the video, then the look");
+  assert.ok(at(pack.video.id, 6) > Math.max(...pics.map((x) => at(x.id, 0))), "the pictures before the rest of it");
+  assert.ok(at(pack.video.id, 6) < at(pack.cards[1].clip.id, 0));
+  assert.equal(p.wrapped.standing("whole").ready, true);
 });

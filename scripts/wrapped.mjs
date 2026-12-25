@@ -25,9 +25,11 @@
 // <button data-act="clip">Play</button>, and may have one
 // <button data-act="clip-stop"> and one element with the class wv-time.
 // "clipName" is what it is called and "clipPosterAt" (seconds) where its small
-// still is cut. "lead": { "pic": "name", "focus": "50% 40%" } is the large
-// picture of the Wrapped tab, one that is on a card, and where it is held
-// when its box cuts it. videoName, lead and these two may be left out.
+// still is cut. For the Wrapped tab: "videoStill": { "at": seconds, "focus":
+// "50% 40%" } is the still on the video's large button (else the one at
+// posterAt), and "cover": { "pic": "name", "focus": "50% 40%" } the picture on
+// the small button of the whole, one that is on a card (else the first card's);
+// focus is where each is held when its box cuts it. All of these may be left out.
 //
 // Generic, so it may be public: everything it packs is private and stays
 // outside the repository (~/.config/mat/wrapped/ unless told otherwise; it
@@ -234,7 +236,9 @@ function mediaOf(pageDir, piece) {
   const fault = packVideoFault(is, piece);
   if (fault) stop(fault);
   const { secs, w, h } = is;
-  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), clips: clipsOf(pageDir, side, probe, piece) };
+  const own = side.videoStill;
+  const videoStill = own && Number.isFinite(own.at) && own.at >= 0 ? posterOf(file, own.at, "videoStill") : null;
+  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), videoStill, clips: clipsOf(pageDir, side, probe, piece) };
 }
 
 // `--piece 540000`: half pieces, when full ones prove slow on the live web app.

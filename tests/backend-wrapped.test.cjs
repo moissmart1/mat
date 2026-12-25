@@ -1381,26 +1381,36 @@ test("through the real answers: two stills as big as they may be are kept and an
   assert.equal((await w.as("viewer", "wrappedPieces", { v: made.pack.v, want: [[clipOf(made, "c01").id, 0]] })).data.parts.length, 1);
 });
 
-// ---------- the lead picture ----------
+// ---------- the cover ----------
 
-test("the lead picture: one of the cards' own, by its id, with a focus point; a look-only link is told of it only when it gets that picture", () => {
-  const led = (card, more = {}) => {
+test("the cover: one of the cards' own, by its id, with a focus point; a look-only link is told of it only when it gets that picture", () => {
+  const covered = (card, more = {}) => {
     const made = makePack();
-    made.pack.lead = { ...made.pack.cards.find((c) => c.id === card).pics[0], focus: "50% 40%", ...more };
+    made.pack.cover = { ...made.pack.cards.find((c) => c.id === card).pics[0], focus: "50% 40%", ...more };
     return made.pack;
   };
   const said = (pack) => { const r = P.validateWrappedPack(pack); return r.ok ? "" : r.message; };
-  assert.equal(said(led("c01")), "");
-  for (const bad of [{ focus: "" }, { focus: "50%" }, { focus: "50% 140%" }, { focus: "url(x) 5%" }, { focus: 5 }, { id: "f".repeat(32) }, { bytes: 7 }, { more: 1 }]) assert.equal(said(led("c01", bad)), "lead", JSON.stringify(bad));
-  for (const bad of [null, "secretword", []]) assert.equal(said({ ...makePack().pack, lead: bad }), "lead");
-  assert.equal(said({ ...makePack().pack, lead: { ...makePack().pack.css, focus: "50% 40%" } }), "lead", "not the styles");
-  const shown = led("c01");
-  for (const view of ["owner", "person", "viewer"]) assert.deepEqual(P.wrappedFor(shown, view, "").lead, shown.lead);
-  const hidden = led("c05");
-  const its = hidden.lead.id;
+  assert.equal(said(covered("c01")), "");
+  for (const bad of [{ focus: "" }, { focus: "50%" }, { focus: "50% 140%" }, { focus: "url(x) 5%" }, { focus: 5 }, { id: "f".repeat(32) }, { bytes: 7 }, { more: 1 }]) assert.equal(said(covered("c01", bad)), "cover", JSON.stringify(bad));
+  for (const bad of [null, "secretword", []]) assert.equal(said({ ...makePack().pack, cover: bad }), "cover");
+  assert.equal(said({ ...makePack().pack, cover: { ...makePack().pack.css, focus: "50% 40%" } }), "cover", "not the styles");
+  const shown = covered("c01");
+  for (const view of ["owner", "person", "viewer"]) assert.deepEqual(P.wrappedFor(shown, view, "").cover, shown.cover);
+  const hidden = covered("c05");
+  const its = hidden.cover.id;
   assert.equal(hidden.cards.filter((c) => c.viewer).some((c) => c.pics.some((p) => p.id === its)), false);
-  assert.deepEqual(P.wrappedFor(hidden, "owner", "").lead, hidden.lead);
+  assert.deepEqual(P.wrappedFor(hidden, "owner", "").cover, hidden.cover);
   assert.equal(JSON.stringify(P.wrappedFor(hidden, "viewer", "")).includes(its), false);
   assert.equal(P.wrappedAllowed(hidden, "viewer")[its], undefined);
-  assert.equal("lead" in P.wrappedFor(makePack().pack, "owner", ""), false);
+  assert.equal("cover" in P.wrappedFor(makePack().pack, "owner", ""), false);
+});
+
+test("a still of the video's own for its large button: a small JPEG with a focus point, sent to everyone; not in the cache's copy", () => {
+  const { pack } = makePack();
+  const videoStill = { ...pack.poster, focus: "50% 30%" };
+  assert.equal(P.validateWrappedPack({ ...pack, videoStill }).ok, true);
+  for (const bad of [null, pack.poster, { ...videoStill, focus: "top" }, { ...videoStill, data: "secretword" }, { ...videoStill, more: 1 }]) assert.equal(P.validateWrappedPack({ ...pack, videoStill: bad }).message, "videoStill");
+  for (const view of ["owner", "person", "viewer"]) assert.deepEqual(P.wrappedFor({ ...pack, videoStill }, view, "").videoStill, videoStill);
+  assert.equal("videoStill" in P.wrappedFor(pack, "owner", ""), false);
+  assert.equal("videoStill" in P.wrappedBare({ ...pack, videoStill }), false);
 });

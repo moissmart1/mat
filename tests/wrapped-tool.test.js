@@ -31,7 +31,7 @@ const build = (cards, over = {}) => packPage({
   piece: over.piece,
   cards, css: over.css || ":root{--ink:#111}\n.fact{margin:0}\n", sidecar: { ...SIDE, cards: cards.length > 1 ? SIDE.cards : {}, ...(over.sidecar || {}) },
   readPicture: over.readPicture || ((name) => pic(name)), readFont: () => Buffer.from("a made-up font"),
-  video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, clips: over.clips, poster: { w: 540, h: 960, bytes: pic("poster") },
+  video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, clips: over.clips, videoStill: over.videoStill, poster: { w: 540, h: 960, bytes: pic("poster") },
 });
 const two = () => [card({ "data-steps": "1" }, el("p", { class: "fact" }, "paper ", el("b", {}, "cranes"), " on the ferry")), card({ "data-who": "a" }, el("img", { src: "p/kite.jpg", alt: "A green kite" }))];
 
@@ -595,10 +595,19 @@ test("a clip's still is cut only where pack.json asks for one", () => {
   assert.deepEqual(asked, [[join(dir, "secretword.mp4"), 0, "cards.c12: clipPosterAt"]]);
 });
 
-test("pack.json's lead: a picture that is on a card, with its focus point; anything else is refused without its name", () => {
-  const lead = (l) => build(two(), { sidecar: { lead: l } });
-  const { pack } = lead({ pic: "kite", focus: "50% 30%" });
-  assert.deepEqual(pack.lead, { ...pack.cards[1].pics[0], focus: "50% 30%" });
-  assert.equal(lead({ pic: "kite" }).pack.lead.focus, "50% 50%");
-  for (const bad of [null, "kite", {}, { pic: 7 }, { pic: "../secretword" }, { pic: "kite", focus: "top" }, { pic: "kite", more: 1 }, { pic: "secretword" }]) assert.throws(() => lead(bad), (e) => /pack\.json: lead/.test(e.message) && !/secretword/.test(e.message), JSON.stringify(bad));
+test("pack.json's cover: a picture that is on a card, with its focus point; anything else is refused without its name", () => {
+  const cover = (l) => build(two(), { sidecar: { cover: l } });
+  const { pack } = cover({ pic: "kite", focus: "50% 30%" });
+  assert.deepEqual(pack.cover, { ...pack.cards[1].pics[0], focus: "50% 30%" });
+  assert.equal(cover({ pic: "kite" }).pack.cover.focus, "50% 50%");
+  for (const bad of [null, "kite", {}, { pic: 7 }, { pic: "../secretword" }, { pic: "kite", focus: "top" }, { pic: "kite", more: 1 }, { pic: "secretword" }]) assert.throws(() => cover(bad), (e) => /pack\.json: cover/.test(e.message) && !/secretword/.test(e.message), JSON.stringify(bad));
+});
+
+test("pack.json's videoStill: a time in the video and a focus point; the still that was cut goes in", () => {
+  const still = { w: 9, h: 16, bytes: pic("still") };
+  const made = (videoStill, more = { videoStill: still }) => build(two(), { sidecar: { videoStill }, ...more }).pack;
+  assert.deepEqual(made({ at: 1.5, focus: "50% 30%" }).videoStill, { w: 9, h: 16, data: still.bytes.toString("base64"), focus: "50% 30%" });
+  assert.equal(made({ at: 0 }).videoStill.focus, "50% 50%");
+  for (const bad of [null, 3, {}, { at: -1 }, { at: "secretword" }, { at: 1, focus: "secretword" }, { at: 1, more: 1 }]) assert.throws(() => made(bad), (e) => /pack\.json: videoStill/.test(e.message) && !/secretword/.test(e.message), JSON.stringify(bad));
+  assert.throws(() => made({ at: 1 }, {}), /videoStill/);
 });

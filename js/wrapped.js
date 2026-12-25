@@ -28,8 +28,11 @@
 //                  speed measured anew. Safe to call again.
 //   first(what)    the order of the whole: "video" (the default) first, "cards"
 //                  first, or "ready": what lets it open with nothing to wait
-//                  for (the lead picture, the look, the pictures, the video, the cards' videos);
-//                  or a card's id: that card's own video first, then as "ready".
+//                  for (the look, the pictures, the video, the cards' videos), or
+//                  "page": for the page with its three buttons (the cover, as
+//                  much of the video as lets it begin, the look, the pictures,
+//                  the rest of the video, the cards' videos); or a card's id:
+//                  that card's own video first, then as for the page.
 //   standing(what) { ready, got, total, why: ""|"offline"|"failed", none } of the
 //                  same three. ready: it may open now and nothing in it has to
 //                  wait. got, of total: bytes. none: there is no such thing, or
@@ -54,9 +57,10 @@
 //                  this phone).
 //   about(what)    { title, poster, video: { secs, w, h } } once known, or null.
 //                  For a card's id: its own video's, with no poster.
-//   parts()        { v, title, cards: how many, lead: { focus, pic } or null (pic: its
-//                  Blob once here), videos: [{ what, name, secs, poster }] } for a way in: the first video and every card's own, what as in
-//                  start(), name "" and poster null where the pack has none.
+//   parts()        for a way in: { v, title, poster, cards: how many, cover: { id,
+//                  focus, pic: its Blob once here } or null (a picture for the
+//                  whole), videos: [{ what, name, secs, poster, focus }] }: the
+//                  first video and every card's own, what as in start(), name "" and poster null where the pack has none.
 //                  Null until the list is known; true of what is in memory too.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
 //   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
@@ -127,6 +131,8 @@ export function wordFrom(raw) {
 
 const stillOf = (p) => (isObject(p) && typeof p.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(p.data) ? { w: p.w, h: p.h, data: p.data } : null);
 const nameOf = (x) => (isText(x, 40) ? x : ""); // "": the pack has none, or is from before there were any
+const MIDDLE = "50% 50%"; // where a picture is held when its box cuts it: across, down
+const focusOf = (o) => (/^\d{1,3}% \d{1,3}%$/.test(o.focus) ? o.focus : MIDDLE);
 // The answer to "wrapped", checked; null when it cannot be used.
 function listFrom(raw) {
   const asset = (a) => (isObject(a) && ID.test(a.id) && isCount(a.bytes, 40e6) && a.bytes > 0 ? { id: a.id, bytes: a.bytes } : null);
@@ -151,10 +157,13 @@ function listFrom(raw) {
     taken.add(own.id);
     cards[i].clip = { ...own, secs: clip.secs, w: clip.w, h: clip.h, name: nameOf(clip.name), poster: stillOf(clip.poster) };
   });
-  // The lead picture is one of the cards' own.
-  const led = asset(raw.lead);
-  const lead = led && cards.some((c) => c.pics.some((p) => p.id === led.id)) ? { id: led.id, focus: /^\d{1,3}% \d{1,3}%$/.test(raw.lead.focus) ? raw.lead.focus : "50% 50%" } : null;
-  return { v: raw.v, piece: raw.piece, title, lead, poster: stillOf(raw.poster), video: { ...video, secs, w, h, name: nameOf(raw.videoName) }, css, fonts, cards };
+  // The cover is a picture of the cards' own; with none named, the first there is.
+  const pics = cards.flatMap((c) => c.pics);
+  const named = isObject(raw.cover) && pics.find((p) => p.id === raw.cover.id);
+  const cover = named ? { id: named.id, focus: focusOf(raw.cover) } : pics.length ? { id: pics[0].id, focus: MIDDLE } : null;
+  const own = stillOf(raw.videoStill);
+  const videoStill = own ? { poster: own, focus: focusOf(raw.videoStill) } : { poster: stillOf(raw.poster), focus: MIDDLE };
+  return { v: raw.v, piece: raw.piece, title, cover, videoStill, poster: stillOf(raw.poster), video: { ...video, secs, w, h, name: nameOf(raw.videoName) }, css, fonts, cards };
 }
 
 // How bytes are cut: the base64 characters of each piece.
@@ -450,25 +459,39 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
   // What is wanted, in order. The whole: the video, the look, the pictures, the cards' own videos (first()).
   const LOOK = ["css", "font", "tree"];
-  const ORDERS = { video: [["video"], LOOK, ["pic"], ["clip"]], cards: [LOOK, ["pic"], ["clip"], ["video"]], ready: [LOOK, ["pic"], ["video"], ["clip"]] };
-  // One of its videos may be first in it instead: that one, then as for "ready".
-  const inOrder = (r) => (order === "ready" ? inReady(r) : ORDERS[order] ? ORDERS[order].flatMap((k) => ofKind(r, ...k)) : [videoOf(r, order) || [], inReady(r)].flat());
-  const inReady = (r) => [(r.list.lead && r.assets.get(r.list.lead.id)) || [], ...ORDERS.ready.flatMap((k) => ofKind(r, ...k))].flat();
+  const ORDERS = { video: [["video"], LOOK, ["pic"], ["clip"]], cards: [LOOK, ["pic"], ["clip"], ["video"]], ready: [LOOK, ["pic"], ["video"], ["clip"]], page: [["video"], LOOK, ["pic"], ["clip"]] };
+  // For the page the cover is first of all. One of the cards' videos may be first instead: that one, then as for the page.
+  const inOrder = (r) => {
+    const own = ORDERS[order] ? null : videoOf(r, order);
+    const { cover } = r.list;
+    return [own || [], own || order === "page" ? (cover && r.assets.get(cover.id)) || [] : [], (ORDERS[order] || ORDERS.page).flatMap((k) => ofKind(r, ...k))].flat();
+  };
   const wanted = (r) => new Set(r.wants.flatMap((what) => (what === "whole" ? inOrder(r) : videoOf(r, what) || [])));
   function want(r, what, alone) {
     if (alone || what === "whole") r.wants = r.wants.length === 1 && r.wants[0] === what ? r.wants : [what];
     else if (!r.wants.includes("whole") && !r.wants.includes(what)) r.wants = [...r.wants, what];
   }
 
+  const paged = (r) => !inOne && r.wants.includes("whole") && !["video", "cards", "ready"].includes(order);
+
   // The pieces still to ask for.
   function pending(r) {
     const out = [];
+    // The page's order: of the video no more than lets it begin, until the rest of what the whole needs is asked for.
+    const split = paged(r);
+    const rest = [];
     for (const a of wanted(r)) {
       if (a.state !== "part") continue;
+      if (a.kind === "clip" && a !== videoOf(r, order)) out.push(...rest.splice(0));
+      const begins = split && a.kind === "video" ? toBegin(a.chars.map((_, n) => pieceBytes(r, a, n)), r.list.video.secs, r.rate) : 0;
+      let sum = 0;
       a.chars.forEach((chars, n) => {
-        if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) out.push({ id: a.id, n, chars, clip: a.kind === "clip" });
+        const later = begins > 0 && sum >= begins;
+        sum += pieceBytes(r, a, n);
+        if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) (later ? rest : out).push({ id: a.id, n, chars, clip: a.kind === "clip" });
       });
     }
+    out.push(...rest);
     return out.filter((x) => x.clip === out[0].clip); // a card's own video is asked for by itself
   }
 
@@ -576,11 +599,13 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!v.ready || ((r.over || r.phase === "stalled") && v.have < v.pieces)) return false;
     if (r.lasts === a.id) return true;
     const { used, full } = minute.n === Math.floor(now() / 60000) ? minute : { used: 0, full: false };
-    // Told busy, those asked for come no sooner than any other.
-    const coming = full ? 0 : a.chars.filter((_, n) => n >= v.have && !a.parts.has(n) && r.out.has(a.id + ":" + n)).length;
+    // Told busy, those asked for come no sooner than any other; and the last ones asked for may be past what the minute allows.
+    const sure = full ? 0 : Math.max(0, A_MINUTE - used + r.running);
+    const coming = Math.min(sure, a.chars.filter((_, n) => n >= v.have && !a.parts.has(n) && r.out.has(a.id + ":" + n)).length);
     const one = r.rate ? (pieceBytes(r, a, 0) * AT_ONCE * 1000) / r.rate : 0;
     if (!outlasts({ have: v.have + coming, pieces: v.pieces, secs: r.list.video.secs, used, at: now() % 60000, one })) return false;
-    r.lasts = a.id;
+    // Not kept while pictures are to come before the rest of it: they use the same minute.
+    if (!paged(r) || cardsReady(r)) r.lasts = a.id;
     return true;
   }
 
@@ -590,15 +615,18 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   function parts() {
     const r = run || kept();
     if (!r || !r.list || r.who !== String(who() || "")) return null;
-    const one = (what, { name, secs }, poster) => ({ what, name, secs, poster });
-    const { lead } = r.list;
-    return { v: r.list.v, title: r.list.title, cards: r.list.cards.length, lead: lead && { focus: lead.focus, pic: r.assets.get(lead.id).data }, videos: [one("video", r.list.video, r.list.poster), ...r.list.cards.filter((c) => c.clip).map((c) => one(c.id, c.clip, c.clip.poster))] };
+    const { v, title, cards, poster, cover, video, videoStill } = r.list;
+    const one = (what, { name, secs }, still) => ({ what, name, secs, ...still });
+    return {
+      v, title, poster, cards: cards.length, cover: cover && { ...cover, pic: r.assets.get(cover.id).data },
+      videos: [one("video", video, videoStill), ...cards.filter((c) => c.clip).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE }))],
+    };
   }
 
   function standing(what = "whole") {
     const name = String(who() || "");
     // Closed, and still in memory: as if it were just begun.
-    const left = kept() && { ...held, wants: [], out: new Set(), phase: "idle", why: "", over: false, rate: pace, begun: "", lasts: "" };
+    const left = kept() && { ...held, wants: [], out: new Set(), running: 0, phase: "idle", why: "", over: false, rate: pace, begun: "", lasts: "" };
     const r = run || left;
     const none = { ready: false, got: 0, total: 0, why: "", none: !!r && r.over };
     if (!r || r.who !== name) return none;
@@ -862,8 +890,8 @@ export function createTakeover({ wrapped, view, due, calm, later = (fn, ms) => s
       if (on) drop();
       return;
     }
+    if (!on) wrapped.first("ready"); // on its way already: the page may have asked for another order since
     on = true;
-    wrapped.first("ready");
     if (wrapped.state().phase === "stalled") wrapped.retry();
     wrapped.start("whole");
     look();

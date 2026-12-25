@@ -3620,19 +3620,21 @@ function wrappedProbeRow() {
 // and no key it does not know. A refusal names the field, never its content.
 function validateWrappedPack(pack) {
   var L = WRAPPED_LIMITS;
-  // The names of its videos, a clip's own still and the lead picture may be left out, as in every pack made before there were any.
+  // The names of its videos, their stills beside the poster and the cover may be left out, as in every pack made before there were any.
   var has = function (o, k) { return isObj_(o) && Object.prototype.hasOwnProperty.call(o, k); };
   var given = function (o, keys) { return keys.filter(function (k) { return has(o, k); }); };
-  var still = function (o) {
-    return wrappedKeys_(o, ["w", "h", "data"]) && wholeIn_(o.w, 1, 4096) && wholeIn_(o.h, 1, 4096) && !photoB64Fault_(o.data, L.posterChars);
+  var still = function (o, more) {
+    return wrappedKeys_(o, ["w", "h", "data"].concat(more || [])) && wholeIn_(o.w, 1, 4096) && wholeIn_(o.h, 1, 4096) && !photoB64Fault_(o.data, L.posterChars);
   };
-  if (!wrappedKeys_(pack, ["v", "label", "piece", "title", "poster", "video", "css", "fonts", "cards"].concat(given(pack, ["videoName", "lead"])))) return fail_("its fields");
+  if (!wrappedKeys_(pack, ["v", "label", "piece", "title", "poster", "video", "css", "fonts", "cards"].concat(given(pack, ["videoName", "videoStill", "cover"])))) return fail_("its fields");
   if (typeof pack.v !== "string" || !WRAPPED_V_RE_.test(pack.v)) return fail_("v");
   if (!wrappedLine_(pack.label, 1, L.label)) return fail_("label");
   if (L.pieceSizes.indexOf(pack.piece) === -1) return fail_("piece");
   if (!wrappedTitle_(pack.title)) return fail_("title");
   if (!still(pack.poster)) return fail_("poster");
   if (has(pack, "videoName") && !wrappedLine_(pack.videoName, 1, L.label)) return fail_("videoName");
+  var focus = function (s) { return typeof s === "string" && WRAPPED_FOCUS_RE_.test(s); };
+  if (has(pack, "videoStill") && (!still(pack.videoStill, ["focus"]) || !focus(pack.videoStill.focus))) return fail_("videoStill");
   var sizes = {};
   var count = 0;
   // An asset: its id and its size; the same id never with two sizes.
@@ -3685,11 +3687,11 @@ function validateWrappedPack(pack) {
       clips.push({ id: clip.id, where: where });
     }
   }
-  // The lead picture is one of the cards' own: nothing more to keep, and who may have it is known.
-  if (has(pack, "lead")) {
-    var lead = pack.lead;
-    if (!wrappedKeys_(lead, ["id", "bytes", "focus"]) || typeof lead.focus !== "string" || !WRAPPED_FOCUS_RE_.test(lead.focus)) return fail_("lead");
-    if (!pack.cards.some(function (o) { return o.pics.some(function (x) { return x.id === lead.id && x.bytes === lead.bytes; }); })) return fail_("lead");
+  // The cover is a picture of the cards' own: nothing more to keep, and who may have it is known.
+  if (has(pack, "cover")) {
+    var cover = pack.cover;
+    if (!wrappedKeys_(cover, ["id", "bytes", "focus"]) || !focus(cover.focus)) return fail_("cover");
+    if (!pack.cards.some(function (o) { return o.pics.some(function (x) { return x.id === cover.id && x.bytes === cover.bytes; }); })) return fail_("cover");
   }
   if (clips.length > L.clips) return fail_("too many clips");
   // A clip is nothing else in the pack: what it is filed as decides who may have it.
@@ -3777,14 +3779,16 @@ function wrappedFor(pack, view, name) {
     }),
   };
   if (pack.videoName) list.videoName = pack.videoName;
-  if (pack.lead && wrappedAllowed(pack, view)[pack.lead.id]) list.lead = { id: pack.lead.id, bytes: pack.lead.bytes, focus: pack.lead.focus };
+  var s = pack.videoStill;
+  if (s) list.videoStill = { w: s.w, h: s.h, data: s.data, focus: s.focus };
+  if (pack.cover && wrappedAllowed(pack, view)[pack.cover.id]) list.cover = { id: pack.cover.id, bytes: pack.cover.bytes, focus: pack.cover.focus };
   return list;
 }
 
 // A pack without its stills: what the pieces' answers need of it, small enough for the script cache.
 function wrappedBare(pack) {
   var out = {};
-  Object.keys(pack).forEach(function (k) { if (k !== "poster") out[k] = pack[k]; });
+  Object.keys(pack).forEach(function (k) { if (k !== "poster" && k !== "videoStill") out[k] = pack[k]; });
   out.cards = pack.cards.map(function (c) {
     if (!c.clip || !c.clip.poster) return c;
     var card = {};
