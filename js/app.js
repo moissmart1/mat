@@ -66,7 +66,7 @@ import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
-import { createWrapped, handheld, takeoverDue } from "./wrapped.js";
+import { createTakeover, createWrapped, handheld, stillness, takeoverDue } from "./wrapped.js";
 import { mountWrapped } from "./views/wrapped.js";
 
 // How often a visible phone asks the backend whether anything changed.
@@ -532,43 +532,69 @@ function start() {
 
   // The optional section (js/wrapped.js, js/views/wrapped.js), when the backend's load says this phone
   // may have it. It opens by itself once on each phone, look-only links too, and only on a load answered in
-  // this visit: the saved trip says nothing of it, so one that was switched off stays shut. Its requests go
-  // through the plain api, never the store's.
+  // this visit: the saved trip says nothing of it, so one that was switched off stays shut. It is fetched with
+  // nothing on the screen first, and opens complete. Its requests go through the plain api, never the store's,
+  // and wait while the store has any on their way.
   wrapped = createWrapped({
     api,
     storage: raw,
     online: phoneOnline,
     who: () => (viewer() ? "look-only" : store.state.me || ""),
+    shown: () => !!wrappedView && wrappedView.isOpen(),
+    busy: () => storeCalls > 0 || backgroundCalls > 0,
   });
   wrappedView = mountWrapped(document.body, {
     wrapped,
     phone: document.getElementById("phone"),
     reduce: () => !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches),
   });
-  let wrappedTook = false; // it opens by itself once in a visit at most, a fault included
-  const wrappedDue = () => {
+  // Nothing else is up or being done, the app is in front, and nothing was touched a moment ago.
+  const handsOff = stillness(window);
+  const wrappedCalm = () => {
     const shows = (id) => {
       const screen = document.getElementById(id);
       return !!screen && !screen.closest("[hidden]");
     };
     const at = document.activeElement;
     const typing = !!at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
-    const busy = sheetOpen() || pop.isOpen() || shows("gate") || shows("first") || typing;
-    return !wrappedTook && takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy, demo: clock.demoDay() });
+    const moving = days.arrival.isPlaying() || punch.isPlaying();
+    return document.visibilityState !== "hidden" && handsOff() && !(sheetOpen() || pop.isOpen() || shows("gate") || shows("first") || typing || moving);
   };
-  // From one of its ways back: the Settings row, or the key in a look-only link's foot line.
-  const openWrapped = (from) => {
-    wrapped.start();
-    wrappedView.open({ auto: false, from });
+  const takeover = createTakeover({
+    wrapped,
+    view: wrappedView,
+    due: () => takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy: false, demo: clock.demoDay() }),
+    calm: wrappedCalm,
+  });
+  // From one of its ways back: the Settings row, or the key in a look-only link's foot line. only: one of its
+  // videos by itself ("video", or a card's id).
+  const openWrapped = (from, only = "") => {
+    takeover.byHand();
+    if (!only) wrapped.first("video");
+    wrapped.start(only || "whole", { alone: !!only });
+    wrappedView.open({ auto: false, from, only });
+  };
+  // For a way in to one of them, or to the whole: fetch(what) once it comes into view, standing(what) for whether
+  // it may open now (js/wrapped.js), open(what, from) inside its tap. what: "whole", "video" or a card's id.
+  const wrappedWay = {
+    fetch: (what) => wrapped.start(what),
+    standing: (what) => wrapped.standing(what),
+    open: (what, from = null) => openWrapped(from, what === "whole" ? "" : what),
   };
   // After every load that answered. A fault in it is its own: the load's other work goes on.
   function wrappedWord() {
     try {
       wrapped.loaded(handheld(window) ? wrappedRaw : null); // on a computer there is none
-      if (!wrappedDue()) return;
-      wrappedTook = true;
-      wrapped.start();
-      wrappedView.open({ auto: true });
+      takeover.loaded();
+    } catch {
+      // the app as it is
+    }
+  }
+  // The signal, or the app itself, is back: what was on its way carries on.
+  function wrappedBack() {
+    try {
+      takeover.again();
+      if (wrapped.state().phase !== "idle") wrapped.start();
     } catch {
       // the app as it is
     }
@@ -816,7 +842,7 @@ function start() {
     if (s.status !== "ready" || !s.me || clock.demoDay()) return true;
     // Never over the tickets: the Tickets tab (the pass case) is showing. Never at the door: the quiet below.
     if (tabs.tab() === "tickets") return true;
-    return sheetOpen() || wrappedDue();
+    return sheetOpen();
   };
   const pop = mountStampPop(phone, store, {
     storage: raw,
@@ -2014,7 +2040,7 @@ function start() {
   });
   // Click-through tests reach the register and the store here; only when the
   // fake backend is in the page, never in the real app.
-  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk, wrappedView, wrapped: wrappedView.test };
+  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk, wrappedView, wrappedWay, wrapped: wrappedView.test };
   // Settings (設定): the seal at the top right of each screen (look C, Mo 2026-12-11), or the
   // Settings key in the bar (while the Photos key is not in its place) and in the rail.
   // from: the key tapped (focus goes back to it), or null (a line elsewhere).
@@ -2075,6 +2101,7 @@ function start() {
       store.pageShown();
       look();
       startChecking();
+      wrappedBack();
       // The Photo Desk: a waiting shot goes now; the index is asked again only
       // while the desk is open (it sends nothing else on its own).
       if (photoDesk) {
@@ -2094,7 +2121,7 @@ function start() {
     store.networkChanged();
     // A photo waiting out its pause goes now (it still waits for the store to be done).
     if (photoDesk) photoDesk.nudge({ clearWait: true });
-    if (wrappedView.isOpen()) wrapped.start(); // it carries on by itself
+    wrappedBack();
     // Photos open with no frames in yet: asked at once, not at the next minute (iPhone audit, Dec 12).
     if (photoDesk && photoView && photoView.isOpen() && !photoDesk.available()) photoDesk.refresh();
     // A pasted key no load has confirmed yet (issue #85): load first; the

@@ -72,6 +72,8 @@
   border:1.5px solid var(--print);border-radius:8px;pointer-events:auto;transition:opacity .3s;white-space:nowrap}
 #wrapBar.is-dim{opacity:0;pointer-events:none}
 #wrapBar .wt-dot{font-size:13px;margin:0 4px}
+/* a video by itself: at its end the first key says "Watch again" */
+@media (max-width:359px){ .is-only #wrapBar{gap:5px;padding:8px 6px} .is-only #wrapBar .wt-key{padding:0 7px} .is-only #wrapBar .wt-dot{margin:0 2px} }
 /* the video has run out: the words in the time's place take two lines on a narrow phone */
 #wrapBar.is-out{width:max-content;max-width:calc(100% - 16px);box-sizing:border-box}
 #wrapBar.is-out .wt-clock{white-space:normal;line-height:1.25}
