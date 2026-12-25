@@ -346,7 +346,7 @@ async function compare([pageDir, packDir, out = join(PRIVATE_DIR, "wrapped-compa
 
 // ---- the live backend ----
 
-// A put is three of the 20 Sheets requests a minute the section may make.
+// A put is three of the Sheets requests the section may make in a minute (SHEETS_MINUTE in backend/Pure.js).
 const PUT_EVERY_MS = 10000;
 const WAIT_MS = 10000;
 const TRIES = 13;
