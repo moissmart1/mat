@@ -10,6 +10,8 @@
 //   at most WRAPPED_LIMITS.apiPerMinute a minute, beside the Photo Desk's own,
 //   so the planner sync keeps its part of the shared quota. A Sheets error of
 //   any kind is answered `busy`, never thrown.
+// - Pieces read are kept in the script cache for ten minutes (wrappedToCache_),
+//   and given from there only after every check a piece from a book passes.
 // - Script Properties, none ever sent to a phone, logged or put in an error:
 //   WRAPPED (the switch: "off", "owner" or "all"; absent or anything else is
 //   off), WRAPPED_BOOKS (the books' ids), WRAPPED_LIVE (the pack that is up)
@@ -174,6 +176,63 @@ function wrappedManifest_(args, ctx) {
   return ok_(wrappedFor(wrappedPack_(ctx).pack, ctx.view, ctx.name), ctx.rev);
 }
 
+// Pieces just read are kept in the script cache for ten minutes, so the next
+// phone's cost no Sheets request. Nothing is decided here: the switch, the
+// version that is up, who asks and what they may have come from the properties
+// and the index on every request, before this is reached. A piece is its
+// entries joined: 64 characters, the SHA-256 of the rest, then the rest.
+// Fills in data where all of it is there and is what was put; a piece with an
+// entry gone, cut or changed is left for Sheets.
+function wrappedFromCache_(take, kept) {
+  try {
+    var keys = [];
+    take.forEach(function (p) { keys = keys.concat(kept[p.id + ":" + p.n] || []); });
+    if (!keys.length) return;
+    var got = cacheGetAll_(keys);
+    take.forEach(function (p) {
+      var mine = kept[p.id + ":" + p.n];
+      if (!mine || !mine.every(function (k) { return typeof got[k] === "string"; })) return;
+      var all = mine.map(function (k) { return got[k]; }).join("");
+      var data = all.slice(64);
+      if (data.length === p.chars && sha256Hex_(data) === all.slice(0, 64)) p.data = data;
+    });
+  } catch (e) {
+    // no cache: read from the books
+  }
+}
+
+function wrappedToCache_(pieces, kept) {
+  try {
+    var put = {};
+    var some = false;
+    pieces.forEach(function (p) {
+      var keys = kept[p.id + ":" + p.n];
+      if (!keys || p.data === null) return;
+      some = true;
+      keys.forEach(function (k, i) {
+        put[k] = (i ? "" : sha256Hex_(p.data)) + p.data.slice(i * WRAPPED_LIMITS.keptChars, (i + 1) * WRAPPED_LIMITS.keptChars);
+      });
+    });
+    if (some) cachePutAll_(put, WRAPPED_LIMITS.keptS);
+  } catch (e) {
+    // not kept: the next phone reads it from its book
+  }
+}
+
+// A pack that is no longer up, or the switch turned off here: its kept pieces
+// are unreachable already (above), and make room at once. Best effort: they
+// run out in ten minutes anyway.
+function wrappedForget_(v) {
+  try {
+    var ix = JSON.parse(cacheGet_("wrap_ix_" + v) || "null");
+    if (!ix || !ix.at) return;
+    var kept = wrappedKept(ix.at, v);
+    cacheDropAll_(Object.keys(kept).reduce(function (all, k) { return all.concat(kept[k]); }, []));
+  } catch (e) {
+    // as above
+  }
+}
+
 // wrappedPieces { v, want: [[id, n], ...] } -> { v, parts: [[id, n, base64], ...] }
 // in the order asked, up to one full piece's characters a request (always at
 // least one piece). What this view may not have, or is not there, is left out
@@ -197,15 +256,18 @@ function wrappedPieces_(args, ctx) {
     if (take.length && chars + at[2] > index.pack.piece) break;
     chars += at[2];
     seen[w[0] + ":" + w[1]] = true;
-    var one = { id: w[0], n: w[1], row: at[1], chars: at[2], data: null };
-    take.push(one);
-    (byBook[at[0]] = byBook[at[0]] || []).push(one);
+    take.push({ id: w[0], n: w[1], book: at[0], row: at[1], chars: at[2], data: null });
   }
+  // Everything above has said yes to each of these: only now is a kept copy looked at.
+  var kept = wrappedKept(index.at, ctx.live.v);
+  wrappedFromCache_(take, kept);
+  take.forEach(function (p) { if (p.data === null) (byBook[p.book] = byBook[p.book] || []).push(p); });
   var books = Object.keys(byBook);
   if (books.length) wrappedRoom_(ctx, books.length);
   books.forEach(function (b) {
     var rows = wrappedGet_(ctx, Number(b), byBook[b].map(function (p) { return wrappedRange_(p.row); }));
     byBook[b].forEach(function (p, k) { p.data = wrappedPieceFrom(rows[k][0], p.id, p.n, p.chars); });
+    wrappedToCache_(byBook[b], kept);
   });
   return ok_({ v: ctx.live.v, parts: take.filter(function (p) { return p.data !== null; }).map(function (p) { return [p.id, p.n, p.data]; }) }, ctx.rev);
 }
@@ -221,6 +283,7 @@ function wrappedSwitch_(args, ctx) {
   if (args.to === "all") return err_("bad_input", MSG_.wrappedByHand);
   if (args.to !== "off" && args.to !== "owner") return err_("bad_input", MSG_.badRequest);
   setProp_("WRAPPED", args.to === "owner" ? "owner" : "off");
+  if (args.to === "off" && ctx.live) wrappedForget_(ctx.live.v);
   return ok_({ switch: args.to }, ctx.rev);
 }
 
@@ -286,6 +349,7 @@ function wrappedPointAt_(pack, row, ctx) {
   if (ctx.live && ctx.live.v !== pack.v) props.WRAPPED_PREV = JSON.stringify(ctx.live);
   props.WRAPPED_LIVE = JSON.stringify({ v: pack.v, row: row, at: nowIso_(), label: pack.label, title: pack.title });
   setProps_(props);
+  if (ctx.live && ctx.live.v !== pack.v) wrappedForget_(ctx.live.v);
 }
 
 // wrappedPublish { pack }: checked field by field, every who on the trip,

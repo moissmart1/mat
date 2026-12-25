@@ -318,6 +318,20 @@ function cachePut_(key, value, seconds) {
   CacheService.getScriptCache().put(key, value, seconds);
 }
 
+// Several entries in one call (the optional section's pieces, Wrapped.js):
+// { key: value } of those that are there; { key: value } put; keys dropped.
+function cacheGetAll_(keys) {
+  return CacheService.getScriptCache().getAll(keys) || {};
+}
+
+function cachePutAll_(values, seconds) {
+  CacheService.getScriptCache().putAll(values, seconds);
+}
+
+function cacheDropAll_(keys) {
+  CacheService.getScriptCache().removeAll(keys);
+}
+
 // Drops one entry of the script cache (the Photo Desk's index, Photos.js).
 function cacheDrop_(key) {
   CacheService.getScriptCache().remove(key);

@@ -408,6 +408,22 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       scriptCache[key] = String(value);
       if (/^(photo|wrap)_/.test(String(key)) && typeof seconds === "number") cacheEnds[key] = Date.now() + seconds * 1000;
     },
+    // As the real one: a value over 100 KB is refused, and what is not there is no key of the answer.
+    cacheGetAll_(keys) {
+      const out = {};
+      for (const key of keys) {
+        const value = world.cacheGet_(key);
+        if (value !== null) out[key] = value;
+      }
+      return out;
+    },
+    cachePutAll_(values, seconds) {
+      for (const value of Object.values(values)) if (Buffer.byteLength(String(value)) > 100000) throw new Error("Argument too large: value");
+      for (const [key, value] of Object.entries(values)) world.cachePut_(key, value, seconds);
+    },
+    cacheDropAll_(keys) {
+      for (const key of keys) world.cacheDrop_(key);
+    },
     cacheDrop_(key) {
       delete scriptCache[key];
       delete cacheEnds[key];
