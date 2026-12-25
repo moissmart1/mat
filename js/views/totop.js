@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The back-to-top button (issue #189, option D1): a round, dark, see-through
 // circle with a thin arrow, standing centred above the bar (above Your next
-// ticket on Days). It shows on the four main screens only, once that screen
+// ticket on Days). It shows on the main screens only, once that screen
 // has scrolled past THRESHOLD, and a tap glides that screen to its top.
 // Nothing else is touched: on Days the tap is just a scroll the reader did
 // not start through the app, so days.js takes the top as the remembered place
@@ -17,7 +17,7 @@ export const IDLE_MS = 1500;
 // Pure: shown past THRESHOLD while scrolling, or while a finger, pointer or keyboard focus is on it.
 export const wanted = ({ top, scrolling, held }) => top > THRESHOLD && (!!scrolling || !!held);
 
-const VIEWS = { days: "vDays", before: "vBefore", tickets: "vTickets", money: "vMoney" };
+const VIEWS = { days: "vDays", before: "vBefore", tickets: "vTickets", wrapped: "vWrapped", money: "vMoney" };
 
 export function mountToTop(root, tabs) {
   const btn = document.createElement("button");

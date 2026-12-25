@@ -68,6 +68,7 @@ import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
 import { createTakeover, createWrapped, handheld, stillness, takeoverDue } from "./wrapped.js";
 import { mountWrapped } from "./views/wrapped.js";
+import { mountWays } from "./views/wrappedtab.js";
 
 // How often a visible phone asks the backend whether anything changed.
 const CHECK_MS = 20000;
@@ -173,7 +174,7 @@ const OWED = "money:owed";
 // others inert; with `remember` it keeps the choice (mat.tab) and the trip day
 // it was made on (mat.tabDay, by the real time, never the demo clock).
 function mountTabs(store, storage) {
-  const views = { days: document.getElementById("vDays"), before: document.getElementById("vBefore"), tickets: document.getElementById("vTickets"), money: document.getElementById("vMoney") };
+  const views = { days: document.getElementById("vDays"), before: document.getElementById("vBefore"), tickets: document.getElementById("vTickets"), wrapped: document.getElementById("vWrapped"), money: document.getElementById("vMoney") };
   const nav = document.getElementById("nav");
   const read = (k) => {
     try {
@@ -191,13 +192,13 @@ function mountTabs(store, storage) {
   let settled = false; // the opening screen has been decided with the trip known
   const shownHooks = []; // called with the tab's name each time a tab is shown
 
-  // A computer's window (WIDE) shows Money and Days side by side, Before or
-  // Tickets over the Days pane while it is the tab. `tab` stays what a phone
+  // A computer's window (WIDE) shows Money and Days side by side, Before,
+  // Tickets or Wrapped over the Days pane while it is the tab. `tab` stays what a phone
   // would show, so a narrower window goes back to it.
   let wide = isWide();
-  let cameFrom = null; // WIDE: the tab Before or Tickets was opened from
+  let cameFrom = null; // WIDE: the tab the one in the Days pane was opened from
   // The tabs that stand in the Days pane in WIDE.
-  const inPane = (t) => t === "before" || t === "tickets";
+  const inPane = (t) => t === "before" || t === "tickets" || t === "wrapped";
   // On Tickets, the Before pad can be up as a sheet over it (setSheet).
   let sheet = false;
   const wideNow = () => wide && !viewer();
@@ -235,9 +236,9 @@ function mountTabs(store, storage) {
     views.before.classList.toggle("as-sheet", sheet && t === "tickets");
     // The hooks are for arriving: a tap on the tab already showing leaves it as it is.
     if (changed) for (const f of shownHooks) f(t);
-    // The Before and Tickets tabs come and go with the trip: neither is what the app opens on.
+    // The Before, Tickets and Wrapped tabs come and go with the trip: none of them is what the app opens on.
     // In WIDE there is nothing to choose between, so what is remembered is left as it was.
-    if (!remember || wide || t === "before" || t === "tickets") return;
+    if (!remember || wide || inPane(t)) return;
     const trip = store.state.trip;
     try {
       storage.setItem("mat.tab", t);
@@ -547,18 +548,24 @@ function start() {
     wrapped,
     phone: document.getElementById("phone"),
     reduce: () => !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches),
+    // The way in it was opened from carries on, unless the app has just let go of all of it.
+    closed: () => queueMicrotask(() => wrappedShown()),
   });
-  // Nothing else is up or being done, the app is in front, and nothing was touched a moment ago.
-  const handsOff = stillness(window);
-  const wrappedCalm = () => {
+  // The app is in front and nothing else is up.
+  const wrappedClear = () => {
     const shows = (id) => {
       const screen = document.getElementById(id);
       return !!screen && !screen.closest("[hidden]");
     };
+    return document.visibilityState !== "hidden" && !(sheetOpen() || pop.isOpen() || shows("gate") || shows("first"));
+  };
+  // And nothing is being done, or was touched a moment ago; nor is somebody on the Wrapped tab, choosing for themselves.
+  const handsOff = stillness(window);
+  const wrappedCalm = () => {
     const at = document.activeElement;
     const typing = !!at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
     const moving = days.arrival.isPlaying() || punch.isPlaying();
-    return document.visibilityState !== "hidden" && handsOff() && !(sheetOpen() || pop.isOpen() || shows("gate") || shows("first") || typing || moving);
+    return handsOff() && !typing && !moving && tabs.tab() !== "wrapped" && wrappedClear();
   };
   const takeover = createTakeover({
     wrapped,
@@ -566,21 +573,15 @@ function start() {
     due: () => takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy: false, demo: clock.demoDay() }),
     calm: wrappedCalm,
   });
-  // From one of its ways back: the Settings row, or the key in a look-only link's foot line. only: one of its
-  // videos by itself ("video", or a card's id).
+  // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
+  // only: one of its videos by itself ("video", or a card's id).
   const openWrapped = (from, only = "") => {
     takeover.byHand();
     if (!only) wrapped.first("video");
     wrapped.start(only || "whole", { alone: !!only });
     wrappedView.open({ auto: false, from, only });
   };
-  // For a way in to one of them, or to the whole: fetch(what) once it comes into view, standing(what) for whether
-  // it may open now (js/wrapped.js), open(what, from) inside its tap. what: "whole", "video" or a card's id.
-  const wrappedWay = {
-    fetch: (what) => wrapped.start(what),
-    standing: (what) => wrapped.standing(what),
-    open: (what, from = null) => openWrapped(from, what === "whole" ? "" : what),
-  };
+  const openWay = (what, from = null) => openWrapped(from, what === "whole" ? "" : what);
   // After every load that answered. A fault in it is its own: the load's other work goes on.
   function wrappedWord() {
     try {
@@ -677,17 +678,29 @@ function start() {
   };
   store.subscribe(markViewer);
   markViewer();
-  // The optional section's way back on a look-only link, which has no Settings: once it has been seen.
-  const vwWrapped = document.getElementById("vwWrapped");
+  // The optional section's way back on a look-only link, which has no Settings and no tabs: a slip above the foot
+  // line, once it has been seen (js/views/wrappedtab.js).
+  const slipEl = document.getElementById("wrappedSlip");
+  const slip = mountWays(slipEl, { wrapped, view: wrappedView, kind: "slip", open: openWay, byHand: () => takeover.byHand(), here: () => !slipEl.hidden && !wrappedView.isOpen(), clear: () => wrappedClear() });
   const markWrapped = () => {
-    const word = wrapped.word();
-    vwWrapped.hidden = !(viewer() && word && wrapped.seen());
-    vwWrapped.textContent = word ? word.label : "";
+    const on = !!(viewer() && wrapped.word() && wrapped.seen());
+    if (on !== slipEl.hidden) return;
+    slipEl.hidden = !on;
+    phone.classList.toggle("has-slip", on);
+    if (on && !wrappedView.isOpen()) slip.show();
+    else if (!on) {
+      slip.hide();
+      slip.update();
+    }
   };
-  vwWrapped.addEventListener("click", () => openWrapped(vwWrapped));
   store.subscribe(markWrapped);
   wrapped.subscribe(markWrapped);
   markWrapped();
+  function wrappedShown() {
+    if (!wrapped.word()) return;
+    if (tabs.tab() === "wrapped") wrappedPage.show();
+    if (!slipEl.hidden) slip.show();
+  }
   // Is this phone ready for no signal (issue 84): its sheet, and what the
   // strip at the top says (js/views/ready.js).
   ready = readyView = mountReady(phone, store, {
@@ -819,7 +832,7 @@ function start() {
   store.subscribe(() => startPhotos());
   startPhotos();
   // Settings in the corner (look C, Mo 2026-12-11): the person's seal with the word Settings at the
-  // top right of each screen's head (js/views/seal.js): Days, To-do, Tickets and Money (the Photos
+  // top right of each screen's head (js/views/seal.js): Days, To-do, Tickets, Wrapped and Money (the Photos
   // panel has none for now: its head is being redrawn). Each opens Settings and is where focus goes
   // back to. The phone's class has-seal says whether they show: a trip loaded and not a view-only
   // link (css/base.css; in the rail, held sideways or on a computer, the Settings key stands in the
@@ -828,6 +841,16 @@ function start() {
   const sealsOn = () => store.state.status === "ready" && !viewer();
   phone.classList.toggle("has-seal", sealsOn());
   store.subscribe(() => phone.classList.toggle("has-seal", sealsOn()));
+
+  // The Wrapped tab's page: fetched when the tab is opened, not before.
+  const wrappedPage = mountWays(document.getElementById("vWrapped"), {
+    wrapped, view: wrappedView, kind: "page", open: openWay, byHand: () => takeover.byHand(),
+    here: () => tabs.tab() === "wrapped" && !wrappedView.isOpen(),
+    clear: () => wrappedClear(),
+    seal: settingsSeal("sealWrapped"),
+  });
+  tabs.onShown((t) => (t === "wrapped" ? wrappedPage.show() : wrappedPage.hide()));
+
   // The stamp that comes up on open: stamp zero (the roll call) until it is pressed, each trip
   // day's stamp until pressed or dismissed (js/views/stamppop.js). Never over anything else: while a sheet,
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
@@ -1038,7 +1061,7 @@ function start() {
     where,
     getKey: () => storage.getItem("mat.key"),
     // A computer's window shows Days and Money side by side (Before takes the Days pane while it is the tab).
-    screen: () => (tabs.tab() === "before" ? "To-do" : tabs.tab() === "tickets" ? "Tickets" : isWide() ? "Days and Money" : tabs.tab() === "days" ? "Days" : "Money"),
+    screen: () => (tabs.tab() === "before" ? "To-do" : tabs.tab() === "tickets" ? "Tickets" : tabs.tab() === "wrapped" ? "Wrapped" : isWide() ? "Days and Money" : tabs.tab() === "days" ? "Days" : "Money"),
     // Try another day: Days follows the demo clock from the picked day's
     // 07:00. Nothing is stored, so a reload ends it.
     onDemo: (date) => {
@@ -1057,8 +1080,16 @@ function start() {
       you.close(false);
       history.open();
     },
-    // The optional section again: its row, while there is one.
-    wrappedLabel: () => (wrapped.word() ? wrapped.word().label : ""),
+    // The Tickets tab, while the Wrapped tab has its key's place.
+    ticketsHere: () => wrappedTab(),
+    onTickets: () => {
+      you.close(false);
+      tabs.showTab("tickets");
+      const key = youKey();
+      if (key) key.focus({ preventScroll: true });
+    },
+    // The optional section again: its row, while there is one and no tab for it.
+    wrappedLabel: () => (wrapped.word() && !wrappedTab() ? wrapped.word().label : ""),
     onWrapped: () => {
       you.close(false);
       openWrapped(youKey());
@@ -1238,23 +1269,32 @@ function start() {
   const usableKey = (b) => !!b && b.isConnected && !b.hidden && b.getClientRects().length > 0 && !b.closest("[inert]");
   function youKey() {
     if (usableKey(youFrom)) return youFrom;
-    for (const id of ["sealDays", "sealBefore", "sealTickets", "sealMoney", "youBtn"]) {
+    for (const id of ["sealDays", "sealBefore", "sealTickets", "sealWrapped", "sealMoney", "youBtn"]) {
       const b = document.getElementById(id);
       if (usableKey(b)) return b;
     }
     const daysBtn = document.querySelector('#nav button[data-tab="days"]');
     return usableKey(daysBtn) ? daysBtn : [...document.querySelectorAll("#nav button")].find(usableKey) || null;
   }
-  // Lays the bar out from both: Before (before the trip) or Tickets (from its first day) in the second place.
+  // After the trip, on a phone that may see the optional section, its tab has the Tickets key's place; Tickets is
+  // then in Settings (js/views/you.js). Not on a look-only link, which has no tabs.
+  const wrappedBtn = document.getElementById("wrappedBtn");
+  function wrappedTab() {
+    return !viewer() && !!wrapped.word() && tripOver(store.state, Date.now());
+  }
+  let tabWas = false; // as the bar was last laid
+  // Lays the bar out from both: Before (before the trip), Tickets (from its first day) or Wrapped (after it) in the second place.
   function layBar() {
     const tripOn = caseState.on;
+    const wrap = (tabWas = wrappedTab());
     const showBefore = listState.show && !tripOn;
     const open = listState.open;
     const deskOn = photosKeyOn();
     const youHadFocus = deskOn && document.activeElement === youBtn;
-    const hadFocus = (!showBefore && document.activeElement === beforeBtn) || (!tripOn && document.activeElement === ticketsBtn) || (!deskOn && document.activeElement === photosBtn);
+    const hadFocus = (!showBefore && document.activeElement === beforeBtn) || ((!tripOn || wrap) && document.activeElement === ticketsBtn) || (!wrap && document.activeElement === wrappedBtn) || (!deskOn && document.activeElement === photosBtn);
     beforeBtn.hidden = !showBefore;
-    ticketsBtn.hidden = !tripOn;
+    ticketsBtn.hidden = !tripOn || wrap;
+    wrappedBtn.hidden = !wrap;
     // The Photo Desk's key (look A, Mo 2026-12-11): in You's place while the desk can be opened
     // (css/money.css hides You then, in the phone's bar only). Off, on a look-only link, or not
     // yet started: the bar as it was, You in it.
@@ -1264,7 +1304,7 @@ function start() {
     // The You key had focus and went: the key in its place takes it (in the rail You stays).
     if (youHadFocus && !youBtn.getClientRects().length) photosBtn.focus({ preventScroll: true });
     // Five keys: Ring up is the middle one (before Money). Four: it is last. The DOM order is the visual and focus order.
-    const five = showBefore || tripOn;
+    const five = showBefore || tripOn || wrap;
     const ringBtn = document.getElementById("ring");
     const navEl = document.getElementById("nav");
     const moneyBtn = navEl.querySelector('button[data-tab="money"]');
@@ -1294,7 +1334,10 @@ function start() {
     if (!listState.show && tabs.sheet()) closeBeforeSheet(document.getElementById("vBefore").contains(document.activeElement));
     if (!showBefore && tabs.tab() === "before") tabs.showTab("days", false);
     if (!tripOn && tabs.tab() === "tickets") tabs.showTab("days", false);
-    if (hadFocus) focusAway();
+    // Switched off: Days. The other way nothing moves: whoever is on Tickets when the trip ends stays there.
+    if (!wrap && tabs.tab() === "wrapped") tabs.showTab("days", false);
+    if (hadFocus && wrap && wrappedBtn.getClientRects().length) wrappedBtn.focus({ preventScroll: true });
+    else if (hadFocus) focusAway();
   }
   const todos = mountTodos(document.getElementById("vBefore"), store, {
     clock,
@@ -1348,7 +1391,7 @@ function start() {
     sheetOpener = null;
     tabs.setSheet(false);
     if (!restoreFocus) return;
-    const to = back && back.isConnected ? back : document.getElementById("pcSlip") || ticketsBtn;
+    const to = back && back.isConnected ? back : document.getElementById("pcSlip") || (usableKey(ticketsBtn) ? ticketsBtn : youKey());
     if (to && to.getClientRects().length) to.focus({ preventScroll: true });
   }
   sheetDone.addEventListener("click", () => closeBeforeSheet());
@@ -1389,6 +1432,13 @@ function start() {
   // top right of the head line by css/base.css.
   document.getElementById("vTickets").prepend(settingsSeal("sealTickets"));
   layBar(); // the handle exists now: the slip's count and the badge catch up
+  // The Wrapped tab comes with the word of a load, or as the trip's last day ends.
+  const lookBar = () => {
+    if (wrappedTab() !== tabWas) layBar();
+  };
+  store.subscribe(lookBar);
+  wrapped.subscribe(lookBar);
+  clock.subscribe(lookBar);
   // The Photos key follows the load's word and the desk (made, let go, switched off, frames known or not).
   photoView.subscribe(() => layBar());
   let keyWas = photosKeyOn();
@@ -2040,7 +2090,7 @@ function start() {
   });
   // Click-through tests reach the register and the store here; only when the
   // fake backend is in the page, never in the real app.
-  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk, wrappedView, wrappedWay, wrapped: wrappedView.test };
+  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk, wrappedView, wrappedWay: { fetch: (what) => wrapped.start(what), standing: (what) => wrapped.standing(what), open: openWay }, wrapped: wrappedView.test };
   // Settings (設定): the seal at the top right of each screen (look C, Mo 2026-12-11), or the
   // Settings key in the bar (while the Photos key is not in its place) and in the rail.
   // from: the key tapped (focus goes back to it), or null (a line elsewhere).

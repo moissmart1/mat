@@ -17,6 +17,8 @@
 // papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
 // wrappedLabel(): the optional section's name, or "" when this phone has none (its row is then
 // hidden); onWrapped(): the row was tapped (js/views/wrapped.js).
+// ticketsHere(): the Tickets key is not in the bar (the Wrapped tab has its place,
+// js/app.js layBar): the row Tickets stands above Papers; onTickets(): it was tapped.
 // onListCheck(): the notice under it, "4 new tickets from the list" (auto-add,
 // the owner's phone only), was tapped; setListNotice({ text, error }) shows it
 // (text "" and error "": hidden).
@@ -107,6 +109,7 @@ const MARKUP = `
   <button type="button" class="set-r" id="setBulk" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">一括</span>Add tickets</span><small>Many ticket files at once, yours or anyone’s on the trip</small></span><b>Open</b></button>
   <button type="button" class="set-r" id="setPlanTake" aria-expanded="false" aria-controls="plannerReview" hidden><span>Import from planner</span><b>Open</b></button>
   <div id="plannerReview" class="sl" hidden></div>
+  <button type="button" class="set-r" id="setTickets" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">切符</span>Tickets</span><small>Every ticket from the trip</small></span><b>Open</b></button>
   <button type="button" class="set-r" id="setPapers"><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">書類</span>Documents</span><small>insurance, eSIM, rail pass</small></span><b>Open</b></button>
   <button type="button" class="nt" id="setListNt" hidden><span class="nt-k" aria-hidden="true">検札</span><span class="nt-t" id="setListNtT"></span><u>Check ›</u></button>
   <button type="button" class="set-r" id="setCheck" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">点検</span>Trip check</span><small id="setCheckS">What the trip is still missing, and who has opened</small></span><b id="setCheckV">Open</b></button>
@@ -191,7 +194,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { storage = null, onHistory = () => {}, wrappedLabel = () => "", onWrapped = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
+export function mountYou(root, store, { storage = null, onHistory = () => {}, wrappedLabel = () => "", onWrapped = () => {}, onBulk = () => {}, onPapers = () => {}, ticketsHere = () => false, onTickets = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -416,6 +419,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, wr
     const wrappedName = wrappedLabel();
     $("setWrapped").hidden = !wrappedName;
     $("setWrappedL").textContent = wrappedName;
+    $("setTickets").hidden = !ticketsHere();
     drawListNotice();
     // The Forget row's line, unless it is asking for the second tap or forgetting.
     if (forgetS && forgetArmed === null && !forgetting && forgetS.textContent !== forgetFor(s)) forgetS.textContent = forgetFor(s);
@@ -688,6 +692,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, wr
 
   $("setHist").addEventListener("click", () => onHistory());
   $("setWrapped").addEventListener("click", () => onWrapped());
+  $("setTickets").addEventListener("click", () => onTickets());
   // Last updated: Fetching… while it loads, then Up to date ✓ (or No
   // signal) for a moment, then the time of the last fetch.
   let fetching = false;

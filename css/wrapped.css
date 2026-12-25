@@ -123,9 +123,87 @@
 
 @media (prefers-reduced-motion: reduce){ #wrapTake,#wrapTake *{transition:none !important;animation:none !important} }
 
-/* ---------- the way back on a view-only link: a key in its foot line (index.html #vwLine) ---------- */
-.vw-b{margin:-11px 0;padding:0 2px;min-height:44px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
-/* A long name is cut short; on a narrow phone the line's words make room for it (its mark stays, and its spoken name). */
-.vw-b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.vw-line:has(.vw-b:not([hidden])) :is(.vw-mk,.vw-w,.vw-t){flex:none;white-space:nowrap}
-@media (max-width: 374px){ .vw-line:has(.vw-b:not([hidden])) .vw-w{display:none} }
+/* The browser would not start a video with sound: a large Play over its first picture. */
+#wrapTake #wrapBig{position:absolute;z-index:3;left:50%;top:50%;margin:-46px 0 0 -46px}
+#wrapTake #wrapBig[hidden],#wrapTake:not([data-mode="play"]) #wrapBig{display:none}
+
+/* ---------- the ways in (js/views/wrappedtab.js) ---------- */
+/* The key: the bar's own, its lamp yellow while another tab shows. */
+.nav #wrappedBtn{letter-spacing:-.03em}
+.nav #wrappedBtn small{letter-spacing:0}
+.nav #wrappedBtn:not(.is-active)::before{background:#F6C619;box-shadow:0 0 6px rgba(246,198,25,.45)}
+
+/* What the page and the slip share: cream paper, a name, a time or a line, "Getting ready" and how far it is. */
+#vWrapped,.ww-slip{--ww-cream:#EFE7D3;--ww-print:#15120F;--ww-soft:#5A514A;--ww-none:#cfc8ba}
+.ww-sr{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ww-b{position:relative;min-width:0;margin:0;border:0;color:var(--ww-print);font:inherit;text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.ww-b b{font-weight:900;line-height:1.15}
+.ww-b small{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;line-height:17px;color:var(--ww-soft);white-space:nowrap}
+.ww-b small[hidden],.ww-b [hidden]{display:none}
+.ww-b .ww-wait{font-weight:700}
+.ww-tri{flex:none;width:0;height:0;border-left:9px solid var(--ww-print);border-top:5.5px solid transparent;border-bottom:5.5px solid transparent}
+.ww-dot{font-family:var(--dot);font-size:13.5px;font-weight:400;color:var(--ww-print);font-variant-numeric:tabular-nums}
+.ww-ph{display:block;overflow:hidden;background:var(--ww-none)}
+.ww-ph img{display:block;width:100%;height:100%;object-fit:cover}
+.ww-tx{min-width:0;display:flex;flex-direction:column;gap:2px}
+.ww-fill{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(21,18,15,.14)}
+.ww-fill i{display:block;height:100%;width:0;background:var(--ww-print);transition:width .3s linear}
+
+/* The page. */
+#vWrapped{box-sizing:border-box;padding:calc(14px + env(safe-area-inset-top, 0px) + var(--net-h, 0px)) var(--gr) calc(98px + env(safe-area-inset-bottom, 0px)) var(--gl);font-family:var(--f)}
+.ww-head{display:flex;align-items:flex-start;justify-content:space-between;min-height:48px;margin-bottom:4px}
+.ww-when{display:flex;flex-direction:column;gap:3px;padding-top:3px}
+.ww-when i{font-family:var(--seal);font-style:normal;font-size:15px;letter-spacing:.14em;color:var(--text)}
+.ww-when span{font-family:var(--dot);font-size:13px;color:var(--dim)}
+.ww-head .set-seal{margin-top:-2px}
+#vWrapped .ww-b{display:flex;flex-direction:column;padding:0;border-radius:5px;overflow:hidden;background:var(--ww-cream) var(--grain);box-shadow:var(--lift)}
+#vWrapped .ww-b:active{transform:translateY(1px)}
+#vWrapped .ww-b:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+#vWrapped .ww-cap{position:relative;box-sizing:border-box;display:flex;align-items:center;border-top:1.5px solid var(--ww-print)}
+#vWrapped .is-wait .ww-ph img{opacity:.45}
+#vWrapped .is-wait .ww-ph:has(img:not([hidden])){background:var(--ww-cream)}
+/* The large one: the sheet with the word cut out of it, the video's still behind the letters; under it another still. */
+#vWrapped .ww-lead{width:100%}
+.ww-cut{position:relative;display:block;box-sizing:content-box;width:100%;background:var(--ww-cream);border-bottom:1.5px solid var(--ww-print)}
+.ww-cut img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
+.ww-cut .ww-pale{opacity:.3}
+.ww-cut.is-line img{display:none}
+.ww-cut svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.ww-word{font-family:var(--f);font-weight:900;letter-spacing:-.035em}
+.ww-line{stroke:var(--ww-print);stroke-opacity:.6;stroke-width:1}
+.ww-cut.is-line .ww-line{stroke-opacity:1;stroke-width:1.5}
+.ww-lead .ww-ph{height:236px}
+.ww-lead .ww-cap{height:60px;gap:10px;padding:0 12px}
+.ww-lead .ww-tx{flex:1}
+.ww-lead b{font-size:18px}
+.ww-go{flex:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:36px;min-width:64px;padding:0 11px;border:1.5px solid var(--ww-print);border-radius:6px;background:#F4F3EE;
+  font-weight:900;font-size:13.5px;line-height:1;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 1px 2px rgba(60,45,30,.22)}
+/* The small ones, side by side; one alone takes the whole line. */
+.ww-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.ww-two .ww-b:only-child{grid-column:1 / -1}
+.ww-two .ww-ph{height:150px}
+.ww-two .ww-cap{height:58px;padding:0 11px}
+.ww-two .ww-tx{gap:3px}
+.ww-two b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:374px){ .ww-two small{font-size:12.5px} }
+@media (max-height:700px){ .ww-lead .ww-ph{height:214px} .ww-lead .ww-cap,.ww-two .ww-cap{height:54px} .ww-two .ww-ph{height:124px} .ww-two{margin-top:8px} }
+
+/* The slip on a view-only link: above its foot line, whose last 6 px it slides under (css/money.css .vw-line). */
+.ww-slip{position:absolute;left:10px;right:10px;bottom:calc(40px + env(safe-area-inset-bottom, 0px));z-index:5;height:62px;padding-bottom:6px;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr) minmax(0,1fr);
+  background:var(--ww-cream) var(--grain);border-radius:7px 7px 0 0;font-family:var(--f);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 -1px 0 rgba(0,0,0,.5),0 -10px 18px -8px rgba(0,0,0,.7)}
+.ww-slip[hidden]{display:none}
+.ww-slip .ww-b{height:56px;padding:0 10px;background:none;display:flex;align-items:center;gap:9px}
+.ww-slip .ww-b + .ww-b{border-left:1.5px dashed rgba(21,18,15,.3)}
+.ww-slip .ww-b:active{background:rgba(21,18,15,.06)}
+.ww-slip .ww-b:focus-visible{outline:2px solid var(--ww-print);outline-offset:-3px}
+.ww-slip .ww-ph{flex:none;width:32px;height:42px;border-radius:2px;box-shadow:0 0 0 1px rgba(21,18,15,.35)}
+.ww-slip .ww-tx{gap:3px}
+.ww-slip b{font-size:14px;white-space:nowrap}
+.ww-slip small{font-size:12.5px;font-weight:700;gap:6px;line-height:1.1}
+.ww-slip .ww-tri{border-left-width:8px;border-top-width:5px;border-bottom-width:5px}
+.ww-slip .ww-dot{font-size:13px}
+.is-viewer.has-slip #vDays{padding-bottom:calc(118px + env(safe-area-inset-bottom, 0px))}
+.is-viewer.has-slip .to-top{bottom:calc(114px + env(safe-area-inset-bottom, 0px))}
+@media (max-width:374px){ .ww-slip .ww-b{padding:0 8px;gap:7px} .ww-slip .ww-ph{width:28px;height:38px} .ww-slip b{font-size:13px} }
+
+@media (prefers-reduced-motion: reduce){ .ww-fill i{transition:none} #vWrapped .ww-b:active{transform:none} }

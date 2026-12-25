@@ -1241,7 +1241,7 @@ module.exports = [
         await pass(p, 2000);
         assert.equal(await showing(p), false);
         assert.equal(await settingsRow(p), null);
-        assert.equal(await p.evaluate(() => document.getElementById("vwWrapped").getClientRects().length), 0);
+        assert.equal(await p.evaluate(() => document.getElementById("wrappedSlip").getClientRects().length), 0);
       }
       assert.equal(w.asked(), 0);
       await works(page);
@@ -1433,18 +1433,18 @@ module.exports = [
         await pass(p, 2000);
         assert.equal(await showing(p), false);
         assert.equal(await settingsRow(p), null);
-        assert.equal(await p.evaluate(() => document.getElementById("vwWrapped").getClientRects().length), 0);
+        assert.equal(await p.evaluate(() => document.getElementById("wrappedSlip").getClientRects().length), 0);
         assert.deepEqual(await held(p, w), { seen: null, found: [] });
       }
       assert.equal(w.asked(), 0);
     },
   },
   {
-    name: "a look-only link, once it is on for all: fewer cards, and the way back in the foot line",
+    name: "a look-only link, once it is on for all: fewer cards, and the way back in a slip above the foot line",
     async run({ page }) {
       const { w } = await phone(page, { to: "all", viewer: "Nana", tab: "days" });
       await opens(page);
-      assert.equal(await page.evaluate(() => document.getElementById("vwWrapped").hidden), true, "not before it has been seen");
+      assert.equal(await page.evaluate(() => document.getElementById("wrappedSlip").hidden), true, "not before it has been seen");
       await mode(page, "first");
       await page.click("#wrapSkip");
       await onCard(page, "opener");
@@ -1455,18 +1455,18 @@ module.exports = [
       await page.keyboard.press("Escape");
       await closed(page);
       const key = await page.evaluate(() => {
-        const b = document.getElementById("vwWrapped");
+        const b = document.querySelector('#wrappedSlip [data-what="whole"]');
         const r = b.getBoundingClientRect();
-        return { words: b.textContent, high: r.height >= 44, in: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 14 };
+        return { words: b.querySelector("b").textContent, high: r.height >= 44, in: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
       });
       assert.deepEqual(key, { words: w.live.pack.label, high: true, in: true });
       await again(page);
       assert.equal(await showing(page), false);
-      await page.click("#vwWrapped");
+      await page.click('#wrappedSlip [data-what="whole"]');
       await opens(page);
       await page.click("#wrapX");
       await closed(page);
-      assert.equal(await page.evaluate(() => document.activeElement.id), "vwWrapped");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "whole");
     },
   },
   {
@@ -2032,7 +2032,7 @@ module.exports = [
       assert.ok(w.asked() > n);
     },
   },
-  // ---- one of its videos by itself (no way in yet: __matTest.wrappedWay is what one will use) ----
+  // ---- one of its videos by itself (its ways in: wrappedtab.e2e.cjs) ----
   ...[["video", 4], ["c02", 3.17]].map(([what, secs]) => ({
     name: "one video by itself (" + what + "): fetched alone; a tap plays it at once with sound; at the end Watch again or Done; the X, Back and Escape lead back",
     viewport: { width: 320, height: 568 },

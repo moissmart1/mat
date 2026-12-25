@@ -1,0 +1,549 @@
+// The ways in to the optional section once the trip is over (js/views/wrappedtab.js):
+// its tab in the Tickets key's place, the page with its buttons, Tickets in
+// Settings, and the slip on a look-only link. Made-up content (tests/fixtures/wrapped/).
+//
+// The page's clock is paused (helpers.cjs open): `soon` moves it on.
+
+const assert = require("node:assert/strict");
+const { NOON12, WITH_PLAN, makeBackend, open, until, atRest } = require("./helpers.cjs");
+const { desk, load, withClip } = require("../fixtures/wrapped/fixture.cjs");
+
+const DEC21 = Date.parse("2037-12-21T10:00:00+09:00"); // the day after the last day
+const SEEN = { "mat.wrappedSeen": "1" };
+const NAMED = (more = () => {}) => load({ change: (s) => {
+  s.videoName = "Paper film";
+  s.videoStill = { file: "violet.jpg", focus: "50% 14%" };
+  s.cover = { pic: "green", focus: "50% 45%" };
+  withClip({ pad: 1000000, name: "Kite film", still: "red.jpg", viewer: true })(s);
+  more(s);
+} });
+
+async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer = null, fixture = NAMED(), gate = null, seen = true, storage = {}, seed = {}, ...opts } = {}) {
+  const backend = opts.backend || makeBackend({ ...WITH_PLAN, ...seed, wrapped: {} }, { now: nowMs });
+  const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
+  if (gate) w.gate = gate;
+  await open(page, { tab: "days", ...opts, nowMs, backend, own: viewer ? null : own, viewer, storage: { ...(seen ? SEEN : {}), ...storage } });
+  await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
+  await page.evaluate(() => globalThis.__matTest.store.idle());
+  return { backend, w };
+}
+const soon = (page, check, message, arg) => until(async () => {
+  await page.clock.runFor(100);
+  return page.evaluate(check, arg);
+}, message, 15000);
+const visible = (page, id) => page.evaluate((id) => {
+  const n = document.getElementById(id);
+  return !!n && !n.hidden && n.getClientRects().length > 0 && !n.closest("[inert]");
+}, id);
+const tabKey = (page) => soon(page, () => { const b = document.getElementById("wrappedBtn"); return !b.hidden && b.getClientRects().length > 0; }, "the Wrapped key is in the bar");
+const toPage = async (page) => {
+  await tabKey(page);
+  await page.click("#wrappedBtn");
+  await until(() => page.evaluate(() => document.getElementById("vWrapped").classList.contains("is-active")), "its page shows");
+};
+const barOf = (page) => page.evaluate(() => [...document.querySelectorAll("#nav button")].filter((b) => b.getClientRects().length).map((b) => b.dataset.tab || b.id));
+const ways = (page, root = "#vWrapped") => page.evaluate((root) => [...document.querySelectorAll(root + " .ww-b")].map((b) => ({ what: b.dataset.what, name: b.getAttribute("aria-label"), busy: b.getAttribute("aria-busy"), words: [...b.querySelectorAll("b,small,.ww-go")].filter((n) => !n.hidden).map((n) => n.textContent) })), root);
+const wayIs = (page, what, words, root = "#vWrapped") => soon(page, ([root, what, words]) => [...document.querySelectorAll(root + ' .ww-b[data-what="' + what + '"] :is(small,.ww-go)')].filter((n) => !n.hidden).map((n) => n.textContent).join("|") === words, what + " says " + words, [root, what, words]);
+const way = (what, root = "#vWrapped") => root + ' .ww-b[data-what="' + what + '"]';
+const canPlay = (page, what) => soon(page, (what) => globalThis.__matTest.wrappedWay.standing(what).ready, what + " can play", what);
+const shown = (page) => page.evaluate(() => !document.getElementById("wrapped").hidden);
+const opened = (page, message = "it opens") => soon(page, () => !document.getElementById("wrapped").hidden, message);
+const film = (page) => page.evaluate(() => { const v = document.querySelector("#wrapFrame video"); return v && { muted: v.muted, paused: v.paused, at: v.currentTime }; });
+const plays = (page) => until(async () => {
+  await page.clock.runFor(40);
+  const f = await film(page);
+  return !!f && !f.paused && !f.muted && f.at > 0.2;
+}, "it plays, with sound", 12000);
+const out = async (page, how = "Escape") => {
+  await page.keyboard.press(how);
+  await until(async () => !(await shown(page)), "it closes");
+  await page.clock.runFor(50);
+};
+const pass = (page, ms) => page.clock.runFor(ms);
+const openSettings = async (page) => {
+  await page.click((await visible(page, "youBtn")) ? "#youBtn" : ".view.is-active .set-seal");
+  await atRest(page, "#you");
+};
+// A gate that holds what `held` picks until open().
+function hold(held) {
+  let go;
+  const shut = new Promise((r) => (go = r));
+  return { gate: async (r) => { if (held(r)) await shut; }, open: () => go() };
+}
+const wants = (id, from = 0) => ({ args }) => (args.want || []).some(([x, n]) => x === id && n >= from);
+
+module.exports = [
+  {
+    name: "after the trip its tab has the Tickets key's place; Tickets is in Settings and opens from there, with no key lit; nothing is fetched until the page is opened",
+    async run({ page }) {
+      const { w } = await phone(page);
+      await tabKey(page);
+      await pass(page, 3000);
+      assert.equal(w.asked(), 0, "not at every open of the app");
+      assert.deepEqual(await barOf(page), ["days", "wrapped", "ring", "money", "youBtn"]);
+      assert.equal(await page.evaluate(() => document.getElementById("wrappedBtn").firstChild.textContent), "Wrapped");
+      await page.click("#wrappedBtn");
+      await until(() => page.evaluate(() => document.getElementById("wrappedBtn").getAttribute("aria-current") === "page" && !document.getElementById("vWrapped").inert), "it shows");
+      await canPlay(page, "whole");
+      assert.ok(w.asked("wrappedPieces") > 1);
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.tab")), "days", "not what the app opens on");
+      await openSettings(page);
+      assert.deepEqual([await visible(page, "setTickets"), await visible(page, "setWrapped")], [true, false]);
+      await page.click("#setTickets");
+      await until(() => page.evaluate(() => document.getElementById("vTickets").classList.contains("is-active")), "Tickets shows");
+      const at = await page.evaluate(() => ({ lit: [...document.querySelectorAll("#nav button.is-active,#nav [aria-current]")].filter((b) => b.getClientRects().length).length, focus: document.activeElement.id, open: document.getElementById("you").classList.contains("is-open") }));
+      assert.deepEqual([at.lit, at.open], [0, false]);
+      assert.ok(["sealTickets", "youBtn"].includes(at.focus), at.focus);
+      await page.click("#wrappedBtn");
+      await until(() => page.evaluate(() => document.getElementById("vWrapped").classList.contains("is-active")), "any key leaves it");
+    },
+  },
+  {
+    name: "during the trip nothing changes: the Tickets key, its own row in Settings, no row for Tickets; nor after it for somebody who may not see it",
+    async run({ page, newPhone }) {
+      await phone(page, { nowMs: NOON12 });
+      const after = await newPhone();
+      await phone(after, { own: "Aron" });
+      for (const [p, row] of [[page, true], [after, false]]) {
+        await until(() => visible(p, "ticketsBtn"), "the Tickets key");
+        await pass(p, 1000);
+        assert.deepEqual(await barOf(p), ["days", "tickets", "ring", "money", "youBtn"]);
+        await openSettings(p);
+        assert.deepEqual([await visible(p, "setTickets"), await visible(p, "setWrapped")], [false, row]);
+      }
+    },
+  },
+  {
+    name: "the last day ends while somebody stands on Tickets: they stay there and only the key changes, focus with it; switched off on the page: Days, and the Tickets key is back",
+    async run({ page }) {
+      const { w } = await phone(page, { nowMs: Date.parse("2037-12-20T23:58:00+09:00") });
+      await until(() => visible(page, "ticketsBtn"), "the Tickets key");
+      await page.click("#ticketsBtn");
+      await page.focus("#ticketsBtn");
+      await until(async () => { await pass(page, 5000); return visible(page, "wrappedBtn"); }, "the key changes", 20000);
+      assert.deepEqual(await page.evaluate(() => [document.getElementById("vTickets").classList.contains("is-active"), document.getElementById("ticketsBtn").hidden, document.activeElement.id]), [true, true, "wrappedBtn"]);
+      await toPage(page);
+      await page.focus("#wrappedBtn");
+      w.to = "off";
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await until(() => page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), "Days");
+      assert.deepEqual([await visible(page, "ticketsBtn"), await visible(page, "wrappedBtn")], [true, false]);
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#vWrapped .ww-b").length), 0, "nothing of it is left in the page");
+    },
+  },
+  {
+    name: "the page: its three buttons in order, with their names; each opens its own, and focus comes back to it",
+    async run({ page }) {
+      const { w } = await phone(page);
+      await toPage(page);
+      await canPlay(page, "whole");
+      await canPlay(page, "c02");
+      const n = w.live.pack.cards.length;
+      const { label } = w.live.pack;
+      assert.deepEqual((await ways(page)).map((x) => [x.what, x.name, x.busy]), [
+        ["video", "Paper film, 4 seconds. Watch", null], ["whole", label + ", video then " + n + " cards. Watch", null], ["c02", "Kite film video, 3 seconds. Watch", null],
+      ]);
+      assert.deepEqual((await ways(page)).map((x) => x.words), [["Paper film", "0:04", "Watch"], [label, "Video, then " + n + " cards"], ["Kite film", "0:03"]]);
+      await page.focus(way("video"));
+      const order = [];
+      for (let i = 0; i < 3; i++) {
+        order.push(await page.evaluate(() => document.activeElement.dataset.what));
+        await page.keyboard.press("Tab");
+      }
+      if (order[1]) assert.deepEqual(order, ["video", "whole", "c02"]); // WebKit's Tab passes buttons over
+      for (const what of ["video", "c02"]) {
+        await page.click(way(what));
+        assert.equal(await shown(page), true, "in the tap");
+        await plays(page);
+        assert.equal(await page.evaluate(() => !!document.getElementById("wrapCards")), false);
+        await out(page);
+        assert.equal(await page.evaluate(() => document.activeElement.dataset.what), what);
+      }
+      await page.click(way("whole"));
+      await opened(page);
+      await soon(page, () => document.querySelector("#wrapTake").dataset.mode === "first", "the opening screen");
+      await out(page);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "whole");
+      const asked = w.asked();
+      await page.click(way("video"));
+      await plays(page);
+      assert.equal(w.asked(), asked, "from memory");
+    },
+  },
+  {
+    name: "the word is holes in the paper, with the video's still behind them; before the list is here, outlines",
+    async run({ page }) {
+      const h = hold(({ action }) => action === "wrapped");
+      const { w } = await phone(page, { gate: h.gate });
+      await toPage(page);
+      const cut = () => page.evaluate(() => {
+        const box = document.querySelector("#vWrapped .ww-cut");
+        const [hole, line] = box.querySelectorAll("text");
+        const r = line.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        const sheet = box.querySelector("svg").getScreenCTM();
+        const paperWide = sheet.a * box.querySelector("svg").viewBox.baseVal.width;
+        return { edge: paperWide >= b.width - 0.01, outline: box.classList.contains("is-line"), masked: !!hole.closest("mask") && !!box.querySelector('g[mask="url(#wwCut)"]'), solid: line.getAttribute("fill"), src: box.querySelector(".ww-full").getAttribute("src"), wide: r.width / b.width, in: r.left >= b.left && r.right <= b.right, words: line.textContent };
+      });
+      const { src, ...before } = await cut();
+      assert.deepEqual({ ...before, wide: before.wide > 0.8 }, { edge: true, outline: true, masked: true, solid: "none", wide: true, in: true, words: w.live.pack.title.word });
+      assert.equal(src, null);
+      assert.deepEqual((await ways(page)).map((x) => x.name), ["Video. Watch", w.live.pack.label + ", video then cards. Watch"]);
+      h.open();
+      await canPlay(page, "video");
+      const after = await cut();
+      assert.ok(Math.abs(after.wide - 331 / 358) < 0.01, "the word fills the sheet: " + after.wide);
+      assert.deepEqual([after.outline, after.masked, after.solid, after.src], [false, true, "none", "data:image/jpeg;base64," + w.live.pack.poster.data]);
+      assert.equal(await page.evaluate(() => document.querySelector("#vWrapped .ww-full").style.clipPath), "", "all of it at full strength");
+      const pics = await page.evaluate(() => [...document.querySelectorAll("#vWrapped .ww-ph img")].map((i) => [i.getAttribute("src").slice(0, 5), i.style.objectPosition, i.alt]));
+      assert.deepEqual(pics.slice(0, 1).concat(pics.slice(2)), [["data:", "50% 14%", ""], ["data:", "50% 50%", ""]]);
+      assert.equal(await page.evaluate(() => document.querySelector("#vWrapped .ww-lead .ww-ph img").src), "data:image/jpeg;base64," + w.live.pack.videoStill.data);
+      await soon(page, () => /^blob:/.test(document.querySelector('#vWrapped [data-what="whole"] img').getAttribute("src") || ""), "the cover");
+    },
+  },
+  {
+    name: "tapped early: Getting ready, and it opens by itself with sound the moment it can; one waits at a time, a tap on the same one ends it",
+    async run({ page }) {
+      const fixture = NAMED();
+      const { pack } = fixture;
+      const h = hold(wants(pack.video.id));
+      const { w } = await phone(page, { fixture, gate: h.gate });
+      await toPage(page);
+      await wayIs(page, "video", "0:04|Watch");
+      await page.click(way("video"));
+      await wayIs(page, "video", "0:04|Getting ready");
+      const [first] = await ways(page);
+      assert.deepEqual([first.name, first.busy], ["Paper film, 4 seconds. Getting ready", "true"]);
+      assert.equal(await page.evaluate(() => document.querySelector("#vWrapped [role=status]").textContent), "Getting ready");
+      await page.click(way("whole"));
+      await wayIs(page, "whole", "Getting ready");
+      await wayIs(page, "video", "0:04|Watch");
+      await page.click(way("whole"));
+      await wayIs(page, "whole", "Video, then " + pack.cards.length + " cards");
+      assert.equal((await ways(page)).some((x) => x.busy), false);
+      await page.click(way("video"));
+      await pass(page, 1000);
+      assert.equal(await shown(page), false);
+      h.open();
+      await opened(page);
+      await plays(page);
+      assert.equal(await page.evaluate(() => document.getElementById("wrapBig").hidden), true);
+      await out(page);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "video");
+      await canPlay(page, "whole"); // the rest went on
+      assert.equal(new Set(w.log.flatMap((r) => (r.args.want || []).map(String))).size, w.log.flatMap((r) => r.args.want || []).length, "nothing twice");
+    },
+  },
+  {
+    name: "a card's own video tapped early comes before everything else; the whole tapped early opens complete",
+    async run({ page }) {
+      const fixture = NAMED((s) => { s.video.pad = 3000000; });
+      const { pack } = fixture;
+      const clip = pack.cards[1].clip.id;
+      const h = hold(wants(pack.video.id));
+      const { w } = await phone(page, { fixture, gate: h.gate });
+      await toPage(page);
+      await wayIs(page, "c02", "0:03");
+      await page.click(way("c02"));
+      const from = w.log.length;
+      h.open();
+      await opened(page);
+      await plays(page);
+      assert.equal(w.log.slice(from).find((r) => r.args.want).args.want[0][0], clip, "next in line");
+      await out(page);
+      const h2 = hold(({ action }) => action === "wrappedPieces");
+      w.gate = h2.gate;
+      await page.click(way("whole"));
+      if (await shown(page)) return; // all here already
+      h2.open();
+      await opened(page);
+      assert.equal(await page.evaluate(() => document.querySelector("#wrapTake").dataset.mode), "first", "no bar, no figures");
+    },
+  },
+  {
+    name: "the wait is dropped without a word: the page left, something else opened, or the app not in front when it is ready",
+    async run({ page }) {
+      const fixture = NAMED();
+      const { w } = await phone(page, { fixture });
+      const again = async () => {
+        const h = hold(({ action }) => action === "wrappedPieces");
+        w.gate = h.gate;
+        await page.reload();
+        await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
+        await toPage(page);
+        await page.click(way("video"));
+        await soon(page, () => !!document.querySelector('#vWrapped [aria-busy="true"]'), "it waits");
+        return h;
+      };
+      for (const how of ["left", "sheet", "behind"]) {
+        const h = await again();
+        if (how === "left") await page.click('#nav button[data-tab="money"]');
+        else if (how === "sheet") await openSettings(page);
+        else await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); });
+        h.open();
+        await canPlay(page, "video");
+        await pass(page, 2000);
+        assert.equal(await shown(page), false, how);
+        if (how === "left") await page.click("#wrappedBtn");
+        assert.equal(await page.evaluate(() => document.querySelectorAll('#vWrapped [aria-busy="true"]').length), 0, how);
+      }
+    },
+  },
+  {
+    name: "tapped with no signal, or what will not come: it says so, a tap tries again, and then it opens",
+    async run({ page }) {
+      let as = "network";
+      const { w } = await phone(page, { gate: ({ action }) => (action === "wrappedPieces" ? as : undefined) });
+      await toPage(page);
+      await page.click(way("video"));
+      await until(async () => { await pass(page, 3000); return (await ways(page))[0].words.includes("Couldn’t load. Try again"); }, "it gives up", 20000);
+      assert.deepEqual([(await ways(page))[0].name, (await ways(page))[0].busy], ["Paper film, 4 seconds. Couldn’t load. Try again", null]);
+      as = undefined;
+      await page.click(way("video"));
+      await opened(page);
+      await plays(page);
+      await out(page);
+      await page.context().setOffline(true);
+      const second = w.asked();
+      await page.evaluate(() => globalThis.dispatchEvent(new Event("offline")));
+      await page.context().setOffline(false);
+      assert.ok(w.asked() >= second);
+    },
+  },
+  {
+    name: "no signal: a waiting button says so, and goes on when it is back",
+    async run({ page }) {
+      const h = hold(({ action, n }) => action === "wrappedPieces" && n > 2);
+      const { w } = await phone(page, { gate: h.gate });
+      await toPage(page);
+      await page.click(way("c02"));
+      await soon(page, () => !!document.querySelector('#vWrapped [aria-busy="true"]'), "it waits");
+      await page.evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }));
+      w.gate = null;
+      h.open();
+      await wayIs(page, "c02", "No signal");
+      assert.equal((await ways(page))[2].busy, null);
+      await page.evaluate(() => { Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true }); globalThis.dispatchEvent(new Event("online")); });
+      await opened(page);
+      await plays(page);
+    },
+  },
+  {
+    name: "a browser that will not start it with sound after a wait: paused on its first picture with a clear Play, never silent; Play plays it with sound",
+    async run({ page }) {
+      const fixture = NAMED();
+      const h = hold(wants(fixture.pack.video.id));
+      await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        globalThis.__let = false;
+        HTMLMediaElement.prototype.play = function () {
+          return globalThis.__let || this.muted ? play.call(this) : Promise.reject(new DOMException("no", "NotAllowedError"));
+        };
+      });
+      await phone(page, { fixture, gate: h.gate });
+      await toPage(page);
+      await page.click(way("video"));
+      h.open();
+      await opened(page);
+      await soon(page, () => !document.getElementById("wrapBig").hidden, "a large Play");
+      await pass(page, 4000);
+      const is = await page.evaluate(() => {
+        const r = document.getElementById("wrapBig").getBoundingClientRect();
+        const v = document.querySelector("#wrapFrame video");
+        const pic = v.readyState >= 2 && getComputedStyle(v).opacity === "1" ? true : !!document.querySelector("#wrapFrame img").getAttribute("src");
+        return { middle: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 1, on: document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest("#wrapBig") !== null, paused: v.paused, muted: v.muted, key: document.querySelector("#wrapBar button").textContent, dim: document.getElementById("wrapBar").classList.contains("is-dim"), pic };
+      });
+      assert.deepEqual(is, { middle: true, on: true, paused: true, muted: false, key: "Play", dim: false, pic: true });
+      await page.evaluate(() => (globalThis.__let = true));
+      await page.click("#wrapBig");
+      await plays(page);
+      assert.equal(await page.evaluate(() => document.getElementById("wrapBig").hidden), true);
+    },
+  },
+  {
+    name: "not seen yet: it does not open by itself over somebody on its page; once they leave it does, once",
+    async run({ page }) {
+      await phone(page, { seen: false });
+      await tabKey(page);
+      await page.click("#wrappedBtn");
+      await canPlay(page, "whole");
+      await pass(page, 5000);
+      assert.equal(await shown(page), false);
+      await page.click('#nav button[data-tab="days"]');
+      await opened(page, "by itself");
+      await out(page);
+      await page.click("#wrappedBtn");
+      await pass(page, 1000);
+      await page.click('#nav button[data-tab="days"]');
+      await pass(page, 5000);
+      assert.equal(await shown(page), false);
+    },
+  },
+  {
+    name: "another version goes up while the page shows: its names, pictures and videos take the place of the old ones, and focus stays",
+    async run({ page }) {
+      const { w } = await phone(page);
+      await toPage(page);
+      await canPlay(page, "whole");
+      await page.focus(way("video"));
+      const old = await page.evaluate(() => document.querySelector('#vWrapped [data-what="whole"] img').src);
+      await w.publish(NAMED((s) => { s.videoName = "Second film"; s.video.tail = "second cut"; s.cards[0].tail = "x"; }));
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await soon(page, () => /^Second film/.test(document.querySelector('#vWrapped [data-what="video"]').getAttribute("aria-label")), "its name");
+      await canPlay(page, "whole");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "video");
+      await soon(page, (old) => { const i = document.querySelector('#vWrapped [data-what="whole"] img'); return i.src !== old && i.naturalWidth > 0; }, "its cover, at an address of its own", old);
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#vWrapped .ww-b").length), 3);
+      await page.click(way("video"));
+      await plays(page);
+    },
+  },
+  {
+    name: "a pack with no names, stills or cover, and one with no card's video: plain names, the video's own still, two buttons",
+    async run({ page, newPhone }) {
+      const { w } = await phone(page, { fixture: load({ change: withClip({ pad: 500000 }) }) });
+      const bare = await newPhone();
+      await phone(bare, { fixture: load() });
+      const { label, poster } = w.live.pack;
+      for (const [p, names] of [[page, ["Video, 4 seconds. Watch", label + ", video then 5 cards. Watch", "Video, 3 seconds. Watch"]], [bare, ["Video, 4 seconds. Watch", label + ", video then 5 cards. Watch"]]]) {
+        await toPage(p);
+        await canPlay(p, "whole");
+        assert.deepEqual((await ways(p)).map((x) => x.name), names);
+        const src = await p.evaluate(() => [...document.querySelectorAll("#vWrapped .ww-ph img")].map((i) => (i.hidden ? "" : i.getAttribute("src"))));
+        assert.equal(src[0], "data:image/jpeg;base64," + poster.data);
+        assert.match(src[1], /^blob:/, "the first card's picture");
+        if (names[2]) assert.equal(src[2], "", "none of its own: the plain box");
+        else assert.ok(await p.evaluate(() => { const [a, b] = [...document.querySelectorAll("#vWrapped .ww-b")].map((n) => n.getBoundingClientRect().width); return Math.abs(a - b) < 1; }), "one alone takes the line");
+      }
+    },
+  },
+  ...[[360, 640], [390, 844], [320, 568]].map(([width, height]) => ({
+    name: "layout at " + width + " by " + height + ": everything in its box, also while it waits",
+    viewport: { width, height },
+    async run({ page }) {
+      const fixture = NAMED();
+      const h = hold(wants(fixture.pack.video.id, 1));
+      await phone(page, { fixture, gate: h.gate });
+      await toPage(page);
+      await wayIs(page, "c02", "0:03");
+      const look = () => page.evaluate(() => {
+        const v = document.getElementById("vWrapped");
+        const wrong = [];
+        for (const n of v.querySelectorAll(".ww-tx > *,.ww-go,.ww-wait,.ww-when > *,.set-seal")) {
+          if (n.hidden || !n.getClientRects().length) continue;
+          const r = n.getBoundingClientRect();
+          const box = (n.closest(".ww-cap") || v).getBoundingClientRect();
+          if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || (n.closest(".ww-cap") && (r.top < box.top || r.bottom > box.bottom))) wrong.push(n.textContent + " is out of its box");
+          if (n.scrollWidth > n.clientWidth + 1 && n.tagName !== "SPAN") wrong.push(n.textContent + " is cut");
+        }
+        const [lead, whole, clip] = [...v.querySelectorAll(".ww-b")].map((b) => b.getBoundingClientRect());
+        if (Math.abs(whole.top - clip.top) > 1 || Math.abs(whole.width - clip.width) > 1 || whole.top < lead.bottom) wrong.push("the two are not side by side under the large one");
+        const nav = document.getElementById("nav").getBoundingClientRect();
+        return { wrong, sideways: v.scrollWidth > v.clientWidth, under: Math.round(v.scrollHeight - v.clientHeight), clear: clip.bottom + (v.scrollTop - (v.scrollHeight - v.clientHeight)) <= nav.top };
+      });
+      const a = await look();
+      assert.deepEqual([a.wrong, a.sideways, a.clear], [[], false, true]);
+      if (width === 390) assert.equal(a.under, 0, "no scrolling");
+      if (width === 360) assert.ok(a.under <= 95, "it scrolls by " + a.under);
+      for (const what of ["video", "whole", "c02"]) {
+        await page.evaluate((what) => document.querySelector('#vWrapped [data-what="' + what + '"]').click(), what);
+        if (what === "c02") break;
+        await soon(page, () => !!document.querySelector('#vWrapped [aria-busy="true"]'), "it waits");
+        assert.deepEqual((await look()).wrong, [], what);
+      }
+    },
+  })),
+  {
+    name: "the bar with the Photos key, 360 wide: every key where it was with Tickets, and as wide",
+    viewport: { width: 360, height: 640 },
+    async run({ page, newPhone }) {
+      const seed = { photoDesk: { frames: [[1, "2037-12-12", "", "A cat on a wall"]], off: false } };
+      await phone(page, { seed });
+      const other = await newPhone();
+      await other.setViewportSize({ width: 360, height: 640 });
+      await phone(other, { seed, own: "Aron" });
+      const boxes = async (p, key) => {
+        await soon(p, (key) => !document.getElementById("photosBtn").hidden && !document.getElementById(key).hidden, "both keys", key);
+        return p.evaluate(() => [...document.querySelectorAll("#nav button")].filter((b) => b.getClientRects().length).map((b) => {
+          const r = b.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(b);
+          return { key: b.dataset.tab || b.id, left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height), fits: range.getBoundingClientRect().width <= r.width };
+        }));
+      };
+      const [a, b] = [await boxes(page, "wrappedBtn"), await boxes(other, "ticketsBtn")];
+      assert.deepEqual(a.map((x) => x.key), ["days", "wrapped", "ring", "money", "photosBtn"]);
+      assert.deepEqual(a.map((x) => ({ ...x, key: "" })), b.map((x) => ({ ...x, key: "" })));
+      assert.ok(a.every((x) => x.fits), JSON.stringify(a));
+      await toPage(page);
+      assert.equal(await visible(page, "sealWrapped"), true, "Settings is in the page's head");
+      await openSettings(page);
+      await page.keyboard.press("Escape");
+      await until(() => page.evaluate(() => document.activeElement.id === "sealWrapped"), "and focus comes back to it");
+    },
+  },
+  {
+    name: "less motion: the fill does not slide",
+    async run({ page }) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const fixture = NAMED();
+      await phone(page, { fixture, gate: hold(wants(fixture.pack.video.id)).gate });
+      await toPage(page);
+      await page.click(way("video"));
+      await soon(page, () => !!document.querySelector('#vWrapped [aria-busy="true"]'), "it waits");
+      assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#vWrapped .is-wait .ww-fill i")).transitionDuration)) < 0.001);
+    },
+  },
+  {
+    name: "a look-only link: the slip above the foot line, once it has been seen; only the list is fetched for it, the rest on a tap",
+    viewport: { width: 360, height: 640 },
+    async run({ page }) {
+      const { w } = await phone(page, { viewer: "Nana", to: "all" });
+      const slip = "#wrappedSlip";
+      await soon(page, () => document.querySelectorAll("#wrappedSlip .ww-b").length === 3 && /cards/.test(document.querySelector("#wrappedSlip small").textContent), "the slip, with what the list says");
+      await pass(page, 3000);
+      assert.deepEqual([w.asked("wrapped"), w.asked("wrappedPieces")], [1, 0]);
+      const n = (await ways(page, slip)).map((x) => [x.what, x.name]);
+      const cards = w.live.pack.cards.filter((c) => c.viewer).length;
+      assert.deepEqual(n, [["whole", w.live.pack.label + ", video then " + cards + " cards. Watch"], ["video", "Paper film, 4 seconds. Play"], ["c02", "Kite film video, 3 seconds. Play"]]);
+      const at = await page.evaluate(() => {
+        const s = document.getElementById("wrappedSlip").getBoundingClientRect();
+        const line = document.getElementById("vwLine").getBoundingClientRect();
+        const out = [...document.querySelectorAll("#wrappedSlip :is(b,small)")].filter((n) => !n.hidden && n.getBoundingClientRect().right > n.closest(".ww-b").getBoundingClientRect().right).map((n) => n.textContent);
+        return { over: s.bottom >= line.top && s.bottom - 7 <= line.top, wide: [s.left, innerWidth - s.right], out, group: document.getElementById("wrappedSlip").getAttribute("aria-label"), pic: document.querySelector("#wrappedSlip img").getAttribute("src").slice(0, 5), bar: document.getElementById("nav").getClientRects().length };
+      });
+      assert.deepEqual(at, { over: true, wide: [10, 10], out: [], group: w.live.pack.label, pic: "data:", bar: 0 });
+      const h = hold(({ action }) => action === "wrappedPieces");
+      w.gate = h.gate;
+      await page.click(way("c02", slip));
+      await wayIs(page, "c02", "Getting ready", slip);
+      h.open();
+      await opened(page);
+      await plays(page);
+      const only = new Set(w.log.flatMap((r) => (r.args.want || []).map(([id]) => id)));
+      assert.deepEqual([...only], [w.live.pack.cards[1].clip.id]);
+      await out(page);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "c02");
+      await page.click(way("whole", slip));
+      await opened(page, "the whole");
+    },
+  },
+  {
+    name: "turned on its side the page is a column beside the rail; on a tablet on its side it stands in the Days pane, and the Days key leads back",
+    viewport: { width: 844, height: 390 },
+    async run({ page, newPhone }) {
+      await phone(page);
+      await toPage(page);
+      await wayIs(page, "c02", "0:03");
+      assert.equal(await page.evaluate(() => { const v = document.getElementById("vWrapped"); return v.scrollWidth <= v.clientWidth && document.querySelector("#vWrapped .ww-lead").getBoundingClientRect().right <= document.getElementById("nav").getBoundingClientRect().left; }), true);
+      const tablet = await newPhone();
+      await tablet.setViewportSize({ width: 1180, height: 820 });
+      await tablet.addInitScript(() => { Object.defineProperty(navigator, "platform", { get: () => "iPad" }); Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 }); });
+      await phone(tablet);
+      await toPage(tablet);
+      assert.deepEqual([await visible(tablet, "vMoney"), await visible(tablet, "vDays")], [true, false]);
+      await tablet.click('#nav button[data-tab="days"]');
+      await until(() => visible(tablet, "vDays"), "Days is back");
+    },
+  },
+];
