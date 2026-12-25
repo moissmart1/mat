@@ -698,6 +698,18 @@ test("a load with no word: it is gone from memory; what an open one has in hand 
   assert.equal(p.w.log.length, 2 * n);
 });
 
+// Safari reads a Blob through an address of its own, and logs an error when the page is left while it reads
+// (GitHub run 51716054620). The pieces are in memory already.
+test("the pieces are put together in memory: no Blob is read for it", async (t) => {
+  const read = t.mock.method(Blob.prototype, "arrayBuffer");
+  const p = await started({ fixture: load({ change: withClip() }) });
+  const { video, cards, clips } = p.said();
+  assert.deepEqual([video.ready, cards.ready, Object.values(clips).map((c) => c.state)], [true, true, ["here"]]);
+  assert.equal(read.mock.callCount(), 0);
+  read.mock.restore();
+  assert.equal(sha(await text(await p.wrapped.video())).slice(0, 12), p.w.live.pack.video.id.slice(0, 12), "and in their order");
+});
+
 test("nothing is kept on the phone: a database an earlier try left is deleted once a visit, none is opened, no storage is asked for", async () => {
   const stored = [];
   const p = phone({ storage: { getItem: () => null, setItem: (k) => stored.push(k) } });

@@ -181,6 +181,18 @@ function bytesOf(b64) {
   return out.buffer;
 }
 
+// In memory, not through a Blob: Safari reads one through an address of its own, and logs "Cannot load blob:" when
+// the page is left while it reads.
+function joined(buffers) {
+  const out = new Uint8Array(buffers.reduce((n, b) => n + b.byteLength, 0));
+  let at = 0;
+  for (const b of buffers) {
+    out.set(new Uint8Array(b), at);
+    at += b.byteLength;
+  }
+  return out.buffer;
+}
+
 // The SHA-256 of a buffer in hex, or null where the browser has none to give.
 async function sha256(buffer) {
   const subtle = globalThis.crypto && globalThis.crypto.subtle;
@@ -352,7 +364,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     return a.checking;
   }
   async function weigh(a) {
-    const whole = await new Blob(a.chars.map((_, n) => a.parts.get(n))).arrayBuffer();
+    const whole = joined(a.chars.map((_, n) => a.parts.get(n)));
     let hash = null;
     try {
       hash = await digest(whole);

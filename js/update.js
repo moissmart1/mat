@@ -14,7 +14,9 @@
 //   isSafe(): nothing would be lost by reloading now. One that throws counts
 //     as not safe.
 //   A page never reloads twice within RELOAD_GAP_MS (the time is kept in
-//   storage, which lasts across the reload).
+//   storage, which lasts across the reload). When the reload's own request is
+//   lost, the browser may keep the old page: still here after that time, it
+//   tries again.
 //
 // otherVersionIn(running, text): a second way to find out that a new version
 //   is out, for when the offline worker was stopped before it could say so.
@@ -29,8 +31,10 @@ const KEY = "mat.reloadedAt";
 export function createUpdater({ isSafe, reload, storage, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) }) {
   let wanted = false;
   let armed = false;
+  let tried = null; // when this page last asked for the reload, also when storage holds nothing
 
   const justReloaded = () => {
+    if (tried !== null && now() - tried >= 0 && now() - tried < RELOAD_GAP_MS) return true;
     try {
       const t = Number(storage.getItem(KEY));
       return Number.isFinite(t) && t > 0 && now() - t >= 0 && now() - t < RELOAD_GAP_MS;
@@ -60,12 +64,13 @@ export function createUpdater({ isSafe, reload, storage, now = () => Date.now(),
       arm();
       return false;
     }
-    wanted = false;
+    tried = now();
     try {
       storage.setItem(KEY, String(now()));
     } catch {
       // the reload still goes ahead
     }
+    arm(); // goes with the page when the reload works
     reload();
     return true;
   }

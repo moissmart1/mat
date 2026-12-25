@@ -54,6 +54,27 @@ test("reloaded less than a minute ago: it holds off, then reloads", () => {
   assert.equal(r.reloads, 1);
 });
 
+// The reload's own request was lost and the browser kept the old page, which works on (GitHub run 51716054620).
+test("still here after the reload: it tries again after a minute, not before, and only when nothing is open", () => {
+  for (const storage of ["works", "throws"]) {
+    const r = rig();
+    if (storage === "throws") r.map.get = r.map.set = () => { throw new Error("no"); };
+    r.updater.newVersion();
+    assert.equal(r.reloads, 1);
+    r.nowMs += RELOAD_GAP_MS - 1;
+    r.runTimers();
+    assert.equal(r.updater.check(), false);
+    assert.equal(r.reloads, 1, storage + ": a slow answer to the first is not cut short");
+    r.nowMs += RETRY_MS;
+    r.safe = false;
+    r.runTimers();
+    assert.equal(r.reloads, 1);
+    r.safe = true;
+    r.runTimers();
+    assert.equal(r.reloads, 2, storage);
+  }
+});
+
 test("storage that throws or holds rubbish never stops the reload", () => {
   const r = rig({ stored: { "mat.reloadedAt": "soon" } });
   r.updater.newVersion();

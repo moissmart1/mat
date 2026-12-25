@@ -117,11 +117,11 @@ function watch(page, problems) {
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     if (page.__matShooting && SHOT_STYLE_REFUSAL.test(msg.text())) return;
-    // Where it came from: a blob: address is a made-up one, so it can be told which kind failed.
+    // Where it came from: the address that failed to load, or the file that said it.
     const at = (msg.location() || {}).url || "";
-    problems.push("console error: " + msg.text() + (at.startsWith("blob:") ? " (" + at + ")" : ""));
+    problems.push("console error: " + msg.text() + (at ? " (" + at + ")" : ""));
   });
-  page.on("pageerror", (err) => problems.push("page error: " + err.message));
+  page.on("pageerror", (err) => problems.push("page error: " + steps.faultText(err)));
 }
 
 // Opens the app in a fresh browser, outside any case's 30 seconds. On a

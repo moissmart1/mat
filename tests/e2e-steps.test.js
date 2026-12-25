@@ -34,6 +34,13 @@ test("the timeline names a step still running, and sums the answered off-host re
   );
 });
 
+// Run 51716054620: "ttp://localhost:49178/14b1... due to access control checks." was all the log had.
+test("a page error is told whole: its name, its message and the line it came from", () => {
+  const cut = { name: "Cannot load blob", message: "ttp://localhost:1/x due to access control checks.", stack: "Cannot load blob:http://localhost:1/x due to access control checks.\n    at weigh (http://localhost:1/js/a.js:3:9)\n    at check (http://localhost:1/js/a.js:9:9)" };
+  assert.equal(steps.faultText(cut), "Cannot load blob: ttp://localhost:1/x due to access control checks. [at weigh (http://localhost:1/js/a.js:3:9)]");
+  assert.equal(steps.faultText({ name: "", message: "plain" }), "plain");
+});
+
 test("a step outside any phone's record still has its limit", async () => {
   await assert.rejects(steps.step(null, "clock.install", () => new Promise(() => {}), 100), /^Error: clock\.install did not finish within 0\.1 s$/);
 });

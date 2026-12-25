@@ -23,10 +23,24 @@ function attach(page, log) {
   page.on("response", (r) => {
     if (r.request().resourceType() === "document") mark("document " + r.status());
   });
+  // Asked for and never answered, or lost: the page before it stays (run 51716054620).
+  page.on("request", (r) => {
+    if (r.resourceType() === "document") mark("document asked for");
+  });
+  page.on("requestfailed", (r) => {
+    if (r.resourceType() === "document") mark("document LOST: " + ((r.failure() || {}).errorText || "no reason given"));
+  });
   page.on("domcontentloaded", () => mark("DOM ready"));
   page.on("load", () => mark("load"));
   page.on("crash", () => mark("CRASHED"));
   page.on("close", () => mark("closed"));
+}
+
+// All of a page error. Playwright cuts WebKit's text at its first colon into name and message ("Cannot load blob"
+// and "ttp://localhost..."), so the message alone does not say what it was; the first line of the stack says where.
+function faultText(err) {
+  const at = String(err.stack || "").split("\n").map((l) => l.trim()).find((l) => l.startsWith("at "));
+  return (err.name ? err.name + ": " : "") + err.message + (at ? " [" + at + "]" : "");
 }
 
 function logOf(page) {
@@ -86,4 +100,4 @@ const STEP_MS = 28000;
 // A later phone (newPhone) is opened inside the case, so the case's 30 s still bound it.
 const OPEN_MS = 90000;
 
-module.exports = { begin, attach, logOf, step, describe, STEP_MS, OPEN_MS };
+module.exports = { begin, attach, faultText, logOf, step, describe, STEP_MS, OPEN_MS };

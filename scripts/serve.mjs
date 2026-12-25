@@ -41,6 +41,9 @@ async function serve(root, req, res) {
 // root: the folder it serves, this repository unless another is given.
 export function startServer(port, root = ROOT) {
   const server = createServer((req, res) => serve(resolvePath(root), req, res));
+  // Never closes a connection by itself (Node does after 5 s without a request). One closed just as a page asks for
+  // something is a lost request to a browser: suspected, not shown, in GitHub run 51716054620.
+  server.keepAliveTimeout = 0;
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "localhost", () => {
