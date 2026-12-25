@@ -24,6 +24,12 @@ async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture 
   // What the player did, and where it stood: it was once read at 0 with the cards on (GitHub, 2026-12-24: a piece
   // given to the browser twice), so a failure says all of it.
   await page.addInitScript(() => {
+    // Every press and tap that reached the page, and what it met: one that was lost on the way can be told from one
+    // the cards did nothing with.
+    window.__taps = [];
+    for (const type of ["pointerdown", "pointerup", "pointercancel", "click"]) {
+      window.addEventListener(type, (e) => window.__taps.push([type, Math.round(e.clientX), Math.round(e.clientY), Math.round(performance.now()), String(e.composedPath()[0].className || e.composedPath()[0].tagName)].join("|")), true);
+    }
     window.__film = [];
     for (const type of ["ended", "error", "emptied", "seeking", "waiting", "playing"]) {
       window.addEventListener(type, (e) => {
@@ -245,18 +251,14 @@ const hide = (page, yes) => page.evaluate((yes) => {
 // ---- a card's own video: the folder card's (fixture.cjs withClip) ----
 const CLIP = (more) => load({ change: withClip({ pad: 1000000, ...more }) }); // three pieces
 const asksClip = ({ pack }, from = 0) => ({ args }) => (args.want || []).some(([id, n]) => id === pack.cards[1].clip.id && n >= from);
-// The addresses made for such videos, and which of them were let go again.
+// The addresses made for such videos.
 const watchClips = (page) => page.addInitScript(() => {
   globalThis.__clips = [];
-  const [make, revoke] = [URL.createObjectURL.bind(URL), URL.revokeObjectURL.bind(URL)];
+  const make = URL.createObjectURL.bind(URL);
   URL.createObjectURL = (x) => {
     const url = make(x);
-    if (x instanceof Blob && x.type === "video/mp4") globalThis.__clips.push({ url, gone: false });
+    if (x instanceof Blob && x.type === "video/mp4") globalThis.__clips.push({ url });
     return url;
-  };
-  URL.revokeObjectURL = (url) => {
-    for (const c of globalThis.__clips) if (c.url === url) c.gone = true;
-    revoke(url);
   };
 });
 const clip = (page) => page.evaluate(() => {
@@ -277,7 +279,12 @@ const clipIs = (page, state) => until(async () => {
 const clipRuns = (page, from = 0) => until(async () => (await clip(page)).now > from + 0.2, "it plays", 10000);
 const middleOf = (page, q) => cards(page, (root, q) => { const r = root.querySelector(".card.on " + q).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, q);
 const tapClip = async (page, act = "clip") => page.mouse.click(...(await middleOf(page, "[data-act=" + act + "]")));
-const letGo = (page) => soon(page, () => globalThis.__clips.length > 0 && globalThis.__clips.every((c) => c.gone), "every address of it is let go");
+// Put down: no player has its address any more. However often it was played there was only the one, kept as long as
+// the file is in hand ("a video's file has one address").
+const letGo = (page) => soon(page, () => {
+  const players = [document, document.getElementById("wrapCards")?.shadowRoot].flatMap((root) => (root ? [...root.querySelectorAll("video")] : []));
+  return globalThis.__clips.length === 1 && !players.some((v) => v.getAttribute("src") === globalThis.__clips[0].url);
+}, "it is put down, and had one address");
 
 // What the screen was at the moment it appeared, each time, and every state the opening screen has been in.
 const watchOpening = (page) => page.addInitScript(() => {
@@ -542,7 +549,7 @@ module.exports = [
       const fixture = eight();
       const id = fixture.pack.video.id;
       const gate = ({ action, args }) => (action === "wrappedPieces" && args.want.some(([a, n]) => a === id && n > 1) ? "network" : undefined);
-      const { backend } = await phone(page, { fixture, gate });
+      const { backend } = await byHand(page, { fixture, gate });
       const out = async (p) => {
         await mode(p, "first");
         await p.click("#wrapPlay");
@@ -551,7 +558,7 @@ module.exports = [
       await out(page);
       await soon(page, () => !!document.getElementById("wrapCards")?.shadowRoot?.querySelector(".card.on.opener"), "the cards, by themselves", { step: 500, timeout: 15000 });
       const second = await newPhone();
-      await phone(second, { backend });
+      await byHand(second, { backend });
       await out(second);
       await soon(second, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it has run out");
       await press(second, 3);
@@ -629,6 +636,43 @@ module.exports = [
       assert.equal(w.asked(), asked);
       const kinds = await page.evaluate(() => [globalThis.__buffers.length, globalThis.__made.includes("video/mp4")]);
       assert.deepEqual(kinds, [1, false], "one buffer, and never the whole file");
+    },
+  },
+  {
+    name: "the browser lets go of the first video while the cards show: Watch again gets it back from what is here, as it arrived or as one file, and nothing is fetched",
+    async run({ page, newPhone }) {
+      const { backend, w } = await phone(page);
+      const second = await newPhone();
+      await watchVideo(second, { without: ["MediaSource", "ManagedMediaSource"] });
+      await phone(second, { backend });
+      for (const p of [page, second]) {
+        await mode(p, "first");
+        await p.click("#wrapPlay");
+        await mode(p, "play");
+        await runs(p, (f) => f.at > 0.3, "it plays");
+        await press(p, 3);
+        await onCard(p, "opener");
+        const asked = w.asked();
+        await p.evaluate((whole) => {
+          const v = document.querySelector("#wrapFrame video");
+          if (whole) v.dispatchEvent(new Event("error"));
+          else {
+            v.removeAttribute("src");
+            v.load();
+          }
+        }, p === second);
+        await pass(p, 3000);
+        assert.equal(await on(p), "opener", "the cards stay");
+        assert.equal((await film(p)).paused, true);
+        await go(p, 4);
+        await cards(p, (root) => root.querySelector("[data-act=again]").click());
+        await mode(p, "first");
+        await p.click("#wrapPlay");
+        await mode(p, "play");
+        await runs(p, (f) => f.at > 0.3 && !f.paused && !f.muted, "it plays again");
+        await onCard(p, "opener");
+        assert.equal(w.asked(), asked);
+      }
     },
   },
   {
@@ -829,7 +873,7 @@ module.exports = [
       const shut = new Promise((r) => (open = r));
       const fixture = CLIP();
       const late = asksClip(fixture, 1);
-      await phone(page, { fixture, gate: (r) => (late(r) ? shut : undefined) });
+      await byHand(page, { fixture, gate: (r) => (late(r) ? shut : undefined) });
       await mode(page, "first");
       await page.click("#wrapSkip");
       await onCard(page, "opener");
@@ -963,13 +1007,14 @@ module.exports = [
   {
     name: "another version goes up while a card's own video plays: it plays on to its end; it is not in the new one, so then the card is a plain one",
     async run({ page }) {
-      const make = (tail) => load({ change: (s) => { withClip({ pad: 1000000, tail })(s); Object.assign(s.video, { pad: 3000000, tail }); } });
+      // Long: the new one has to be known before it ends, on a busy machine too.
+      const make = (tail) => load({ change: (s) => { withClip({ pad: 1000000, tail, long: true })(s); Object.assign(s.video, { pad: 3000000, tail }); } });
       const fixture = make("first cut");
       const { id } = fixture.pack.video;
       // The first video's later pieces wait for Skip; those after that, asked for behind the cards, for the new version.
       const [skipped, up] = [0, 1].map(() => { const x = {}; x.done = new Promise((r) => (x.open = r)); return x; });
       let next = skipped;
-      const { w } = await phone(page, { fixture, gate: ({ args }) => ((args.want || []).some(([x, n]) => x === id && n >= 3) ? next.done : undefined) });
+      const { w } = await byHand(page, { fixture, gate: ({ args }) => ((args.want || []).some(([x, n]) => x === id && n >= 3) ? next.done : undefined) });
       await mode(page, "first");
       await page.click("#wrapSkip");
       next = up;
@@ -984,11 +1029,14 @@ module.exports = [
       await until(async () => { await page.clock.runFor(100); return w.asked("wrapped") === 2 && (await page.evaluate(() => globalThis.__matTest.wrapped.video())).id === w.live.pack.video.id; }, "the new one is known");
       const is = await clip(page);
       assert.deepEqual([is.state, is.videos, is.at], ["playing", 1, 2], "it plays on");
+      await cards(page, (root) => { root.querySelector(".card.on video").currentTime = 14.5; });
       await until(async () => { await page.clock.runFor(100); return (await clip(page)).videos === 0; }, "to its end", 15000);
       const end = await clip(page);
       assert.deepEqual([end.state, end.words, end.time, end.at, end.step], ["", null, null, 2, 1]);
+      await page.evaluate(() => (window.__taps = []));
       await right(page);
-      assert.equal(await on(page), "chooser");
+      const now = await on(page);
+      assert.equal(now, "chooser", "the tap, and what it met: " + JSON.stringify({ taps: await page.evaluate(() => window.__taps), film: await page.evaluate(() => window.__film.slice(-8)), before: end, after: await clip(page) }));
     },
   },
   {
@@ -1063,7 +1111,7 @@ module.exports = [
     async run({ page }) {
       const fixture = CLIP();
       const its = asksClip(fixture);
-      const { w } = await phone(page, { fixture, gate: (r) => (its(r) ? "server" : undefined) });
+      const { w } = await byHand(page, { fixture, gate: (r) => (its(r) ? "server" : undefined) });
       await mode(page, "first");
       await page.click("#wrapSkip");
       await onCard(page, "opener");
@@ -2129,6 +2177,58 @@ module.exports = [
       await closed(page);
       assert.ok(pack.cards[0].clip === undefined || pack.cards[0].clip === null);
       await works(page);
+    },
+  },
+  {
+    // Safari goes on asking for a file for a moment after its player was put down; an address let go by then is an
+    // error in its log ("WebKitBlobResource error 1"). No clock knows when that moment is over.
+    name: "a video's file has one address for as long as it is in hand, by itself and on its card; switched off, it is let go",
+    async run({ page }) {
+      await page.addInitScript(() => {
+        const [make, drop] = [URL.createObjectURL.bind(URL), URL.revokeObjectURL.bind(URL)];
+        globalThis.__files = [];
+        globalThis.__gone = [];
+        URL.createObjectURL = (b) => {
+          const url = make(b);
+          if (b.type === "video/mp4") globalThis.__files.push(url);
+          return url;
+        };
+        URL.revokeObjectURL = (url) => {
+          globalThis.__gone.push(url);
+          drop(url);
+        };
+      });
+      const { w } = await phone(page, { ...SEEN, fixture: CLIP() });
+      await settled(page);
+      const files = () => page.evaluate(() => [globalThis.__files.length, globalThis.__files.filter((x) => globalThis.__gone.includes(x)).length]);
+      for (const round of [0, 1]) {
+        await page.evaluate(() => globalThis.__matTest.wrappedWay.open("c02"));
+        if (!round) {
+          await mode(page, "first");
+          await page.click("#wrapPlay");
+        }
+        await runs(page, (f) => f.at > 0.1 && !f.paused, "it plays");
+        await page.click("#wrapX");
+        await closed(page);
+        await pass(page, 5000);
+        assert.deepEqual(await files(), [1, 0], "watched " + (round + 1) + " times");
+      }
+      await openRow(page);
+      await mode(page, "first");
+      await page.click("#wrapSkip");
+      await onCard(page, "opener");
+      await go(page, 2);
+      await clipIs(page, "before");
+      await tapClip(page);
+      await clipRuns(page);
+      await right(page);
+      await pass(page, 5000);
+      assert.deepEqual(await files(), [1, 0], "and on its card");
+      await page.keyboard.press("Escape");
+      await closed(page);
+      w.to = "off";
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await soon(page, () => globalThis.__gone.includes(globalThis.__files[0]), "it is let go");
     },
   },
   {

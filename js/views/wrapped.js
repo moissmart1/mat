@@ -56,7 +56,7 @@ const INK_END = 794;
 const CLOCK_FIRST = 450; // the ink has faded before the silent video starts
 const OPEN_ANYWAY_MS = 1500; // a browser that does not say it has opened the video
 const DIM_MS = 3000;
-const LET_GO_MS = 2000; // a video's address, after the player has put it down: Safari may still be reading, and logs an error
+const LET_GO_MS = 2000; // the address of a video that is not in hand any more, after its player was put down
 const COUNT_MS = 720;
 const BURST_MS = 78; // each of the quick pictures before a card
 // The player's own styles inside the cards' shadow root: names for a screen reader, nothing to see; and what
@@ -120,6 +120,31 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     v.setAttribute("aria-hidden", "true");
     return v;
   }
+  // A video's file has one address for as long as it is in hand, not a new one each time it is played: Safari goes on
+  // asking for it for a moment after its player was put down, and one that has been let go by then is an error in its
+  // log. How long that moment is, nothing says.
+  const files = new Map(); // Blob -> { url, used: the players that have it }
+  function fileUrl(blob) {
+    const f = files.get(blob) || { url: win.URL.createObjectURL(blob), used: 0 };
+    files.set(blob, f);
+    f.used++;
+    return f.url;
+  }
+  // A player was put down. Any other address (a video that came piece by piece) was for that player only.
+  function fileDown(url) {
+    const f = [...files.values()].find((x) => x.url === url);
+    if (f) f.used--;
+    else win.setTimeout(() => letGoUrls([url]), LET_GO_MS);
+    letGoFiles();
+  }
+  function letGoFiles() {
+    for (const [blob, f] of files) {
+      if (f.used || wrapped.holds(blob)) continue;
+      files.delete(blob);
+      win.setTimeout(() => letGoUrls([f.url]), LET_GO_MS);
+    }
+  }
+  wrapped.subscribe(letGoFiles);
   const cross = () => svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, svg("path", { d: "M1 1l10 10M11 1L1 11" }));
 
   // ---- opening and closing ----
@@ -335,8 +360,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     c.take.say(s, own);
     // By itself, one whose rest does not come says so (Try again) before it is given to the player.
-    if (here && !c.film && !(own && own.why === "failed")) {
+    // Let go of under the cards: made anew only when it is asked for again.
+    if (here && !c.film && !(c.shown && c.dropped) && !(own && own.why === "failed")) {
       c.film = "asked";
+      c.dropped = false;
       if (clip || !wrapped.streams()) {
         const blob = wrapped.file(c.only || "video");
         if (blob) c.take.film(blob);
@@ -641,7 +668,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         say(f);
       });
       f.v = v;
-      f.url = win.URL.createObjectURL(blob);
+      f.url = fileUrl(blob);
       f.mode = "playing";
       v.src = f.url;
       f.slot.append(v);
@@ -670,7 +697,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       v.removeAttribute("src");
       v.load();
       v.remove();
-      win.setTimeout(() => letGoUrls([url]), LET_GO_MS);
+      fileDown(url);
       if (at >= 0) paint();
     }
     // A tap on, back or on Done while it plays or is held: it goes. True: there was one.
@@ -962,7 +989,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       v.load();
       const old = address;
       address = "";
-      if (old) win.setTimeout(() => letGoUrls([old]), LET_GO_MS);
+      if (old) fileDown(old);
     }
     c.undo.push(putDown);
 
@@ -1064,7 +1091,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
 
     // Play wakes once the browser has opened the video (or shortly after, if it will not say).
     function film(blob) {
-      show(win.URL.createObjectURL(blob));
+      show(fileUrl(blob));
     }
     function show(url) {
       address = url;
@@ -1133,7 +1160,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       const { have, pieces } = s.video;
       if (s.video.id && s.video.id !== t.id) {
         // Another version went up on the way: never pieces of both.
-        if (startOver()) wait(c, 0, () => update(c));
+        if (c.shown && isMode("play")) noFilm(c);
+        else if (startOver()) wait(c, 0, () => update(c));
         return;
       }
       if (t.short && have < t.short && have < pieces) {
@@ -1214,13 +1242,15 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
 
     // The browser will not take it after all: the whole file instead.
     function unstream() {
-      if (tube && startOver()) wrapped.whole();
+      if (!tube) return;
+      c.dropped = !!c.shown;
+      if (startOver() && !c.shown) wrapped.whole();
     }
     // What was fed so far is no use. Not playing yet: as if it had not begun (true). Else the cards; one video
-    // by itself has none, and begins again too.
+    // by itself has none, and begins again too. While the cards show, Watch again begins it anew.
     function startOver() {
       if (moving || isMode("play")) {
-        if (!c.only) {
+        if (!c.only && !c.shown) {
           noFilm(c);
           return false;
         }
@@ -1418,7 +1448,13 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       if (c.only) pauseWords();
       else if (isMode("play")) wantCards(c);
     });
-    listen(c, v, "error", () => (tube ? unstream() : noFilm(c)));
+    listen(c, v, "error", () => {
+      if (tube) unstream();
+      else if (c.shown && c.film !== "none") {
+        c.dropped = true;
+        startOver();
+      } else noFilm(c);
+    });
     for (const type of ["resize", "orientationchange"]) listen(c, win, type, layout);
     if (win.visualViewport) listen(c, win.visualViewport, "resize", layout);
     if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(() => guard(c, layout)).catch(() => {});

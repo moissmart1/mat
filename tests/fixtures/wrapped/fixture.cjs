@@ -10,7 +10,7 @@
 //   of its own (clip.mp4), a slot round its picture, Play, Done and a time line.
 //   pad: about so many bytes longer, for several pieces. viewer: look-only
 //   links get it too. name: what it is called; still: a file here that is its
-//   still (videoName in src names the main one). Without it no card has one, as in a pack made before there were any.
+//   still (videoName in src names the main one). long: one of 15.8 s, not 3.2, for what has to happen while it plays. Without it no card has one, as in a pack made before there were any.
 // desk(backend, fixture, { to }) -> puts that pack (null: none yet) up on
 //   a helpers' backend through the real actions (backend/Wrapped.js), and:
 //   to          "off" | "owner" | "all": the switch, may be set at any time.
@@ -62,10 +62,10 @@ function longer(bytes, pad, tail) {
   return Buffer.concat([first, ...(second ? [second] : []), ...rest.flatMap((b) => [empty(""), b]), empty(tail)]);
 }
 
-function withClip({ pad = 0, viewer = false, tail = "", name, still } = {}) {
+function withClip({ pad = 0, viewer = false, tail = "", name, still, long = false } = {}) {
   return (src) => {
     const card = src.cards[1];
-    card.clip = { file: "clip.mp4", secs: 3.2, w: 180, h: 320, pad, tail, viewer, name, still };
+    card.clip = { file: long ? "long.mp4" : "clip.mp4", secs: long ? 15.8 : 3.2, w: 180, h: 320, pad, tail, viewer, name, still };
     card.tree.k[0].c += " wv-slot";
     card.tree.k.splice(1, 0,
       { t: "p", c: "wv-time", k: ["0:03, with sound"] },
