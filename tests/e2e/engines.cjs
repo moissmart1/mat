@@ -32,6 +32,7 @@ const WEBKIT_FILES = [
   "totop", // the back-to-top button
   "wrapped", // the optional section: its video, its pictures from memory, its styles
   "wrappedpage", // and its cards against the page they came from
+  "wrappedtab", // and the ways back to it: its tab, and the slip on a look-only link
   "you", // the You 設定 sheet (Settings)
 ].map((f) => f + ".e2e.cjs");
 
