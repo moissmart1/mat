@@ -118,6 +118,10 @@ const SHOT_STYLE_REFUSAL = /^Refused to apply a stylesheet because its hash, its
 // made (run 51830262280, 2026-12-25). Only that file, and only for that reason; anything else counts.
 const TAB_ICON = /\/icons\/icon-180\.png$/;
 const CUT_OFF = /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/;
+// <link rel="preconnect"> to the font hosts (index.html) opens a real connection that no route here can
+// answer; only the files themselves are answered (serveFont). On a machine whose network breaks it, WebKit
+// logs an error (run 51858348431, 2026-12-25). Only that hint, and only for those two hosts.
+const NO_PRECONNECT = /^Failed to preconnect to https:\/\/fonts\.(gstatic|googleapis)\.com\/\. /;
 function watch(page, problems) {
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
@@ -125,6 +129,7 @@ function watch(page, problems) {
     // Where it came from: the address that failed to load, or the file that said it.
     const at = (msg.location() || {}).url || "";
     if (TAB_ICON.test(at) && CUT_OFF.test(msg.text())) return;
+    if (NO_PRECONNECT.test(msg.text())) return;
     problems.push("console error: " + msg.text() + (at ? " (" + at + ")" : ""));
   });
   page.on("pageerror", (err) => problems.push("page error: " + steps.faultText(err)));
