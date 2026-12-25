@@ -572,6 +572,7 @@ function start() {
     view: wrappedView,
     due: () => takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy: false, demo: clock.demoDay() }),
     calm: wrappedCalm,
+    front: () => document.visibilityState !== "hidden",
   });
   // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
   // only: one of its videos by itself ("video", or a card's id).
@@ -697,15 +698,24 @@ function start() {
   wrapped.subscribe(markWrapped);
   markWrapped();
   function wrappedShown() {
-    if (!wrapped.word() || wrappedView.isOpen() || document.visibilityState === "hidden") return;
-    if (tabs.tab() === "wrapped") wrappedPage.show();
-    if (!slipEl.hidden) slip.show();
+    try {
+      if (!wrapped.word() || wrappedView.isOpen() || document.visibilityState === "hidden") return;
+      if (tabs.tab() === "wrapped") wrappedPage.show();
+      if (!slipEl.hidden) slip.show();
+    } catch {
+      // the app as it is
+    }
   }
   // The app is not in front: nothing more is fetched for them until it is again. One that is open is left as it is.
   function wrappedAway() {
-    if (wrappedView.isOpen()) return;
-    wrappedPage.hide();
-    slip.hide();
+    try {
+      takeover.away();
+      if (wrappedView.isOpen()) return;
+      wrappedPage.hide();
+      slip.hide();
+    } catch {
+      // the app as it is
+    }
   }
   // Is this phone ready for no signal (issue 84): its sheet, and what the
   // strip at the top says (js/views/ready.js).

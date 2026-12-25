@@ -279,6 +279,22 @@ const clipIs = (page, state) => until(async () => {
 const clipRuns = (page, from = 0) => until(async () => (await clip(page)).now > from + 0.2, "it plays", 10000);
 const middleOf = (page, q) => cards(page, (root, q) => { const r = root.querySelector(".card.on " + q).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, q);
 const tapClip = async (page, act = "clip") => page.mouse.click(...(await middleOf(page, "[data-act=" + act + "]")));
+// Every address made for a video in one piece, and every one let go.
+const watchFiles = (page) => page.addInitScript(() => {
+  const [make, drop] = [URL.createObjectURL.bind(URL), URL.revokeObjectURL.bind(URL)];
+  globalThis.__files = [];
+  globalThis.__gone = [];
+  URL.createObjectURL = (b) => {
+    const url = make(b);
+    if (b.type === "video/mp4") globalThis.__files.push(url);
+    return url;
+  };
+  URL.revokeObjectURL = (url) => {
+    globalThis.__gone.push(url);
+    drop(url);
+  };
+});
+const files = (page) => page.evaluate(() => globalThis.__files.map((x) => (globalThis.__gone.includes(x) ? "gone" : "kept")));
 // Put down: no player has its address any more. However often it was played there was only the one, kept as long as
 // the file is in hand ("a video's file has one address").
 const letGo = (page) => soon(page, () => {
@@ -1373,7 +1389,10 @@ module.exports = [
       const { w, backend } = await phone(page, { gate: () => "server" });
       await until(() => w.asked("wrapped") > 0, "it asked");
       await closed(page, "it is gone at once");
-      await advance(page, backend, 30000);
+      // Not 30 s: then the app loads once more of its own accord (it says that it is ready for no signal), and a load
+      // may ask again.
+      await advance(page, backend, 25000);
+      await pass(page, 1000);
       assert.equal(w.asked(), 1, "and it does not ask again");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.wrappedSeen")), null, "a fault is not having seen it");
       await works(page);
@@ -1905,6 +1924,52 @@ module.exports = [
     },
   },
   {
+    name: "no answers for a while, though the phone says it has a network: a minute later it goes on by itself, and opens",
+    async run({ page }) {
+      const { w } = await phone(page, { fixture: eight(), gate: ({ n }) => (n > 3 ? "network" : undefined) });
+      await settled(page);
+      // Half a minute in the app loads once more of its own accord (it says that it is ready for no signal), and that
+      // begins it again. After that there is nothing but its own minute.
+      const go = async (secs) => { for (let i = 0; i < secs; i++) { await pass(page, 1000); await page.evaluate(() => 0); } };
+      await go(55);
+      assert.equal((await page.evaluate(() => globalThis.__matTest.wrappedWay.standing("whole"))).why, "failed");
+      w.gate = null;
+      const asked = w.asked();
+      await go(30);
+      assert.deepEqual([w.asked(), await showing(page)], [asked, false], "it has stopped");
+      await go(40);
+      await opens(page);
+      assert.equal(w.asked("wrapped"), 1);
+    },
+  },
+  {
+    name: "a card's own video with a piece that never comes: after a second try it opens without it, and the card says Try again",
+    async run({ page }) {
+      const fixture = CLIP();
+      const { id } = fixture.pack.cards[1].clip;
+      const its = ({ args }) => (args.want || []).some(([x, n]) => x === id && n === 1);
+      const { w } = await phone(page, { fixture, gate: (r) => (its(r) ? "server" : undefined) });
+      await settled(page);
+      const tries = () => w.log.filter(its).length;
+      await until(async () => { await pass(page, 1000); return tries() === 4; }, "it would not come", 15000);
+      await pass(page, 5000);
+      assert.deepEqual([tries(), await showing(page)], [4, false]);
+      await until(async () => { await pass(page, 1000); return showing(page); }, "it opens without it", 15000);
+      assert.equal(tries(), 8);
+      await mode(page, "first");
+      await page.click("#wrapSkip");
+      await onCard(page, "opener");
+      await go(page, 2);
+      const is = await clip(page);
+      assert.deepEqual([is.state, is.words, is.time], ["failed", "Try again", "Couldn’t get the video."]);
+      w.gate = null;
+      await tapClip(page);
+      await clipIs(page, "before");
+      await tapClip(page);
+      await clipRuns(page);
+    },
+  },
+  {
     name: "the app is closed, or reloads for a new version, before it is ready: neither waits for it, it is not seen, and the next visit opens it",
     async run({ page }) {
       const h = hold(3);
@@ -2184,23 +2249,9 @@ module.exports = [
     // error in its log ("WebKitBlobResource error 1"). No clock knows when that moment is over.
     name: "a video's file has one address for as long as it is in hand, by itself and on its card; switched off, it is let go",
     async run({ page }) {
-      await page.addInitScript(() => {
-        const [make, drop] = [URL.createObjectURL.bind(URL), URL.revokeObjectURL.bind(URL)];
-        globalThis.__files = [];
-        globalThis.__gone = [];
-        URL.createObjectURL = (b) => {
-          const url = make(b);
-          if (b.type === "video/mp4") globalThis.__files.push(url);
-          return url;
-        };
-        URL.revokeObjectURL = (url) => {
-          globalThis.__gone.push(url);
-          drop(url);
-        };
-      });
+      await watchFiles(page);
       const { w } = await phone(page, { ...SEEN, fixture: CLIP() });
       await settled(page);
-      const files = () => page.evaluate(() => [globalThis.__files.length, globalThis.__files.filter((x) => globalThis.__gone.includes(x)).length]);
       for (const round of [0, 1]) {
         await page.evaluate(() => globalThis.__matTest.wrappedWay.open("c02"));
         if (!round) {
@@ -2211,7 +2262,7 @@ module.exports = [
         await page.click("#wrapX");
         await closed(page);
         await pass(page, 5000);
-        assert.deepEqual(await files(), [1, 0], "watched " + (round + 1) + " times");
+        assert.deepEqual(await files(page), ["kept"], "watched " + (round + 1) + " times");
       }
       await openRow(page);
       await mode(page, "first");
@@ -2223,12 +2274,36 @@ module.exports = [
       await clipRuns(page);
       await right(page);
       await pass(page, 5000);
-      assert.deepEqual(await files(), [1, 0], "and on its card");
+      assert.deepEqual(await files(page), ["kept"], "and on its card");
       await page.keyboard.press("Escape");
       await closed(page);
       w.to = "off";
       await page.evaluate(() => globalThis.__matTest.store.refresh());
       await soon(page, () => globalThis.__gone.includes(globalThis.__files[0]), "it is let go");
+    },
+  },
+  {
+    name: "another version of the pack: the old one's video lets its address go, the new one's keeps its own",
+    async run({ page }) {
+      await watchFiles(page);
+      const { w } = await phone(page, { ...SEEN, fixture: CLIP({ tail: "first cut" }) });
+      await settled(page);
+      const watch = async () => {
+        await page.evaluate(() => globalThis.__matTest.wrappedWay.open("c02"));
+        await mode(page, "first");
+        await page.click("#wrapPlay");
+        await runs(page, (f) => f.at > 0.1 && !f.paused, "it plays");
+      };
+      await watch();
+      await page.click("#wrapX");
+      await closed(page);
+      await w.publish(CLIP({ tail: "second cut" }));
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await watch();
+      await pass(page, 3000);
+      assert.deepEqual(await files(page), ["gone", "kept"]);
+      const f = await film(page);
+      assert.equal(f.paused && !f.ended, false, "it plays on");
     },
   },
   {

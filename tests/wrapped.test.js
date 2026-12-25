@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fakePhotoIDB } from "./photo-idb.mjs";
+import * as WRAPPED from "../js/wrapped.js";
 import { A_MINUTE, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS, RETRIES, SEEN_KEY, STEADY, STILL_MS, YIELD_MS, createTakeover, createWrapped, handheld, outlasts, partsOf, planRequests, stillness, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
 
 const require = createRequire(import.meta.url);
@@ -1094,7 +1095,7 @@ test("stillness: no finger on it, and nothing touched, scrolled or typed for a s
 // A phone whose section opens by itself, with a stand-in for its screen.
 function waiting(opts) {
   const p = phone(opts);
-  Object.assign(p, { shown: false, calm: true, due: true, opened: [], prepared: 0, timers2: [] });
+  Object.assign(p, { shown: false, calm: true, due: true, opened: [], prepared: 0, front: true, timers2: [], minutes: 0 });
   const view = {
     prepare: () => {
       p.prepared++;
@@ -1108,17 +1109,33 @@ function waiting(opts) {
     isOpen: () => p.shown,
     close: () => (p.shown = false),
   };
-  p.take = createTakeover({ wrapped: p.wrapped, view, due: () => p.due && !!p.wrapped.word() && !p.wrapped.seen(), calm: () => p.calm, later: (fn, ms) => p.timers2.push([fn, ms]) });
+  p.take = createTakeover({ wrapped: p.wrapped, view, due: () => p.due && !!p.wrapped.word() && !p.wrapped.seen(), calm: () => p.calm, front: () => p.front, later: (fn, ms) => {
+    const t = [fn, ms];
+    p.timers2.push(t);
+    return t;
+  }, cancel: (t) => {
+    p.timers2 = p.timers2.filter((x) => x !== t);
+  } });
   p.load = async (word = wordOf(p.w.live)) => {
     p.wrapped.loaded(word);
     p.take.loaded();
     await settle();
   };
   p.look = async () => {
-    for (const [fn, ms] of p.timers2.splice(0)) {
+    const now = p.timers2.filter(([, ms]) => ms !== AGAIN_MS);
+    p.timers2 = p.timers2.filter(([, ms]) => ms === AGAIN_MS);
+    for (const [fn, ms] of now) {
       assert.equal(ms, LOOK_MS);
       fn();
     }
+    await settle();
+  };
+  // How many times it is to try again after its minute; and that minute gone by.
+  p.tries = () => p.timers2.filter(([, ms]) => ms === AGAIN_MS).length;
+  p.minute = async () => {
+    const now = p.timers2.filter(([, ms]) => ms === AGAIN_MS);
+    p.timers2 = p.timers2.filter(([, ms]) => ms !== AGAIN_MS);
+    for (const [fn] of now) fn();
     await settle();
   };
   return p;
@@ -1161,7 +1178,7 @@ test("trouble on the way: nothing opens, it is not seen, and it carries on when 
     for (const ms of RETRIES) await p.pass(ms);
     assert.deepEqual([p.said().phase, p.said().why, p.opened, p.wrapped.seen()], ["stalled", "failed", [], false]);
     await p.look();
-    assert.equal(p.timers2.length, 0, "it does not go on looking");
+    assert.equal(p.timers2.length - p.tries(), 0, "it does not go on looking");
     p.w.gate = null;
     const had = p.wants().length;
     p.take[back]();
@@ -1171,6 +1188,135 @@ test("trouble on the way: nothing opens, it is not seen, and it carries on when 
     assert.ok(p.wants().length > had);
     assert.equal(p.w.asked("wrapped"), 1, "from where it was");
   }
+});
+
+const { AGAIN_MS } = WRAPPED;
+const noAnswer = async (p) => {
+  for (const ms of RETRIES) await p.pass(ms);
+};
+
+test("no answers for a while, on a phone that says it has a network: a minute later it tries again by itself, one try at a time, and opens", async () => {
+  const p = waiting();
+  p.w.gate = ({ n }) => (n > 3 ? "network" : undefined);
+  await p.load();
+  await noAnswer(p);
+  assert.deepEqual([p.said().phase, p.said().why, p.tries()], ["stalled", "failed", 1]);
+  for (let i = 0; i < 4; i++) {
+    const n = p.w.log.length;
+    await p.look();
+    assert.deepEqual([p.w.log.length, p.tries()], [n, 1], "nothing before its minute");
+    await p.minute();
+    assert.equal(p.tries(), 0, "under way");
+    await noAnswer(p);
+    assert.ok(p.w.log.length > n && p.w.log.length - n <= AT_ONCE * (RETRIES.length + 1), "a few requests a minute");
+    assert.equal(p.tries(), 1);
+  }
+  p.w.gate = null;
+  await p.minute();
+  await p.look();
+  assert.deepEqual([p.opened.length, p.tries(), p.w.asked("wrapped")], [1, 0, 1]);
+  // The list itself: the same.
+  const q = waiting();
+  q.w.gate = () => "server";
+  await q.load();
+  assert.deepEqual([q.said().phase, q.tries()], ["stalled", 1]);
+  q.w.gate = null;
+  await q.minute();
+  await q.look();
+  assert.equal(q.opened.length, 1);
+});
+
+test("its try after a minute is called off when it is not on its way any more, or the app is not in front; at a moment that is not right it waits for another", async () => {
+  const stalled = async () => {
+    const p = waiting();
+    p.w.gate = ({ n }) => (n > 3 ? "network" : undefined);
+    await p.load();
+    await noAnswer(p);
+    assert.equal(p.tries(), 1);
+    return p;
+  };
+  for (const [how, off] of [
+    ["opened by hand", (p) => p.take.byHand()],
+    ["switched off", (p) => p.load(null)],
+    ["signed out, or Forget this phone", (p) => p.wrapped.wipe()],
+    ["fetching stopped", (p) => p.wrapped.stop()],
+    ["the app not in front", (p) => {
+      p.front = false;
+      p.take.away();
+    }],
+  ]) {
+    const p = await stalled();
+    const n = p.w.log.length;
+    await off(p);
+    assert.equal(p.tries(), 0, how);
+    await p.minute();
+    assert.equal(p.w.log.length, n, how);
+  }
+  // It stalls while the app is not in front: nothing until the app is back, and then at once.
+  const p = await stalled();
+  await p.minute();
+  p.front = false;
+  p.take.away();
+  await noAnswer(p);
+  assert.deepEqual([p.said().phase, p.tries()], ["stalled", 0]);
+  p.front = true;
+  p.w.gate = null;
+  p.take.again();
+  await settle();
+  await p.look();
+  assert.equal(p.opened.length, 1);
+  // The trip is not ready just then.
+  const q = await stalled();
+  const n = q.w.log.length;
+  q.due = false;
+  await q.minute();
+  assert.deepEqual([q.w.log.length, q.tries()], [n, 1]);
+  q.due = true;
+  q.w.gate = null;
+  await q.minute();
+  await q.look();
+  assert.equal(q.opened.length, 1);
+});
+
+test("a card's own video with a piece that never comes: tried once more after a minute, then it opens without it; what is not what its name says is not fetched again every minute", async () => {
+  const p = waiting({ fixture: CLIP(), whole: false });
+  const own = clipOf(p).id;
+  p.w.gate = ({ args }) => ((args.want || []).some(([x, n]) => x === own && n === 1) ? "server" : undefined);
+  await p.load();
+  await noAnswer(p);
+  await p.look();
+  assert.deepEqual([p.said().clips[own].state, p.opened, p.tries()], ["broken", [], 1]);
+  await p.minute();
+  await noAnswer(p);
+  await p.look();
+  assert.deepEqual([p.said().clips[own].state, p.opened.length, p.tries()], ["broken", 1, 0]);
+  // Its button asks for it, as for any that is not here.
+  p.w.gate = null;
+  p.wrapped.retry();
+  await settle();
+  assert.equal(p.said().clips[own].state, "here");
+
+  // The first video is another matter: without it nothing opens by itself.
+  const q = waiting({ fixture: CLIP(), whole: false });
+  const { id } = q.w.live.pack.video;
+  q.w.gate = ({ args }) => ((args.want || []).some(([x, n]) => x === id && n === 2) ? "server" : undefined);
+  await q.load();
+  await noAnswer(q);
+  for (let i = 0; i < 3; i++) {
+    await q.minute();
+    await noAnswer(q);
+    await q.look();
+  }
+  assert.deepEqual([q.opened, q.tries()], [[], 1]);
+
+  // The styles come, and are not what their name says: asked for twice, and not again by the minute.
+  const css = waiting({ digest: async (buffer) => (buffer.byteLength === css.w.live.pack.css.bytes ? "0".repeat(64) : hashOf(buffer)) });
+  await css.load();
+  assert.equal(css.said().phase, "stalled");
+  const n = css.w.log.length;
+  await css.minute();
+  await css.minute();
+  assert.deepEqual([css.w.log.length, css.opened], [n, []]);
 });
 
 test("switched off, or no longer due, on the way: nothing opens and nothing more is asked", async () => {
