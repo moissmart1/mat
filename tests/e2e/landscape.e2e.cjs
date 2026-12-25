@@ -280,6 +280,13 @@ for (const size of [...SIZES, TAB]) {
         // Stamped, then the stamp tapped: Keep it, the control that dismisses the ask, is in reach.
         await page.click("#slip .spot.is-armed");
         await until(() => page.evaluate(() => !!document.querySelector("#slip .s-row.is-paid .spot")), "stamped");
+        // The undo bar slides up over the slip's lower edge, and here the stamp's middle is on that edge: a tap
+        // that goes down on the stamp and comes up on the bar is no tap on either (GitHub run 51716054620). The
+        // bar is let come to rest first, as an eye does; the stamp is then tapped clear of it.
+        await until(() => page.evaluate(() => {
+          const bar = document.getElementById("ubar");
+          return !bar.hidden && !bar.getAnimations().some((a) => a.playState === "running");
+        }), "the undo bar has come up");
         await page.click("#slip .s-row.is-paid .spot");
         await until(() => page.evaluate(() => !!document.querySelector("#slip .rm-keep")), "the remove ask shows");
         await expectReach(page, "#slip .rm-keep", true);
