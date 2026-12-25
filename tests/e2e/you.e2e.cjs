@@ -489,7 +489,7 @@ module.exports = [
     },
   },
   {
-    name: "Claude link: every personal link has the row and its own token; each tap asks again; the shared link has none (security)",
+    name: "Claude link: every personal link has the row and its own token; each tap asks again (security)",
     async run({ page, newPhone }) {
       const backend = await ready(page, { own: "Mika" });
       await openYou(page);
@@ -515,9 +515,12 @@ module.exports = [
       assert.notEqual(theirs, mine, "their own token, not Mika's");
       assert.equal(await clipboard(aron), API_URL + "?t=" + theirs);
       assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 3);
-      // The shared link and a phone with no key: no row, nothing asked.
-      const shared = await newPhone();
-      await ready(shared, { backend, me: "Mika" });
+    },
+  },
+  {
+    name: "Claude link: the shared link and a phone with no key have no row, and ask nothing (security)",
+    async run({ page: shared, newPhone }) {
+      const backend = await ready(shared, { me: "Mika" });
       await openYou(shared);
       assert.equal(await shared.evaluate(() => document.getElementById("setClaude").hidden), true, "the shared link");
       const none = await newPhone();
@@ -525,7 +528,7 @@ module.exports = [
       await expectText(none, "#gate p", "Nothing of the trip is on this phone yet. Open your MAT link from your email again, or paste it here.");
       assert.equal(await none.evaluate(() => { const r = document.getElementById("setClaude"); return !r || r.hidden; }), true, "a phone with no key");
       assert.equal(await visible(none, "#setClaude"), false);
-      assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 3, "nobody else asked");
+      assert.equal(backend.requests.filter((r) => r.action === "claudeLink").length, 0, "nobody asked");
     },
   },
   {

@@ -169,8 +169,11 @@ export function pictureSlot(pic, keep, { zoom = false, page = false, num = null,
   box.dataset.id = pic.id;
   const fill = async () => {
     const blob = await keep.get(pic.id);
-    if (!box.isConnected) return; // drawn again meanwhile: this box is gone
-    if (blob && (await sniff(blob)) === pic.mime && (pic.mime === "image/jpeg" || pic.mime === "image/png")) {
+    const kind = blob ? await sniff(blob) : null;
+    // Drawn again meanwhile: this box is gone. Asked after the last wait: an address made for a box that is
+    // gone is in no image letGoUrls can see, so the next redraw lets go of it mid-load, which Safari logs.
+    if (!box.isConnected) return;
+    if (kind && kind === pic.mime && (pic.mime === "image/jpeg" || pic.mime === "image/png")) {
       const url = URL.createObjectURL(blob);
       onUrl(url);
       const img = el("img", "code");
@@ -1259,8 +1262,8 @@ export function mountStub(root, store, keep, { clock = null, checkin = null, onA
   function close(restoreFocus = true) {
     if (!isOpen()) return;
     host.hidden = true;
+    forget(); // while its images are still in the page: one still loading is let go when it has loaded
     host.replaceChildren();
-    forget();
     sleep();
     locked = false;
     root.classList.remove("stub-open");

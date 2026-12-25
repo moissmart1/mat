@@ -17,6 +17,17 @@ async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture 
   const backend = opts.backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: NOON12 });
   const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
   if (gate) w.gate = gate;
+  // What the player did, and where it stood: it was once read at 0 with the cards on (GitHub, 2026-12-24), cause not
+  // known, so a failure says all of it.
+  await page.addInitScript(() => {
+    window.__film = [];
+    for (const type of ["ended", "error", "emptied", "seeking", "waiting", "playing"]) {
+      window.addEventListener(type, (e) => {
+        const v = e.target;
+        if (v instanceof HTMLVideoElement) window.__film.push([type, Number(v.currentTime.toFixed(2)), v.error ? v.error.code + " " + v.error.message : ""].join("|"));
+      }, true);
+    }
+  });
   await open(page, { ...opts, backend, own: viewer ? null : own, viewer });
   return { backend, w };
 }
@@ -47,6 +58,11 @@ const film = (page) => page.evaluate(() => {
   const v = document.querySelector("#wrapFrame video");
   return { muted: v.muted, paused: v.paused, at: v.currentTime, ended: v.ended };
 });
+// The times it stood at when it ended, and everything it did (for the message).
+const ends = async (page) => {
+  const did = await page.evaluate(() => window.__film);
+  return { at: did.filter((x) => x.startsWith("ended|")).map((x) => Number(x.split("|")[1])), did: did.join(", ") };
+};
 // Waits for the video, the page's own clock going along with it (the player looks after it once a second).
 const runs = (page, check, message) => until(async () => {
   await page.clock.runFor(40);
@@ -382,8 +398,8 @@ module.exports = [
       assert.match(await clock(), /^\d:\d\d$/);
       d.let(Infinity);
       await onCard(page, "opener");
-      const { ended, at: end } = await film(page);
-      assert.ok(ended && end > 3.9, "to its end: " + end);
+      const { at: end, did } = await ends(page);
+      assert.ok(end.length === 1 && end[0] > 3.9, "to its end, once: " + did);
     },
   },
   {
@@ -398,7 +414,8 @@ module.exports = [
       await soon(page, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it says so");
       d.let(Infinity);
       await onCard(page, "opener");
-      assert.equal((await film(page)).ended, true, "it went on, to its end");
+      const { at: end, did } = await ends(page);
+      assert.equal(end.length, 1, "it went on, to its end: " + did);
     },
   },
   {
@@ -445,8 +462,8 @@ module.exports = [
       await mode(page, "first");
       await page.click("#wrapPlay");
       await onCard(page, "opener");
-      const { ended } = await film(page);
-      assert.equal(ended, true, "it played to its end");
+      const { at: end, did } = await ends(page);
+      assert.equal(end.length, 1, "it played to its end: " + did);
       const again = drip(w.log.length + 3);
       w.gate = again.gate;
       const second = await newPhone();
@@ -457,7 +474,7 @@ module.exports = [
       await w.publish(other("third cut"));
       again.let(Infinity);
       await onCard(second, "opener");
-      assert.equal((await film(second)).ended, false, "the cards, not a mixture");
+      assert.deepEqual((await ends(second)).at, [], "the cards, not a mixture");
     },
   },
   {

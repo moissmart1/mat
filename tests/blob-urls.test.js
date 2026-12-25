@@ -41,3 +41,20 @@ test("no file under js/ revokes a blob: address except letGoUrls itself", () => 
   assert.match(found[0], /^js\/tickets\.js:/);
   assert.ok(src.slice(start, end).includes("revokeObjectURL"), "the one revoke is letGoUrls' own");
 });
+
+// A picture's box can be drawn again during any wait. Whether it is still in the page is asked after the last
+// one: an address made for a box that is gone is let go mid-load (the WebKit run, 2026-12-24).
+test("a ticket picture's address is made only after asking, with no wait in between, whether its box is still there", () => {
+  const src = read("js/views/stub.js");
+  const slot = src.slice(src.indexOf("export function pictureSlot("));
+  const before = slot.slice(0, slot.indexOf("URL.createObjectURL("));
+  const asked = before.lastIndexOf("if (!box.isConnected) return;");
+  assert.ok(asked > 0, "pictureSlot asks");
+  assert.equal(/\bawait\b/.test(before.slice(asked)), false, "a wait after asking");
+});
+
+test("the stub lets go of its addresses while its images are still in the page", () => {
+  const src = read("js/views/stub.js");
+  const close = src.slice(src.indexOf("  function close(restoreFocus"));
+  assert.ok(close.indexOf("forget();") < close.indexOf("host.replaceChildren();"));
+});

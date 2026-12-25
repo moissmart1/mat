@@ -117,7 +117,9 @@ function watch(page, problems) {
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     if (page.__matShooting && SHOT_STYLE_REFUSAL.test(msg.text())) return;
-    problems.push("console error: " + msg.text());
+    // Where it came from: a blob: address is a made-up one, so it can be told which kind failed.
+    const at = (msg.location() || {}).url || "";
+    problems.push("console error: " + msg.text() + (at.startsWith("blob:") ? " (" + at + ")" : ""));
   });
   page.on("pageerror", (err) => problems.push("page error: " + err.message));
 }
