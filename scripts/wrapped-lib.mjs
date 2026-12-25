@@ -396,7 +396,16 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
   pack.v = packVersion(pack);
   const said = P.validateWrappedPack(pack);
   if (!said.ok) stop("the pack is not right: " + said.message);
+  const long = rowFault(pack);
+  if (long) stop(long);
   return { pack, assets };
+}
+
+// Why the backend would refuse at publish, after the whole upload, a pack that is right in itself, or "": with where
+// its pieces are (here the last book and row there can be) it has to fit one row.
+export function rowFault(pack) {
+  const at = Object.fromEntries(P.wrappedAssets(pack).map((a) => [a.id, P.wrappedPartChars(a.bytes, pack.piece).map((chars) => [L.books, L.bookRows + 1, chars])]));
+  return P.wrappedPackRow(pack, at, "") ? "" : "the stills (videoStill, and each clipPosterAt) are together too big for the pack's row: leave one of them out, or cut it at a plainer moment";
 }
 
 // v: the first 12 hex characters of the SHA-256 of the pack's JSON without v.

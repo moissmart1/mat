@@ -581,6 +581,20 @@ test("a name or a still that is not right is refused, by its field and card, nev
   refuse({ clipPosterAt: 1 }, {}, /card c02: the still of its video: it is not a JPEG/, { poster: { w: 1, h: 1, bytes: Buffer.from("secretword") } });
 });
 
+test("stills that are each small enough and together too long for the pack's row on the backend are refused here, before anything is uploaded", () => {
+  // As large as one may be: 90,000 characters.
+  const big = (name) => ({ w: 540, h: 960, bytes: Buffer.concat([JPG, END.subarray(0, 4), Buffer.from(name.padEnd(67500 - JPG.length - 6, "x")), END.subarray(-2)]) });
+  assert.equal(big("a").bytes.toString("base64").length, P.WRAPPED_LIMITS.posterChars);
+  const over = named({ clipPosterAt: 1 });
+  over.sidecar.videoStill = { at: 1 };
+  const page = withClip();
+  const with2 = { ...over, sidecar: { ...over.sidecar, cards: { ...over.sidecar.cards, c03: { clip: "other.mp4", clipPosterAt: 1 } } }, videoStill: big("still"), clips: { c02: { ...over.clips.c02, poster: big("one") }, c03: { bytes: Buffer.concat([CLIP, Buffer.from("other")]), secs: 3.2, w: 180, h: 320, poster: big("two") } } };
+  const twice = [page[0], page[1], card({}, el("div", { class: "wv-slot" }, el("img", { src: "p/other.jpg", alt: "Another" })), el("button", { "data-act": "clip" }, "Play"))];
+  assert.throws(() => build(twice, with2), (e) => /stills .*too (big|long)/.test(e.message));
+  with2.clips.c03.poster = wide("a small one");
+  assert.ok(build(twice, with2).pack.cards[2].clip.poster, "with one of them small it fits");
+});
+
 test("a clip's still is cut only where pack.json asks for one", () => {
   const good = { bytes: CLIP.length, secs: 3.2, w: 180, h: 320, transfer: "bt709", tags: ["major_brand"] };
   const dir = mkdtempSync(join(tmpdir(), "wrapped-"));

@@ -43,7 +43,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PRIVATE_DIR, ROOT, call, privateEnv, readConfig, withoutKeys } from "./release-lib.mjs";
-import { P, Stop, assetId, assetsFault, packPage, packSummary, packVersion, piecesOf, privateWordsOf, repoFault, requestsFor, stylesTell } from "./wrapped-lib.mjs";
+import { P, Stop, assetId, assetsFault, packPage, packSummary, packVersion, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell } from "./wrapped-lib.mjs";
 
 const L = P.WRAPPED_LIMITS;
 const stop = (why) => { throw new Stop(why); };
@@ -278,6 +278,8 @@ export function readPack(dir) {
   }
   const said = P.validateWrappedPack(made);
   if (!said.ok) stop("The pack is not right: " + said.message);
+  const long = rowFault(made);
+  if (long) stop("The pack is not right: " + long);
   if (packVersion(made) !== made.v) stop("The pack was changed after it was packed: pack it again.");
   const lost = assetsFault(made, read);
   if (lost) stop(lost);
