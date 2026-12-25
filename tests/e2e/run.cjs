@@ -113,12 +113,18 @@ function webkitClipboard() {
 
 // The refusal WebKit logs for the <style> Playwright's own screenshot adds (see newPage).
 const SHOT_STYLE_REFUSAL = /^Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive/;
+// Chrome fetches the tab's icon (<link rel="icon"> in index.html) by itself, at a moment of its own
+// and more than once a page. One cut off by a case's setOffline(true) is a console error the app never
+// made (run 51830262280, 2026-12-25). Only that file, and only for that reason; anything else counts.
+const TAB_ICON = /\/icons\/icon-180\.png$/;
+const CUT_OFF = /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/;
 function watch(page, problems) {
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     if (page.__matShooting && SHOT_STYLE_REFUSAL.test(msg.text())) return;
     // Where it came from: the address that failed to load, or the file that said it.
     const at = (msg.location() || {}).url || "";
+    if (TAB_ICON.test(at) && CUT_OFF.test(msg.text())) return;
     problems.push("console error: " + msg.text() + (at ? " (" + at + ")" : ""));
   });
   page.on("pageerror", (err) => problems.push("page error: " + steps.faultText(err)));

@@ -204,7 +204,8 @@ module.exports = [
       await page.click("#youBtn");
       await until(() => visible(page, "#setPapers"), "You shows the Papers row");
       await expectText(page, "#setPapers", "書類Documentsinsurance, eSIM, rail passOpen");
-      const ids = await page.$$eval("#you .set-r", (els) => els.map((e) => e.id));
+      // Only the rows that show: Tickets has one here too, hidden until the Wrapped tab has its key's place.
+      const ids = await page.$$eval("#you .set-r", (els) => els.filter((e) => !e.hidden).map((e) => e.id));
       // Papers sits in the add group under Add tickets; the owner's Take from the planner (#157) may sit between them.
       const between = ids.slice(ids.indexOf("setBulk") + 1, ids.indexOf("setPapers"));
       assert.ok(ids.indexOf("setBulk") >= 0 && ids.indexOf("setPapers") > ids.indexOf("setBulk"), "Papers comes after Add tickets");
