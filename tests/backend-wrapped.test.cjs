@@ -59,7 +59,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 test("WRAPPED_LIMITS: a piece is 24 cells of 45,000 characters, 810,000 bytes; 13 of those a book, 8 books, 80 rows a book at most", () => {
   assert.equal(L.chunk * L.cells, L.pieceChars);
   assert.equal(L.pieceChars / 4 * 3, 810000);
-  assert.deepEqual([L.books, L.bookChars / L.pieceChars, L.bookRows, L.videoPieces, L.wantMax, L.apiPerMinute, L.assets, L.cards, L.picsPerCard, L.fonts, L.nodes, L.depth, L.text], [8, 13, 80, 24, 24, 20, 200, 40, 24, 4, 600, 12, 2000]);
+  assert.deepEqual([L.books, L.bookChars / L.pieceChars, L.bookRows, L.videoPieces, L.wantMax, L.assets, L.cards, L.picsPerCard, L.fonts, L.nodes, L.depth, L.text], [8, 13, 80, 24, 24, 200, 40, 24, 4, 600, 12, 2000]);
 });
 
 test("the switch: off unless exactly owner or all; who each position opens to", () => {
@@ -781,15 +781,70 @@ test("a piece its book no longer has whole is not kept, and a busy minute still 
   assert.equal((await ask(w.shared.id)).error, "busy");
 });
 
-test("the minute's budget: the 21st Sheets read is busy and never made; the next minute it goes on; load is not held up", async () => {
+test("sheetsRoom: the section and the Photo Desk are 45 a minute together; 15 of them the section never gets, and the Photo Desk's own 30 stay its most", () => {
+  const S = P.SHEETS_MINUTE;
+  assert.deepEqual([S.all, S.photos, P.PHOTO_LIMITS.apiPerMinute], [45, 15, 30]);
+  const most = (who, used) => {
+    let n = 0;
+    while (P.sheetsRoom(used, who, n + 1)) n++;
+    return n;
+  };
+  // [the section's, the Photo Desk's] so far -> how many more the one and the other may make.
+  for (const [w, p, section, photos] of [[0, 0, 30, 30], [30, 0, 0, 15], [30, 15, 0, 0], [20, 15, 10, 10], [0, 30, 15, 0], [15, 30, 0, 0], [10, 20, 15, 10], [29, 3, 1, 13], [0, 14, 30, 16]]) {
+    assert.deepEqual([most("wrapped", { wrapped: w, photos: p }), most("photos", { wrapped: w, photos: p })], [section, photos], w + " and " + p);
+  }
+});
+
+test("one count for the section and the Photo Desk, through the real actions: neither gets past what both have used, and the Photo Desk is never without", async () => {
+  const both = () => world("all", { seed: { photoDesk: {} } });
+  const count = (w) => w.fake.sheets.calls.length;
+  // The section takes all it can: the Photo Desk still gets its 15, and not one more.
+  const w = both();
+  const open = (x) => x.as("Aron", "wrapped", {});
+  const photos = (x) => {
+    delete x.fake.cache.photo_index; // each look is a Sheets request
+    return x.as("Tess", "photos");
+  };
+  const all = async (x, ask) => {
+    const from = count(x);
+    while ((await ask(x)).ok) assert.ok(count(x) - from < 60);
+    const n = count(x) - from;
+    assert.equal((await ask(x)).error, "busy");
+    assert.equal(count(x) - from, n, "busy: not one more is made");
+    return n;
+  };
+  assert.equal(await all(w, open), 30);
+  assert.equal(await all(w, photos), 15);
+  assert.equal(count(w), 45);
+  // The trip is not part of it: read and written while both are told to wait.
+  assert.equal((await w.as("Aron", "load")).ok, true);
+  assert.equal((await w.as("Aron", "rev")).ok, true);
+  assert.equal(count(w), 45);
+  const dir = path.join(__dirname, "..", "backend");
+  const asks = fs.readdirSync(dir).filter((f) => f.endsWith(".js") && fs.readFileSync(path.join(dir, f), "utf8").includes("sheetsTake_"));
+  assert.deepEqual(asks.sort(), ["Photos.js", "Wrapped.js"], "nothing else asks the count for leave");
+  // The next minute, the other way round.
+  w.fake.ms += 60000;
+  assert.equal(await all(w, photos), 30);
+  assert.equal(await all(w, open), 15);
+  // A clean needs 18 at once: not in a minute the Photo Desk has used most of, and nothing is touched.
+  assert.equal((await w.as("Mika", "wrappedClean")).error, "busy");
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedClean")).ok, true);
+  // The count gone from the cache: it starts again, and nothing is refused.
+  for (const k of Object.keys(w.fake.cache)) if (/^(wrap|photo)_m_/.test(k)) delete w.fake.cache[k];
+  assert.equal((await open(w)).ok, true);
+});
+
+test("the minute's budget: the 31st Sheets read is busy and never made; the next minute it goes on; load is not held up", async () => {
   const w = world("all");
-  for (let i = 0; i < 20; i++) assert.equal((await w.as("Aron", "wrapped", {})).ok, true, "read " + (i + 1));
-  assert.equal(w.fake.sheets.calls.length, 20);
+  for (let i = 0; i < 30; i++) assert.equal((await w.as("Aron", "wrapped", {})).ok, true, "read " + (i + 1));
+  assert.equal(w.fake.sheets.calls.length, 30);
   for (const [a, args] of [["wrapped", {}], ["wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] }]]) {
     const r = await w.as("viewer", a, args);
     assert.deepEqual([r.ok, r.error, r.message], [false, "busy", "Busy. Try again in a moment."]);
   }
-  assert.equal(w.fake.sheets.calls.length, 20);
+  assert.equal(w.fake.sheets.calls.length, 30);
   assert.equal((await w.as("Aron", "load")).data.trip.wrapped.on, true);
   assert.equal((await w.as("Aron", "wrapped", { v: w.pack.v })).data.same, true);
   w.fake.ms += 60000;
@@ -1134,7 +1189,7 @@ test("room is counted in characters: a pack of a real shape and two more videos 
 test("a put is not started when the minute has no room to finish it; cut short after its bytes, it is sent again", async () => {
   const w = empty();
   const args = { id: idOf(Buffer.from("one")), n: 0, of: 1, data: b64(Buffer.from("one")) };
-  for (let i = 0; i < 18; i++) await w.as("Mika", "wrappedStatus");
+  for (let i = 0; i < 28; i++) await w.as("Mika", "wrappedStatus");
   w.fake.sheets.calls.length = 0;
   assert.equal((await w.as("Mika", "wrappedPut", args)).error, "busy");
   assert.deepEqual(w.fake.sheets.calls, []);

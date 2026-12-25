@@ -7,8 +7,9 @@
 // - No lock, no Log row, REV read and never moved, the trip Sheet never opened.
 // - Only the Sheets advanced service, under the existing spreadsheets scope
 //   (no new permission). Every request first passes the minute's budget:
-//   at most WRAPPED_LIMITS.apiPerMinute a minute, beside the Photo Desk's own,
-//   so the planner sync keeps its part of the shared quota. A Sheets error of
+//   one count with the Photo Desk's (sheetsTake_, SHEETS_MINUTE), a part of
+//   which is the Photo Desk's alone, so that it and the planner sync always
+//   keep theirs of the shared quota. A Sheets error of
 //   any kind is answered `busy`, never thrown.
 // - Pieces read are kept in the script cache for ten minutes (wrappedToCache_),
 //   and given from there only after every check a piece from a book passes.
@@ -106,17 +107,9 @@ function wrappedAction_(action, args, holder, pre) {
 }
 
 // Keeps n requests of this minute's budget for this answer, or throws busy
-// when that many are not left (then nothing is asked of Sheets at all). A
-// counter in the script cache, keyed by the minute.
+// when that many are not left (then nothing is asked of Sheets at all).
 function wrappedRoom_(ctx, n) {
-  var key = "wrap_m_" + Math.floor(clockMs_() / 60000);
-  var used = Number(cacheGet_(key)) || 0;
-  if (used + n > WRAPPED_LIMITS.apiPerMinute) throw WRAPPED_BUSY_;
-  try {
-    cachePut_(key, String(used + n), 120);
-  } catch (e) {
-    // a cache that will not keep it: the request goes ahead
-  }
+  if (!sheetsTake_("wrapped", n)) throw WRAPPED_BUSY_;
   ctx.room += n;
 }
 
