@@ -18,12 +18,18 @@
 // <pageDir> holds index.html (the cards as .stage > section.card, the styles in
 // the page), the pictures as p/<name>.jpg, and pack.json: label, title { word,
 // side, name, dates }, video (a path), posterAt (seconds), people (data-who ->
-// a name in People), and cards: { "c04": { "viewer": false, "flash": 0 } }.
+// a name in People), videoName (what the video is called) and cards: { "c04": { "viewer": false, "flash": 0 } }.
 // A card may have a video of its own: "clip" (a path, a file encode made) and
 // "clipViewer" (look-only links get it too; false when left out). On the page
 // that card has one element with the class wv-slot (a still in it), one
 // <button data-act="clip">Play</button>, and may have one
 // <button data-act="clip-stop"> and one element with the class wv-time.
+// "clipName" is what it is called and "clipPosterAt" (seconds) where its small
+// still is cut. For the Wrapped tab: "videoStill": { "at": seconds, "focus":
+// "50% 40%" } is the still on the video's large button (else the one at
+// posterAt), and "cover": { "pic": "name", "focus": "50% 40%" } the picture on
+// the small button of the whole, one that is on a card (else the first card's);
+// focus is where each is held when its box cuts it. All of these may be left out.
 //
 // Generic, so it may be public: everything it packs is private and stays
 // outside the repository (~/.config/mat/wrapped/ unless told otherwise; it
@@ -37,7 +43,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PRIVATE_DIR, ROOT, call, privateEnv, readConfig, withoutKeys } from "./release-lib.mjs";
-import { P, Stop, assetId, assetsFault, packPage, packSummary, packVersion, piecesOf, privateWordsOf, repoFault, requestsFor, stylesTell } from "./wrapped-lib.mjs";
+import { P, Stop, assetId, assetsFault, packPage, packSummary, packVersion, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell } from "./wrapped-lib.mjs";
 
 const L = P.WRAPPED_LIMITS;
 const stop = (why) => { throw new Stop(why); };
@@ -178,13 +184,13 @@ export function writePack(outDir, { pack, assets }) {
 }
 
 // The still: 540 wide, as good as fits in its cells.
-function posterOf(video, at) {
+function posterOf(video, at, what = "posterAt") {
   for (const q of [3, 5, 7, 10, 14, 19, 25, 31]) {
     const tmp = mkdtempSync(join(tmpdir(), "wrapped-"));
     try {
       const file = join(tmp, "poster.jpg");
       tool("ffmpeg", ["-y", "-ss", String(at), "-i", video, "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", String(q), "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", file]);
-      if (!existsSync(file)) stop("pack.json: posterAt is past the end of the video.");
+      if (!existsSync(file)) stop("pack.json: " + what + " is past the end of the video.");
       const bytes = readFileSync(file);
       const { w, h } = probe(file);
       if (Math.ceil(bytes.length / 3) * 4 <= L.posterChars) return { w, h, bytes };
@@ -204,9 +210,9 @@ export function packVideoFault(is, piece, full) {
 // The same for a card's own video, which is shorter.
 export const clipFault = (is, piece) => packVideoFault(is, piece, L.clipPieces);
 
-// The videos pack.json names for cards: { c02: { bytes, secs, w, h } }. What is
+// The videos pack.json names for cards: { c02: { bytes, secs, w, h, poster } }. What is
 // wrong with an entry itself packPage says.
-export function clipsOf(pageDir, side, look = probe, piece) {
+export function clipsOf(pageDir, side, look = probe, piece, cut = posterOf) {
   const out = {};
   for (const [id, c] of Object.entries(side.cards || {})) {
     if (!/^c\d{2}$/.test(id) || !c || typeof c.clip !== "string" || !c.clip) continue;
@@ -216,6 +222,7 @@ export function clipsOf(pageDir, side, look = probe, piece) {
     const fault = clipFault(is, piece);
     if (fault) stop("card " + id + ": " + fault);
     out[id] = { bytes: readFileSync(file), secs: is.secs, w: is.w, h: is.h };
+    if (Number.isFinite(c.clipPosterAt) && c.clipPosterAt >= 0) out[id].poster = cut(file, c.clipPosterAt, "cards." + id + ": clipPosterAt");
   }
   return out;
 }
@@ -229,7 +236,9 @@ function mediaOf(pageDir, piece) {
   const fault = packVideoFault(is, piece);
   if (fault) stop(fault);
   const { secs, w, h } = is;
-  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), clips: clipsOf(pageDir, side, probe, piece) };
+  const own = side.videoStill;
+  const videoStill = own && Number.isFinite(own.at) && own.at >= 0 ? posterOf(file, own.at, "videoStill") : null;
+  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), videoStill, clips: clipsOf(pageDir, side, probe, piece) };
 }
 
 // `--piece 540000`: half pieces, when full ones prove slow on the live web app.
@@ -269,6 +278,8 @@ export function readPack(dir) {
   }
   const said = P.validateWrappedPack(made);
   if (!said.ok) stop("The pack is not right: " + said.message);
+  const long = rowFault(made);
+  if (long) stop("The pack is not right: " + long);
   if (packVersion(made) !== made.v) stop("The pack was changed after it was packed: pack it again.");
   const lost = assetsFault(made, read);
   if (lost) stop(lost);
@@ -335,7 +346,7 @@ async function compare([pageDir, packDir, out = join(PRIVATE_DIR, "wrapped-compa
 
 // ---- the live backend ----
 
-// A put is three of the 20 Sheets requests a minute the section may make.
+// A put is three of the Sheets requests the section may make in a minute (SHEETS_MINUTE in backend/Pure.js).
 const PUT_EVERY_MS = 10000;
 const WAIT_MS = 10000;
 const TRIES = 13;

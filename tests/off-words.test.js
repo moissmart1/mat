@@ -56,8 +56,8 @@ test("re-review 5: the longest of them is two lines of the bar on a phone 390 wi
 test("structure: no other file types \"No signal\" as its own claim", () => {
   // Each of these says it only for a phone that reports no network: store.js
   // (a write that provably never left), photos.js and photodesk.js (why
-  // offline), ready.js (reach false), tips.js (noSignalNow in app.js).
-  const allowed = new Set(["format.js", "store.js", "photos.js", "ready.js", "tips.js", "views/photodesk.js"]);
+  // offline), ready.js (reach false), tips.js (noSignalNow in app.js), wrappedtab.js (why offline, js/wrapped.js).
+  const allowed = new Set(["format.js", "store.js", "photos.js", "ready.js", "tips.js", "views/photodesk.js", "views/wrappedtab.js"]);
   const files = readdirSync(new URL("../js/", import.meta.url), { recursive: true }).map(String).filter((f) => f.endsWith(".js"));
   const saying = files.filter((f) => read(f).split("\n").some((l) => !/^\s*(\/\/|\*)/.test(l) && /["'`]No signal(?! \?)[.·" ]/.test(l.replace(/\s\/\/ .*$/, ""))));
   assert.deepEqual(saying.filter((f) => !allowed.has(f)), []);

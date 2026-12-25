@@ -263,7 +263,7 @@ i{font-style:normal}
   .phone{width:min(100%, calc(1000px + var(--rail)))}
   .views{right:var(--rail)}
   .view{padding-bottom:28px}
-  #vDays,#vBefore,#vTickets{right:50%}
+  #vDays,#vBefore,#vTickets,#vWrapped{right:50%}
   #vMoney{left:50%}
   /* The perforation between the two panes, like the rail's edge. */
   .views::after{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:1.5px dashed var(--key-hi);pointer-events:none}

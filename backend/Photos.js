@@ -11,9 +11,10 @@
 // - The trip Sheet is never opened here, REV is read and never moved, and
 //   the Log is never written: a photo never makes a phone reload the plan.
 // - Only the Sheets advanced service, under the existing spreadsheets scope
-//   (no new permission). Every request first passes photoBudget_: at most
-//   PHOTO_LIMITS.apiPerMinute a minute by all photo code together, so the
-//   planner sync keeps at least half of the shared Sheets API quota. A Sheets
+//   (no new permission). Every request first passes sheetsTake_: at most
+//   PHOTO_LIMITS.apiPerMinute a minute by all photo code together, and
+//   SHEETS_MINUTE.all with the optional section's, so the planner sync keeps
+//   the rest of the shared Sheets API quota. A Sheets
 //   error of any kind (a 429 included) is answered as `busy`, never thrown:
 //   the phone keeps what it has and tries later.
 // - PHOTO_BOOKS (Script Property) holds the books' ids: never sent to a
@@ -76,7 +77,7 @@ function photoAction_(action, args, holder, pre) {
 // busy, Sheets is not called); any error it throws is busy too. seen, when
 // given, is told the error (seen.error) for the caller to look at.
 function photoCall_(ctx, fn, seen) {
-  if (!photoBudget_()) throw PHOTO_BUSY_;
+  if (!sheetsTake_("photos", 1)) throw PHOTO_BUSY_;
   try {
     return fn();
   } catch (e) {
@@ -86,14 +87,18 @@ function photoCall_(ctx, fn, seen) {
   }
 }
 
-// The minute's budget: a counter in the script cache keyed by the minute.
-// True when one more request may be made (and counts it).
-function photoBudget_() {
-  var key = "photo_m_" + Math.floor(clockMs_() / 60000);
-  var used = Number(cacheGet_(key)) || 0;
-  if (used >= PHOTO_LIMITS.apiPerMinute) return false;
+// The minute's budget, one for the Photo Desk and the optional section
+// (Wrapped.js): true when who may make n more requests (and counts them).
+// Kept in the script cache by the minute, each one's own part apart, so that
+// neither wipes out what the other counts at the same moment; what may be
+// made goes by both (sheetsRoom).
+function sheetsTake_(who, n) {
+  var minute = Math.floor(clockMs_() / 60000);
+  var keys = { photos: "photo_m_" + minute, wrapped: "wrap_m_" + minute };
+  var used = { photos: Number(cacheGet_(keys.photos)) || 0, wrapped: Number(cacheGet_(keys.wrapped)) || 0 };
+  if (!sheetsRoom(used, who, n)) return false;
   try {
-    cachePut_(key, String(used + 1), 120);
+    cachePut_(keys[who], String(used[who] + n), 120);
   } catch (e) {
     // a cache that will not keep it: the request goes ahead
   }

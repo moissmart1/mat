@@ -3067,6 +3067,17 @@ var PHOTO_LIMITS = {
   perFrame: 3, perTrip: 330, rowsMax: 360, perPerson: 150, bookRows: 40, books: 9,
   thumbsPerCall: 8, fullPerCall: 3, apiPerMinute: 30, marksMax: 2000, dumpPicks: 19,
 };
+// The Sheets API takes 60 requests a minute from the account the app runs as.
+// The Photo Desk and the optional section get this many of them together (the
+// rest is the planner's), and photos of them the section never gets.
+var SHEETS_MINUTE = { all: 45, photos: 15 };
+
+// Whether who ("photos" or "wrapped") may make n more requests in a minute in
+// which { photos, wrapped } have been made. The Photo Desk's most stays its own.
+function sheetsRoom(used, who, n) {
+  if (who === "photos") return used.photos + n <= PHOTO_LIMITS.apiPerMinute && used.photos + used.wrapped + n <= SHEETS_MINUTE.all;
+  return Math.max(used.photos, SHEETS_MINUTE.photos) + used.wrapped + n <= SHEETS_MINUTE.all;
+}
 var DESK_PHOTO_BAD_ = "That photo couldn’t be used. Try another.";
 var DESK_PHOTO_BIG_ = "That photo is too big even made smaller.";
 var DESK_PHOTO_JPEG_ = [0xff, 0xd8, 0xff];
@@ -3378,11 +3389,16 @@ var WRAPPED_LIMITS = {
   assets: 200, cards: 40, picsPerCard: 24, fonts: 4,
   pictureBytes: 600000, fontBytes: 200000, cssBytes: 200000, treeBytes: 60000, posterChars: 90000,
   nodes: 600, depth: 12, text: 2000,
-  wantMax: 24, apiPerMinute: 20, label: 40, word: 8,
+  wantMax: 24, label: 40, word: 8,
+  // Pieces kept in the script cache (wrappedKept): characters an entry (it
+  // takes 100 KB, the first one a print of 64 beside them), entries a pack, seconds.
+  keptChars: 98200, keptMax: 480, keptS: 600,
 };
 // An asset's id: the first 32 hex characters of the SHA-256 of its bytes.
 var WRAPPED_ID_RE_ = /^[0-9a-f]{32}$/;
 var WRAPPED_V_RE_ = /^[0-9a-f]{12}$/;
+// Where a picture is held when its box cuts it: across, down.
+var WRAPPED_FOCUS_RE_ = /^(?:\d{1,2}|100)% (?:\d{1,2}|100)%$/;
 // The Packs tab: v | at | six cells of the pack | three of its poster. Each
 // cell of the pack starts with this mark, so none ever starts with "=", "'"
 // or a space, whatever the text cut there.
@@ -3618,13 +3634,21 @@ function wrappedProbeRow() {
 // and no key it does not know. A refusal names the field, never its content.
 function validateWrappedPack(pack) {
   var L = WRAPPED_LIMITS;
-  if (!wrappedKeys_(pack, ["v", "label", "piece", "title", "poster", "video", "css", "fonts", "cards"])) return fail_("its fields");
+  // The names of its videos, their stills beside the poster and the cover may be left out, as in every pack made before there were any.
+  var has = function (o, k) { return isObj_(o) && Object.prototype.hasOwnProperty.call(o, k); };
+  var given = function (o, keys) { return keys.filter(function (k) { return has(o, k); }); };
+  var still = function (o, more) {
+    return wrappedKeys_(o, ["w", "h", "data"].concat(more || [])) && wholeIn_(o.w, 1, 4096) && wholeIn_(o.h, 1, 4096) && !photoB64Fault_(o.data, L.posterChars);
+  };
+  if (!wrappedKeys_(pack, ["v", "label", "piece", "title", "poster", "video", "css", "fonts", "cards"].concat(given(pack, ["videoName", "videoStill", "cover"])))) return fail_("its fields");
   if (typeof pack.v !== "string" || !WRAPPED_V_RE_.test(pack.v)) return fail_("v");
   if (!wrappedLine_(pack.label, 1, L.label)) return fail_("label");
   if (L.pieceSizes.indexOf(pack.piece) === -1) return fail_("piece");
   if (!wrappedTitle_(pack.title)) return fail_("title");
-  var p = pack.poster;
-  if (!wrappedKeys_(p, ["w", "h", "data"]) || !wholeIn_(p.w, 1, 4096) || !wholeIn_(p.h, 1, 4096) || photoB64Fault_(p.data, L.posterChars)) return fail_("poster");
+  if (!still(pack.poster)) return fail_("poster");
+  if (has(pack, "videoName") && !wrappedLine_(pack.videoName, 1, L.label)) return fail_("videoName");
+  var focus = function (s) { return typeof s === "string" && WRAPPED_FOCUS_RE_.test(s); };
+  if (has(pack, "videoStill") && (!still(pack.videoStill, ["focus"]) || !focus(pack.videoStill.focus))) return fail_("videoStill");
   var sizes = {};
   var count = 0;
   // An asset: its id and its size; the same id never with two sizes.
@@ -3670,11 +3694,18 @@ function validateWrappedPack(pack) {
     }
     if (hasClip) {
       var clip = card.clip;
-      if (!wrappedKeys_(clip, ["id", "bytes", "secs", "w", "h", "viewer"]) || !asset(clip, L.clipPieces * L.pieceChars / 4 * 3)) return fail_(where + ": clip");
+      if (!wrappedKeys_(clip, ["id", "bytes", "secs", "w", "h", "viewer"].concat(given(clip, ["name", "poster"]))) || !asset(clip, L.clipPieces * L.pieceChars / 4 * 3)) return fail_(where + ": clip");
       if (typeof clip.secs !== "number" || !(clip.secs > 0 && clip.secs <= 600) || !wholeIn_(clip.w, 1, 4096) || !wholeIn_(clip.h, 1, 4096)) return fail_(where + ": clip");
       if (typeof clip.viewer !== "boolean" || (clip.viewer && !card.viewer)) return fail_(where + ": clip");
+      if ((has(clip, "name") && !wrappedLine_(clip.name, 1, L.label)) || (has(clip, "poster") && !still(clip.poster))) return fail_(where + ": clip");
       clips.push({ id: clip.id, where: where });
     }
+  }
+  // The cover is a picture of the cards' own: nothing more to keep, and who may have it is known.
+  if (has(pack, "cover")) {
+    var cover = pack.cover;
+    if (!wrappedKeys_(cover, ["id", "bytes", "focus"]) || !focus(cover.focus)) return fail_("cover");
+    if (!pack.cards.some(function (o) { return o.pics.some(function (x) { return x.id === cover.id && x.bytes === cover.bytes; }); })) return fail_("cover");
   }
   if (clips.length > L.clips) return fail_("too many clips");
   // A clip is nothing else in the pack: what it is filed as decides who may have it.
@@ -3740,22 +3771,47 @@ function wrappedCards_(pack, view, name) {
 function wrappedFor(pack, view, name) {
   if (view !== "owner" && view !== "person" && view !== "viewer") return null;
   var asset = function (o) { return { id: o.id, bytes: o.bytes }; };
+  var poster = function (o) { return { w: o.w, h: o.h, data: o.data }; };
   var t = pack.title;
   var v = pack.video;
-  return {
+  var list = {
     v: pack.v, label: pack.label, piece: pack.piece,
     title: { word: t.word, side: t.side, name: t.name, dates: t.dates },
-    poster: { w: pack.poster.w, h: pack.poster.h, data: pack.poster.data },
+    poster: poster(pack.poster),
     video: { id: v.id, bytes: v.bytes, secs: v.secs, w: v.w, h: v.h },
     css: asset(pack.css),
     fonts: pack.fonts.map(function (f) { return { id: f.id, bytes: f.bytes, family: f.family, weight: f.weight, stretch: f.stretch, style: f.style }; }),
     // By place for a look-only link: a number left out would say a card is hidden.
     cards: wrappedCards_(pack, view, name).map(function (c, i) {
       var out = { id: view === "viewer" ? "c" + (i < 9 ? "0" : "") + (i + 1) : c.id, steps: c.steps, flash: c.flash, tree: asset(c.tree), pics: c.pics.map(asset) };
-      if (wrappedClipFor_(c, view)) out.clip = { id: c.clip.id, bytes: c.clip.bytes, secs: c.clip.secs, w: c.clip.w, h: c.clip.h };
+      if (wrappedClipFor_(c, view)) {
+        out.clip = { id: c.clip.id, bytes: c.clip.bytes, secs: c.clip.secs, w: c.clip.w, h: c.clip.h };
+        if (c.clip.name) out.clip.name = c.clip.name;
+        if (c.clip.poster) out.clip.poster = poster(c.clip.poster);
+      }
       return out;
     }),
   };
+  if (pack.videoName) list.videoName = pack.videoName;
+  var s = pack.videoStill;
+  if (s) list.videoStill = { w: s.w, h: s.h, data: s.data, focus: s.focus };
+  if (pack.cover && wrappedAllowed(pack, view)[pack.cover.id]) list.cover = { id: pack.cover.id, bytes: pack.cover.bytes, focus: pack.cover.focus };
+  return list;
+}
+
+// A pack without its stills: what the pieces' answers need of it, small enough for the script cache.
+function wrappedBare(pack) {
+  var out = {};
+  Object.keys(pack).forEach(function (k) { if (k !== "poster" && k !== "videoStill") out[k] = pack[k]; });
+  out.cards = pack.cards.map(function (c) {
+    if (!c.clip || !c.clip.poster) return c;
+    var card = {};
+    Object.keys(c).forEach(function (k) { card[k] = c[k]; });
+    card.clip = {};
+    Object.keys(c.clip).forEach(function (k) { if (k !== "poster") card.clip[k] = c.clip[k]; });
+    return card;
+  });
+  return out;
 }
 
 // The asset ids this view may be given a piece of, as { id: true }: the
@@ -3819,6 +3875,27 @@ function wrappedPackFrom(cells, v) {
     });
   });
   return whole ? { pack: got.pack, at: got.at } : null;
+}
+
+// The script cache's names for a pack's pieces: { "id:n": [key, ...] }, one key
+// for each keptChars characters, the pack's version in each. Counted in the
+// pack's own order, whoever asks, up to keptMax entries: a piece that would
+// pass it is not there, and is read from its book every time. The script cache
+// holds about 1,000 entries for the whole app and past that drops those
+// nearest their end first, which would be the app's own short ones.
+function wrappedKept(at, v) {
+  var out = {};
+  var room = WRAPPED_LIMITS.keptMax;
+  Object.keys(at).forEach(function (id) {
+    at[id].forEach(function (p, n) {
+      var need = Math.ceil(p[2] / WRAPPED_LIMITS.keptChars);
+      if (need > room) return;
+      room -= need;
+      out[id + ":" + n] = [];
+      for (var k = 0; k < need; k++) out[id + ":" + n].push("wrap_p_" + v + "_" + id + "_" + n + "_" + k);
+    });
+  });
+  return out;
 }
 
 // Why the cards' styles can't be used, or "" when they can.
@@ -3911,5 +3988,5 @@ function wrappedTextOf(b64) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
+  module.exports = { SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
 }

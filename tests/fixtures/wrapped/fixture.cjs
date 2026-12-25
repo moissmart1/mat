@@ -9,7 +9,8 @@
 // withClip({ pad, viewer }) -> a change for load: the second card gets a video
 //   of its own (clip.mp4), a slot round its picture, Play, Done and a time line.
 //   pad: about so many bytes longer, for several pieces. viewer: look-only
-//   links get it too. Without it no card has one, as in a pack made before there were any.
+//   links get it too. name: what it is called; still: a file here that is its
+//   still (videoName in src names the main one). long: one of 15.8 s, not 3.2, for what has to happen while it plays. Without it no card has one, as in a pack made before there were any.
 // desk(backend, fixture, { to }) -> puts that pack (null: none yet) up on
 //   a helpers' backend through the real actions (backend/Wrapped.js), and:
 //   to          "off" | "owner" | "all": the switch, may be set at any time.
@@ -61,10 +62,10 @@ function longer(bytes, pad, tail) {
   return Buffer.concat([first, ...(second ? [second] : []), ...rest.flatMap((b) => [empty(""), b]), empty(tail)]);
 }
 
-function withClip({ pad = 0, viewer = false, tail = "" } = {}) {
+function withClip({ pad = 0, viewer = false, tail = "", name, still, long = false } = {}) {
   return (src) => {
     const card = src.cards[1];
-    card.clip = { file: "clip.mp4", secs: 3.2, w: 180, h: 320, pad, tail, viewer };
+    card.clip = { file: long ? "long.mp4" : "clip.mp4", secs: long ? 15.8 : 3.2, w: 180, h: 320, pad, tail, viewer, name, still };
     card.tree.k[0].c += " wv-slot";
     card.tree.k.splice(1, 0,
       { t: "p", c: "wv-time", k: ["0:03, with sound"] },
@@ -82,12 +83,13 @@ function load({ change = null, after = null } = {}) {
     piece: src.piece,
     css: src.css.join("\n"),
     cards: src.cards.map((c) => element(c.tree, c)),
-    sidecar: { label: src.label, title: src.title, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer }) }])) },
+    sidecar: { label: src.label, title: src.title, videoName: src.videoName, videoStill: src.videoStill && { at: 0, focus: src.videoStill.focus }, cover: src.cover, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer, clipName: c.clip.name, clipPosterAt: c.clip.still && 0 }) }])) },
     readPicture: (name) => read(name + ".jpg"),
     readFont: (from) => fs.readFileSync(require.resolve(from)),
     video: { bytes: longer(read(file), pad, tail), ...video },
     poster: { ...poster, bytes: read(still) },
-    clips: Object.fromEntries(src.cards.filter((c) => c.clip).map(({ id, clip: { file: own, pad: more, tail: end, secs, w, h } }) => [id, { bytes: longer(read(own), more, end), secs, w, h }])),
+    videoStill: src.videoStill && { ...poster, bytes: read(src.videoStill.file) },
+    clips: Object.fromEntries(src.cards.filter((c) => c.clip).map(({ id, clip: { file: own, pad: more, tail: end, secs, w, h, still: own1 } }) => [id, { bytes: longer(read(own), more, end), secs, w, h, ...(own1 && { poster: { ...poster, bytes: read(own1) } }) }])),
   });
   const assets = Object.fromEntries(made);
   if (after) {

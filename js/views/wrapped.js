@@ -4,15 +4,30 @@
 // the video arrives), the video with sound, then the cards. What it shows
 // comes from js/wrapped.js; its frame is css/wrapped.css.
 //
-// mountWrapped(body, { wrapped, phone, reduce }) -> the view:
-//   open({ auto, from })  auto: it opens by itself (a fault then closes it and
+// mountWrapped(body, { wrapped, phone, reduce, closed }) -> the view:
+//   open({ auto, from, only })  auto: it opens by itself (a fault then closes it and
 //                    says nothing). from: the control focus goes back to.
-//                    Call wrapped.start() before it.
-//   close()          takes it down, and says nothing of having been seen.
-//   isOpen()
+//                    only: "video", or a card's id: just that video, full screen,
+//                    with no cards. Here already, it plays at once with sound (call
+//                    it inside the tap); else its page says how far it is. At its end
+//                    Watch again or Done. It is not having seen the whole.
+//                    Call wrapped.start() before it, with the same video.
+//                    Refused sound by the browser it stands paused on its first
+//                    picture with a large Play; it is never played silently.
+//   prepare({ only }) makes the whole of it out of sight, once it is all here: the
+//                    opening screen, the video in its player, the cards. Nothing
+//                    is on the screen, plays, or holds the app. Again: made anew
+//                    only for another version. False: it cannot be made.
+//                    only: that video, still to come. Called inside the tap that
+//                    asks for it, so that open() may start it with sound later.
+//   unprepare()      what is only prepared goes; the fetching is left as it is.
+//   ready()          made, and complete the moment it opens. open() then shows it.
+//   close()          takes it down, and says nothing of having been seen. What was
+//                    only prepared goes too.
+//   isOpen()         on the screen: not what is only prepared.
 //   test             go(card, step), state(), video(), clips() and clip(), for the click-through tests.
 // phone: #phone, which is inert and has the class wrapped-open while it is
-// open; that class holds a new version's reload (js/app.js safeToReload).
+// open; closed(): it was on the screen and is closed. The class holds a new version's reload (js/app.js safeToReload).
 // reduce(): whether this phone asks for less motion.
 //
 // The app is never blocked: Skip and the X work in every state, Back and
@@ -41,6 +56,7 @@ const INK_END = 794;
 const CLOCK_FIRST = 450; // the ink has faded before the silent video starts
 const OPEN_ANYWAY_MS = 1500; // a browser that does not say it has opened the video
 const DIM_MS = 3000;
+const LET_GO_MS = 2000; // the address of a video that is not in hand any more, after its player was put down
 const COUNT_MS = 720;
 const BURST_MS = 78; // each of the quick pictures before a card
 // The player's own styles inside the cards' shadow root: names for a screen reader, nothing to see; and what
@@ -63,7 +79,7 @@ const NOT_GOT = "Couldn’t get the video.";
 // What a card's own video says of itself (the card's data-clip, for its styles) -> the words on its button.
 const CLIP_WORDS = { wait: "Play", failed: "Try again", before: "Play", playing: "Pause", paused: "Play", ended: "Watch again" };
 
-export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
+export function mountWrapped(body, { wrapped, phone, reduce = () => false, closed = () => {} }) {
   const doc = body.ownerDocument;
   const win = doc.defaultView;
   const host = doc.createElement("div");
@@ -74,7 +90,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
   host.setAttribute("aria-modal", "true");
   body.append(host);
 
-  let cur = null; // the open one
+  let cur = null; // the open one, or the one made ready (on: it is on the screen)
   let leaving = false; // our own history.back() is on its way
 
   // props: properties; "class" and names with a dash or "role" as attributes. kids: elements or texts.
@@ -104,28 +120,94 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     v.setAttribute("aria-hidden", "true");
     return v;
   }
+  // A video's file has one address for as long as it is in hand, not a new one each time it is played: Safari goes on
+  // asking for it for a moment after its player was put down, and one that has been let go by then is an error in its
+  // log. How long that moment is, nothing says.
+  const files = new Map(); // Blob -> { url, used: the players that have it }
+  function fileUrl(blob) {
+    const f = files.get(blob) || { url: win.URL.createObjectURL(blob), used: 0 };
+    files.set(blob, f);
+    f.used++;
+    return f.url;
+  }
+  // A player was put down. Any other address (a video that came piece by piece) was for that player only.
+  function fileDown(url) {
+    const f = [...files.values()].find((x) => x.url === url);
+    if (f) f.used--;
+    else win.setTimeout(() => letGoUrls([url]), LET_GO_MS);
+    letGoFiles();
+  }
+  function letGoFiles() {
+    for (const [blob, f] of files) {
+      if (f.used || wrapped.holds(blob)) continue;
+      files.delete(blob);
+      win.setTimeout(() => letGoUrls([f.url]), LET_GO_MS);
+    }
+  }
+  wrapped.subscribe(letGoFiles);
   const cross = () => svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, svg("path", { d: "M1 1l10 10M11 1L1 11" }));
 
   // ---- opening and closing ----
 
-  function open({ auto = false, from = null } = {}) {
-    if (cur) return;
-    const word = wrapped.word();
-    if (!word) return;
-    const active = doc.activeElement;
-    const c = { auto, from: from || (active && active !== body ? active : null), undo: [], turn: 0 };
+  // Everything of it, out of sight. Null when it cannot be made.
+  function make({ auto, only }) {
+    const c = { auto, only, on: false, gone: true, from: null, undo: [], turn: 0, v: wrapped.state().v, made: false, typed: false };
     cur = c;
     try {
       c.calm = !!reduce();
-      host.setAttribute("aria-label", word.label);
-      titlePage(c, word);
+      titlePage(c, wrapped.word());
+      c.take.away(true); // nothing plays yet
+      c.undo.push(wrapped.subscribe(() => guard(c, () => update(c))));
+      c.take.layout();
+      update(c);
+    } catch {
+      close();
+    }
+    return cur === c ? c : null;
+  }
+
+  function prepare({ only = "" } = {}) {
+    if (cur && !cur.on && (cur.v !== wrapped.state().v || cur.only !== only)) unmake(cur);
+    if (cur) return true;
+    if (!wrapped.word()) return false;
+    const c = make({ auto: !only, only });
+    if (!c) return false;
+    if (only) {
+      c.take.touched();
+      return true;
+    }
+    // The faces of the opening screen's own words, which the browser fetches only for words it shows.
+    const typed = () => (c.typed = true);
+    const style = win.getComputedStyle(host);
+    const faces = ["--f", "--seal", "--dot"].map((name) => style.getPropertyValue(name));
+    wait(c, OPEN_ANYWAY_MS, typed);
+    Promise.all(faces.map((face, i) => doc.fonts.load((i ? "400" : "900") + " 20px " + face, c.take.el.textContent))).then(typed, typed);
+    return true;
+  }
+  const unprepare = () => {
+    if (cur && !cur.on) unmake(cur);
+  };
+  const ready = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && cur.made && cur.typed && (cur.film === "none" || cur.take.ready());
+
+  function open({ auto = false, from = null, only = "" } = {}) {
+    if ((cur && cur.on) || !wrapped.word()) return;
+    if (cur && (cur.only !== only || cur.v !== wrapped.state().v)) unmake(cur);
+    const c = cur || make({ auto, only });
+    if (!c) return;
+    if (only) update(c); // what has only just come reaches its player before it is asked to play
+    if (cur !== c) return;
+    const active = doc.activeElement;
+    c.auto = auto;
+    c.from = from || (active && active !== body ? active : null);
+    try {
+      c.on = true;
+      host.setAttribute("aria-label", wrapped.word().label);
       phone.inert = true;
       phone.classList.add("wrapped-open");
       host.hidden = false;
       listen(c, win, "popstate", () => {
         if (win.history.state && win.history.state[ON_TOP]) return;
-        wrapped.markSeen();
-        close();
+        leave(c);
       });
       listen(c, doc, "keydown", (e) => key(c, e), true);
       notHere(c, doc);
@@ -142,38 +224,57 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       listen(c, win, "pagehide", () => away(true));
       listen(c, win, "pageshow", () => away(hidden()));
       away(hidden());
-      c.undo.push(wrapped.subscribe(() => guard(c, () => update(c))));
       onTop();
       host.focus({ preventScroll: true });
       c.take.layout();
-      if (!win.MediaSource && !win.ManagedMediaSource) wrapped.whole();
+      if (c.film === "none") wantCards(c);
+      else if (only && c.film) c.take.replay(); // inside the tap, so that it may have sound
       update(c);
     } catch {
       close();
     }
   }
 
+  // Off the page, the fetching left as it is.
+  function unmake(c) {
+    cur = null;
+    for (const fn of [...c.undo.reverse(), () => host.replaceChildren()]) {
+      try {
+        fn();
+      } catch {
+        // the next one still has to run
+      }
+    }
+  }
+
   function close() {
     const c = cur;
     if (!c) return;
-    cur = null;
-    phone.inert = false;
-    phone.classList.remove("wrapped-open");
-    host.hidden = true;
+    if (c.only && !c.on) {
+      unmake(c); // whoever asked for it is still waiting for what is being fetched
+      return;
+    }
+    if (c.on) {
+      phone.inert = false;
+      phone.classList.remove("wrapped-open");
+      host.hidden = true;
+    }
+    unmake(c);
     const each = [
-      ...c.undo.reverse(),
-      () => host.replaceChildren(),
-      () => host.removeAttribute("aria-label"),
       () => wrapped.stop(),
-      () => {
-        if (c.from && c.from.isConnected) c.from.focus({ preventScroll: true });
-        else if (doc.activeElement && doc.activeElement !== body) doc.activeElement.blur();
-      },
-      () => {
-        if (!win.history.state || !win.history.state[ON_TOP]) return;
-        leaving = true;
-        win.history.back();
-      },
+      ...(!c.on ? [] : [
+        () => host.removeAttribute("aria-label"),
+        () => {
+          if (c.from && c.from.isConnected) c.from.focus({ preventScroll: true });
+          else if (doc.activeElement && doc.activeElement !== body) doc.activeElement.blur();
+        },
+        () => {
+          if (!win.history.state || !win.history.state[ON_TOP]) return;
+          leaving = true;
+          win.history.back();
+        },
+        closed,
+      ]),
     ];
     for (const fn of each) {
       try {
@@ -194,7 +295,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     if (!leaving) return;
     leaving = false;
     e.stopImmediatePropagation();
-    if (cur) onTop();
+    if (cur && cur.on) onTop();
   });
 
   // Runs fn for the open one; a throw closes it.
@@ -222,14 +323,14 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     c.undo.push(() => win.clearTimeout(t));
     return t;
   }
-  function leave() {
-    wrapped.markSeen();
+  function leave(c) {
+    if (!c.only) wrapped.markSeen();
     close();
   }
 
   function key(c, e) {
     const step = !c.shown ? null : e.key === "ArrowRight" ? c.shown.next : e.key === "ArrowLeft" ? c.shown.back : null;
-    let act = e.key === "Escape" ? leave : step;
+    let act = e.key === "Escape" ? () => leave(c) : step;
     // Space is the button's own on a button.
     if (e.key === " " && c.shown && !(e.composedPath()[0] instanceof win.HTMLButtonElement)) act = c.shown.next;
     if (!act || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -242,42 +343,55 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
 
   function update(c) {
     const s = wrapped.state();
-    const about = wrapped.about();
+    if (!c.on && !c.v) c.v = s.v; // made before the list was here
+    const own = c.only ? wrapped.standing(c.only) : null; // the one video this is about
+    const about = wrapped.about(c.only || "video");
     if (about && !c.about) {
       c.about = about;
       c.take.known(about);
     }
-    const waiting = c.shown ? false : c.wanted ? !s.cards.ready : !s.video.ready;
+    const clip = !!own && c.only !== "video";
+    const here = clip ? own.ready : s.video.ready && !(own && own.none);
+    const waiting = c.shown ? false : c.wanted ? !s.cards.ready : !here;
     // Nothing more will come, or nothing at all could be had: the app, as if it had never opened.
-    if (waiting && (s.over || (c.auto && s.why === "failed" && !about))) {
+    if (waiting && (s.over || (own && own.none) || (c.auto && s.why === "failed" && !about))) {
       close();
       return;
     }
-    c.take.say(s);
-    if (s.video.ready && !c.film && wrapped.streams()) {
+    c.take.say(s, own);
+    // By itself, one whose rest does not come says so (Try again) before it is given to the player.
+    // Let go of under the cards: made anew only when it is asked for again.
+    if (here && !c.film && !(c.shown && c.dropped) && !(own && own.why === "failed")) {
       c.film = "asked";
-      if (!c.take.stream()) {
+      c.dropped = false;
+      if (clip || !wrapped.streams()) {
+        const blob = wrapped.file(c.only || "video");
+        if (blob) c.take.film(blob);
+        else noFilm(c);
+      } else if (!c.take.stream()) {
         c.film = null;
         wrapped.whole(); // it says so when it has looked at it
       }
-    } else if (s.video.ready && !c.film) {
-      c.film = "asked";
-      wrapped.video().then((blob) => guard(c, () => {
-        if (blob) c.take.film(blob);
-        else noFilm(c);
-      })).catch(() => guard(c, () => noFilm(c)));
+      if (cur !== c) return;
     }
     // Made ready beforehand, so they are there the moment they are wanted.
-    if (s.cards.ready && !c.deck) c.deck = makeCards(c).catch(() => null);
+    if (!c.only && s.cards.ready && !c.deck) {
+      c.deck = makeCards(c).catch(() => null);
+      c.deck.then((deck) => {
+        c.made = true;
+        if (!deck && !c.on && c.film === "none" && cur === c) close(); // nothing of it can be shown
+      });
+    }
     c.take.feed();
     if (c.shown) c.shown.told();
     else if (c.wanted && c.deck) showCards(c);
   }
-  // A video that will not open: the cards, nothing said.
+  // A video that will not open: the cards, nothing said (not on the screen yet: once it is).
   function noFilm(c) {
     if (c.film === "none") return;
     c.film = "none";
-    if (!c.shown) wantCards(c);
+    if (c.only) close();
+    else if (c.on && !c.shown) wantCards(c);
   }
 
   function wantCards(c) {
@@ -368,7 +482,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     const at = el("div", { id: "wrapCards" });
     const out = el("button", { id: "wrapOut", type: "button", tabIndex: -1, "aria-hidden": "true" });
     const box = el("div", { id: "wrapBox", hidden: true }, el("div", {}, at), out);
-    listen(c, out, "click", leave);
+    listen(c, out, "click", () => leave(c));
     const root = at.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = sheets;
     notHere(c, root); // some of these stay inside it
@@ -554,7 +668,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
         say(f);
       });
       f.v = v;
-      f.url = win.URL.createObjectURL(blob);
+      f.url = fileUrl(blob);
       f.mode = "playing";
       v.src = f.url;
       f.slot.append(v);
@@ -583,7 +697,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       v.removeAttribute("src");
       v.load();
       v.remove();
-      win.setTimeout(() => letGoUrls([url]), 0);
+      fileDown(url);
       if (at >= 0) paint();
     }
     // A tap on, back or on Done while it plays or is held: it goes. True: there was one.
@@ -727,7 +841,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     c.undo.push(() => films.forEach(takeOut));
     tap(goBack, back);
     tap(goNext, next);
-    tap(x, leave);
+    tap(x, () => leave(c));
 
     // None of them in the page.
     function off() {
@@ -772,7 +886,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
   // ---- the opening screen and the player ----
 
   function titlePage(c, word) {
-    const { title } = word;
+    // As the list in hand says it, when there is one: it may be newer than the load's word.
+    const { title } = wrapped.about() || word;
     const letters = [...title.word];
     const pitch = Math.round(RUN / letters.length);
     const middle = Math.floor(letters.length / 2);
@@ -798,6 +913,9 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     let dimmer = null;
     const isMode = (m) => take.dataset.mode === m;
 
+    // One video by itself has no cards to go to.
+    const lastKey = (more) => (c.only ? button("Done", () => leave(c), more) : button("Skip", skip, more));
+
     // the picture: the still stands in until the silent video runs
     const still = el("img", { alt: "" });
     const v = player({ muted: true });
@@ -810,7 +928,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     const fill = el("i");
     const pause = button("", togglePause);
     const mute = button("Mute", toggleMute);
-    const under = el("div", { class: "wt-under" }, el("div", { class: "wt-time" }, now, el("div", { class: "wt-scale" }, fill), dur()), el("div", { class: "wt-keys" }, pause, mute, button("Skip", skip)));
+    const under = el("div", { class: "wt-under" }, el("div", { class: "wt-time" }, now, el("div", { class: "wt-scale" }, fill), dur()), el("div", { class: "wt-keys" }, pause, mute, lastKey()));
     const upright = el("div", { id: "wrapUp" }, faint, over, under);
 
     // over the foot of a tall picture, or of a wide one held sideways
@@ -818,8 +936,11 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     const barPause = button("", togglePause);
     const barMute = button("Mute", toggleMute);
     const barOf = el("span", { class: "wt-of" }, " of ", dur());
-    const bar = el("div", { id: "wrapBar" }, el("span", { class: "wt-dot wt-clock" }, barNow, barOf), barPause, barMute, button("Skip", skip));
+    const bar = el("div", { id: "wrapBar" }, el("span", { class: "wt-dot wt-clock" }, barNow, barOf), barPause, barMute, lastKey());
     const barBox = el("div", { id: "wrapOver" }, bar);
+    // Only when the browser would not start it with sound: as large as can be, over the still picture. The same key
+    // stands in the bar, with its name.
+    const big = button(el("i", { class: "wt-tri" }), togglePause, { id: "wrapBig", class: "wt-ring", hidden: true, tabIndex: -1, "aria-hidden": "true" });
 
     // the paper, with the word cut out of it
     const hole = group({ fill: "#000" });
@@ -852,10 +973,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       el("div", { class: "wt-load" }, line, num, note, again),
       el("div", { class: "wt-line wt-first" }, "Video ", dur()),
       play, el("span", { class: "wt-ring-w", "aria-hidden": "true" }, "Play"),
-      button("Skip", skip, { id: "wrapSkip" }));
+      lastKey({ id: "wrapSkip" }));
 
-    const x = button(cross(), leave, { id: "wrapX", class: "", "aria-label": "Close" });
-    const take = el("div", { id: "wrapTake", class: "has-ink" }, upright, frame, barBox, paper, ink, col, x);
+    const x = button(cross(), () => leave(c), { id: "wrapX", class: "", "aria-label": "Close" });
+    const take = el("div", { id: "wrapTake", class: c.only ? "has-ink is-only" : "has-ink" }, upright, frame, barBox, big, paper, ink, col, x);
     take.dataset.mode = "load";
     host.append(take);
     let address = ""; // the video's own, let go only once the player has put it down (Safari logs an error otherwise)
@@ -868,7 +989,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       v.load();
       const old = address;
       address = "";
-      if (old) win.setTimeout(() => letGoUrls([old]), 0);
+      if (old) fileDown(old);
     }
     c.undo.push(putDown);
 
@@ -932,10 +1053,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     }
 
     // Words and figures while something is still to come: the video, or the pictures once the cards are wanted.
-    function say(s) {
+    function say(s, own) {
       const pictures = isMode("wait");
-      const { got, total } = pictures ? s.cards : s.video;
-      const failed = s.phase === "stalled" && s.why === "failed";
+      const { got, total } = pictures ? s.cards : own || s.video;
+      const failed = own ? own.why === "failed" : s.phase === "stalled" && s.why === "failed";
       const offline = s.phase === "stalled" && s.why === "offline";
       if (c.inkOf !== pictures) inked = 0;
       c.inkOf = pictures;
@@ -970,7 +1091,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
 
     // Play wakes once the browser has opened the video (or shortly after, if it will not say).
     function film(blob) {
-      show(win.URL.createObjectURL(blob));
+      show(fileUrl(blob));
     }
     function show(url) {
       address = url;
@@ -1039,13 +1160,15 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       const { have, pieces } = s.video;
       if (s.video.id && s.video.id !== t.id) {
         // Another version went up on the way: never pieces of both.
-        if (startOver()) wait(c, 0, () => update(c));
+        if (c.shown && isMode("play")) noFilm(c);
+        else if (startOver()) wait(c, 0, () => update(c));
         return;
       }
       if (t.short && have < t.short && have < pieces) {
         // No more will come: the cards.
-        if (s.over || (s.phase === "stalled" && s.why === "failed")) wantCards(c);
-        else tick();
+        if (!s.over && !(s.phase === "stalled" && s.why === "failed")) tick();
+        else if (!c.only) wantCards(c);
+        else if (startOver()) wait(c, 0, () => update(c)); // its page, which says so
         return;
       }
       if (t.short) {
@@ -1119,19 +1242,25 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
 
     // The browser will not take it after all: the whole file instead.
     function unstream() {
-      if (tube && startOver()) wrapped.whole();
+      if (!tube) return;
+      c.dropped = !!c.shown;
+      if (startOver() && !c.shown) wrapped.whole();
     }
-    // What was fed so far is no use. Not playing yet: as if it had not begun (true). Else the cards.
+    // What was fed so far is no use. Not playing yet: as if it had not begun (true). Else the cards; one video
+    // by itself has none, and begins again too. While the cards show, Watch again begins it anew.
     function startOver() {
       if (moving || isMode("play")) {
-        noFilm(c);
-        return false;
+        if (!c.only && !c.shown) {
+          noFilm(c);
+          return false;
+        }
+        rest();
       }
       putDown();
       ready = false;
       play.disabled = true;
       inked = 0;
-      if (isMode("first")) mode("load");
+      if (!isMode("load") && !isMode("wait")) mode("load");
       c.film = null;
       return true;
     }
@@ -1168,7 +1297,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     // Play: from the start with sound, and the page opens through the letters into the picture.
     function openThrough() {
       if (!ready || moving) return;
-      wrapped.markSeen(); // a page that dies on the way does not open it by itself again
+      if (!c.only) wrapped.markSeen(); // a page that dies on the way does not open it by itself again
       c.wanted = false;
       wrapped.first("video");
       playSound();
@@ -1211,9 +1340,14 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
         // it starts where it is
       }
       v.style.opacity = 1;
-      start(pauseWords);
+      start(() => {
+        pauseWords();
+        if (!v.paused || v.currentTime > 0.1 || !isMode("play")) return;
+        if (v.readyState < 2) v.style.opacity = 0; // no picture of its own yet: the still
+        big.hidden = false;
+      });
     }
-    // From the cards, inside the tap: the player at once, from the start, with sound.
+    // Inside a tap, from the cards or at the end: the player at once, from the start, with sound.
     function replay() {
       rest();
       playSound();
@@ -1223,6 +1357,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     }
     // Whatever was moving is put down, the video still, the page whole again.
     function rest() {
+      big.hidden = true;
       c.turn++;
       v.pause();
       if (tube) tube.short = 0;
@@ -1248,7 +1383,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       });
     }
     function pauseWords() {
-      for (const b of [pause, barPause]) b.replaceChildren(el("i", { class: v.paused ? "wt-tri" : "wt-pau" }), el("span", {}, v.paused ? "Play" : "Pause"));
+      const words = !v.paused ? "Pause" : c.only && v.ended ? "Watch again" : "Play";
+      for (const b of [pause, barPause]) b.replaceChildren(...(words === "Watch again" ? [] : [el("i", { class: v.paused ? "wt-tri" : "wt-pau" })]), el("span", {}, words));
       if (!v.paused) return;
       win.clearTimeout(dimmer);
       bar.classList.remove("is-dim");
@@ -1258,7 +1394,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     }
     function togglePause() {
       if (!isMode("play")) return;
-      if (v.paused) {
+      if (c.only && v.ended) replay();
+      else if (v.paused) {
         start(pauseWords);
         wakeBar();
       } else v.pause();
@@ -1301,15 +1438,23 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       win.requestAnimationFrame(() => win.requestAnimationFrame(() => guard(c, () => wake(url))));
     });
     listen(c, v, "play", () => {
+      big.hidden = true;
       if (gone || c.shown) v.pause(); // from the lock screen, or from a headset's key under the cards
       pauseWords();
     });
     listen(c, v, "pause", pauseWords);
     listen(c, v, "ended", () => {
       tick();
-      if (isMode("play")) wantCards(c);
+      if (c.only) pauseWords();
+      else if (isMode("play")) wantCards(c);
     });
-    listen(c, v, "error", () => (tube ? unstream() : noFilm(c)));
+    listen(c, v, "error", () => {
+      if (tube) unstream();
+      else if (c.shown && c.film !== "none") {
+        c.dropped = true;
+        startOver();
+      } else noFilm(c);
+    });
     for (const type of ["resize", "orientationchange"]) listen(c, win, type, layout);
     if (win.visualViewport) listen(c, win.visualViewport, "resize", layout);
     if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(() => guard(c, layout)).catch(() => {});
@@ -1326,6 +1471,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
       rest,
       replay,
       ready: () => ready,
+      // An iPhone lets a player that was asked for something inside a tap start with sound after it too.
+      touched() {
+        if (!address) v.load();
+      },
       playing: () => tube && tube.id, // which video is on its way into the player
       // Out of sight it stops where it is. Back: the player waits for Play, the silent one goes on.
       away(yes) {
@@ -1351,5 +1500,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false }) {
     clips: () => Object.values(wrapped.state().clips).every((x) => x.state === "here"),
     clip: () => (cur && cur.shown ? cur.shown.film() : null),
   };
-  return { open, close, isOpen: () => cur !== null, test };
+  // A browser that plays no video while it arrives gets the whole file: known before anything is fetched.
+  if (!win.MediaSource && !win.ManagedMediaSource) wrapped.whole();
+  return { open, prepare, unprepare, ready, close, isOpen: () => cur !== null && cur.on, test };
 }

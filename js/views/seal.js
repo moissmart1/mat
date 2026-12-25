@@ -4,7 +4,7 @@
 // the word Settings under it. A tap opens the Settings sheet (js/views/you.js).
 //
 // mountSettingsSeal(store, { id, onOpen }) -> the button
-// - One per screen (Days, To-do, Tickets, Money); js/app.js puts each
+// - One per screen (Days, To-do, Tickets, Wrapped, Money); js/app.js puts each
 //   in its screen's head and says, with the class has-seal on the phone,
 //   whether any shows (a trip loaded, not a view-only link). css/base.css
 //   shows them only where the bar is at the foot: in the rail the Settings

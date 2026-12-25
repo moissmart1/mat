@@ -602,7 +602,8 @@ export function mountPassCase(root, store, { clock, keep, where = null, onTicket
       else if (spot.act === "papers") target = section.querySelector("#ppSlip");
       else if (spot.act === "stay") target = section.querySelector('[data-act="stay"]');
       else if (spot.id) target = section.querySelector('[data-act="' + spot.act + '"][data-id="' + CSS.escape(spot.id) + '"]') || section.querySelector('[data-id="' + CSS.escape(spot.id) + '"]');
-      if (!target) target = section.querySelector("#pcShow") || document.getElementById("ticketsBtn");
+      // After the trip the Tickets key can be out of the bar (js/app.js layBar): Settings is where this was opened from.
+      if (!target) target = section.querySelector("#pcShow") || ["ticketsBtn", "sealTickets", "youBtn"].map((id) => document.getElementById(id)).find((b) => b && b.getClientRects().length);
       if (target) target.focus({ preventScroll: true });
     }
   }
