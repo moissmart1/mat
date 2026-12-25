@@ -11,7 +11,8 @@ import { A_MINUTE, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS
 
 const require = createRequire(import.meta.url);
 const { desk, load, sha, withClip } = require("./fixtures/wrapped/fixture.cjs");
-const { makeBackend, ownKey } = require("./e2e/helpers.cjs");
+const { withPlay, withStay } = require("./fixtures/wrapped/play.cjs");
+const { makeBackend, ownKey, viewerKey } = require("./e2e/helpers.cjs");
 const SEED = require("./fixtures/seed.json");
 
 const wordOf = ({ pack }) => ({ on: true, v: pack.v, label: pack.label, title: pack.title });
@@ -32,7 +33,7 @@ const settle = async () => {
 
 // One phone: its storage, a clock moved by hand, and the backend. whole: its browser cannot play the video while it
 // arrives, so it waits for all of it, checked.
-function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", digest = hashOf, storage, whole = true } = {}) {
+function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", digest = hashOf, storage, whole = true, viewer = false } = {}) {
   const be = makeBackend({ ...SEED, wrapped: {} });
   const w = desk(be, fixture, { to: "all" });
   const p = { w, indexedDB, who, online: true, shown: true, busy: false, t: 0, timers: [], waits: [], options: [], most: 0 };
@@ -43,7 +44,7 @@ function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", dig
     p.options.push(opts);
     p.most = Math.max(p.most, ++out);
     try {
-      const env = await be.handle({ key: ownKey(be, p.who), action, args });
+      const env = await be.handle({ key: viewer ? viewerKey(be, "Nana") : ownKey(be, p.who), action, args });
       if (!env.ok) throw Object.assign(new Error("refused"), { code: env.error });
       return { rev: env.rev, data: env.data };
     } catch (e) {
@@ -1570,6 +1571,82 @@ test("the list alone: what there is, with its names and stills, and not one piec
 test("a pack with no names and no still of its own, as one made before there were any: the parts say so", async () => {
   const p = await started({ fixture: load({ change: withClip() }) });
   assert.deepEqual(p.wrapped.parts().videos.map((x) => [x.what, x.name, x.poster && x.poster.w]), [["video", "", p.w.live.pack.poster.w], ["c02", "", null]]);
+});
+
+// The list alone, and the whole: on the owner's own link and on a look-only one.
+async function waysIn(fixture, viewer) {
+  const got = [];
+  for (const what of ["list", "whole"]) {
+    const p = phone({ fixture, whole: false, viewer });
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start(what);
+    await settle();
+    got.push(p.wrapped.parts().videos.map((x) => x.what), p.wants().flat().length);
+  }
+  const [list, few, whole] = got;
+  assert.deepEqual(list, whole, "the same from the list as from all of it");
+  return { ways: list, few };
+}
+const filmed = (tail, more) => ({ file: "clip.mp4", secs: 3.2, w: 180, h: 320, pad: 0, tail, ...more });
+const slotted = [{ t: "div", c: "wv-slot", k: [{ t: "img", pic: "red", alt: "" }] }, { t: "button", a: { act: "clip" }, k: ["Play"] }];
+
+test("a video that its card plays in parts is never offered by itself, whatever the others are: the owner's link and a look-only one", async () => {
+  // beside: another card's video: its name, and whether look-only links get it.
+  for (const beside of [null, {}, { name: "Kite film" }, { name: "Kite film", viewer: true }, { viewer: true }]) {
+    for (const viewer of [false, true]) {
+      const fixture = load({ change: (src) => {
+        withPlay({ viewer: true })(src);
+        if (!beside) return;
+        src.cards[0].tree.k.push(...slotted);
+        src.cards[0].clip = filmed("another", { ...beside, viewer: true });
+      }, after: (pack) => { if (beside) pack.cards[0].clip.viewer = !!beside.viewer; } }); // the tool itself refuses some of these
+      const { ways } = await waysIn(fixture, viewer);
+      assert.deepEqual(ways, beside && (!viewer || beside.viewer) ? ["video", "c01"] : ["video"], JSON.stringify(beside) + (viewer ? ", look-only" : ""));
+    }
+  }
+});
+
+test("a card's video that is not played in parts is offered from the list alone, with a name or without: its card is asked for only when it could be", async () => {
+  for (const viewer of [false, true]) {
+    // No steps: there can be no answer on it, so nothing is asked for.
+    const still = load({ change: (src) => { src.cards[0].tree.k.push(...slotted); src.cards[0].tree.a = {}; src.cards[0].clip = filmed("another", { viewer: true }); } });
+    assert.equal(still.pack.cards[0].steps, 0);
+    assert.deepEqual(await waysIn(still, viewer), { ways: ["video", "c01"], few: 0 });
+    // A name: never one played in parts (the tool refuses it).
+    assert.deepEqual(await waysIn(load({ change: withClip({ name: "Kite film", viewer: true }) }), viewer), { ways: ["video", "c02"], few: 0 });
+    // Neither: its card says what it is, and only that is fetched.
+    assert.deepEqual(await waysIn(load({ change: withClip({ viewer: true }) }), viewer), { ways: ["video", "c02"], few: 1 });
+  }
+});
+
+test("until its card is here, or when it will not come, a video that may be played in parts is not offered", async () => {
+  const p = phone({ fixture: load({ change: withPlay() }), whole: false });
+  const { tree } = p.w.live.pack.cards[6];
+  p.w.gate = ({ args }) => ((args.want || []).some(([id]) => id === tree.id) ? "server" : undefined);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start("list");
+  await settle();
+  assert.deepEqual(p.wrapped.parts().videos.map((x) => x.what), ["video"]);
+});
+
+test("a card that stays: at its own place in the pack, whoever's card comes first of the people's", async () => {
+  const fixture = load({ change: withStay() });
+  const names = async (p) => (await p.wrapped.cards()).cards.map((c) => c.id);
+  const order = {};
+  for (const who of ["Mika", "Aron", "Tess"]) order[who] = await names(await started({ fixture, who }));
+  assert.deepEqual(fixture.pack.cards.map((c) => c.who), ["", "Aron", "", "Tess", "Mika", ""], "c03 is the one that stays");
+  assert.deepEqual(order, { Mika: ["c01", "c05", "c03", "c02", "c04", "c06"], Aron: ["c01", "c02", "c03", "c04", "c05", "c06"], Tess: ["c01", "c04", "c03", "c02", "c05", "c06"] });
+});
+
+test("inPlace: only the ones marked to stay are moved, each to the place in its number, and a card that did not come leaves its place", () => {
+  const c = (id, stay) => ({ id, tree: { c: "card", ...(stay && { a: { stay: "" } }) } });
+  const ids = (list) => WRAPPED.inPlace(list).map((x) => x && x.id);
+  const [c01, c02, c03, c04, c05] = [c("c01"), c("c02"), c("c03", true), c("c04"), c("c05")];
+  assert.deepEqual(ids([c01, c02, c03, c04, c05]), ["c01", "c02", "c03", "c04", "c05"]);
+  assert.deepEqual(ids([c01, c05, c02, c03, c04]), ["c01", "c05", "c03", "c02", "c04"], "the fifth card's person");
+  assert.deepEqual(ids([c01, null, c02, c03, c04]), ["c01", null, "c03", "c02", "c04"], "theirs did not come: it is still after it");
+  assert.deepEqual(ids([c01, c05, c02, c("c03", false), c04]), ["c01", "c05", "c02", "c03", "c04"], "not marked: as the list has it");
+  assert.deepEqual(ids([]), []);
 });
 
 test("one of its videos asked for while the whole is on its way comes before the rest, and nothing twice", async () => {

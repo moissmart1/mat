@@ -7,6 +7,7 @@
 const assert = require("node:assert/strict");
 const { NOON12, WITH_PLAN, makeBackend, open, until, atRest } = require("./helpers.cjs");
 const { desk, load, withClip } = require("../fixtures/wrapped/fixture.cjs");
+const { withPlay } = require("../fixtures/wrapped/play.cjs");
 
 const DEC21 = Date.parse("2037-12-21T10:00:00+09:00"); // the day after the last day
 const SEEN = { "mat.wrappedSeen": "1" };
@@ -490,6 +491,22 @@ module.exports = [
         if (names[2]) assert.equal(src[2], "", "none of its own: the plain box");
         else assert.ok(await p.evaluate(() => { const [a, b] = [...document.querySelectorAll("#vWrapped .ww-b")].map((n) => n.getBoundingClientRect().width); return Math.abs(a - b) < 1; }), "one alone takes the line");
       }
+    },
+  },
+  {
+    name: "a video its card plays in parts is no way in: not on the owner's page, not in the slip of a look-only link that gets it",
+    timeout: 50000, // two phones
+    async run({ page, newPhone }) {
+      const fixture = load({ change: withPlay({ viewer: true }) });
+      await phone(page, { fixture });
+      await toPage(page);
+      await canPlay(page, "whole");
+      assert.deepEqual((await ways(page)).map((x) => x.what), ["video", "whole"]);
+      const look = await newPhone();
+      await phone(look, { viewer: "Nana", to: "all", fixture });
+      await soon(look, () => /cards/.test((document.querySelector("#wrappedSlip small") || {}).textContent), "the slip, with what the list says");
+      await pass(look, 3000);
+      assert.deepEqual((await ways(look, "#wrappedSlip")).map((x) => x.what), ["whole", "video"]);
     },
   },
   ...[[360, 640], [390, 844], [320, 568]].map(([width, height]) => ({

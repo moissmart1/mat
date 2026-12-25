@@ -31,6 +31,7 @@ const WEBKIT_FILES = [
   "tickets", // the Tickets tab
   "totop", // the back-to-top button
   "wrapped", // the optional section: its video, its pictures from memory, its styles
+  "wrappedplay", // what there is to do on its cards
   "wrappedpage", // and its cards against the page they came from
   "wrappedtab", // and the ways back to it: its tab, and the slip on a look-only link
   "you", // the You 設定 sheet (Settings)

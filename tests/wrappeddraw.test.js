@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import "./stand-in-dom.mjs";
-import { cssFault, drawCard, treeFault } from "../js/wrappeddraw.js";
+import { DATA, FORMS, cssFault, drawCard, treeFault } from "../js/wrappeddraw.js";
 
 const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,10 +28,26 @@ const draw = (tree, picUrl = (id) => "blob:x/" + id) => drawCard(tree, { doc, pi
 const root = (k, more = {}) => ({ c: "card", k: Array.isArray(k) ? k : [k], ...more });
 const deep = (levels, k = []) => (levels > 1 ? { t: "div", k: [deep(levels - 1, k)] } : { t: "p", k });
 
+// The attributes for things to do (js/views/wrappedplay.js): what each may say, and what it may not.
+const BARE = [[""], ["1", " ", "x"]];
+const AT = [["0", "9", "40"], ["", "41", "-1", "1.5", "01", " 1", "1\n", "x"]];
+const WHOLE = [["0", "-5", "123456789"], ["", "1.5", "1e3", "+1", "1234567890", "1,000", "x"]];
+const PART = [["0,1", "0.0,2.10", "15.173,17.07"], ["", "1", "1,", ",1", "1,2,3", "1, 2", "-1,2", "1.2345,2", "1000,2", "1;2", "a,b"]];
+const PLAY = {
+  slide: BARE, guess: BARE, mark: BARE, "guess-out": BARE, "guess-from": BARE, tally: BARE, "tally-right": BARE, "tally-asked": BARE, "marked-count": BARE, "last-if-marked": BARE, stay: BARE,
+  scrub: [["", "step"], ["steps", "Step", "1"]], dir: [["left", "right"], ["", "up", "LEFT", "left "]], stops: [["2", "12", "40"], ["", "0", "1", "41", "2.5"]],
+  on: AT, to: AT, ask: AT, told: AT, s: AT, min: WHOLE, max: WHOLE, start: WHOLE, unit: [["1", "10", "999999999"], ["", "0", "-1", "0.5", "1234567890"]],
+  right: [["a", "one_2-x", "x".repeat(20)], ["", "a b", "x".repeat(21), "a\"b", "a.b", "é"]], part: PART, "part-told": PART,
+  label: [["Guess the cranes, 1 to 9 <all>", "折り鶴", "x".repeat(120)], ["", "a\nb", "x".repeat(121), "a\u0000"]],
+};
+const PLAY_OK = Object.fromEntries(Object.entries(PLAY).map(([k, [ok]]) => [k, ok]));
+const NEAR = ["slides", "Slide", "sli-de", "guess_out", "guessOut", "guess-in", "asked", "told-at", "part-", "-part", "tally-wrong", "marked", "marked-counts", "lastIfMarked", "last-if-mark", "stop", "clipfile", "who", "cover", "aria-label", "s ", "onclick"];
+
 const GOOD = {
   "an empty card": { c: "card" },
   "every tag": root(["div", "p", "span", "b", "i", "small", "ul", "ol", "li", "figure", "figcaption", "br", "button"].map((t) => ({ t }))),
   "every attribute": root({ t: "p", a: Object.fromEntries(["steps", "i", "count", "from", "dec", "late", "break", "burst", "hero", "keephero", "pick", "act", "flash"].map((k) => [k, k === "burst" ? PIC : "1"])) }),
+  "everything a thing to do can say": root(Object.entries(PLAY_OK).flatMap(([k, list]) => list.map((v) => ({ t: "p", a: { [k]: v } })))),
   "a burst of two, and of none": root([{ t: "p", a: { burst: PIC + "," + PIC } }, { t: "p", a: { burst: "" } }]),
   "numbers at their ends": root([...["", "0", "40"].flatMap((v) => ["steps", "i", "late", "flash"].map((k) => [k, v])), ["dec", ""], ["dec", "3"], ["count", "-3"], ["count", "123456789.123456"], ["from", "-2.5"], ["from", ""]].map(([k, v]) => ({ t: "p", a: { [k]: v } }))),
   "600 nodes, a text one of them": root(["x", ...Array.from({ length: 598 }, () => ({ t: "br" }))]),
@@ -70,6 +86,8 @@ const BAD = {
   "a text too long": root("x".repeat(2001)),
   "thirteen levels": root(deep(12)),
   ...Object.fromEntries([...["41", "100", "-1", "1.5", " 1", "1\n", "x"].flatMap((v) => ["steps", "i", "late", "flash"].map((k) => [k, v])), ["dec", "4"], ["dec", "10"], ["count", ""], ["count", "1e3"], ["count", "--3"], ["count", "+3"], ["count", "1234567890"], ["count", "1.1234567"], ["count", ".5"], ["count", "Infinity"], ["from", "x"], ["from", "3."]].map(([k, v]) => [k + " of " + JSON.stringify(v), root({ t: "p", a: { [k]: v } })])),
+  ...Object.fromEntries(Object.entries(PLAY).flatMap(([k, [, bad]]) => bad.map((v) => ["a thing to do: " + k + " of " + JSON.stringify(v.slice(0, 30)), root({ t: "p", a: { [k]: v } })]))),
+  ...Object.fromEntries(NEAR.map((k) => ["a name near one of the things to do: " + k, root({ t: "p", a: { [k]: "" } })])),
   "a burst that is not ids": root({ t: "p", a: { burst: "one,two" } }),
   "a burst with a gap": root({ t: "p", a: { burst: PIC + ",," + PIC } }),
   "children in a picture": root({ t: "img", pic: PIC, k: ["x"] }),
@@ -139,6 +157,20 @@ test("the lists equal the backend's", { skip: /function wrappedTreeFault\(/.test
   for (const css of [".a{color:red}", "a".repeat(200001), ...CSS_BAD, ...CSS_BAD.map((w) => w.toUpperCase())]) {
     assert.equal(!back.wrappedCssFault(css), !cssFault(css), css.slice(0, 40));
   }
+});
+
+test("the attributes and what each may say are the backend's own, name by name", () => {
+  const back = require("../backend/Pure.js");
+  assert.deepEqual([...DATA].sort(), [...back.WRAPPED_DATA_].sort());
+  const said = (forms) => Object.entries(forms).map(([k, re]) => k + " " + re).sort();
+  assert.deepEqual(said(FORMS), said({ ...back.WRAPPED_DATA_NUM_, ...back.WRAPPED_DATA_FORM_ }));
+  assert.deepEqual(DATA.filter((k) => !(k in FORMS)), ["break", "burst", "hero", "keephero", "pick", "act"], "every new one has a form");
+  assert.deepEqual(Object.keys(PLAY).sort(), DATA.slice(13).sort(), "and is tried above");
+});
+
+test("a name with a dash is the page's own attribute", () => {
+  const [p] = draw(root({ t: "p", a: { "guess-out": "", "part-told": "1,2", s: "3" } })).children;
+  assert.deepEqual({ ...p.dataset }, { guessOut: "", partTold: "1,2", s: "3" });
 });
 
 test("this file never makes markup from content", () => {

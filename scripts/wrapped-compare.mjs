@@ -4,7 +4,8 @@
 // size, font and colours are compared.
 //
 // Known and left out of it: the page's link to every day (the app has none),
-// and how a card's own video looks while it plays: each card is measured before Play.
+// and how a card's own video looks while it plays: each card is measured before Play, and the player of one that is
+// played in parts is left out (it stands over its still).
 // It says card ids, steps and what kind of thing differs, never a word of the
 // content.
 
@@ -24,7 +25,7 @@ export async function stateAt({ i, step, inApp }) {
   const stage = root.querySelector(".stage");
   const card = stage.querySelector(".card.on");
   if (!card) return null;
-  if (inApp && card.querySelector("video")) throw new Error("a card's own video is in the page before Play");
+  if (inApp && card.querySelector(".wv-slot video")) throw new Error("a card's own video is in the page before Play");
   await Promise.all([...card.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
   await document.fonts.ready;
   // What moves is put where it ends; what never ends, at its start.
@@ -37,14 +38,14 @@ export async function stateAt({ i, step, inApp }) {
     }
   }
   const from = stage.getBoundingClientRect();
-  const nodes = [stage, ...stage.querySelectorAll(".top, .segs, .segs i, .segs b, .x"), card, ...card.querySelectorAll("*")];
+  const nodes = [stage, ...stage.querySelectorAll(".top, .segs, .segs i, .segs b, .x"), card, ...card.querySelectorAll("*:not(video)")];
   const { at, step: is } = engine.state();
   return {
     at, step: is,
     nodes: nodes.map((n) => {
       const r = n.getBoundingClientRect();
       const s = getComputedStyle(n);
-      return { tag: n.localName, box: r.width || r.height ? [r.left - from.left, r.top - from.top, r.width, r.height] : [0, 0, 0, 0], look: [s.fontFamily, s.fontSize, s.color, s.backgroundColor] };
+      return { tag: n.localName, box: r.width || r.height ? [r.left - from.left, r.top - from.top, r.width, r.height] : [0, 0, 0, 0], look: r.width || r.height ? [s.fontFamily, s.fontSize, s.color, s.backgroundColor] : [] }; // one that is not drawn has no look: WebKit leaves what it says there as it was
     }),
   };
 }

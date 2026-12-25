@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
+import { hasParts, playFault, spoken } from "./wrapped-play.mjs";
 
 // The backend's own limits and checks, the same file the backend runs.
 export const P = createRequire(import.meta.url)("../backend/Pure.js");
@@ -227,6 +228,8 @@ function placesFault(tree, named) {
   const acts = (act) => all.filter((x) => x.act === act);
   const classed = (name) => all.filter((x) => x.names.includes(name));
   const [plays, stops, slots, times] = [acts("clip"), acts("clip-stop"), classed("wv-slot"), classed("wv-time")];
+  // Played in parts, it has no place of its own to be played whole (playFault looks at the parts).
+  if (hasParts(tree)) return plays.length + stops.length + slots.length + times.length ? "its video is played in parts (data-part), so it has no data-act=\"clip\", wv-slot or wv-time" : "";
   if (!named) return plays.length + stops.length + slots.length + times.length ? "it has a place for a video and pack.json names none" : "";
   const hasPicture = (o) => typeof o === "object" && (o.t === "img" || (o.k || []).some(hasPicture));
   const text = (o) => (o.k || []).every((k) => typeof k === "string") && (o.k || []).join("").trim();
@@ -236,6 +239,30 @@ function placesFault(tree, named) {
   if (times.length > 1) return "at most one element with the class wv-time";
   return "";
 }
+
+// Why the cards of a pack do not go together, or "". A video played in parts is never offered by itself (js/wrapped.js
+// parts()): from the list alone the app takes one with a name for one that may be.
+export function packFault(cards, trees) {
+  const has = (o, k) => typeof o === "object" && ((!!o.a && k in o.a) || (o.k || []).some((x) => has(x, k)));
+  const tally = cards.findIndex((c, i) => has(trees[i], "tally"));
+  if (tally !== -1 && !trees.some((t) => has(t, "ask"))) return "card " + cards[tally].id + ": a data-tally and no card asks anything";
+  const stays = cards.find((c, i) => c.who && has(trees[i], "stay"));
+  if (stays) return "card " + stays.id + ": data-stay on somebody's own card, which comes first of the people's";
+  const inParts = cards.filter((c, i) => c.clip && hasParts(trees[i]));
+  if (!inParts.length) return "";
+  const told = inParts.find((c) => c.clip.name !== undefined || c.clip.poster !== undefined);
+  if (told) return "card " + told.id + ": its video is played in parts, so it has no clipName and no clipPosterAt";
+  // The answers in a row, and not the one there is to watch: that is the wrong way round.
+  const out = inParts.find((c) => c.clip.viewer);
+  const kept = out && cards.find((c) => c.clip && !inParts.includes(c) && !c.clip.viewer);
+  return kept ? "card " + out.id + ": look-only links would get its video, which is played in parts, and not the video of " + kept.id + " (clipViewer in pack.json)" : "";
+}
+
+// Whether any card has something to do that a backend and an app from before there was any would refuse.
+export const needsNew = (trees) => {
+  const uses = (o) => typeof o === "object" && (Object.keys(o.a || {}).some((k) => k in P.WRAPPED_DATA_FORM_) || (o.k || []).some(uses));
+  return trees.some(uses);
+};
 
 // The pack of a page: { pack, assets: Map(id -> Buffer), notes }.
 //   cards: each section.card as walkCards (wrapped.mjs) hands it over:
@@ -321,7 +348,18 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
           const names = value.split(",").map((x) => x.trim()).filter(Boolean);
           if (names.length * 33 - 1 > P.WRAPPED_DATA_MAX_) no("a burst of " + names.length + " pictures (at most " + Math.floor((P.WRAPPED_DATA_MAX_ + 1) / 33) + ")");
           data.burst = names.map(picture).join(",");
-        } else if (key && P.WRAPPED_DATA_.includes(key)) data[key] = value;
+        } else if (root && key === "clipfile") {
+          // The page's own word for its video, for when it is opened by itself.
+          if (!extra.clip) no("its data-clipfile names a video and pack.json names none");
+        } else if (key && P.WRAPPED_DATA_.includes(key)) {
+          const form = Object.prototype.hasOwnProperty.call(P.WRAPPED_DATA_FORM_, key) && P.WRAPPED_DATA_FORM_[key];
+          if (form && !form.test(value)) no("a data-" + key + " that says what it may not");
+          data[key] = value;
+        } else if (spoken(o.a, name, value)) {
+          const { label } = spoken(o.a, name, value);
+          if (label !== undefined && !P.WRAPPED_DATA_FORM_.label.test(label)) no("an aria-label is one line of 1 to 120 characters");
+          if (label !== undefined) data.label = label;
+        }
         else no("an attribute the cards may not have");
       }
       if (o.t === "img" && !out.pic) no("a picture with no file");
@@ -344,6 +382,8 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     const whole = (v) => (/^\d{1,2}$/.test(v || "0") ? Number(v || 0) : no("its steps or flash is not a whole number"));
     const places = placesFault(tree, !!extra.clip);
     if (places) no(places);
+    const undone = playFault(tree, extra.clip && clips[id] ? clips[id].secs : 0);
+    if (undone && !(extra.clip && !clips[id])) no(undone);
     const out = { id, steps: whole(tree.a && tree.a.steps), flash: whole(tree.a && tree.a.flash), tree: keep(Buffer.from(JSON.stringify(tree))), pics, viewer: extra.viewer !== false, who };
     if (extra.clip) {
       const film = clips[id];
@@ -360,6 +400,9 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     }
     return out;
   });
+
+  const apart = packFault(outCards, outCards.map((c) => JSON.parse(assets.get(c.tree.id).toString())));
+  if (apart) stop(apart);
 
   // An inline style beats every class rule; four times its class does as well here.
   const sheet = styles.css + (made.length ? "\n" + made.map((text, i) => (".wz" + (i + 1)).repeat(4) + "{" + text + "}\n").join("") : "");
@@ -559,6 +602,7 @@ export function privateWordsOf({ pack, assets, people = {} }, isPublic = () => f
   const walk = (o) => {
     if (typeof o === "string") return add(o);
     if (o.alt) add(o.alt);
+    if (o.a && o.a.label) add(o.a.label);
     if ((o.k || []).some((k) => typeof k === "string" && k.trim())) add(text(o));
     (o.k || []).forEach(walk);
   };

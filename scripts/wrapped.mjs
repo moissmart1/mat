@@ -30,6 +30,8 @@
 // posterAt), and "cover": { "pic": "name", "focus": "50% 40%" } the picture on
 // the small button of the whole, one that is on a card (else the first card's);
 // focus is where each is held when its box cuts it. All of these may be left out.
+// What there is to do on a card is said by data attributes (README, "Things to do
+// on a card"); pack and check stop on a card whose attributes do not go together.
 //
 // Generic, so it may be public: everything it packs is private and stays
 // outside the repository (~/.config/mat/wrapped/ unless told otherwise; it
@@ -42,8 +44,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PRIVATE_DIR, ROOT, call, privateEnv, readConfig, withoutKeys } from "./release-lib.mjs";
-import { P, Stop, assetId, assetsFault, packPage, packSummary, packVersion, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell } from "./wrapped-lib.mjs";
+import { PRIVATE_DIR, ROOT, call, liveStamp, privateEnv, readConfig, withoutKeys, writtenBackendStamp } from "./release-lib.mjs";
+import { P, Stop, assetId, assetsFault, needsNew, packPage, packSummary, packVersion, packFault, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell, treesOf } from "./wrapped-lib.mjs";
+import { hasParts, kindsOf, playFault } from "./wrapped-play.mjs";
 
 const L = P.WRAPPED_LIMITS;
 const stop = (why) => { throw new Stop(why); };
@@ -285,10 +288,13 @@ export function readPack(dir) {
   if (lost) stop(lost);
   const css = P.wrappedCssFault(read(made.css.id).toString());
   if (css) stop("The styles: " + css);
-  for (const c of made.cards) {
-    const fault = P.wrappedTreeFault(JSON.parse(read(c.tree.id).toString()), c.pics.map((p) => p.id));
+  const trees = made.cards.map((c) => JSON.parse(read(c.tree.id).toString()));
+  for (const [i, c] of made.cards.entries()) {
+    const fault = P.wrappedTreeFault(trees[i], c.pics.map((p) => p.id)) || playFault(trees[i], c.clip ? c.clip.secs : 0);
     if (fault) stop("card " + c.id + ": " + fault);
   }
+  const apart = packFault(made.cards, trees);
+  if (apart) stop(apart);
   return { pack: made, assets: new Map(P.wrappedAssets(made).map((a) => [a.id, read(a.id)])) };
 }
 
@@ -306,6 +312,12 @@ function check([dir], { log }) {
     const still = s.clips.filter((c) => c.shown && !c.viewer).map((c) => c.id);
     if (still.length) log("  they get " + still.join(" and ") + " with its still and no Play");
   }
+  const trees = treesOf(made, assets);
+  const todo = made.cards.map((c, i) => [c.id, kindsOf(trees[i])]).filter(([, kinds]) => kinds.length);
+  if (todo.length) log("  things to do: " + todo.map(([id, kinds]) => id + " (" + kinds.join(", ") + ")").join(" "));
+  if (needsNew(trees)) log("  the app and the backend that take them have to be live before this is uploaded");
+  const parted = made.cards.filter((c, i) => c.clip && hasParts(trees[i])).map((c) => c.id);
+  if (parted.length) log("  played in parts, and never offered by itself: the video of " + parted.join(" and "));
   const tell = stylesTell(made, assets);
   if (tell.length) log("  the style sheet has words of a hidden card in it (content: \"...\"): " + tell.join(" "));
   if (!s.fits) log("  " + s.pieces + " pieces: too much, it does not fit in the books even when they are empty");
@@ -379,8 +391,17 @@ async function must(ctx, action, args) {
   return r;
 }
 
+// A pack with things to do goes up only to a backend that takes them: this checkout's own (Stamp.js). One from before
+// refuses it, at the very end; and a phone still on the app from before leaves those cards out.
+async function takesIt(ctx, made, assets) {
+  if (!needsNew(treesOf(made, assets))) return;
+  const [live, own] = [await ctx.liveStamp(ctx.apiUrl), writtenBackendStamp()];
+  if (!live || live !== own) stop("The live backend (" + (live || "no answer") + ") is not the one of this checkout (" + own + "), which takes the things to do on these cards. Release first, then this. Nothing was sent.");
+}
+
 async function upload([dir], ctx) {
   const { pack: made, assets } = readPack(dir);
+  await takesIt(ctx, made, assets);
   // peek: a look, not the owner opening the app.
   const { data } = await must(ctx, "load", { peek: true });
   const names = (data.people || []).map((p) => p.name);
@@ -401,7 +422,9 @@ async function upload([dir], ctx) {
 }
 
 async function publish([dir], ctx) {
-  const { data } = await must(ctx, "wrappedPublish", { pack: readPack(dir).pack });
+  const { pack: made, assets } = readPack(dir);
+  await takesIt(ctx, made, assets);
+  const { data } = await must(ctx, "wrappedPublish", { pack: made });
   ctx.log("published " + data.v + ": " + plural(data.cards, "card") + ", " + data.viewerCards + " for look-only links, " + plural(data.pieces, "piece") + ". The switch is as it was.");
 }
 
@@ -462,7 +485,7 @@ async function clean(args, ctx) {
 
 const COMMANDS = { encode, pack, check, private: privateList, compare, upload, publish, switch: turn, verify, status, back, clean };
 
-// ctx: { log, env, apiUrl, call, now, sleep }; in tests, stand-ins for the
+// ctx: { log, env, apiUrl, call, liveStamp, now, sleep }; in tests, stand-ins for the
 // network, the clock and git.
 export async function run([name, ...args], ctx) {
   if (!Object.prototype.hasOwnProperty.call(COMMANDS, name || "")) stop("Say one of: " + Object.keys(COMMANDS).join(", ") + ".");
@@ -470,7 +493,7 @@ export async function run([name, ...args], ctx) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const ctx = { log: (s) => console.log(s), env: privateEnv(), apiUrl: readConfig().apiUrl, call, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
+  const ctx = { log: (s) => console.log(s), env: privateEnv(), apiUrl: readConfig().apiUrl, call, liveStamp, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
   run(process.argv.slice(2), ctx).catch((e) => {
     // Another kind of error could quote a file's name or its text: its kind only.
     console.error("wrapped: " + (e instanceof Stop ? withoutKeys(e.message, privateEnv()) : "it stopped on an error (" + ((e && (e.code || e.name)) || "unknown") + ")"));
