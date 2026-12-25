@@ -68,12 +68,12 @@ const ends = (opts) => Promise.race([forgetPhone(opts).then(() => "done"), new P
 
 test("C2 R1-10: a refused key keeps the small settings (sound, the how-to, which pictures are fetched); Forget this phone takes them too", async () => {
   const mem = () => {
-    const m = new Map([["mat.sound", "off"], ["mat.how", "1"], ["mat.tixFetch", "open"], ["mat.where", "on"], ["mat.key", "k"], ["mat.me", "Mika"], ["mat.cache", "{}"], ["mat.tab", "money"], ["other.app", "x"]]);
+    const m = new Map([["mat.sound", "off"], ["mat.how", "1"], ["mat.tixFetch", "open"], ["mat.wrappedSeen", "1"], ["mat.where", "on"], ["mat.key", "k"], ["mat.me", "Mika"], ["mat.cache", "{}"], ["mat.tab", "money"], ["other.app", "x"]]);
     return { m, get length() { return m.size; }, key: (i) => [...m.keys()][i], removeItem: (k) => m.delete(k), setItem: (k, v) => m.set(k, v), getItem: (k) => m.get(k) ?? null };
   };
   const refused = mem();
   clearTrip(refused, { queue: "[1]", keepSettings: true });
-  assert.deepEqual([...refused.m.keys()].sort(), ["mat.how", "mat.queue", "mat.sound", "mat.tixFetch", "other.app"], "the Location choice goes (it is reset with the link)");
+  assert.deepEqual([...refused.m.keys()].sort(), ["mat.how", "mat.queue", "mat.sound", "mat.tixFetch", "mat.wrappedSeen", "other.app"], "the Location choice goes (it is reset with the link)");
   const plain = mem();
   clearTrip(plain);
   assert.deepEqual([...plain.m.keys()], ["other.app"]);

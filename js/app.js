@@ -66,6 +66,8 @@ import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
+import { createWrapped, handheld, takeoverDue } from "./wrapped.js";
+import { mountWrapped } from "./views/wrapped.js";
 
 // How often a visible phone asks the backend whether anything changed.
 const CHECK_MS = 20000;
@@ -326,6 +328,14 @@ function start() {
   const connected = !!API_URL || typeof globalThis.MAT_FAKE_API === "function";
   let store;
   let compass;
+  let wrapped; // the optional section, and its screen
+  let wrappedView;
+  let wrappedRaw = null; // its word as the last load gave it: never in the trip, which is saved on the phone
+  const withoutWord = (answer, args) => {
+    const { wrapped: word, ...trip } = (answer && answer.data && answer.data.trip) || {};
+    if (!(args && args.peek)) wrappedRaw = word || null; // a peek may be at another link's trip
+    return word === undefined ? answer : { ...answer, data: { ...answer.data, trip } };
+  };
   const api = createApi({
     url: API_URL,
     getKey: () => storage.getItem("mat.key"),
@@ -343,7 +353,7 @@ function start() {
     const bg = PHOTO_BACKGROUND_ACTIONS.has(args[0]);
     if (bg) backgroundCalls++;
     else storeCalls++;
-    const p = api(...args);
+    const p = args[0] === "load" ? api(...args).then((answer) => withoutWord(answer, args[1])) : api(...args);
     p.catch(() => {}).finally(() => {
       if (bg) backgroundCalls--;
       else storeCalls--;
@@ -483,6 +493,9 @@ function start() {
     hasNetwork: phoneOnline,
     clear: (queue, opts) => {
       compass?.close(false);
+      wrappedView?.close();
+      wrappedRaw = null;
+      wrapped?.wipe();
       keyHere = null;
       resetWhere();
       // A wipe heard from another tab is memory only: that tab emptied the storage.
@@ -505,6 +518,7 @@ function start() {
     // A waiting picture's data; rejects while the keep has not opened (js/tickets.js readKept).
     ticketData: readKept(keep),
     afterLoad: () => {
+      wrappedWord();
       pruneKeep(store, keep);
       if (fetchesAll(raw)) background();
     },
@@ -515,6 +529,50 @@ function start() {
 
   // A look-only link (issue 103): Days only, nothing comes up by itself, nothing is fetched, no handler acts.
   const viewer = () => store.state.viewer === true;
+
+  // The optional section (js/wrapped.js, js/views/wrapped.js), when the backend's load says this phone
+  // may have it. It opens by itself once on each phone, look-only links too, and only on a load answered in
+  // this visit: the saved trip says nothing of it, so one that was switched off stays shut. Its requests go
+  // through the plain api, never the store's.
+  wrapped = createWrapped({
+    api,
+    storage: raw,
+    online: phoneOnline,
+    who: () => (viewer() ? "look-only" : store.state.me || ""),
+  });
+  wrappedView = mountWrapped(document.body, {
+    wrapped,
+    phone: document.getElementById("phone"),
+    reduce: () => !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches),
+  });
+  let wrappedTook = false; // it opens by itself once in a visit at most, a fault included
+  const wrappedDue = () => {
+    const shows = (id) => {
+      const screen = document.getElementById(id);
+      return !!screen && !screen.closest("[hidden]");
+    };
+    const at = document.activeElement;
+    const typing = !!at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
+    const busy = sheetOpen() || pop.isOpen() || shows("gate") || shows("first") || typing;
+    return !wrappedTook && takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy, demo: clock.demoDay() });
+  };
+  // From one of its ways back: the Settings row, or the key in a look-only link's foot line.
+  const openWrapped = (from) => {
+    wrapped.start();
+    wrappedView.open({ auto: false, from });
+  };
+  // After every load that answered. A fault in it is its own: the load's other work goes on.
+  function wrappedWord() {
+    try {
+      wrapped.loaded(handheld(window) ? wrappedRaw : null); // on a computer there is none
+      if (!wrappedDue()) return;
+      wrappedTook = true;
+      wrapped.start();
+      wrappedView.open({ auto: true });
+    } catch {
+      // the app as it is
+    }
+  }
 
   // Every fetching pass goes through here, so the line "This phone" (issue 84,
   // js/views/ready.js) knows when one starts and when it settles. A call
@@ -593,6 +651,17 @@ function start() {
   };
   store.subscribe(markViewer);
   markViewer();
+  // The optional section's way back on a look-only link, which has no Settings: once it has been seen.
+  const vwWrapped = document.getElementById("vwWrapped");
+  const markWrapped = () => {
+    const word = wrapped.word();
+    vwWrapped.hidden = !(viewer() && word && wrapped.seen());
+    vwWrapped.textContent = word ? word.label : "";
+  };
+  vwWrapped.addEventListener("click", () => openWrapped(vwWrapped));
+  store.subscribe(markWrapped);
+  wrapped.subscribe(markWrapped);
+  markWrapped();
   // Is this phone ready for no signal (issue 84): its sheet, and what the
   // strip at the top says (js/views/ready.js).
   ready = readyView = mountReady(phone, store, {
@@ -738,7 +807,7 @@ function start() {
   // the register, the book, the demo or a first-open screen is up, nothing comes up, and it is
   // tried again at the next open.
   // A sheet is open (skip: not counting this one). One list, for the stamp pop-up and the paper tags alike.
-  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, mealSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, photoView, ready, tripCheck, links].some((x) => x !== skip && x.isOpen());
+  const sheetOpen = (skip) => !!tabs.sheet() || [register, line, history, you, bulk, driver, compass, stub, bookingSheet, mealSheet, papers, paperSheet, stayCard, allDays, stopSheet, staySheet, book, photoView, ready, tripCheck, links, wrappedView].some((x) => x !== skip && x.isOpen());
   const popBusy = () => {
     if (viewer()) return true; // a look-only link: no stamp ever comes up (issue 103)
     // Tests that are not about it switch it off (tests/e2e/helpers.cjs open()), beside the fake backend only.
@@ -747,7 +816,7 @@ function start() {
     if (s.status !== "ready" || !s.me || clock.demoDay()) return true;
     // Never over the tickets: the Tickets tab (the pass case) is showing. Never at the door: the quiet below.
     if (tabs.tab() === "tickets") return true;
-    return sheetOpen();
+    return sheetOpen() || wrappedDue();
   };
   const pop = mountStampPop(phone, store, {
     storage: raw,
@@ -962,6 +1031,12 @@ function start() {
       you.close(false);
       history.open();
     },
+    // The optional section again: its row, while there is one.
+    wrappedLabel: () => (wrapped.word() ? wrapped.word().label : ""),
+    onWrapped: () => {
+      you.close(false);
+      openWrapped(youKey());
+    },
     onTips: () => tips.reset(),
     // Trip check (the owner's phone only): the sheet over Days, You closing first.
     checkCount: () => tripCheck.count(),
@@ -1020,10 +1095,12 @@ function start() {
     keyHere = null;
     // Location first: nothing asks the phone or writes mat.where back after this.
     resetWhere();
+    wrappedView.close();
     // The store is marked wiped first (nothing is written or sent after it),
     // then the ticket pictures: their open database would hold up its deletion.
     store.forgot();
     stub.close(false);
+    wrapped.wipe();
     await Promise.all([keep.wipe(), planKeep.wipe()]);
     let session = null;
     try {
@@ -1937,7 +2014,7 @@ function start() {
   });
   // Click-through tests reach the register and the store here; only when the
   // fake backend is in the page, never in the real app.
-  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk };
+  if (typeof globalThis.MAT_FAKE_API === "function") globalThis.__matTest = { store, register, clock, ready, photoDesk: () => photoDesk, openPhotoDesk, wrappedView, wrapped: wrappedView.test };
   // Settings (設定): the seal at the top right of each screen (look C, Mo 2026-12-11), or the
   // Settings key in the bar (while the Photos key is not in its place) and in the rail.
   // from: the key tapped (focus goes back to it), or null (a line elsewhere).
@@ -2017,6 +2094,7 @@ function start() {
     store.networkChanged();
     // A photo waiting out its pause goes now (it still waits for the store to be done).
     if (photoDesk) photoDesk.nudge({ clearWait: true });
+    if (wrappedView.isOpen()) wrapped.start(); // it carries on by itself
     // Photos open with no frames in yet: asked at once, not at the next minute (iPhone audit, Dec 12).
     if (photoDesk && photoView && photoView.isOpen() && !photoDesk.available()) photoDesk.refresh();
     // A pasted key no load has confirmed yet (issue #85): load first; the

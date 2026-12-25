@@ -3360,6 +3360,522 @@ function photoProbeRows() {
   return { data: data, probe: [fill("=0", PHOTO_LIMITS.thumbChars), "0012"] };
 }
 
+// ---- the optional section (Wrapped.js) ----
+// The pure half of backend/Wrapped.js. Its content is private and lives in
+// the section's own books; nothing here says what it is. One piece is one
+// data row: `cells` cells of `chunk` base64 characters (pieceChars in all,
+// 810,000 bytes). `books` data books, each filled by what it holds: bookChars
+// characters (13 full pieces, the Photo Desk's proven size), and never more
+// than bookRows pieces, however small.
+var WRAPPED_LIMITS = {
+  chunk: 45000, cells: 24, pieceChars: 1080000,
+  // A pack is cut in full pieces, or in halves should full ones be slow on the web app.
+  pieceSizes: [1080000, 540000],
+  books: 8, bookChars: 14040000, bookRows: 80,
+  videoPieces: 24,
+  assets: 200, cards: 40, picsPerCard: 24, fonts: 4,
+  pictureBytes: 600000, fontBytes: 200000, cssBytes: 200000, treeBytes: 60000, posterChars: 90000,
+  nodes: 600, depth: 12, text: 2000,
+  wantMax: 24, apiPerMinute: 20, label: 40, word: 8,
+};
+// An asset's id: the first 32 hex characters of the SHA-256 of its bytes.
+var WRAPPED_ID_RE_ = /^[0-9a-f]{32}$/;
+var WRAPPED_V_RE_ = /^[0-9a-f]{12}$/;
+// The Packs tab: v | at | six cells of the pack | three of its poster. Each
+// cell of the pack starts with this mark, so none ever starts with "=", "'"
+// or a space, whatever the text cut there.
+var WRAPPED_IX_CELLS_ = 6;
+var WRAPPED_POSTER_CELLS_ = 3;
+var WRAPPED_IX_MARK_ = "~";
+var WRAPPED_PACK_COLS_ = ["v", "at", "ix1", "ix2", "ix3", "ix4", "ix5", "ix6", "poster1", "poster2", "poster3"];
+var WRAPPED_PIECE_COLS_ = ["id", "n", "of", "chars", "book", "row", "at", "gone"];
+var WRAPPED_PROBE_COLS_ = ["probe", "at"];
+
+// What a card's tree may hold. The phone's js/wrappeddraw.js has the same
+// lists (a test holds the two equal).
+var WRAPPED_TAGS_ = ["div", "p", "span", "b", "i", "small", "ul", "ol", "li", "figure", "figcaption", "br", "button", "img"];
+var WRAPPED_DATA_ = ["steps", "i", "count", "from", "dec", "late", "break", "burst", "hero", "keephero", "pick", "act", "flash"];
+var WRAPPED_DATA_MAX_ = 400;
+// Those read as a number: a plain one, in a sane range. Empty is read as none
+// given, but a count has to say to what.
+var WRAPPED_STEP_RE_ = /^(?:\d|[1-3]\d|40)?$/;
+var WRAPPED_DATA_NUM_ = {
+  steps: WRAPPED_STEP_RE_, i: WRAPPED_STEP_RE_, late: WRAPPED_STEP_RE_, flash: WRAPPED_STEP_RE_, dec: /^[0-3]?$/,
+  count: /^-?\d{1,9}(?:\.\d{1,6})?$/, from: /^(?:-?\d{1,9}(?:\.\d{1,6})?)?$/,
+};
+var WRAPPED_CLASS_RE_ = /^[A-Za-z0-9_ -]{0,120}$/;
+var WRAPPED_STYLE_KEY_RE_ = /^(?:object-position|--[a-z][a-z0-9-]{0,15})$/;
+var WRAPPED_STYLE_VALUE_RE_ = /^[-+.% 0-9a-zA-Z]{1,40}$/;
+// What the cards' styles may never hold, looked for in lower case.
+var WRAPPED_CSS_BANNED_ = ["url(", "@import", "@font-face", "@namespace", "@charset", "expression(", "image-set(", "image(", "element(", "src(", "\\", "<", "javascript:", "-moz-binding", "behavior:"];
+
+// The switch (Script Property WRAPPED): "off" unless it is exactly one of the other two.
+function wrappedSwitch(raw) {
+  return raw === "owner" || raw === "all" ? raw : "off";
+}
+
+// Whether the switch is open to this view ("owner", "person", "viewer"; anything else never).
+function wrappedOpen(sw, view) {
+  if (view !== "owner" && view !== "person" && view !== "viewer") return false;
+  if (sw === "all") return true;
+  return sw === "owner" && view === "owner";
+}
+
+// One line of text of lo to hi characters, with no control character.
+function wrappedLine_(v, lo, hi) {
+  return typeof v === "string" && v.length >= lo && v.length <= hi && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v);
+}
+
+// Exactly these keys, each there.
+function wrappedKeys_(o, keys) {
+  if (!isObj_(o)) return false;
+  var got = Object.keys(o);
+  return got.length === keys.length && got.every(function (k) { return keys.indexOf(k) !== -1; });
+}
+
+function wrappedTitle_(t) {
+  if (!wrappedKeys_(t, ["word", "side", "name", "dates"])) return null;
+  if (typeof t.word !== "string" || t.word.length > WRAPPED_LIMITS.word || !/^[A-Z]+$/.test(t.word)) return null;
+  if (!wrappedLine_(t.side, 0, 40) || !wrappedLine_(t.name, 0, 40) || !wrappedLine_(t.dates, 0, 40)) return null;
+  return { word: t.word, side: t.side, name: t.name, dates: t.dates };
+}
+
+// WRAPPED_LIVE (or WRAPPED_PREV): { v, row, at, label, title }, or null when
+// it is absent or not whole (then there is nothing to show).
+function wrappedLiveFrom(raw) {
+  if (typeof raw !== "string" || raw === "") return null;
+  var o;
+  try {
+    o = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  if (!isObj_(o) || typeof o.v !== "string" || !WRAPPED_V_RE_.test(o.v) || !wholeIn_(o.row, 2, 1000000)) return null;
+  var title = wrappedTitle_(o.title);
+  if (!title || !wrappedLine_(o.label, 1, WRAPPED_LIMITS.label)) return null;
+  return { v: o.v, row: o.row, at: typeof o.at === "string" ? o.at : "", label: o.label, title: title };
+}
+
+// WRAPPED_BOOKS (a JSON array of spreadsheet ids, the index book first): the
+// ids; [] when blank; null when it cannot be read (then nothing is made or used).
+function wrappedBooksFrom(raw) {
+  if (raw === null || raw === undefined || raw === "") return [];
+  var list;
+  try {
+    list = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  if (!Array.isArray(list) || list.length > WRAPPED_LIMITS.books + 1) return null;
+  for (var i = 0; i < list.length; i++) if (typeof list[i] !== "string" || !/^[A-Za-z0-9_-]{20,80}$/.test(list[i])) return null;
+  return list;
+}
+
+// What Sheets.Spreadsheets.create is given for book i (0 the index book, 1 to 8 the data books).
+function wrappedBookSpec(i) {
+  var tab = function (id, title, cols) {
+    return {
+      properties: { sheetId: id, title: title, gridProperties: { rowCount: 50, columnCount: cols.length, frozenRowCount: 1 } },
+      data: [{ startRow: 0, startColumn: 0, rowData: [{ values: cols.map(function (c) { return { userEnteredValue: { stringValue: c } }; }) }] }],
+    };
+  };
+  if (i === 0) {
+    return {
+      properties: { title: "MAT wrapped index" },
+      sheets: [tab(0, "Packs", WRAPPED_PACK_COLS_), tab(1, "Pieces", WRAPPED_PIECE_COLS_), tab(2, "Probe", WRAPPED_PROBE_COLS_)],
+    };
+  }
+  var cols = ["key"];
+  for (var c = 1; c <= WRAPPED_LIMITS.cells; c++) cols.push("c" + c);
+  return { properties: { title: "MAT wrapped " + i }, sheets: [tab(0, "Data", cols)] };
+}
+
+// The batchUpdate that makes every cell of book i's tabs plain text.
+function wrappedTextFormat(i) {
+  return {
+    requests: (i === 0 ? [0, 1, 2] : [0]).map(function (id) {
+      return { repeatCell: { range: { sheetId: id }, cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat" } };
+    }),
+  };
+}
+
+// How an asset of this many bytes is cut: the base64 characters of each of its pieces.
+function wrappedPartChars(bytes, piece) {
+  var size = piece || WRAPPED_LIMITS.pieceChars;
+  var left = Math.ceil(bytes / 3) * 4;
+  var out = [];
+  while (left > 0) {
+    out.push(Math.min(left, size));
+    left -= size;
+  }
+  return out;
+}
+// The most pieces a video may have: as many bytes whichever way it is cut.
+function wrappedVideoPieces(piece) {
+  return WRAPPED_LIMITS.videoPieces * WRAPPED_LIMITS.pieceChars / piece;
+}
+var WRAPPED_OF_MAX_ = wrappedVideoPieces(WRAPPED_LIMITS.pieceSizes[1]);
+
+// A data row: "<id>:<n>", then the piece in 24 cells, padded with "".
+function wrappedPieceRow(id, n, data) {
+  var row = [id + ":" + n];
+  for (var i = 0; i < WRAPPED_LIMITS.cells; i++) row.push(data.slice(i * WRAPPED_LIMITS.chunk, (i + 1) * WRAPPED_LIMITS.chunk));
+  return row;
+}
+
+// The piece back from a data row's cells: only when the row is that piece's
+// and all of it is there; else null.
+function wrappedPieceFrom(cells, id, n, chars) {
+  if (!Array.isArray(cells) || String(cells[0]) !== id + ":" + n) return null;
+  var parts = [];
+  for (var i = 1; i <= WRAPPED_LIMITS.cells; i++) parts.push(cells[i] === undefined || cells[i] === null ? "" : String(cells[i]));
+  var data = parts.join("");
+  return data.length === chars && chars > 0 ? data : null;
+}
+
+// The Pieces tab from row 2 down: every row that reads as a piece, ir its sheet row.
+function wrappedPiecesFrom(values) {
+  var out = [];
+  (Array.isArray(values) ? values : []).forEach(function (r, i) {
+    if (!Array.isArray(r)) return;
+    var p = {
+      id: photoText_(r[0]), n: Number(photoText_(r[1]) || NaN), of: Number(photoText_(r[2]) || NaN), chars: Number(photoText_(r[3]) || NaN),
+      book: Number(photoText_(r[4]) || NaN), row: Number(photoText_(r[5]) || NaN), at: Date.parse(photoText_(r[6])) || 0, gone: photoText_(r[7]) !== "", ir: i + 2,
+    };
+    if (!WRAPPED_ID_RE_.test(p.id) || !wholeIn_(p.of, 1, WRAPPED_OF_MAX_) || !wholeIn_(p.n, 0, p.of - 1)) return;
+    if (!wholeIn_(p.chars, 1, WRAPPED_LIMITS.pieceChars) || !wholeIn_(p.book, 1, WRAPPED_LIMITS.books) || !wholeIn_(p.row, 2, 1000000)) return;
+    out.push(p);
+  });
+  return out;
+}
+
+// Where an asset's pieces are, [[book, row, chars], ...] in order, or null
+// when one is missing or gone. bytes, when given: each must also be as long as
+// an asset of that size is cut. piece: how the pack is cut (full pieces when
+// not given); the same asset may be there cut both ways.
+function wrappedPlaces(pieces, id, bytes, piece) {
+  var size = piece || WRAPPED_LIMITS.pieceChars;
+  var mine = pieces.filter(function (p) { return p.id === id && !p.gone; });
+  var want = bytes === undefined ? null : wrappedPartChars(bytes, size);
+  // Its bytes not said: every number of pieces it is stored in is tried.
+  var ofs = want ? [want.length] : mine.map(function (p) { return p.of; });
+  for (var i = 0; i < ofs.length; i++) {
+    var out = [];
+    for (var n = 0; n < ofs[i]; n++) {
+      var p = mine.filter(function (x) {
+        return x.n === n && x.of === ofs[i] && (want ? x.chars === want[n] : n < x.of - 1 ? x.chars === size : x.chars <= size);
+      })[0];
+      if (!p) break;
+      out.push([p.book, p.row, p.chars]);
+    }
+    if (out.length && out.length === ofs[i]) return out;
+  }
+  return null;
+}
+
+// What each data book holds that is not gone, book 1 first: { rows, chars }.
+function wrappedUse(pieces) {
+  var out = [];
+  for (var b = 0; b < WRAPPED_LIMITS.books; b++) out.push({ rows: 0, chars: 0 });
+  pieces.forEach(function (p) {
+    if (p.gone || !out[p.book - 1]) return;
+    out[p.book - 1].rows++;
+    out[p.book - 1].chars += p.chars;
+  });
+  return out;
+}
+
+// The data book (1 to 8) a piece of so many characters goes in: the first with
+// room for it; 0 when none has.
+function wrappedBookFor(use, chars) {
+  for (var b = 0; b < WRAPPED_LIMITS.books; b++) {
+    if (use[b].rows < WRAPPED_LIMITS.bookRows && use[b].chars + chars <= WRAPPED_LIMITS.bookChars) return b + 1;
+  }
+  return 0;
+}
+
+// How full the books are, for people: "34.4 of 112.3 million characters".
+function wrappedFullness(use) {
+  var sum = use.reduce(function (n, x) { return n + x.chars; }, 0);
+  return (sum / 1e6).toFixed(1) + " of " + (WRAPPED_LIMITS.books * WRAPPED_LIMITS.bookChars / 1e6).toFixed(1) + " million characters";
+}
+
+// The self-test's made-up piece (migrate): a full row whose cells start with
+// the characters a cell could be misread by. Not content.
+function wrappedProbeRow() {
+  var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  var block = "";
+  while (block.length < WRAPPED_LIMITS.chunk) block += abc;
+  var heads = ["+", "/", "=", "0", "12", "=+", "9/", "/="];
+  var row = ["probe:0"];
+  for (var i = 0; i < WRAPPED_LIMITS.cells; i++) row.push((heads[i % heads.length] + block).slice(0, WRAPPED_LIMITS.chunk));
+  return row;
+}
+
+// A pack as wrappedPublish takes it: every field's type, pattern and limit,
+// and no key it does not know. A refusal names the field, never its content.
+function validateWrappedPack(pack) {
+  var L = WRAPPED_LIMITS;
+  if (!wrappedKeys_(pack, ["v", "label", "piece", "title", "poster", "video", "css", "fonts", "cards"])) return fail_("its fields");
+  if (typeof pack.v !== "string" || !WRAPPED_V_RE_.test(pack.v)) return fail_("v");
+  if (!wrappedLine_(pack.label, 1, L.label)) return fail_("label");
+  if (L.pieceSizes.indexOf(pack.piece) === -1) return fail_("piece");
+  if (!wrappedTitle_(pack.title)) return fail_("title");
+  var p = pack.poster;
+  if (!wrappedKeys_(p, ["w", "h", "data"]) || !wholeIn_(p.w, 1, 4096) || !wholeIn_(p.h, 1, 4096) || photoB64Fault_(p.data, L.posterChars)) return fail_("poster");
+  var sizes = {};
+  var count = 0;
+  // An asset: its id and its size; the same id never with two sizes.
+  var asset = function (o, max) {
+    if (typeof o.id !== "string" || !WRAPPED_ID_RE_.test(o.id) || !wholeIn_(o.bytes, 1, max)) return false;
+    if (sizes[o.id] === undefined) {
+      sizes[o.id] = o.bytes;
+      count++;
+    }
+    return sizes[o.id] === o.bytes;
+  };
+  var video = pack.video;
+  if (!wrappedKeys_(video, ["id", "bytes", "secs", "w", "h"]) || !asset(video, L.videoPieces * L.pieceChars / 4 * 3)) return fail_("video");
+  if (typeof video.secs !== "number" || !(video.secs > 0 && video.secs <= 3600) || !wholeIn_(video.w, 1, 4096) || !wholeIn_(video.h, 1, 4096)) return fail_("video");
+  if (!wrappedKeys_(pack.css, ["id", "bytes"]) || !asset(pack.css, L.cssBytes)) return fail_("css");
+  if (!Array.isArray(pack.fonts) || pack.fonts.length > L.fonts) return fail_("fonts");
+  for (var f = 0; f < pack.fonts.length; f++) {
+    var font = pack.fonts[f];
+    if (!wrappedKeys_(font, ["id", "bytes", "family", "weight", "stretch", "style"]) || !asset(font, L.fontBytes)) return fail_("fonts " + (f + 1));
+    if (typeof font.family !== "string" || !/^[A-Za-z0-9 _-]{1,40}$/.test(font.family)) return fail_("fonts " + (f + 1) + ": family");
+    if (typeof font.weight !== "string" || !/^[a-z0-9 ]{1,20}$/.test(font.weight)) return fail_("fonts " + (f + 1) + ": weight");
+    if (typeof font.stretch !== "string" || !/^[a-z0-9%. -]{1,40}$/.test(font.stretch)) return fail_("fonts " + (f + 1) + ": stretch");
+    if (typeof font.style !== "string" || !/^[a-z0-9. -]{1,30}$/.test(font.style)) return fail_("fonts " + (f + 1) + ": style");
+  }
+  if (!Array.isArray(pack.cards) || pack.cards.length < 1 || pack.cards.length > L.cards) return fail_("cards");
+  var ids = {};
+  for (var c = 0; c < pack.cards.length; c++) {
+    var card = pack.cards[c];
+    var where = "card " + (c + 1);
+    if (!wrappedKeys_(card, ["id", "steps", "flash", "tree", "pics", "viewer", "who"])) return fail_(where + ": its fields");
+    if (typeof card.id !== "string" || !/^c\d{2}$/.test(card.id) || ids[card.id]) return fail_(where + ": id");
+    ids[card.id] = true;
+    if (!wholeIn_(card.steps, 0, 40) || !wholeIn_(card.flash, 0, 40)) return fail_(where + ": steps");
+    if (typeof card.viewer !== "boolean") return fail_(where + ": viewer");
+    if (!wrappedLine_(card.who, 0, 40)) return fail_(where + ": who");
+    if (!wrappedKeys_(card.tree, ["id", "bytes"]) || !asset(card.tree, L.treeBytes)) return fail_(where + ": tree");
+    if (!Array.isArray(card.pics) || card.pics.length > L.picsPerCard) return fail_(where + ": pics");
+    for (var k = 0; k < card.pics.length; k++) {
+      if (!wrappedKeys_(card.pics[k], ["id", "bytes"]) || !asset(card.pics[k], L.pictureBytes)) return fail_(where + ": pics");
+    }
+  }
+  if (count > L.assets) return fail_("too many assets");
+  return { ok: true, value: pack };
+}
+
+// Every asset a pack names, once each: [{ id, bytes }], in the order a phone wants them.
+function wrappedAssets(pack) {
+  var seen = {};
+  var out = [];
+  var add = function (o) {
+    if (seen[o.id]) return;
+    seen[o.id] = true;
+    out.push({ id: o.id, bytes: o.bytes });
+  };
+  add(pack.css);
+  pack.fonts.forEach(add);
+  pack.cards.forEach(function (c) { add(c.tree); });
+  add(pack.video);
+  pack.cards.forEach(function (c) { c.pics.forEach(add); });
+  return out;
+}
+
+// The one place the cards are filtered and ordered. A look-only link: only
+// the cards marked for it, in the pack's order. A person: every card, their
+// own (who is their name) in the first of the who cards' places, the others
+// in their order. Anyone else: none.
+function wrappedCards_(pack, view, name) {
+  if (view === "viewer") return pack.cards.filter(function (c) { return c.viewer === true; });
+  if (view !== "owner" && view !== "person") return [];
+  var cards = pack.cards.slice();
+  var first = -1;
+  var mine = -1;
+  for (var i = 0; i < cards.length; i++) {
+    if (!cards[i].who) continue;
+    if (first === -1) first = i;
+    if (mine === -1 && name && cards[i].who === name) mine = i;
+  }
+  if (mine > first) cards.splice(first, 0, cards.splice(mine, 1)[0]);
+  return cards;
+}
+
+// What `wrapped` answers for this view, built from nothing by allowlist: a
+// card's viewer and who are never in it. null for a view that gets nothing.
+function wrappedFor(pack, view, name) {
+  if (view !== "owner" && view !== "person" && view !== "viewer") return null;
+  var asset = function (o) { return { id: o.id, bytes: o.bytes }; };
+  var t = pack.title;
+  var v = pack.video;
+  return {
+    v: pack.v, label: pack.label, piece: pack.piece,
+    title: { word: t.word, side: t.side, name: t.name, dates: t.dates },
+    poster: { w: pack.poster.w, h: pack.poster.h, data: pack.poster.data },
+    video: { id: v.id, bytes: v.bytes, secs: v.secs, w: v.w, h: v.h },
+    css: asset(pack.css),
+    fonts: pack.fonts.map(function (f) { return { id: f.id, bytes: f.bytes, family: f.family, weight: f.weight, stretch: f.stretch, style: f.style }; }),
+    // By place for a look-only link: a number left out would say a card is hidden.
+    cards: wrappedCards_(pack, view, name).map(function (c, i) {
+      return { id: view === "viewer" ? "c" + (i < 9 ? "0" : "") + (i + 1) : c.id, steps: c.steps, flash: c.flash, tree: asset(c.tree), pics: c.pics.map(asset) };
+    }),
+  };
+}
+
+// The asset ids this view may be given a piece of, as { id: true }: the
+// video, the styles, the fonts, and the trees and pictures of its own cards.
+function wrappedAllowed(pack, view) {
+  var out = {};
+  if (view !== "owner" && view !== "person" && view !== "viewer") return out;
+  out[pack.video.id] = true;
+  out[pack.css.id] = true;
+  pack.fonts.forEach(function (f) { out[f.id] = true; });
+  wrappedCards_(pack, view, "").forEach(function (c) {
+    out[c.tree.id] = true;
+    c.pics.forEach(function (p) { out[p.id] = true; });
+  });
+  return out;
+}
+
+// A Packs row (v | at | the pack without its poster, with where each piece
+// is | the poster), or null when the pack is too long for its cells.
+// places: { id: [[book, row, chars], ...] }.
+function wrappedPackRow(pack, places, at) {
+  var bare = {};
+  Object.keys(pack).forEach(function (k) { bare[k] = k === "poster" ? { w: pack.poster.w, h: pack.poster.h } : pack[k]; });
+  var text = JSON.stringify({ pack: bare, at: places });
+  var size = WRAPPED_LIMITS.chunk - WRAPPED_IX_MARK_.length;
+  if (text.length > WRAPPED_IX_CELLS_ * size) return null;
+  var row = [pack.v, at];
+  var i;
+  for (i = 0; i < WRAPPED_IX_CELLS_; i++) {
+    var cut = text.slice(i * size, (i + 1) * size);
+    row.push(cut === "" ? "" : WRAPPED_IX_MARK_ + cut);
+  }
+  for (i = 0; i < WRAPPED_POSTER_CELLS_; i++) row.push(pack.poster.data.slice(i * WRAPPED_LIMITS.chunk, (i + 1) * WRAPPED_LIMITS.chunk));
+  return row;
+}
+
+// A Packs row back, { pack, at }, only when it is whole and still a pack; else null.
+function wrappedPackFrom(cells, v) {
+  if (!Array.isArray(cells) || String(cells[0]) !== v) return null;
+  var text = "";
+  var data = "";
+  var i;
+  var cell = function (n) { return cells[n] === undefined || cells[n] === null ? "" : String(cells[n]); };
+  for (i = 0; i < WRAPPED_IX_CELLS_; i++) text += cell(2 + i).slice(WRAPPED_IX_MARK_.length);
+  for (i = 0; i < WRAPPED_POSTER_CELLS_; i++) data += cell(2 + WRAPPED_IX_CELLS_ + i);
+  var got;
+  try {
+    got = JSON.parse(text);
+  } catch (e) {
+    return null;
+  }
+  if (!isObj_(got) || !isObj_(got.pack) || !isObj_(got.pack.poster) || !isObj_(got.at) || got.pack.v !== v) return null;
+  got.pack.poster.data = data;
+  if (!validateWrappedPack(got.pack).ok) return null;
+  var whole = wrappedAssets(got.pack).every(function (a) {
+    var at = Object.prototype.hasOwnProperty.call(got.at, a.id) ? got.at[a.id] : null;
+    var want = wrappedPartChars(a.bytes, got.pack.piece);
+    return Array.isArray(at) && at.length === want.length && at.every(function (p, n) {
+      return Array.isArray(p) && wholeIn_(p[0], 1, WRAPPED_LIMITS.books) && wholeIn_(p[1], 2, 1000000) && p[2] === want[n];
+    });
+  });
+  return whole ? { pack: got.pack, at: got.at } : null;
+}
+
+// Why the cards' styles can't be used, or "" when they can.
+function wrappedCssFault(text) {
+  if (typeof text !== "string") return "not text";
+  if (text.length > WRAPPED_LIMITS.cssBytes) return "too long";
+  var low = text.toLowerCase();
+  for (var i = 0; i < WRAPPED_CSS_BANNED_.length; i++) if (low.indexOf(WRAPPED_CSS_BANNED_[i]) !== -1) return "it has " + WRAPPED_CSS_BANNED_[i];
+  return "";
+}
+
+// Why a card's tree can't be drawn, or "" when it can; never what it says.
+// picIds: the pictures the card names. Elements and texts both count as
+// nodes; the root is level 1.
+function wrappedTreeFault(tree, picIds) {
+  var pics = Array.isArray(picIds) ? picIds : [];
+  var nodes = 0;
+  var walk = function (o, level) {
+    if (++nodes > WRAPPED_LIMITS.nodes) return "too many nodes";
+    if (typeof o === "string") return level === 1 ? "not a card" : o.length > WRAPPED_LIMITS.text ? "a text is too long" : "";
+    if (!isObj_(o)) return "not a node";
+    if (level > WRAPPED_LIMITS.depth) return "too deep";
+    var keys = Object.keys(o);
+    for (var i = 0; i < keys.length; i++) if (["t", "c", "a", "s", "k", "pic", "alt"].indexOf(keys[i]) === -1) return "an unknown field";
+    // The root is always the card's own section: it has no tag of its own.
+    if (level === 1 ? o.t !== undefined : typeof o.t !== "string" || WRAPPED_TAGS_.indexOf(o.t) === -1) return "a tag";
+    if (o.c !== undefined && (typeof o.c !== "string" || !WRAPPED_CLASS_RE_.test(o.c))) return "a class";
+    if (o.t === "img") {
+      if (typeof o.pic !== "string" || pics.indexOf(o.pic) === -1) return "a picture";
+      if (o.alt !== undefined && (typeof o.alt !== "string" || o.alt.length > WRAPPED_LIMITS.text)) return "the words of a picture";
+    } else if (o.pic !== undefined || o.alt !== undefined) return "a picture on another tag";
+    if (o.a !== undefined) {
+      if (!isObj_(o.a)) return "an attribute";
+      var names = Object.keys(o.a);
+      for (var j = 0; j < names.length; j++) {
+        var v = o.a[names[j]];
+        if (WRAPPED_DATA_.indexOf(names[j]) === -1 || typeof v !== "string" || v.length > WRAPPED_DATA_MAX_) return "an attribute";
+        if (Object.prototype.hasOwnProperty.call(WRAPPED_DATA_NUM_, names[j]) && !WRAPPED_DATA_NUM_[names[j]].test(v)) return "a number";
+        if (names[j] === "burst" && v !== "" && !v.split(",").every(function (id) { return pics.indexOf(id) !== -1; })) return "a picture";
+      }
+    }
+    if (o.s !== undefined) {
+      if (!isObj_(o.s)) return "a style";
+      var props = Object.keys(o.s);
+      for (var p = 0; p < props.length; p++) {
+        if (!WRAPPED_STYLE_KEY_RE_.test(props[p]) || typeof o.s[props[p]] !== "string" || !WRAPPED_STYLE_VALUE_RE_.test(o.s[props[p]])) return "a style";
+      }
+    }
+    if (o.k !== undefined) {
+      if (!Array.isArray(o.k) || ((o.t === "img" || o.t === "br") && o.k.length)) return "its children";
+      for (var k = 0; k < o.k.length; k++) {
+        var said = walk(o.k[k], level + 1);
+        if (said) return said;
+      }
+    }
+    return "";
+  };
+  return walk(tree, 1);
+}
+
+// The text (UTF-8) a base64 string holds, or null when it is not base64 or
+// not UTF-8. For the styles and the trees only: small ones.
+function wrappedTextOf(b64) {
+  if (typeof b64 !== "string" || b64 === "" || b64.length % 4 !== 0 || !B64_RE_.test(b64)) return null;
+  var out = [];
+  var part = "";
+  var hex = "0123456789abcdef";
+  var acc = 0;
+  var bits = 0;
+  for (var i = 0; i < b64.length; i++) {
+    var v = B64_CHARS_.indexOf(b64.charAt(i));
+    if (v === -1) break;
+    acc = ((acc << 6) | v) & 0xffff;
+    bits += 6;
+    if (bits < 8) continue;
+    bits -= 8;
+    var byte = (acc >> bits) & 0xff;
+    part += "%" + hex.charAt(byte >> 4) + hex.charAt(byte & 15);
+    if (part.length > 30000) {
+      out.push(part);
+      part = "";
+    }
+  }
+  out.push(part);
+  try {
+    return decodeURIComponent(out.join(""));
+  } catch (e) {
+    return null;
+  }
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows };
+  module.exports = { moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
 }

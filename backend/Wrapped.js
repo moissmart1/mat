@@ -1,0 +1,531 @@
+// The optional section: private content the owner puts up, kept in
+// its own books (separate private spreadsheets the backend made
+// itself at migrate, wrappedSetup_), never in the trip Sheet and never in this
+// repository. Only a phone this file has checked is ever given any of it.
+//
+// Kept apart from everything else, as the Photo Desk (Photos.js):
+// - No lock, no Log row, REV read and never moved, the trip Sheet never opened.
+// - Only the Sheets advanced service, under the existing spreadsheets scope
+//   (no new permission). Every request first passes the minute's budget:
+//   at most WRAPPED_LIMITS.apiPerMinute a minute, beside the Photo Desk's own,
+//   so the planner sync keeps its part of the shared quota. A Sheets error of
+//   any kind is answered `busy`, never thrown.
+// - Script Properties, none ever sent to a phone, logged or put in an error:
+//   WRAPPED (the switch: "off", "owner" or "all"; absent or anything else is
+//   off), WRAPPED_BOOKS (the books' ids), WRAPPED_LIVE (the pack that is up)
+//   and WRAPPED_PREV (the one before it).
+// - No code sets the switch to "all": the owner types that in by hand.
+// - The log gets a fixed word for what went wrong (wrappedReport_), never what
+//   Sheets said: its text can quote a range, an id or a cell.
+
+// What anyone the switch is open to may ask for, and what only the owner on
+// their own link may (dispatch_ sends both here).
+var WRAPPED_READ_ACTIONS_ = ["wrapped", "wrappedPieces"];
+var WRAPPED_ADMIN_ACTIONS_ = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive"];
+// Thrown inside this file only, and always caught here: the answer is busy.
+var WRAPPED_BUSY_ = { wrappedBusy: true };
+
+// Who is asking, from the holder alone: "owner" (the first person by order in
+// the People rows read for this request), "person", "viewer" (a look-only
+// link), or null: the shared key, the check key, the connector and anything
+// else, who never get any of it.
+function wrappedView_(holder, pre) {
+  if (!holder) return null;
+  if (holder.kind === "viewer") return "viewer";
+  if (holder.kind !== "person") return null;
+  var names = pre && pre.people ? namesOf_(pre.people) : [];
+  return names.length && names[0] === holder.name ? "owner" : "person";
+}
+
+// What load adds to the trip: { on: true, v, label, title } when the switch is
+// open to this view and a pack is up, else null (the key is then absent,
+// never "off"). props: load's one read of the properties. No Sheets call, and
+// it never throws: a broken section never breaks a load.
+function wrappedShown_(view, props) {
+  try {
+    if (!view || !props || !wrappedOpen(wrappedSwitch(props.WRAPPED), view)) return null;
+    var live = wrappedLiveFrom(props.WRAPPED_LIVE);
+    return live ? { on: true, v: live.v, label: live.label, title: live.title } : null;
+  } catch (e) {
+    wrappedReport_("wrappedShown_", e, []);
+    return null;
+  }
+}
+
+// What a holder gets who may not have it: exactly what dispatch_ answers them
+// for an action nobody knows, so nothing says there is one.
+function wrappedClosed_(holder) {
+  return err_("bad_input", holder && holder.kind === "viewer" ? MSG_.viewOnly : MSG_.badAction);
+}
+
+// The second lock, behind dispatch_'s lists: it decides alone. An admin
+// action is the owner's, whatever the switch says; a read needs the switch
+// open to this view and a pack that is up.
+// pre: what handleAs_ read already; pre.people is the whole People tab.
+function wrappedAction_(action, args, holder, pre) {
+  var closed = wrappedClosed_(holder);
+  var ctx = null;
+  try {
+    var view = wrappedView_(holder, pre);
+    var admin = WRAPPED_ADMIN_ACTIONS_.indexOf(action) !== -1;
+    if (!view || (admin && view !== "owner")) return closed;
+    var props = getProps_(["REV", "WRAPPED", "WRAPPED_BOOKS", "WRAPPED_LIVE", "WRAPPED_PREV"]);
+    var live = wrappedLiveFrom(props.WRAPPED_LIVE);
+    if (!admin && (!live || !wrappedOpen(wrappedSwitch(props.WRAPPED), view))) return closed;
+    var books = wrappedBooksFrom(props.WRAPPED_BOOKS);
+    var n = Number(props.REV);
+    ctx = {
+      view: view, name: view === "viewer" ? "" : holder.name, props: props, live: live,
+      books: books && books.length === WRAPPED_LIMITS.books + 1 ? books : null, room: 0,
+      // REV is always set; when it is not, handleAs_ fills the rev in as for any answer.
+      rev: props.REV !== null && props.REV !== "" && isFinite(n) && n >= 0 ? Math.floor(n) : undefined,
+    };
+  } catch (e) {
+    wrappedReport_("wrappedAction_", e, []);
+    return closed;
+  }
+  try {
+    if (action === "wrapped") return wrappedManifest_(args, ctx);
+    if (action === "wrappedPieces") return wrappedPieces_(args, ctx);
+    // From here on only the owner (above).
+    if (action === "wrappedSwitch") return wrappedSwitch_(args, ctx);
+    if (action === "wrappedStatus") return wrappedStatus_(ctx);
+    if (!ctx.books) return err_("needs_migrate", MSG_.needsMigrate);
+    if (action === "wrappedHave") return wrappedHave_(args, ctx);
+    if (action === "wrappedPut") return wrappedPut_(args, ctx);
+    if (action === "wrappedPublish") return wrappedPublish_(args, ctx, namesOf_(pre.people));
+    if (action === "wrappedLive") return wrappedLive_(args, ctx);
+    if (action === "wrappedClean") return wrappedClean_(ctx);
+    return closed;
+  } catch (e) {
+    if (e !== WRAPPED_BUSY_) wrappedReport_(action, e, ctx.books);
+    return err_("busy", MSG_.wrappedBusy);
+  }
+}
+
+// Keeps n requests of this minute's budget for this answer, or throws busy
+// when that many are not left (then nothing is asked of Sheets at all). A
+// counter in the script cache, keyed by the minute.
+function wrappedRoom_(ctx, n) {
+  var key = "wrap_m_" + Math.floor(clockMs_() / 60000);
+  var used = Number(cacheGet_(key)) || 0;
+  if (used + n > WRAPPED_LIMITS.apiPerMinute) throw WRAPPED_BUSY_;
+  try {
+    cachePut_(key, String(used + n), 120);
+  } catch (e) {
+    // a cache that will not keep it: the request goes ahead
+  }
+  ctx.room += n;
+}
+
+// One Sheets request: out of what wrappedRoom_ kept, else counted now; any
+// error it throws is busy. No books (before migrate): busy too.
+function wrappedCall_(ctx, fn) {
+  if (!ctx.books) throw WRAPPED_BUSY_;
+  if (ctx.room < 1) wrappedRoom_(ctx, 1);
+  ctx.room -= 1;
+  try {
+    return fn();
+  } catch (e) {
+    wrappedReport_("wrappedCall_", e, ctx.books);
+    throw WRAPPED_BUSY_;
+  }
+}
+
+// Ranges of one book in one request -> the rows of each.
+function wrappedGet_(ctx, book, ranges) {
+  var res = wrappedCall_(ctx, function () {
+    return Sheets.Spreadsheets.Values.batchGet(ctx.books[book], { ranges: ranges, valueRenderOption: "UNFORMATTED_VALUE" });
+  });
+  var vr = (res && res.valueRanges) || [];
+  return ranges.map(function (r, i) { return (vr[i] && vr[i].values) || []; });
+}
+
+// The pack that is up, { pack, at }, from its row (one request); busy when
+// the row is not whole. Its index (without the poster, unfiltered: every
+// answer is filtered after it) is kept in the script cache for 6 hours.
+function wrappedPack_(ctx) {
+  var got = wrappedPackFrom(wrappedGet_(ctx, 0, ["Packs!A" + ctx.live.row + ":K" + ctx.live.row])[0][0], ctx.live.v);
+  if (!got) {
+    wrappedReport_("wrappedPack_", "the row is not whole", ctx.books);
+    throw WRAPPED_BUSY_;
+  }
+  var bare = {};
+  Object.keys(got.pack).forEach(function (k) { if (k !== "poster") bare[k] = got.pack[k]; });
+  try {
+    cachePut_("wrap_ix_" + ctx.live.v, JSON.stringify({ row: ctx.live.row, pack: bare, at: got.at }), 21600);
+  } catch (e) {
+    // too big to keep, or no cache: read each time
+  }
+  return got;
+}
+
+function wrappedIndex_(ctx) {
+  try {
+    var was = JSON.parse(cacheGet_("wrap_ix_" + ctx.live.v) || "null");
+    if (was && was.row === ctx.live.row && was.pack && was.pack.v === ctx.live.v && was.at) return was;
+  } catch (e) {
+    // unreadable: read again
+  }
+  return wrappedPack_(ctx);
+}
+
+// wrapped { v }: the pack as this view gets it, or { v, same: true }.
+function wrappedManifest_(args, ctx) {
+  if (args.v === ctx.live.v) return ok_({ v: ctx.live.v, same: true }, ctx.rev);
+  return ok_(wrappedFor(wrappedPack_(ctx).pack, ctx.view, ctx.name), ctx.rev);
+}
+
+// wrappedPieces { v, want: [[id, n], ...] } -> { v, parts: [[id, n, base64], ...] }
+// in the order asked, up to one full piece's characters a request (always at
+// least one piece). What this view may not have, or is not there, is left out
+// and nothing says why. An old v: { v, stale: true, parts: [] }.
+function wrappedPieces_(args, ctx) {
+  if (args.v !== ctx.live.v) return ok_({ v: ctx.live.v, stale: true, parts: [] }, ctx.rev);
+  if (!Array.isArray(args.want) || args.want.length > WRAPPED_LIMITS.wantMax) return err_("bad_input", MSG_.badRequest);
+  if (!args.want.length) return ok_({ v: ctx.live.v, parts: [] }, ctx.rev);
+  var index = wrappedIndex_(ctx);
+  var allowed = wrappedAllowed(index.pack, ctx.view);
+  var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+  var take = [];
+  var byBook = {};
+  var seen = {};
+  var chars = 0;
+  for (var i = 0; i < args.want.length; i++) {
+    var w = args.want[i];
+    if (!Array.isArray(w) || typeof w[0] !== "string" || !WRAPPED_ID_RE_.test(w[0]) || !wholeIn_(w[1], 0, WRAPPED_OF_MAX_ - 1)) continue;
+    if (!has(allowed, w[0]) || !has(index.at, w[0]) || !index.at[w[0]][w[1]] || seen[w[0] + ":" + w[1]]) continue;
+    var at = index.at[w[0]][w[1]];
+    if (take.length && chars + at[2] > index.pack.piece) break;
+    chars += at[2];
+    seen[w[0] + ":" + w[1]] = true;
+    var one = { id: w[0], n: w[1], row: at[1], chars: at[2], data: null };
+    take.push(one);
+    (byBook[at[0]] = byBook[at[0]] || []).push(one);
+  }
+  var books = Object.keys(byBook);
+  if (books.length) wrappedRoom_(ctx, books.length);
+  books.forEach(function (b) {
+    var rows = wrappedGet_(ctx, Number(b), byBook[b].map(function (p) { return wrappedRange_(p.row); }));
+    byBook[b].forEach(function (p, k) { p.data = wrappedPieceFrom(rows[k][0], p.id, p.n, p.chars); });
+  });
+  return ok_({ v: ctx.live.v, parts: take.filter(function (p) { return p.data !== null; }).map(function (p) { return [p.id, p.n, p.data]; }) }, ctx.rev);
+}
+
+// ---- the owner's actions (scripts/wrapped.mjs) ----
+
+var WRAPPED_PIECES_RANGE_ = "Pieces!A2:H";
+var WRAPPED_APPEND_ = { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" };
+
+// wrappedSwitch { to }: "off" or "owner". Everyone ("all") is only ever typed
+// into Script Properties by the owner: no code writes it.
+function wrappedSwitch_(args, ctx) {
+  if (args.to === "all") return err_("bad_input", MSG_.wrappedByHand);
+  if (args.to !== "off" && args.to !== "owner") return err_("bad_input", MSG_.badRequest);
+  setProp_("WRAPPED", args.to === "owner" ? "owner" : "off");
+  return ok_({ switch: args.to }, ctx.rev);
+}
+
+// wrappedStatus: the switch, what is up and what was before it, the live rows
+// and characters in each data book, and whether migrate has made the books. Never an id.
+function wrappedStatus_(ctx) {
+  var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
+  var use = ctx.books ? wrappedUse(wrappedPiecesFrom(wrappedGet_(ctx, 0, [WRAPPED_PIECES_RANGE_])[0])) : [];
+  return ok_({ switch: wrappedSwitch(ctx.props.WRAPPED), live: ctx.live ? ctx.live.v : "", prev: prev ? prev.v : "", books: use, ready: !!ctx.books }, ctx.rev);
+}
+
+// wrappedHave { ids }: which of them are stored whole.
+function wrappedHave_(args, ctx) {
+  var ids = args.ids;
+  if (!Array.isArray(ids) || ids.length > WRAPPED_LIMITS.assets || !ids.every(function (id) { return typeof id === "string" && WRAPPED_ID_RE_.test(id); })) return err_("bad_input", MSG_.badRequest);
+  // As this pack cuts them: an asset cut the other way does not count.
+  var piece = args.piece === undefined ? WRAPPED_LIMITS.pieceChars : args.piece;
+  if (WRAPPED_LIMITS.pieceSizes.indexOf(piece) === -1) return err_("bad_input", MSG_.badRequest);
+  var pieces = wrappedPiecesFrom(wrappedGet_(ctx, 0, [WRAPPED_PIECES_RANGE_])[0]);
+  return ok_({ have: ids.filter(function (id) { return wrappedPlaces(pieces, id, undefined, piece) !== null; }) }, ctx.rev);
+}
+
+// wrappedPut { id, n, of, data }: one piece. Its bytes first, then its Pieces
+// row (the commit): until that lands the data row is an orphan nothing points
+// at. A piece that is there already is answered as the first time.
+function wrappedPut_(args, ctx) {
+  var L = WRAPPED_LIMITS;
+  var data = args.data;
+  if (typeof args.id !== "string" || !WRAPPED_ID_RE_.test(args.id) || !wholeIn_(args.of, 1, WRAPPED_OF_MAX_) || !wholeIn_(args.n, 0, args.of - 1)) return err_("bad_input", MSG_.badRequest);
+  // The size before the base64 is read; every piece but the last is a full one.
+  if (typeof data !== "string" || data === "" || data.length > L.pieceChars || data.length % 4 !== 0) return err_("bad_input", MSG_.badRequest);
+  var size = L.pieceSizes.filter(function (s) { return args.of <= wrappedVideoPieces(s) && (args.n < args.of - 1 ? data.length === s : data.length <= s); })[0];
+  if (!size || (args.n < args.of - 1 && data.charAt(data.length - 1) === "=")) return err_("bad_input", MSG_.badRequest);
+  if (!B64_RE_.test(data)) return err_("bad_input", MSG_.badRequest);
+  // Room for all three requests first, so a put is never cut short by the budget.
+  wrappedRoom_(ctx, 3);
+  wrappedMarkUpload_(true);
+  var pieces = wrappedPiecesFrom(wrappedGet_(ctx, 0, [WRAPPED_PIECES_RANGE_])[0]);
+  var had = pieces.filter(function (p) { return !p.gone && p.id === args.id && p.of === args.of && p.n === args.n; })[0];
+  if (had) return had.chars === data.length ? ok_({ id: args.id, n: args.n }, ctx.rev) : err_("bad_input", MSG_.badRequest);
+  var use = wrappedUse(pieces);
+  var book = wrappedBookFor(use, data.length);
+  if (!book) {
+    return err_("bad_input", MSG_.wrappedFull.replace("{full}", wrappedFullness(use)).replace("{rows}", use.reduce(function (n, x) { return n + x.rows; }, 0))
+      .replace("{cap}", WRAPPED_LIMITS.books * WRAPPED_LIMITS.bookRows));
+  }
+  var row = photoAppendedRow(wrappedCall_(ctx, function () {
+    return Sheets.Spreadsheets.Values.append({ values: [wrappedPieceRow(args.id, args.n, data)] }, ctx.books[book], "Data!A1", WRAPPED_APPEND_);
+  }));
+  // A row that did not land as one row in column A is not believed.
+  if (!row) throw WRAPPED_BUSY_;
+  var commit = wrappedCall_(ctx, function () {
+    return Sheets.Spreadsheets.Values.append({ values: [[args.id, args.n, args.of, data.length, book, row, nowIso_(), ""]] }, ctx.books[0], "Pieces!A1", WRAPPED_APPEND_);
+  });
+  if (!photoAppendedRow(commit)) throw WRAPPED_BUSY_;
+  return ok_({ id: args.id, n: args.n }, ctx.rev);
+}
+
+// Points WRAPPED_LIVE at a pack's row; what was up before (when it was
+// another pack) becomes WRAPPED_PREV, in the same write.
+function wrappedPointAt_(pack, row, ctx) {
+  var props = {};
+  if (ctx.live && ctx.live.v !== pack.v) props.WRAPPED_PREV = JSON.stringify(ctx.live);
+  props.WRAPPED_LIVE = JSON.stringify({ v: pack.v, row: row, at: nowIso_(), label: pack.label, title: pack.title });
+  setProps_(props);
+}
+
+// wrappedPublish { pack }: checked field by field, every who on the trip,
+// every asset stored whole, and the styles and every tree read back and
+// checked here, whatever the tool said. Then the Packs row, then the pointer.
+// The switch is not touched. A refusal names the card or the field, never
+// what is in it.
+function wrappedPublish_(args, ctx, names) {
+  var no = function (why) { return err_("bad_input", MSG_.wrappedPack.replace("{why}", why)); };
+  var v = validateWrappedPack(args.pack);
+  if (!v.ok) return no(v.message);
+  var pack = v.value;
+  for (var c = 0; c < pack.cards.length; c++) if (pack.cards[c].who !== "" && names.indexOf(pack.cards[c].who) === -1) return no("card " + (c + 1) + ": who");
+  var pieces = wrappedPiecesFrom(wrappedGet_(ctx, 0, [WRAPPED_PIECES_RANGE_])[0]);
+  var places = {};
+  var missing = 0;
+  var count = 0;
+  wrappedAssets(pack).forEach(function (a) {
+    var at = wrappedPlaces(pieces, a.id, a.bytes, pack.piece);
+    if (!at) missing++;
+    else {
+      places[a.id] = at;
+      count += at.length;
+    }
+  });
+  if (missing) return no("not uploaded: " + missing);
+  // The styles and the trees are each one piece (their limits are under a piece's size).
+  var texts = {};
+  var byBook = {};
+  [pack.css.id].concat(pack.cards.map(function (card) { return card.tree.id; })).forEach(function (id) {
+    if (texts[id] !== undefined) return;
+    texts[id] = null;
+    (byBook[places[id][0][0]] = byBook[places[id][0][0]] || []).push(id);
+  });
+  var books = Object.keys(byBook);
+  wrappedRoom_(ctx, books.length + 1);
+  books.forEach(function (b) {
+    var rows = wrappedGet_(ctx, Number(b), byBook[b].map(function (id) { return wrappedRange_(places[id][0][1]); }));
+    byBook[b].forEach(function (id, k) { texts[id] = wrappedTextOf(wrappedPieceFrom(rows[k][0], id, 0, places[id][0][2])); });
+  });
+  if (wrappedCssFault(texts[pack.css.id])) return no("the styles: " + wrappedCssFault(texts[pack.css.id]));
+  for (var i = 0; i < pack.cards.length; i++) {
+    var tree = null;
+    try {
+      tree = JSON.parse(texts[pack.cards[i].tree.id]);
+    } catch (e) {
+      // not JSON: refused below
+    }
+    var fault = wrappedTreeFault(tree, pack.cards[i].pics.map(function (p) { return p.id; }));
+    if (fault) return no("card " + (i + 1) + ": " + fault);
+  }
+  var line = wrappedPackRow(pack, places, nowIso_());
+  if (!line) return no("too long");
+  var row = photoAppendedRow(wrappedCall_(ctx, function () {
+    return Sheets.Spreadsheets.Values.append({ values: [line] }, ctx.books[0], "Packs!A1", WRAPPED_APPEND_);
+  }));
+  if (!row) throw WRAPPED_BUSY_;
+  wrappedPointAt_(pack, row, ctx);
+  wrappedMarkUpload_(false);
+  return ok_({ v: pack.v, cards: pack.cards.length, viewerCards: pack.cards.filter(function (card) { return card.viewer; }).length, pieces: count }, ctx.rev);
+}
+
+// wrappedLive { v }: puts up a pack already in Packs (going back), when all
+// of it is still where its row says.
+function wrappedLive_(args, ctx) {
+  if (typeof args.v !== "string" || !WRAPPED_V_RE_.test(args.v)) return err_("bad_input", MSG_.badRequest);
+  if (ctx.live && ctx.live.v === args.v) return ok_({ v: args.v }, ctx.rev);
+  wrappedRoom_(ctx, 2);
+  var got = wrappedGet_(ctx, 0, ["Packs!A2:A", WRAPPED_PIECES_RANGE_]);
+  var row = 0;
+  got[0].forEach(function (r, i) { if (r && String(r[0]) === args.v) row = i + 2; });
+  if (!row) return err_("not_found", MSG_.wrappedGone);
+  var kept = wrappedPackFrom(wrappedGet_(ctx, 0, ["Packs!A" + row + ":K" + row])[0][0], args.v);
+  var pieces = wrappedPiecesFrom(got[1]);
+  var whole = kept && wrappedAssets(kept.pack).every(function (a) {
+    return JSON.stringify(wrappedPlaces(pieces, a.id, a.bytes, kept.pack.piece)) === JSON.stringify(kept.at[a.id]);
+  });
+  if (!whole) return err_("not_found", MSG_.wrappedGone);
+  wrappedPointAt_(kept.pack, row, ctx);
+  return ok_({ v: args.v }, ctx.rev);
+}
+
+// An upload is under way from its first piece until it is published, and at
+// most this long after its last one: then it is taken for given up.
+var WRAPPED_UPLOAD_MS_ = 30 * 60000;
+function wrappedMarkUpload_(on) {
+  try {
+    if (on) cachePut_("wrap_up", String(clockMs_()), WRAPPED_UPLOAD_MS_ / 1000);
+    else cacheDrop_("wrap_up");
+  } catch (e) {
+    // the pieces' own times say it too
+  }
+}
+// By the mark a put leaves before it writes anything (a put cut short, or one
+// still on its way, has no Pieces row yet), or by a piece no kept pack uses
+// that was put up after the last publish.
+function wrappedUploading_(ctx, spare) {
+  var mark = 0;
+  try {
+    mark = Number(cacheGet_("wrap_up")) || 0;
+  } catch (e) {
+    // the pieces' own times then
+  }
+  if (mark && clockMs_() - mark < WRAPPED_UPLOAD_MS_) return true;
+  var now = Date.parse(nowIso_());
+  var up = ctx.live ? Date.parse(ctx.live.at) || 0 : 0;
+  return spare.some(function (p) { return p.at > up && now - p.at < WRAPPED_UPLOAD_MS_; });
+}
+
+// wrappedClean: empties every data row that neither the live pack nor the one
+// before it uses, whatever left it there: another pack's, one marked gone by a
+// clean that was cut short, or bytes whose Pieces row never landed. Refused
+// while an upload is under way (above), and when either pack cannot be read.
+// An emptied row's key becomes "-" and the row stays: an append goes under the
+// first run of filled rows and inserts, so a row left empty would draw the
+// next piece in there and move the ones below it.
+function wrappedClean_(ctx) {
+  var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
+  if ((ctx.props.WRAPPED_LIVE && !ctx.live) || (ctx.props.WRAPPED_PREV && !prev)) return err_("bad_input", MSG_.wrappedUnsure);
+  // Room for the longest clean at once: every book read, the marks, every book written.
+  wrappedRoom_(ctx, 2 * WRAPPED_LIMITS.books + 2);
+  // The data rows first, then the Pieces, then the upload's mark: a put seen
+  // in the first and not in the second has left its mark by the third.
+  var keys = [];
+  var b;
+  for (b = 1; b <= WRAPPED_LIMITS.books; b++) keys[b] = wrappedGet_(ctx, b, ["Data!A2:A"])[0];
+  var ups = [ctx.live, prev].filter(function (x) { return x; });
+  var got = wrappedGet_(ctx, 0, [WRAPPED_PIECES_RANGE_].concat(ups.map(function (x) { return "Packs!A" + x.row + ":K" + x.row; })));
+  var keep = {};
+  for (var i = 0; i < ups.length; i++) {
+    var kept = wrappedPackFrom(got[i + 1][0], ups[i].v);
+    if (!kept) return err_("bad_input", MSG_.wrappedUnsure);
+    Object.keys(kept.at).forEach(function (id) { kept.at[id].forEach(function (p) { keep[p[0] + ":" + p[1]] = true; }); });
+  }
+  var spare = wrappedPiecesFrom(got[0]).filter(function (p) { return !p.gone && keep[p.book + ":" + p.row] !== true; });
+  if (wrappedUploading_(ctx, spare)) return err_("bad_input", MSG_.wrappedUpload);
+  // Marked first: a run cut short leaves bytes nothing points at, never a piece that looks whole and is not.
+  if (spare.length) {
+    wrappedCall_(ctx, function () {
+      return Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: "RAW", data: spare.map(function (p) { return { range: "Pieces!H" + p.ir, values: [["yes"]] }; }) }, ctx.books[0]);
+    });
+  }
+  var none = [WRAPPED_EMPTIED_];
+  for (var c = 0; c < WRAPPED_LIMITS.cells; c++) none.push("");
+  var cleared = 0;
+  for (b = 1; b <= WRAPPED_LIMITS.books; b++) {
+    var rows = [];
+    keys[b].forEach(function (r, k) {
+      var key = r && r.length ? String(r[0]) : "";
+      if (key !== "" && key !== WRAPPED_EMPTIED_ && keep[b + ":" + (k + 2)] !== true) rows.push(k + 2);
+    });
+    if (rows.length) wrappedEmpty_(ctx, b, rows, none);
+    cleared += rows.length;
+  }
+  return ok_({ cleared: cleared }, ctx.rev);
+}
+var WRAPPED_EMPTIED_ = "-";
+function wrappedEmpty_(ctx, book, rows, none) {
+  wrappedCall_(ctx, function () {
+    return Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: "RAW", data: rows.map(function (r) { return { range: wrappedRange_(r), values: [none] }; }) }, ctx.books[book]);
+  });
+}
+
+// One line for the owner's log: a fixed word for the kind of error, and the
+// functions it came through. The error's own words are left out.
+function wrappedReport_(where, e, books) {
+  try {
+    var said = String((e && e.message) || e);
+    var word = "other";
+    if (/quota|\b429\b|rate limit/i.test(said)) word = "quota";
+    else if (/permission|\b403\b/i.test(said)) word = "permission";
+    else if (/parse range|grid limits/i.test(said)) word = "range";
+    else if (/not found|\b404\b/i.test(said)) word = "not found";
+    else if (/timed? ?out|deadline/i.test(said)) word = "too slow";
+    else if (/too large|exceeds/i.test(said)) word = "too large";
+    var through = [];
+    String((e && e.stack) || "").split("\n").forEach(function (line) {
+      var m = /^\s+at ([A-Za-z_$][A-Za-z0-9_$.]{0,40}) \([^()]*:(\d{1,6}):\d{1,6}\)$/.exec(line);
+      if (m && through.length < 4) through.push(m[1] + ":" + m[2]);
+    });
+    reportError_(where, { message: word + (through.length ? " (" + through.join(" < ") + ")" : "") }, books || []);
+  } catch (e2) {
+    // the log is best effort
+  }
+}
+
+// migrate, after its lock is let go: makes the books that are missing, then,
+// until it has passed once, a self-test at full piece size on the live account
+// (one made-up row in the last data book, read back and cleared). That it
+// passed is noted in the index book's Probe tab. Never throws, never fails a
+// migrate, never touches the switch, and the answer never carries an id.
+// -> "ready, write <ms>, read <ms>", "ready, already" or "failed: <step>".
+function wrappedSetup_() {
+  var step = "create";
+  var books = null;
+  try {
+    books = wrappedBooksFrom(getProp_("WRAPPED_BOOKS"));
+    if (!books) return "failed: create";
+    while (books.length < WRAPPED_LIMITS.books + 1) {
+      var i = books.length;
+      var made = Sheets.Spreadsheets.create(wrappedBookSpec(i));
+      var id = made && made.spreadsheetId;
+      if (typeof id !== "string" || !/^[A-Za-z0-9_-]{20,80}$/.test(id)) return "failed: create";
+      Sheets.Spreadsheets.batchUpdate(wrappedTextFormat(i), id);
+      books.push(id);
+      // Written after each one: a migrate cut short carries on next time.
+      setProp_("WRAPPED_BOOKS", JSON.stringify(books));
+    }
+    step = "note";
+    var noted = Sheets.Spreadsheets.Values.batchGet(books[0], { ranges: ["Probe!A2:A"], valueRenderOption: "UNFORMATTED_VALUE" });
+    var had = (noted && noted.valueRanges && noted.valueRanges[0] && noted.valueRanges[0].values) || [];
+    if (had.some(function (r) { return r[0] === "passed"; })) return "ready, already";
+    var last = books[WRAPPED_LIMITS.books];
+    var probe = wrappedProbeRow();
+    var opts = { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" };
+    step = "append";
+    var t0 = clockMs_();
+    var row = photoAppendedRow(Sheets.Spreadsheets.Values.append({ values: [probe] }, last, "Data!A1", opts));
+    if (!row) return "failed: append";
+    var t1 = clockMs_();
+    step = "read";
+    var got = Sheets.Spreadsheets.Values.batchGet(last, { ranges: [wrappedRange_(row)], valueRenderOption: "UNFORMATTED_VALUE" });
+    var t2 = clockMs_();
+    var cells = got && got.valueRanges && got.valueRanges[0] && got.valueRanges[0].values ? got.valueRanges[0].values[0] : null;
+    var same = Array.isArray(cells) && cells.length === probe.length && probe.every(function (c, k) { return cells[k] === c; });
+    step = "clear";
+    Sheets.Spreadsheets.Values.clear({}, last, wrappedRange_(row));
+    if (!same) return "failed: read";
+    step = "note";
+    Sheets.Spreadsheets.Values.append({ values: [["passed", nowIso_()]] }, books[0], "Probe!A1", opts);
+    return "ready, write " + (t1 - t0) + ", read " + (t2 - t1);
+  } catch (e) {
+    wrappedReport_("wrappedSetup_", e, books);
+    return "failed: " + step;
+  }
+}
+
+// A data row's range: its key and its 24 cells.
+function wrappedRange_(row) {
+  return "Data!A" + row + ":Y" + row;
+}

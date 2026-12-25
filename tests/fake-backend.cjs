@@ -77,8 +77,17 @@
 // only). fake.photoGate (test-only): an async function run before each
 // addPhoto reaches the backend; it may hold it (a hanging upload) and, when
 // it resolves "fail", the request answers as if it never got there
-// (a network failure, thrown). Script-cache keys starting "photo_" expire
-// after the seconds they were put for (real time); others never do.
+// (a network failure, thrown). Script-cache keys starting "photo_" or "wrap_"
+// expire after the seconds they were put for (real time); others never do.
+//
+// The optional section (backend/Wrapped.js) keeps its books in the same
+// in-memory Sheets. seed.wrapped = { switch: "off" | "owner" | "all", pack,
+// assets: { id: Buffer } } makes the nine books as migrate would, stores every
+// piece and the pack as an upload and a publish would, and sets WRAPPED (left
+// out when switch is) and WRAPPED_LIVE; pack is what wrappedPublish takes (its
+// v is worked out when it has none; no pack: books only). No seed: nothing is
+// made and the section is off. fake.wrappedBooks() lists the books' ids (test
+// only). fake.wrappedGate (test-only): as photoGate, for each wrappedPieces.
 //
 // Places (backend/Places.js): Google Places as UrlFetchApp reaches it, made
 // up. fake.places = { answer(req) -> { code, text } (or it throws), calls }:
@@ -101,6 +110,7 @@ const KEYS = script("Keys.js");
 const SETUP = script("Setup.js");
 const FLIGHTS = script("Flights.js");
 const PHOTOS = script("Photos.js");
+const WRAPPED = script("Wrapped.js");
 // Places (backend/Places.js)
 const PLACES = script("Places.js");
 
@@ -190,7 +200,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     props.TICKET_DESK_KEY = "desk-key-invented-" + "5".repeat(46);
   }
   const scriptCache = {};
-  const cacheEnds = {}; // "photo_" keys: when each runs out (ms)
+  const cacheEnds = {}; // "photo_" and "wrap_" keys: when each runs out (ms)
   const sheets = fakeSheets();
   // The owner's run log (Logger.log) and the executions log (console.error).
   const logged = [];
@@ -396,7 +406,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     },
     cachePut_(key, value, seconds) {
       scriptCache[key] = String(value);
-      if (String(key).indexOf("photo_") === 0 && typeof seconds === "number") cacheEnds[key] = Date.now() + seconds * 1000;
+      if (/^(photo|wrap)_/.test(String(key)) && typeof seconds === "number") cacheEnds[key] = Date.now() + seconds * 1000;
     },
     cacheDrop_(key) {
       delete scriptCache[key];
@@ -561,6 +571,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   MONEY.runInContext(world);
   MCP.runInContext(world);
   PHOTOS.runInContext(world);
+  WRAPPED.runInContext(world);
   // Places (backend/Places.js)
   PLACES.runInContext(world);
   // A request the connector hands to handle_ is recorded like one from a phone.
@@ -568,6 +579,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
 
   seedWorld(P, primitives, tables, props, seed || {}, now);
   if (seed && seed.photoDesk) seedPhotoDesk(P, sheets, props, seed.photoDesk);
+  if (seed && seed.wrapped) seedWrapped(P, sheets, props, seed.wrapped, now());
 
   const requests = [];
   const answer = (body) => {
@@ -589,9 +601,23 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
         return answer(body);
       });
     }
+    if (body && body.action === "wrappedPieces" && typeof fake.wrappedGate === "function") {
+      return Promise.resolve(fake.wrappedGate(copy(body))).then((said) => {
+        if (said === "fail") throw new Error("network");
+        return answer(body);
+      });
+    }
     return Promise.resolve(answer(body));
   };
   fake.photoGate = null;
+  fake.wrappedGate = null;
+  fake.wrappedBooks = () => {
+    try {
+      return JSON.parse(props.WRAPPED_BOOKS || "[]");
+    } catch {
+      return [];
+    }
+  };
   fake.sheets = sheets;
   fake.photoBooks = () => {
     try {
@@ -781,8 +807,9 @@ function seedWorld(P, prim, tables, props, seed, now) {
 }
 
 // The Sheets advanced service, in memory, for the Photo Desk's books
-// (backend/Photos.js): create, batchUpdate, and Values.batchGet / append /
-// update / clear with A1 ranges. Cells keep their type as written (RAW).
+// (backend/Photos.js) and the optional section's (backend/Wrapped.js):
+// create, batchUpdate, and Values.batchGet / append / update / clear /
+// batchUpdate with A1 ranges. Cells keep their type as written (RAW).
 function fakeSheets() {
   const books = {};
   const state = { books, calls: [], fails: null, created: 0 };
@@ -847,6 +874,14 @@ function fakeSheets() {
         rows[r - 1][p.c1 + j] = v;
       });
     });
+  };
+  const wipe = (id, range) => {
+    const p = parse(range);
+    const rows = tabOf(id, p.tab);
+    for (let r = p.r1; r <= Math.min(p.r2, rows.length); r++) {
+      const row = rows[r - 1] || [];
+      for (let c = p.c1; c <= Math.min(p.c2, row.length - 1); c++) row[c] = "";
+    }
   };
   const copyCells = (v) => JSON.parse(JSON.stringify(v));
   state.api = {
@@ -924,6 +959,8 @@ function fakeSheets() {
           let r = 2;
           while (r <= rows.length && (rows[r - 1] || []).some((v) => !empty(v))) r++;
           const vals = copyCells(resource.values);
+          // INSERT_ROWS inserts: with an empty row further up, what is below it moves down.
+          if (opts.insertDataOption === "INSERT_ROWS" && r <= rows.length) rows.splice(r - 1, 0, ...vals.map(() => []));
           write(id, p.tab + "!A" + r, vals);
           const width = Math.max(...vals.map((v) => v.length));
           return { spreadsheetId: id, updates: { updatedRange: p.tab + "!A" + r + ":" + colName(width - 1) + (r + vals.length - 1), updatedRows: vals.length } };
@@ -936,13 +973,15 @@ function fakeSheets() {
         },
         clear(resource, id, range) {
           touch("clear", id, range);
-          const p = parse(range);
-          const rows = tabOf(id, p.tab);
-          for (let r = p.r1; r <= Math.min(p.r2, rows.length); r++) {
-            const row = rows[r - 1] || [];
-            for (let c = p.c1; c <= Math.min(p.c2, row.length - 1); c++) row[c] = "";
-          }
+          wipe(id, range);
           return { spreadsheetId: id, clearedRange: range };
+        },
+        // Several ranges in one request each, as the service has them.
+        batchUpdate(resource, id) {
+          touch("valuesBatchUpdate", id, resource.data.map((d) => d.range).join(","));
+          if (resource.valueInputOption !== "RAW") throw new Error("RAW only here");
+          for (const d of resource.data) write(id, d.range, copyCells(d.values));
+          return { spreadsheetId: id };
         },
       },
     },
@@ -970,6 +1009,45 @@ function seedPhotoDesk(P, sheets, props, desk) {
   if (quiet) for (const q of desk.quiet || []) quiet.push(q.slice());
   props.PHOTO_BOOKS = JSON.stringify(ids);
   props.PHOTO_DESK = desk.off ? "off" : "on";
+  sheets.calls.length = 0;
+  sheets.created = 0;
+}
+
+// The nine books as migrate makes them (wrappedSetup_, its self-test noted as
+// passed), every piece of the seed's assets, its pack live, and the switch.
+function seedWrapped(P, sheets, props, given, at) {
+  const ids = [];
+  for (let i = 0; i <= P.WRAPPED_LIMITS.books; i++) ids.push(sheets.api.Spreadsheets.create(P.wrappedBookSpec(i)).spreadsheetId);
+  const index = sheets.books[ids[0]].tabs;
+  index.Probe.push(["passed", at]);
+  const pack = given.pack ? copy(given.pack) : null;
+  if (pack) {
+    if (!pack.v) pack.v = sha256(JSON.stringify(pack)).slice(0, 12);
+    const use = P.wrappedUse([]);
+    const places = {};
+    for (const { id, bytes } of P.wrappedAssets(pack)) {
+      const buf = (given.assets || {})[id];
+      if (!buf || buf.length !== bytes) throw new Error("seed.wrapped.assets lacks an asset its pack names");
+      const text = Buffer.from(buf).toString("base64");
+      const chars = P.wrappedPartChars(bytes, pack.piece);
+      places[id] = chars.map((len, n) => {
+        const book = P.wrappedBookFor(use, len);
+        if (!book) throw new Error("seed.wrapped: no room");
+        use[book - 1].rows++;
+        use[book - 1].chars += len;
+        const rows = sheets.books[ids[book]].tabs.Data;
+        rows.push(Array.from(P.wrappedPieceRow(id, n, text.substr(n * pack.piece, len))));
+        index.Pieces.push([id, n, chars.length, len, book, rows.length, at, ""]);
+        return [book, rows.length, len];
+      });
+    }
+    const said = P.validateWrappedPack(pack);
+    if (!said.ok) throw new Error("seed.wrapped.pack: " + said.message);
+    index.Packs.push(Array.from(P.wrappedPackRow(pack, places, at)));
+    props.WRAPPED_LIVE = JSON.stringify({ v: pack.v, row: index.Packs.length, at, label: pack.label, title: pack.title });
+  }
+  props.WRAPPED_BOOKS = JSON.stringify(ids);
+  if (given.switch) props.WRAPPED = given.switch;
   sheets.calls.length = 0;
   sheets.created = 0;
 }

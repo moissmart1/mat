@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "6774c4cbf5";
+const SW_VERSION = "d932022cdc";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -54,6 +54,7 @@ const SHELL = [
   "css/stamppop.css",
   "css/tickets.css",
   "css/totop.css",
+  "css/wrapped.css",
   "js/api.js",
   "js/photokeep.js",
   "js/photos.js",
@@ -109,6 +110,8 @@ const SHELL = [
   "js/turn.js",
   "js/update.js",
   "js/where.js",
+  "js/wrapped.js",
+  "js/wrappeddraw.js",
   "js/views/alldays.js",
   "js/views/arrival.js",
   "js/views/board.js",
@@ -150,6 +153,7 @@ const SHELL = [
   "js/views/ubar.js",
   "js/views/uneven.js",
   "js/views/working.js",
+  "js/views/wrapped.js",
   "js/views/you.js",
 ];
 

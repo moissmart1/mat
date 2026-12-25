@@ -385,7 +385,8 @@ test("migrate makes the ten books, runs the self-test and turns the desk on; aga
   // Already on: no self-test again, nothing written in the books.
   assert.equal(again.data.photoDesk, "on, already; tabs ok");
   assert.deepEqual(fake.sheets.calls.filter((c) => c.op !== "batchGet" && c.op !== "get"), []);
-  assert.equal(fake.sheets.created, 10);
+  // (The other nine are the optional section's, Wrapped.js.)
+  assert.equal(fake.sheets.created - fake.wrappedBooks().length, 10);
   // The trip Sheet gains no tab and no column.
   assert.deepEqual(again.data.added, []);
 });

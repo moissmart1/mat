@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 // migrate also answers the Photo Desk set-up (backend/Photos.js, tests/backend-photos.test.cjs): left out here.
-const noDesk = (d) => { const { photoDesk, ...rest } = d || {}; return rest; };
+const noDesk = (d) => { const { photoDesk, wrapped, ...rest } = d || {}; return rest; };
 const path = require("node:path");
 const fs = require("node:fs");
 const { createFakeBackend } = require("./fake-backend.cjs");

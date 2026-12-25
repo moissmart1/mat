@@ -30,6 +30,8 @@ const WEBKIT_FILES = [
   "stamp", // the 済 stamp on a payment
   "tickets", // the Tickets tab
   "totop", // the back-to-top button
+  "wrapped", // the optional section: its video, its pictures from memory, its styles
+  "wrappedpage", // and its cards against the page they came from
   "you", // the You 設定 sheet (Settings)
 ].map((f) => f + ".e2e.cjs");
 

@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- A made-up page of five cards in the shape scripts/wrapped.mjs packs: for
+     tests/wrapped-tool.test.js and the geometry check. Every word, number and
+     picture is invented; the pictures are plain colours. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Paper ferry</title>
+<style>
+@font-face{font-family:"Ferry Dot";src:url(../../../../node_modules/@fontsource/dotgothic16/files/dotgothic16-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:block}
+:root{--ink:#1b1a17;--sheet:#f1ead9;--sea:#2f4b8f;--gap:4cqw}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--sheet);color:var(--ink);font-family:"Ferry Dot",monospace;font-size:16px;line-height:1.35;overflow:hidden}
+[hidden]{display:none !important}
+.stage{position:absolute;inset:0;overflow:hidden;container-type:size;background:var(--sheet)}
+.top{position:absolute;left:12px;right:12px;top:10px;z-index:5;display:flex;align-items:center;gap:10px}
+.segs{flex:1;display:flex;gap:3px}
+.segs i{flex:1;height:3px;background:rgba(0,0,0,.2)}
+.segs b{display:block;height:100%;width:0;background:var(--ink)}
+.x{width:44px;height:44px;border:0;background:none}
+.x svg{width:12px;height:12px;stroke:var(--ink);fill:none;stroke-width:1.5}
+.vid{position:absolute;inset:0;z-index:6;background:#000}
+.vid video{width:100%;height:100%;object-fit:cover}
+.skip{position:absolute;right:12px;bottom:12px;min-height:44px}
+.burst{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:4}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:7}
+.card{position:absolute;inset:0;padding:72px var(--gap) var(--gap);display:none;flex-direction:column;gap:var(--gap)}
+.card.on{display:flex}
+.k-sea{background:var(--sea);color:var(--sheet)}
+.ph{width:60cqw;height:40cqh;overflow:hidden}
+.ph img,.ghost img{width:100%;height:100%;object-fit:cover;display:block}
+.ghost{position:absolute;overflow:hidden;z-index:3}
+.big{font-size:16cqw;line-height:1}
+.fact{font-size:max(15px,4.4cqw)}
+.rise{animation:rise .4s both;animation-delay:var(--d,0s)}
+.row{display:flex;gap:8px}
+.row button{flex:1;min-height:48px;border:1px solid currentColor;background:none;color:inherit;font:inherit}
+.face{width:22cqw;height:22cqw;padding:0;overflow:hidden}
+.face img{width:100%;height:100%;object-fit:cover}
+.picked{outline:3px solid var(--sea)}
+[data-i]{opacity:.15}
+[data-i].shown{opacity:1}
+[data-i].cur{color:var(--sea)}
+.list{padding-left:1.2em}
+.end{display:flex;gap:8px;margin-top:auto}
+.end>*{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;border:1px solid var(--ink);background:none;color:inherit;font:inherit;text-decoration:none}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (max-width:370px){.big{font-size:14cqw}}
+@media (prefers-reduced-motion:reduce){.rise{animation:none}}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="vid" id="vid"><video id="v" src="../v.mp4" muted playsinline></video><button class="skip" id="skip" type="button">Skip</button></div>
+  <div class="top" id="top" hidden><div class="segs" id="segs"></div><button class="x" id="x" type="button" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg></button></div>
+  <img class="burst" id="burst" alt=""><div class="flash" id="flash"></div>
+
+  <section class="card k-door" data-steps="1" data-keephero>
+    <div class="ph" data-hero><img src="p/door.jpg" alt="A red door" style="object-position:40% 50%"></div>
+    <p class="big rise"><span data-count="3120" data-from="100" data-break>3,<br>120</span></p>
+    <p class="fact rise" style="--d:.08s">paper cranes folded on the <b>invented</b> ferry &amp; counted twice.</p>
+    <p class="fact" data-i="1">Two of them fly.</p>
+  </section>
+
+  <section class="card k-sea" data-steps="3" data-flash="2" data-burst="b1,b2">
+    <div class="ph" data-hero style="width:44cqw;border:2px solid currentColor"><img src="p/crane.jpg" alt="A blue crane"></div>
+    <ul class="list"><li data-i="0">One was blue.</li><li data-i="1">One was a hat.</li><li data-i="2">One was late.</li></ul>
+    <p class="big" data-i="3"><span data-count="7.5" data-from="-2.5" data-dec="1" data-late="3">-2.5</span> <small>knots</small></p>
+  </section>
+
+  <section class="card k-own" data-who="one">
+    <p class="big rise">First mate</p>
+    <p class="fact">Folded the most cranes before lunch.</p>
+  </section>
+
+  <section class="card k-own" data-who="two">
+    <p class="big rise">Second mate</p>
+    <figure class="ph"><img src="p/hat.jpg" alt="A yellow hat"><figcaption>A hat, folded.</figcaption></figure>
+  </section>
+
+  <section class="card k-own" data-who="three" data-steps="1">
+    <p class="fact">Who let go of the kite?</p>
+    <div class="row"><button class="face" type="button" data-pick="0"><img src="p/kite.jpg" alt="A green kite"></button><button class="face" type="button" data-pick="1"><img src="p/door.jpg" alt="The red door"></button></div>
+    <p class="fact" data-i="1">Nobody saw.</p>
+    <div class="end"><button type="button" id="again">Watch again</button><a id="every" href="#">Every day</a></div>
+  </section>
+</div>
+<script>
+// The cards' steps, as js/views/wrapped.js plays them: here on their own, so the two can be compared.
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+  var stage = $("#stage"), vid = $("#vid"), v = $("#v"), top = $("#top"), segs = $("#segs"), flash = $("#flash"), burst = $("#burst");
+  var calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var cards = $$(".card"), at = -1, step = 0, busy = 0;
+  cards.forEach(function () { var i = document.createElement("i"); i.appendChild(document.createElement("b")); segs.appendChild(i); });
+  var fills = $$("b", segs);
+  var PICS = { b1: "p/b1.jpg", b2: "p/b2.jpg" };
+  Object.keys(PICS).forEach(function (n) { new Image().src = PICS[n]; });
+
+  function steps(c) { return +(c.dataset.steps || 0); }
+  function fmt(n, d) { return d ? n.toFixed(d) : Math.round(n).toLocaleString("en-US"); }
+  function put(el, n) { var s = fmt(n, +(el.dataset.dec || 0)); if (el.hasAttribute("data-break")) el.innerHTML = s.replace(",", ",<br>"); else el.textContent = s; }
+  function count(el) {
+    var to = +el.dataset.count, from = +(el.dataset.from || 0);
+    if (calm) { put(el, to); return; }
+    var t0 = performance.now(), d = 720;
+    (function tick(t) { var k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3); put(el, from + (to - from) * e); if (k < 1 && el.isConnected) requestAnimationFrame(tick); else put(el, to); })(t0);
+  }
+  function paint() {
+    fills.forEach(function (b, i) { var c = cards[i], n = steps(c); b.style.width = (i < at ? 100 : i > at ? 0 : (n ? (8 + 92 * step / n) : 100)) + "%"; });
+  }
+  function setStep(c, n, fresh) {
+    step = n; c.dataset.step = n;
+    $$("[data-i]", c).forEach(function (el) { var i = +el.dataset.i; el.classList.toggle("shown", i <= n); el.classList.toggle("cur", i === n && !fresh); });
+    $$("[data-late]", c).forEach(function (el) { var l = +(el.dataset.late || 1); if (n === l && !fresh) count(el); else if (n < l && el.dataset.from) put(el, +el.dataset.from); else if (n > l) put(el, +el.dataset.count); });
+    paint();
+  }
+  function doFlash() { if (calm) return; flash.animate([{ opacity: .85 }, { opacity: 0 }], { duration: 150, easing: "ease-out" }); }
+  function doBurst(c, done) {
+    var list = (c.dataset.burst || "").split(",").filter(Boolean);
+    if (calm || !list.length) { done(); return; }
+    var i = 0; burst.style.display = "block"; busy = 1;
+    (function nx() { if (i >= list.length) { burst.style.display = "none"; busy = 0; doFlash(); done(); return; } burst.src = PICS[list[i++]]; setTimeout(nx, 78); })();
+  }
+  function rectOf(el) { var r = el.getBoundingClientRect(), s = stage.getBoundingClientRect(); return { left: r.left - s.left, top: r.top - s.top, width: r.width, height: r.height }; }
+  function px(r) { return { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" }; }
+  function morph(from, hero) {
+    var img = hero.tagName === "IMG" ? hero : $("img", hero); if (!img || !from) return;
+    var to = rectOf(hero), g = document.createElement("div"), gi = img.cloneNode();
+    g.className = "ghost"; gi.style.objectPosition = getComputedStyle(img).objectPosition; g.appendChild(gi);
+    Object.assign(g.style, px(to)); stage.appendChild(g); hero.style.visibility = "hidden";
+    var a = g.animate([px(from), px(to)], { duration: 360, easing: "cubic-bezier(.2,.85,.25,1)" });
+    a.onfinish = a.oncancel = function () { g.remove(); hero.style.visibility = ""; };
+  }
+  function show(i, dir) {
+    if (i < 0 || i >= cards.length) return;
+    var old = cards[at], from = null;
+    if (old && dir > 0 && !calm) { var h = $("[data-hero]", old); if (h && (!(old.dataset.step > 0) || old.hasAttribute("data-keephero"))) from = rectOf(h); }
+    var c = cards[i];
+    function land() {
+      if (old) old.classList.remove("on");
+      at = i; c.classList.add("on"); $$(".picked", c).forEach(function (b) { b.classList.remove("picked"); });
+      setStep(c, 0, true);
+      $$("[data-count]:not([data-late])", c).forEach(count);
+      var hero = $("[data-hero]", c);
+      if (from && hero && !c.dataset.burst) morph(from, hero);
+    }
+    if (dir > 0 && c.dataset.burst) doBurst(c, land); else { doFlash(); land(); }
+  }
+  function next() {
+    if (busy || at < 0) return;
+    var c = cards[at];
+    if (step < steps(c)) { setStep(c, step + 1); if (!calm && step < +(c.dataset.flash || 0)) flash.animate([{ opacity: .5 }, { opacity: 0 }], { duration: 110 }); return; }
+    show(at + 1, 1);
+  }
+  function back() {
+    if (busy || at < 0) return;
+    var c = cards[at];
+    if (step > 0) { setStep(c, step - 1); return; }
+    show(at - 1, -1);
+  }
+  function startCards() {
+    if (at >= 0) return;
+    try { v.pause(); } catch (e) { /* nothing to pause */ }
+    vid.hidden = true; top.hidden = false; show(0, 1);
+  }
+  function startVideo() {
+    cards.forEach(function (c) { c.classList.remove("on"); }); at = -1; step = 0; top.hidden = true; vid.hidden = false;
+    try { v.currentTime = 0; } catch (e) { /* not loaded */ }
+    var p = v.play(); if (p && p.catch) p.catch(function () { /* it waits for a tap */ });
+  }
+  v.addEventListener("ended", startCards);
+  v.addEventListener("error", startCards);
+  $("#skip").addEventListener("click", function (e) { e.stopPropagation(); startCards(); });
+  startVideo();
+  stage.addEventListener("click", function (e) {
+    if (at < 0) { startCards(); return; }
+    var r = stage.getBoundingClientRect(), x = e.clientX - r.left;
+    if (x < r.width / 3) back(); else next();
+  });
+  $$("[data-pick]").forEach(function (b) {
+    b.addEventListener("click", function (e) { if (step > 0 || busy) return; e.stopPropagation(); b.classList.add("picked"); next(); });
+  });
+  $("#x").addEventListener("click", function (e) { e.stopPropagation(); startVideo(); });
+  $("#again").addEventListener("click", function (e) { e.stopPropagation(); startVideo(); });
+  $("#every").addEventListener("click", function (e) { e.stopPropagation(); });
+  window.__w = { go: function (i, s) { if (at < 0) { try { v.pause(); } catch (e) { /* nothing to pause */ } vid.hidden = true; top.hidden = false; } var o = calm; calm = true; show(i, 1); for (var k = 0; k < (s || 0); k++) next(); calm = o; }, state: function () { return { at: at, step: step, n: cards.length }; } };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1192 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+// The optional section on the backend (backend/Wrapped.js, the pure half
+// in backend/Pure.js): who may get what, the switch, the pieces, publishing,
+// and migrate's books and self-test. Through the fake backend (the real
+// Actions.js, Pure.js and Wrapped.js). Every card, text and picture is made
+// up: paper cranes on an invented ferry, a JPEG signature and filler bytes.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const P = require("../backend/Pure.js");
+const { createFakeBackend } = require("./fake-backend.cjs");
+const PLAN = require("./fixtures/plan.json");
+
+const L = P.WRAPPED_LIMITS;
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+const idOf = (buf) => sha(buf).slice(0, 32);
+
+// A made-up pack: five cards, three of them somebody's own, two not for a
+// look-only link, one of those with a picture no other card has.
+function makePack({ salt = "", videoBytes = 5000, edit } = {}) {
+  const assets = {};
+  const keep = (buf) => {
+    const id = idOf(buf);
+    assets[id] = buf;
+    return { id, bytes: buf.length };
+  };
+  const pic = (name, size = 900) => keep(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(name + salt), Buffer.alloc(size, 7)]));
+  const shared = pic("a red door");
+  const only = pic("a green kite");
+  const cards = [
+    { id: "c01", viewer: true, who: "", pics: [shared], steps: 1, words: "paper cranes folded on the ferry" },
+    { id: "c02", viewer: true, who: "Mika", pics: [], steps: 0, words: "two of them fly" },
+    { id: "c03", viewer: true, who: "Aron", pics: [], steps: 0, words: "three of them float" },
+    { id: "c04", viewer: false, who: "Tess", pics: [shared], steps: 0, words: "one was a hat" },
+    { id: "c05", viewer: false, who: "", pics: [only], steps: 2, words: "nobody saw the kite" },
+  ].map(({ words, ...c }) => {
+    const tree = { c: "card k-" + c.id, a: { steps: String(c.steps) }, k: [...c.pics.map((p) => ({ t: "img", pic: p.id, alt: "made up" })), { t: "p", c: "fact", k: [words + salt] }] };
+    return { id: c.id, steps: c.steps, flash: 0, tree: keep(Buffer.from(JSON.stringify(tree))), pics: c.pics, viewer: c.viewer, who: c.who };
+  });
+  const pack = {
+    label: "Ferry, wrapped", piece: L.pieceChars,
+    title: { word: "FERRY", side: "made up", name: "The Ferry", dates: "2037" },
+    poster: { w: 540, h: 960, data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(300, 5)]).toString("base64") },
+    video: { ...keep(Buffer.alloc(videoBytes, "video" + salt)), secs: 2, w: 180, h: 320 },
+    css: keep(Buffer.from(":host{color:#111}.fact{margin:0}/*" + salt + "*/")),
+    fonts: [{ ...keep(Buffer.from("a made-up font" + salt)), family: "Ferry Sans", weight: "100 900", stretch: "62% 125%", style: "normal" }],
+    cards,
+  };
+  if (edit) edit(pack, keep);
+  pack.v = sha(JSON.stringify(pack)).slice(0, 12);
+  return { pack, assets, shared, only };
+}
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// ---------- the pure half ----------
+
+test("WRAPPED_LIMITS: a piece is 24 cells of 45,000 characters, 810,000 bytes; 13 of those a book, 8 books, 80 rows a book at most", () => {
+  assert.equal(L.chunk * L.cells, L.pieceChars);
+  assert.equal(L.pieceChars / 4 * 3, 810000);
+  assert.deepEqual([L.books, L.bookChars / L.pieceChars, L.bookRows, L.videoPieces, L.wantMax, L.apiPerMinute, L.assets, L.cards, L.picsPerCard, L.fonts, L.nodes, L.depth, L.text], [8, 13, 80, 24, 24, 20, 200, 40, 24, 4, 600, 12, 2000]);
+});
+
+test("the switch: off unless exactly owner or all; who each position opens to", () => {
+  for (const raw of [null, undefined, "", "off", "on", "All", "ALL", " all", "owner ", "true", 1]) assert.equal(P.wrappedSwitch(raw), "off", String(raw));
+  assert.equal(P.wrappedSwitch("owner"), "owner");
+  assert.equal(P.wrappedSwitch("all"), "all");
+  const views = ["owner", "person", "viewer", null, undefined, "", "claude"];
+  assert.deepEqual(views.map((v) => P.wrappedOpen("off", v)), [false, false, false, false, false, false, false]);
+  assert.deepEqual(views.map((v) => P.wrappedOpen("owner", v)), [true, false, false, false, false, false, false]);
+  assert.deepEqual(views.map((v) => P.wrappedOpen("all", v)), [true, true, true, false, false, false, false]);
+  assert.deepEqual(views.map((v) => P.wrappedOpen("on", v)), [false, false, false, false, false, false, false]);
+});
+
+test("WRAPPED_LIVE and WRAPPED_BOOKS: anything not whole reads as nothing, and neither ever throws", () => {
+  const { pack } = makePack();
+  const live = { v: pack.v, row: 2, at: "2037-12-12T04:00:00.000Z", label: pack.label, title: pack.title };
+  assert.deepEqual(P.wrappedLiveFrom(JSON.stringify(live)), live);
+  for (const raw of [null, undefined, "", "{", "[]", "null", "7", JSON.stringify({ ...live, v: "x" }), JSON.stringify({ ...live, row: 1 }), JSON.stringify({ ...live, row: "2" }),
+    JSON.stringify({ ...live, label: "" }), JSON.stringify({ ...live, label: "a\nb" }), JSON.stringify({ ...live, title: null }), JSON.stringify({ ...live, title: { ...pack.title, word: "ferry" } }), JSON.stringify({ ...live, title: { ...pack.title, word: "FERRYBOAT" } })]) {
+    assert.equal(P.wrappedLiveFrom(raw), null, String(raw));
+  }
+  assert.deepEqual(P.wrappedBooksFrom(null), []);
+  assert.deepEqual(P.wrappedBooksFrom(JSON.stringify(["fakebook" + "0".repeat(20)])), ["fakebook" + "0".repeat(20)]);
+  for (const raw of ["{", "{}", "[1]", '["short"]', JSON.stringify(Array(10).fill("fakebook" + "0".repeat(20)))]) assert.equal(P.wrappedBooksFrom(raw), null, raw);
+});
+
+test("a piece's row and back: 24 cells, only that piece, only whole", () => {
+  const id = "a".repeat(32);
+  const data = "QUJD".repeat(270000);
+  assert.equal(data.length, L.pieceChars);
+  const row = P.wrappedPieceRow(id, 3, data);
+  assert.equal(row.length, 25);
+  assert.equal(row[0], id + ":3");
+  assert.ok(row.slice(1).every((c) => c.length === 45000));
+  assert.equal(P.wrappedPieceFrom(row, id, 3, data.length), data);
+  assert.equal(P.wrappedPieceFrom(row, id, 2, data.length), null);
+  assert.equal(P.wrappedPieceFrom(row, id, 3, data.length - 4), null);
+  assert.equal(P.wrappedPieceFrom([id + ":3"], id, 3, 0), null);
+  assert.equal(P.wrappedPieceFrom(null, id, 3, 4), null);
+  const short = P.wrappedPieceRow(id, 0, "QUJD");
+  assert.equal(short.length, 25);
+  assert.equal(P.wrappedPieceFrom(short.slice(0, 2), id, 0, 4), "QUJD", "Sheets drops the empty cells at the end");
+});
+
+test("the Pieces rows, where an asset is, what each book holds, and the book the next piece goes in", () => {
+  const a = "a".repeat(32);
+  const b = "b".repeat(32);
+  const pieces = P.wrappedPiecesFrom([[a, 0, 2, L.pieceChars, 1, 2, "t", ""], [a, "1", "2", "8", "1", "3", "t"], [b, 0, 2, L.pieceChars, 2, 2, "t", ""], [b, 1, 2, 4, 2, 3, "t", "yes"], ["junk"], null, [b, 5, 2, 4, 2, 3], [b, "", 2, 4, 2, 3]]);
+  assert.equal(pieces.length, 4);
+  assert.deepEqual(pieces.map((p) => p.ir), [2, 3, 4, 5]);
+  assert.deepEqual(P.wrappedPlaces(pieces, a), [[1, 2, L.pieceChars], [1, 3, 8]]);
+  assert.deepEqual(P.wrappedPlaces(pieces, a, 810005), [[1, 2, L.pieceChars], [1, 3, 8]]);
+  assert.equal(P.wrappedPlaces(pieces, a, 810003), null, "a last piece of another length");
+  assert.equal(P.wrappedPlaces(pieces, a, 5), null);
+  assert.equal(P.wrappedPlaces(pieces, b), null, "one of its pieces is gone");
+  assert.equal(P.wrappedPlaces(pieces, "c".repeat(32)), null);
+  const none = { rows: 0, chars: 0 };
+  assert.deepEqual(P.wrappedUse(pieces), [{ rows: 2, chars: L.pieceChars + 8 }, { rows: 1, chars: L.pieceChars }, none, none, none, none, none, none]);
+  assert.deepEqual(P.wrappedUse([]), Array(8).fill(none));
+  // A book takes 13 full pieces' characters, to the last one, in 80 rows at most.
+  const full = { rows: 13, chars: 13 * L.pieceChars };
+  const nearly = { rows: 13, chars: 13 * L.pieceChars - 8 };
+  const many = { rows: 80, chars: 320 };
+  assert.equal(P.wrappedBookFor(Array(8).fill(none), L.pieceChars), 1);
+  assert.equal(P.wrappedBookFor([full, nearly, none, none, none, none, none, none], 8), 2);
+  assert.equal(P.wrappedBookFor([full, nearly, none, none, none, none, none, none], 12), 3);
+  assert.equal(P.wrappedBookFor([many, { rows: 79, chars: 316 }, none, none, none, none, none, none], 4), 2);
+  assert.equal(P.wrappedBookFor([...Array(7).fill(full), { rows: 12, chars: 12 * L.pieceChars }], L.pieceChars), 8);
+  assert.equal(P.wrappedBookFor(Array(8).fill(full), 4), 0);
+  assert.equal(P.wrappedBookFor(Array(8).fill(many), 4), 0);
+  assert.deepEqual(P.wrappedPartChars(1), [4]);
+  assert.deepEqual(P.wrappedPartChars(810000), [1080000]);
+  assert.deepEqual(P.wrappedPartChars(810001), [1080000, 4]);
+});
+
+test("the books' specs: three tabs in the index book, one of 25 columns in each data book, all plain text", () => {
+  const tabs = (i) => P.wrappedBookSpec(i).sheets.map((s) => [s.properties.sheetId, s.properties.title, s.data[0].rowData[0].values.map((v) => v.userEnteredValue.stringValue).join(" ")]);
+  assert.deepEqual(tabs(0), [[0, "Packs", "v at ix1 ix2 ix3 ix4 ix5 ix6 poster1 poster2 poster3"], [1, "Pieces", "id n of chars book row at gone"], [2, "Probe", "probe at"]]);
+  assert.equal(tabs(8)[0][2].split(" ").length, 25);
+  assert.deepEqual(P.wrappedTextFormat(0).requests.map((r) => r.repeatCell.range.sheetId), [0, 1, 2]);
+  assert.deepEqual(P.wrappedTextFormat(3).requests.map((r) => r.repeatCell.range.sheetId), [0]);
+  const probe = P.wrappedProbeRow();
+  assert.equal(probe.length, 25);
+  assert.equal(probe.slice(1).join("").length, L.pieceChars);
+});
+
+test("validateWrappedPack: a good pack passes; each wrong thing is refused, and the reason never quotes it", () => {
+  const { pack } = makePack();
+  assert.equal(P.validateWrappedPack(pack).ok, true);
+  const other = "e".repeat(32);
+  const bad = [
+    (p) => { p.extra = 1; }, (p) => { delete p.label; }, (p) => { p.v = "secretword"; }, (p) => { p.label = ""; }, (p) => { p.label = "secretword".repeat(5); }, (p) => { p.label = "a\u0007"; },
+    (p) => { p.piece = 270000; }, (p) => { p.title.word = "secretword"; }, (p) => { p.title.word = "NINELETTE"; }, (p) => { p.title.word = ""; }, (p) => { p.title.more = ""; }, (p) => { p.title.side = 5; }, (p) => { p.title.dates = "x".repeat(41); },
+    (p) => { p.poster.data = Buffer.from("GIF89a").toString("base64"); }, (p) => { p.poster.data = "/9j/" + "A".repeat(90000); }, (p) => { p.poster.w = 0; }, (p) => { p.poster.x = 1; },
+    (p) => { p.video.id = "secretword"; }, (p) => { p.video.id = p.video.id.toUpperCase().replace(/\d/g, "A"); }, (p) => { p.video.bytes = 24 * 810000 + 1; }, (p) => { p.video.bytes = 0; }, (p) => { p.video.secs = 0; }, (p) => { p.video.secs = "2"; }, (p) => { p.video.w = 1.5; }, (p) => { p.video.url = "x"; },
+    (p) => { p.css.bytes = 200001; }, (p) => { p.css = null; },
+    (p) => { p.fonts = {}; }, (p) => { p.fonts = Array.from({ length: 5 }, (_, i) => ({ ...p.fonts[0], id: String(i).repeat(32) })); }, (p) => { p.fonts[0].bytes = 200001; }, (p) => { p.fonts[0].family = "secretword;}"; }, (p) => { p.fonts[0].weight = "url("; }, (p) => { p.fonts[0].stretch = ""; }, (p) => { p.fonts[0].style = 7; },
+    (p) => { p.cards = []; }, (p) => { p.cards = Array(41).fill(p.cards[0]); }, (p) => { p.cards[1].id = "c01"; }, (p) => { p.cards[0].id = "secretword"; }, (p) => { p.cards[0].steps = -1; }, (p) => { p.cards[0].flash = "8"; }, (p) => { p.cards[0].viewer = "yes"; }, (p) => { delete p.cards[0].viewer; },
+    (p) => { p.cards[0].who = null; }, (p) => { p.cards[0].who = "a\nb"; }, (p) => { p.cards[0].tree.bytes = 60001; }, (p) => { p.cards[0].pics = Array(25).fill(p.cards[0].pics[0]); }, (p) => { p.cards[0].pics[0].bytes = 600001; }, (p) => { p.cards[0].pics[0].alt = ""; },
+    // The same id with two sizes.
+    (p) => { p.cards[3].pics[0].bytes += 1; }, (p) => { p.cards[0].pics.push({ id: p.css.id, bytes: p.css.bytes + 1 }); },
+  ];
+  for (const [i, wrong] of bad.entries()) {
+    const p = clone(pack);
+    wrong(p);
+    const r = P.validateWrappedPack(p);
+    assert.equal(r.ok, false, "case " + i);
+    assert.equal(/secretword/i.test(r.message), false, "case " + i);
+  }
+  for (const v of [null, undefined, [], "x", 7]) assert.equal(P.validateWrappedPack(v).ok, false);
+  const many = clone(pack);
+  many.cards = Array.from({ length: 10 }, (_, c) => ({ ...pack.cards[0], id: "c" + String(c + 10), pics: Array.from({ length: 24 }, (__, k) => ({ id: idOf(Buffer.from(c + "." + k)), bytes: 9 })) }));
+  assert.equal(P.validateWrappedPack(many).message, "too many assets");
+  assert.equal(P.validateWrappedPack({ ...clone(pack), css: { id: other, bytes: 9 } }).ok, true);
+});
+
+test("wrappedFor: a look-only link gets the cards marked for it in the pack's order, and no viewer or who is ever sent", () => {
+  const { pack } = makePack();
+  const got = P.wrappedFor(pack, "viewer", "Nana");
+  assert.deepEqual(got.cards.map((c) => c.id), ["c01", "c02", "c03"]);
+  assert.deepEqual(P.wrappedFor(pack, "viewer", "Aron").cards.map((c) => c.id), ["c01", "c02", "c03"], "a look-only link named as a person gets no order of its own");
+  for (const view of ["owner", "person", "viewer"]) {
+    const m = P.wrappedFor(pack, view, "Mika");
+    assert.deepEqual(Object.keys(m).sort(), ["cards", "css", "fonts", "label", "piece", "poster", "title", "v", "video"]);
+    for (const c of m.cards) assert.deepEqual(Object.keys(c).sort(), ["flash", "id", "pics", "steps", "tree"]);
+    assert.equal(/"who"|"viewer"/.test(JSON.stringify(m)), false);
+  }
+  for (const view of [null, undefined, "", "check", "shared"]) assert.equal(P.wrappedFor(pack, view, "Mika"), null);
+  // Only the word true lets a card through to a look-only link.
+  const odd = clone(pack);
+  odd.cards[0].viewer = 1;
+  assert.deepEqual(P.wrappedFor(odd, "viewer", "").cards.map((c) => c.tree.id), [pack.cards[1].tree.id, pack.cards[2].tree.id]);
+});
+
+test("wrappedFor: each person's own card takes the first of the own cards' places; the others keep their order", () => {
+  const { pack } = makePack();
+  const order = (name, view = "person") => P.wrappedFor(pack, view, name).cards.map((c) => c.id).join(" ");
+  assert.equal(order("Mika", "owner"), "c01 c02 c03 c04 c05");
+  assert.equal(order("Aron"), "c01 c03 c02 c04 c05");
+  assert.equal(order("Tess"), "c01 c04 c02 c03 c05");
+  assert.equal(order("Nobody"), "c01 c02 c03 c04 c05");
+  assert.equal(order(""), "c01 c02 c03 c04 c05");
+  assert.deepEqual(pack.cards.map((c) => c.id), ["c01", "c02", "c03", "c04", "c05"], "the pack itself is not moved");
+});
+
+test("a look-only link's cards are numbered by place: a hidden one in the middle leaves no gap to see", async () => {
+  const made = makePack({ edit: (pack) => { pack.cards[1].viewer = false; } });
+  const got = P.wrappedFor(made.pack, "viewer", "");
+  assert.deepEqual(got.cards.map((c) => c.id), ["c01", "c02"]);
+  assert.deepEqual(got.cards.map((c) => c.tree.id), [made.pack.cards[0].tree.id, made.pack.cards[2].tree.id]);
+  assert.deepEqual(P.wrappedFor(made.pack, "person", "Tess").cards.map((c) => c.id), ["c01", "c04", "c02", "c03", "c05"], "a person's keep their own");
+  assert.deepEqual(made.pack.cards.map((c) => c.id), ["c01", "c02", "c03", "c04", "c05"]);
+  const m = (await world("all", { pack: made }).as("viewer", "wrapped", {})).data;
+  assert.deepEqual(m.cards.map((c) => c.id), ["c01", "c02"]);
+});
+
+test("wrappedAllowed: a look-only link may ask for no tree or picture that only a hidden card has", () => {
+  const { pack, shared, only } = makePack();
+  const viewer = P.wrappedAllowed(pack, "viewer");
+  const person = P.wrappedAllowed(pack, "person");
+  const tree = (id) => pack.cards.find((c) => c.id === id).tree.id;
+  assert.equal(viewer[tree("c04")], undefined);
+  assert.equal(viewer[tree("c05")], undefined);
+  assert.equal(viewer[only.id], undefined);
+  assert.equal(viewer[shared.id], true, "a picture a shown card has too");
+  for (const id of [pack.video.id, pack.css.id, pack.fonts[0].id, tree("c01")]) assert.equal(viewer[id], true);
+  for (const a of P.wrappedAssets(pack)) assert.equal(person[a.id], true);
+  assert.deepEqual(Object.keys(P.wrappedAllowed(pack, null)), []);
+});
+
+test("a Packs row and back: the pack, its poster and where each piece is; a changed cell reads as nothing", () => {
+  const { pack } = makePack();
+  const at = {};
+  P.wrappedAssets(pack).forEach((a, i) => { at[a.id] = [[1, i + 2, P.wrappedPartChars(a.bytes)[0]]]; });
+  const row = P.wrappedPackRow(pack, at, "2037-12-12T04:00:00.000Z");
+  assert.equal(row.length, 11);
+  assert.ok(row.slice(2, 8).every((c) => c === "" || (c[0] === "~" && c.length <= 45000)));
+  assert.equal(row.slice(2, 8).join("").includes(pack.poster.data), false);
+  const back = P.wrappedPackFrom(row, pack.v);
+  assert.deepEqual(back.pack, pack);
+  assert.deepEqual(back.at, at);
+  assert.equal(P.wrappedPackFrom(row, "0".repeat(12)), null);
+  assert.equal(P.wrappedPackFrom(null, pack.v), null);
+  assert.equal(P.wrappedPackFrom(row.map((c, i) => (i === 2 ? c.slice(0, -5) : c)), pack.v), null);
+  assert.equal(P.wrappedPackFrom(row.map((c, i) => (i === 8 ? "" : c)), pack.v), null);
+  const lost = clone(at);
+  delete lost[pack.css.id];
+  assert.equal(P.wrappedPackFrom(P.wrappedPackRow(pack, lost, ""), pack.v), null);
+  const long = clone(pack);
+  long.cards = Array.from({ length: 400 }, () => pack.cards[0]);
+  long.label = "x".repeat(300000);
+  assert.equal(P.wrappedPackRow(long, at, ""), null, "too long for its cells");
+});
+
+test("wrappedCssFault: every banned word, in any case, wherever it stands; the length", () => {
+  assert.equal(P.wrappedCssFault(":host{--d:.08s}@media (max-width:400px){.fact{color:#111}}@keyframes rise{to{opacity:1}}"), "");
+  assert.equal(P.WRAPPED_CSS_BANNED_.length, 15);
+  for (const word of ["url(", "@import", "@font-face", "@namespace", "@charset", "expression(", "image-set(", "image(", "element(", "src(", "\\", "<", "javascript:", "-moz-binding", "behavior:"]) {
+    for (const text of [word, ".a{b:" + word.toUpperCase() + "}", "@media print{.a{x:" + word + "x)}}", "/* " + word + " */"]) assert.notEqual(P.wrappedCssFault(text), "", text);
+  }
+  assert.notEqual(P.wrappedCssFault("a".repeat(200001)), "");
+  assert.notEqual(P.wrappedCssFault(null), "");
+});
+
+test("wrappedTreeFault: the allowlist, the limits, and never a word of the tree in the reason", () => {
+  const pic = "0f3c9a1e5b7d2c4e8a6f0b1d3e5c7a9b";
+  const good = { c: "card k-two", a: { steps: "1", keephero: "", burst: pic + "," + pic }, k: [
+    { t: "div", c: "ph", a: { hero: "" }, k: [{ t: "img", pic, alt: "A red door", s: { "object-position": "40% 50%" } }] },
+    { t: "p", c: "fact rise", s: { "--d": ".08s" }, k: ["paper ", { t: "b", k: ["cranes"] }, { t: "br" }, "folded"] }, { t: "button", a: { act: "again" }, k: ["Again"] }] };
+  assert.equal(P.wrappedTreeFault(good, [pic]), "");
+  const child = (o) => ({ c: "card", k: [o] });
+  let deep = "x";
+  for (let i = 0; i < 12; i++) deep = { t: "div", k: [deep] };
+  const bad = [
+    null, "secretword", [], { t: "section" }, { t: "div" }, child(null), child(7), child([]), child({}), child({ t: "script", k: ["secretword"] }), child({ t: "a" }), child({ t: "svg" }), child({ t: "IMG", pic }), child({ t: "iframe" }), child({ t: "style" }), child({ t: "section" }),
+    child({ t: "p", href: "secretword" }), child({ t: "p", onclick: "x" }), child({ t: "p", html: "<b>" }), child({ t: "p", c: "a\"b" }), child({ t: "p", c: "a".repeat(121) }), child({ t: "p", c: 4 }),
+    child({ t: "p", a: { onclick: "x" } }), child({ t: "p", a: { step: "1" } }), child({ t: "p", a: { who: "secretword" } }), child({ t: "p", a: { count: 5 } }), child({ t: "p", a: { count: "1".repeat(401) } }), child({ t: "p", a: "x" }), child({ t: "p", a: { burst: "secretword" } }), child({ t: "p", a: { burst: pic + "," } }),
+    child({ t: "p", s: { color: "red" } }), child({ t: "p", s: { "--D": "1" } }), child({ t: "p", s: { "--d": "url(x)" } }), child({ t: "p", s: { "--d": "" } }), child({ t: "p", s: { "--d": "a;b" } }), child({ t: "p", s: { "--d": 1 } }), child({ t: "p", s: { "--abcdefghijklmnopq": "1" } }), child({ t: "p", s: [] }),
+    child({ t: "img" }), child({ t: "img", pic: "e".repeat(32) }), child({ t: "img", pic: "https://example.test/x.jpg" }), child({ t: "img", pic, alt: 4 }), child({ t: "img", pic, k: ["x"] }), child({ t: "p", pic }), child({ t: "p", alt: "x" }), child({ t: "p", k: "secretword" }), child({ t: "br", k: ["x"] }),
+    child("x".repeat(2001)), child(deep), { k: Array(601).fill("x") }, JSON.parse('{"k":[{"t":"p","__proto__":{}}]}'), JSON.parse('{"k":[{"t":"p","a":{"__proto__":"x"}}]}'),
+  ];
+  for (const [i, tree] of bad.entries()) {
+    const said = P.wrappedTreeFault(tree, [pic]);
+    assert.notEqual(said, "", "case " + i);
+    assert.equal(/secretword/.test(said), false, "case " + i);
+  }
+  let ok = "x";
+  for (let i = 0; i < 11; i++) ok = { t: "div", k: [ok] };
+  assert.equal(P.wrappedTreeFault(child(ok), []), "", "twelve levels");
+});
+
+test("wrappedTreeFault: an attribute that is read as a number is a plain one, in a sane range", () => {
+  const on = (a) => P.wrappedTreeFault({ c: "card", k: [{ t: "p", a }] }, []);
+  const good = { steps: ["0", "7", "40", ""], flash: ["8", "40", ""], i: ["0", "12", "40", ""], late: ["1", "40", ""], dec: ["0", "3", ""], count: ["0", "7", "123456789", "3120.5", "0.25", "-4", "-0.5", "40."], from: ["0", "123456789.5", "-12", "-3.5", ""] };
+  const minus = ["-", "--1", "- 1", "1-", "-1234567890", "-.5", "\u22121"];
+  const never = ["+1", " 1", "1 ", "1e3", "0x10", "Infinity", "NaN", "1,000", "\u0661", "one"];
+  const bad = { steps: ["41", "1.5", "007", "-1", ...minus, ...never], flash: ["41", "2.5", "-1", ...minus, ...never], i: ["41", "0.5", "-1", ...minus, ...never], late: ["41", "-1", ...minus, ...never], dec: ["4", "10", "1.0", "-1", ...minus, ...never], count: ["", "1234567890", "1.1234567", ".5", "1.2.3", ...minus, ...never], from: ["1234567890", "x", ...minus, ...never] };
+  for (const [name, list] of Object.entries(good)) for (const v of list) assert.equal(on({ [name]: v }), v === "40." ? "a number" : "", name + " " + v);
+  for (const [name, list] of Object.entries(bad)) for (const v of list) assert.equal(on({ [name]: v }), "a number", name + " " + v);
+  // The others are not numbers.
+  assert.equal(on({ hero: "", keephero: "", break: "", pick: "a", act: "again" }), "");
+  const { pack } = makePack();
+  for (const [key, n, ok] of [["steps", 40, true], ["steps", 41, false], ["flash", 40, true], ["flash", 41, false]]) assert.equal(P.validateWrappedPack({ ...pack, cards: [{ ...pack.cards[0], [key]: n }] }).ok, ok, key + n);
+});
+
+test("wrappedTextOf: the text of the styles and the trees, not of anything else", () => {
+  const text = "paper cranes, 折り鶴, \u{1F6A2} ’".repeat(4000);
+  assert.equal(P.wrappedTextOf(Buffer.from(text).toString("base64")), text);
+  for (const s of ["", "abc", "!!!!", null, Buffer.from([0xff, 0xd8, 0xff]).toString("base64")]) assert.equal(P.wrappedTextOf(s), null);
+});
+
+// ---------- migrate ----------
+
+const HALF_HOUR = 30 * 60000;
+const AT = "2037-12-12T04:00:00.000Z";
+// A fake with this seed; time for the minute's budget stands still unless a test moves it.
+function fakeWith(wrapped, seed = {}) {
+  let made = null; // the clock is asked while the fake is being made
+  const fake = createFakeBackend({ ...PLAN, ...seed, ...(wrapped ? { wrapped } : {}) }, { clock: () => new Date(Date.parse(AT) + (made ? made.ms - 1e12 : 0)).toISOString() });
+  made = fake;
+  fake.ms = 1e12;
+  fake.world.clockMs_ = () => fake.ms;
+  return fake;
+}
+
+test("migrate makes the nine books and tests them once at full size; the switch is not touched; again, nothing is written", async () => {
+  const fake = fakeWith();
+  const r = await fake({ key: fake.CHECK_KEY, action: "migrate" });
+  assert.equal(r.ok, true);
+  assert.match(r.data.wrapped, /^ready, write \d+, read \d+$/);
+  const books = fake.wrappedBooks();
+  assert.equal(books.length, 9);
+  assert.equal(new Set(books).size, 9);
+  assert.deepEqual(books.map((b) => Object.keys(fake.sheets.books[b].tabs).join(" ")), ["Packs Pieces Probe", ...Array(8).fill("Data")]);
+  assert.ok(books.every((b, i) => fake.sheets.books[b].formats.length === (i === 0 ? 3 : 1)), "every tab made plain text");
+  for (const p of ["WRAPPED", "WRAPPED_LIVE", "WRAPPED_PREV"]) assert.equal(p in fake.props, false, p);
+  assert.ok(books.every((b) => !JSON.stringify(r).includes(b)), "the answer never carries an id");
+  const probed = fake.sheets.calls.filter((c) => c.id === books[8]).map((c) => c.op);
+  assert.deepEqual(probed, ["batchUpdate", "append", "batchGet", "clear"]);
+  assert.ok(fake.sheets.books[books[8]].tabs.Data.slice(1).every((row) => row.every((c) => c === "")), "the test's row was cleared");
+  fake.sheets.calls.length = 0;
+  const again = await fake({ key: fake.CHECK_KEY, action: "migrate" });
+  assert.equal(again.data.wrapped, "ready, already");
+  assert.deepEqual(fake.sheets.calls.filter((c) => books.includes(c.id)).map((c) => c.op), ["batchGet"]);
+  assert.deepEqual(again.data.added, []);
+});
+
+test("wrappedSetup_ never throws and says each failure; it carries on after a cut-short run; a failed test runs again next time", () => {
+  const run = (fails, props = {}) => {
+    const fake = fakeWith();
+    Object.assign(fake.props, props);
+    fake.sheets.fails = fails;
+    return { fake, said: fake.world.wrappedSetup_() };
+  };
+  assert.equal(run((op) => op === "create").said, "failed: create");
+  assert.equal(run(null, { WRAPPED_BOOKS: "garbage" }).said, "failed: create");
+  assert.equal(run((op) => op === "append").said, "failed: append");
+  assert.equal(run((op, id, range) => op === "batchGet" && /^Data/.test(range)).said, "failed: read");
+  assert.equal(run((op) => op === "clear").said, "failed: clear");
+  // A cell that comes back changed (a "=" taken as a formula).
+  const changed = fakeWith();
+  const get = changed.sheets.api.Spreadsheets.Values.batchGet;
+  changed.sheets.api.Spreadsheets.Values.batchGet = (id, opts) => {
+    const res = get(id, opts);
+    if (/^Data/.test(opts.ranges[0])) res.valueRanges[0].values[0][3] = "#ERROR!";
+    return res;
+  };
+  assert.equal(changed.world.wrappedSetup_(), "failed: read");
+  changed.sheets.api.Spreadsheets.Values.batchGet = get;
+  assert.match(changed.world.wrappedSetup_(), /^ready, write/, "tested again, since it had not passed");
+  assert.equal(changed.world.wrappedSetup_(), "ready, already");
+  // The fourth book failed: the next run carries on from the three it kept.
+  const cut = fakeWith();
+  let made = 0;
+  cut.sheets.fails = (op) => op === "create" && ++made === 4;
+  assert.equal(cut.world.wrappedSetup_(), "failed: create");
+  const kept = cut.wrappedBooks();
+  assert.equal(kept.length, 3);
+  cut.sheets.fails = null;
+  assert.match(cut.world.wrappedSetup_(), /^ready, write/);
+  assert.equal(cut.wrappedBooks().length, 9);
+  assert.deepEqual(cut.wrappedBooks().slice(0, 3), kept);
+  // What went to the log says neither an id nor what Sheets said.
+  assert.ok(cut.consoleLines.length > 0);
+  assert.ok(cut.wrappedBooks().every((b) => !cut.consoleLines.join(" ").includes(b)));
+});
+
+test("a set-up that fails, or throws outright, never fails a migrate", async () => {
+  const fake = fakeWith();
+  fake.sheets.fails = () => true;
+  const r = await fake({ key: fake.CHECK_KEY, action: "migrate" });
+  assert.equal(r.ok, true);
+  assert.equal(r.data.wrapped, "failed: create");
+  const none = fakeWith();
+  none.world.Sheets = undefined;
+  const s = await none({ key: none.CHECK_KEY, action: "migrate" });
+  assert.equal(s.ok, true);
+  assert.equal(s.data.wrapped, "failed: create");
+});
+
+// ---------- who may get what (the matrix) ----------
+
+const READS = ["wrapped", "wrappedPieces"];
+const ADMIN = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive"];
+
+// A fake with a pack up and the switch at sw; keys for everyone who could ask.
+function world(sw, { pack: made = makePack(), seed } = {}) {
+  const fake = fakeWith({ switch: sw, pack: made.pack, assets: made.assets }, seed);
+  const keys = { Mika: fake.personKey("Mika"), Aron: fake.personKey("Aron"), Tess: fake.personKey("Tess"), viewer: fake.viewerKey("Nana"), shared: "test-key", check: fake.CHECK_KEY, none: "not-a-key" };
+  // The connector's requests come in through its own path (Mcp.js), never with a key.
+  const as = (who, action, args = {}) => (who === "claude" ? fake.claude(action, args) : fake({ key: keys[who], action, args }));
+  return { fake, as, ...made };
+}
+const HOLDERS = ["Mika", "Aron", "Tess", "viewer", "shared", "check", "claude", "none"];
+const OPEN = { off: [], owner: ["Mika"], all: ["Mika", "Aron", "Tess", "viewer"] };
+
+test("the matrix: the switch by who asks; everywhere else, byte for byte what an unknown action gets, and load has no such key", async () => {
+  for (const sw of ["off", "owner", "all", undefined, "ALL", "on"]) {
+    const w = world(sw);
+    const open = OPEN[sw] || [];
+    for (const who of HOLDERS) {
+      const at = sw + " " + who;
+      const load = await w.as(who, "load");
+      assert.equal(load.ok, who !== "none", at);
+      const shown = load.ok ? load.data.trip.wrapped : undefined;
+      if (open.includes(who)) assert.deepEqual(shown, { on: true, v: w.pack.v, label: w.pack.label, title: w.pack.title }, at);
+      else {
+        assert.equal(load.ok && "wrapped" in load.data.trip, false, at);
+        assert.equal(/wrapped|FERRY/i.test(JSON.stringify(load)), false, at + ": no sign of it");
+      }
+      const unknown = JSON.stringify(await w.as(who, "noSuchThing"));
+      // The live v, so an open door answers with no book read; a wrong v for the pieces.
+      for (const [action, args] of [["wrapped", { v: w.pack.v }], ["wrappedPieces", { v: "0".repeat(12), want: [] }]]) {
+        const r = await w.as(who, action, args);
+        if (open.includes(who)) assert.equal(r.ok, true, at + " " + action);
+        else assert.equal(JSON.stringify(r), unknown, at + " " + action);
+        // Arguments that are not an object, too: the same answer as an unknown action's.
+        if (!open.includes(who)) assert.equal(JSON.stringify(await w.as(who, action, "x")), JSON.stringify(await w.as(who, "noSuchThing", "x")), at + " " + action);
+        if (!open.includes(who)) for (const odd of [{}, { v: 5 }, { want: "x" }, null]) assert.equal(JSON.stringify(await w.as(who, action, odd)), unknown, at + " " + action);
+      }
+    }
+    assert.deepEqual(w.fake.sheets.calls, [], "none of this asked Sheets for anything");
+  }
+});
+
+test("a pack that is not up: nobody gets it, whatever the switch says", async () => {
+  for (const live of [undefined, "", "{", "[]", '{"v":"x"}']) {
+    const w = world("all");
+    if (live === undefined) delete w.fake.props.WRAPPED_LIVE;
+    else w.fake.props.WRAPPED_LIVE = live;
+    for (const who of ["Mika", "Aron", "viewer"]) {
+      const load = await w.as(who, "load");
+      assert.equal(load.ok, true);
+      assert.equal("wrapped" in load.data.trip, false);
+      const unknown = JSON.stringify(await w.as(who, "noSuchThing"));
+      for (const a of READS) assert.equal(JSON.stringify(await w.as(who, a, { v: w.pack.v })), unknown);
+    }
+  }
+});
+
+test("every admin action is refused, as an unknown one is, to everyone but the owner, whatever the switch says", async () => {
+  for (const sw of ["off", "all"]) {
+    const w = world(sw);
+    const before = JSON.stringify([w.fake.props, w.fake.sheets.books]);
+    for (const who of HOLDERS.filter((h) => h !== "Mika")) {
+      const unknown = JSON.stringify(await w.as(who, "noSuchThing"));
+      for (const a of ADMIN) for (const args of [{}, { to: "owner" }, { v: w.pack.v }, { pack: w.pack }, { ids: [w.pack.css.id] }]) assert.equal(JSON.stringify(await w.as(who, a, args)), unknown, who + " " + a);
+    }
+    assert.equal(JSON.stringify([w.fake.props, w.fake.sheets.books]), before, "nothing was written");
+  }
+});
+
+test("the second lock alone: wrappedAction_ refuses every holder that is not a person or a look-only link", () => {
+  const w = world("all");
+  const people = w.fake.world.peopleRows_();
+  for (const holder of [null, undefined, {}, { kind: "shared" }, { kind: "check" }, { kind: "claude", name: "Mika" }, { kind: "toString" }]) {
+    for (const a of [...READS, ...ADMIN]) {
+      const r = w.fake.world.wrappedAction_(a, { v: w.pack.v }, holder, { people });
+      assert.deepEqual([r.ok, r.error, r.data], [false, "bad_input", undefined], JSON.stringify(holder) + " " + a);
+    }
+    assert.equal(w.fake.world.wrappedView_(holder, { people }), null);
+  }
+  assert.equal(w.fake.world.wrappedView_({ kind: "person", name: "Mika" }, { people }), "owner");
+  assert.equal(w.fake.world.wrappedView_({ kind: "person", name: "Mika" }, null), "person", "People not read: never the owner");
+  assert.equal(w.fake.world.wrappedView_({ kind: "viewer", name: "Mika" }, { people }), "viewer");
+});
+
+test("the owner is the first by order in People, never what the phone says or the first row", async () => {
+  const w = world("owner", { seed: { people: { Mika: { order: 3 }, Aron: { order: 1 }, Tess: { order: 2 } } } });
+  assert.equal((await w.as("Aron", "wrapped", { v: w.pack.v })).ok, true);
+  assert.equal((await w.as("Mika", "wrapped", { v: w.pack.v })).ok, false);
+  const key = w.fake.personKey("Tess");
+  const r = await w.fake({ key, actor: "Aron", action: "wrapped", args: { v: w.pack.v } });
+  assert.equal(r.ok, false);
+});
+
+test("load: the switch and the pack come in its one read of the properties; a broken section never breaks it", async () => {
+  const w = world("all");
+  for (const [who, n] of [["Mika", 1], ["viewer", 1]]) {
+    w.fake.propReads.length = 0;
+    await w.as(who, "load");
+    const reads = w.fake.propReads.filter((k) => /WRAPPED/.test(k));
+    assert.equal(reads.length, n, who);
+    assert.ok(reads[0].split("+").includes("REV") && reads[0].split("+").includes("WRAPPED") && reads[0].split("+").includes("WRAPPED_LIVE"), who);
+  }
+  for (const [name, f] of [["wrappedLiveFrom", () => { throw new Error("boom"); }], ["wrappedOpen", null], ["wrappedSwitch", undefined]]) {
+    const b = world("all");
+    b.fake.world[name] = f;
+    for (const who of ["Mika", "viewer"]) {
+      const load = await b.as(who, "load");
+      assert.equal(load.ok, true, name);
+      assert.equal("wrapped" in load.data.trip, false, name);
+      const unknown = JSON.stringify(await b.as(who, "noSuchThing"));
+      assert.equal(JSON.stringify(await b.as(who, "wrapped", {})), unknown, name);
+    }
+  }
+  for (const props of [{ WRAPPED_BOOKS: "garbage" }, { WRAPPED_BOOKS: undefined }, { WRAPPED_PREV: "{" }]) {
+    const b = world("all");
+    Object.assign(b.fake.props, props);
+    assert.equal((await b.as("Aron", "load")).ok, true);
+  }
+});
+
+// ---------- wrapped and wrappedPieces ----------
+
+const treeOf = (w, id) => w.pack.cards.find((c) => c.id === id).tree.id;
+const bytesOf = (parts) => Object.fromEntries(parts.map(([id, n, data]) => [id + ":" + n, Buffer.from(data, "base64")]));
+
+test("wrapped: each link its own cards in its own order; one Sheets read; the same v again, none", async () => {
+  const w = world("all");
+  const cards = async (who) => (await w.as(who, "wrapped", {})).data.cards.map((c) => c.id).join(" ");
+  assert.equal(await cards("Mika"), "c01 c02 c03 c04 c05");
+  assert.equal(await cards("Aron"), "c01 c03 c02 c04 c05");
+  assert.equal(await cards("Tess"), "c01 c04 c02 c03 c05");
+  assert.equal(await cards("viewer"), "c01 c02 c03", "the bars will show three");
+  assert.deepEqual(w.fake.sheets.calls.map((c) => c.op), Array(4).fill("batchGet"));
+  const r = await w.as("viewer", "wrapped", { v: "0".repeat(12) });
+  assert.deepEqual(r.data, clone(P.wrappedFor(w.pack, "viewer", "")));
+  assert.equal(/"who"|"viewer"/.test(JSON.stringify(r)), false);
+  for (const id of [treeOf(w, "c04"), treeOf(w, "c05"), w.only.id]) assert.equal(JSON.stringify(r).includes(id), false, "a hidden card leaves no trace");
+  w.fake.sheets.calls.length = 0;
+  assert.deepEqual((await w.as("viewer", "wrapped", { v: w.pack.v })).data, { v: w.pack.v, same: true });
+  assert.equal(w.fake.sheets.calls.length, 0);
+});
+
+test("wrappedPieces: the bytes of what was asked, in order, up to one piece's worth a request", async () => {
+  const w = world("all", { pack: makePack({ videoBytes: 1620100 }) });
+  const vid = w.pack.video.id;
+  const css = w.pack.css.id;
+  const r = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [w.pack.fonts[0].id, 0], [treeOf(w, "c01"), 0], [vid, 2], [css, 0]] });
+  assert.deepEqual(r.data.parts.map((p) => p[0]), [css, w.pack.fonts[0].id, treeOf(w, "c01"), vid]);
+  const got = bytesOf(r.data.parts);
+  assert.ok(got[css + ":0"].equals(w.assets[css]));
+  assert.equal(got[vid + ":2"].length, 100);
+  // A full piece alone; what comes after it waits for the next request, a small one too.
+  const full = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0], [vid, 1], [css, 0]] });
+  assert.deepEqual(full.data.parts.map((p) => [p[0], p[1], p[2].length]), [[vid, 0, L.pieceChars]]);
+  const next = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [vid, 1]] });
+  assert.deepEqual(next.data.parts.map((p) => p[0]), [css]);
+  const whole = Buffer.concat([0, 1, 2].map((n) => Buffer.from(w.fake.sheets.books[w.fake.wrappedBooks()[1]].tabs.Data.find((row) => row[0] === vid + ":" + n).slice(1).join(""), "base64")));
+  assert.equal(sha(whole).slice(0, 32), vid);
+});
+
+test("a look-only link is given no piece of a hidden card's tree or its only-there picture, and is not told why; a person is", async () => {
+  const w = world("all");
+  const hidden = [[treeOf(w, "c04"), 0], [treeOf(w, "c05"), 0], [w.only.id, 0]];
+  // First a person, so the kept index is the one they were served from.
+  const person = await w.as("Tess", "wrappedPieces", { v: w.pack.v, want: hidden });
+  assert.deepEqual(person.data.parts.map((p) => p[0]), hidden.map((h) => h[0]));
+  const viewer = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: hidden });
+  assert.deepEqual(viewer.data, { v: w.pack.v, parts: [] });
+  const none = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [["f".repeat(32), 0], [w.pack.css.id, 7], ["x", 0], null, [w.pack.css.id], [w.pack.css.id, "0"], ["__proto__", 0]] });
+  assert.equal(JSON.stringify(none.data), JSON.stringify(viewer.data), "as for an id that is not there");
+  const mixed = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [...hidden, [w.shared.id, 0]] });
+  assert.deepEqual(mixed.data.parts.map((p) => p[0]), [w.shared.id], "a picture a shown card has too");
+});
+
+test("wrappedPieces: an old v is stale and gets nothing; a want that is no list, or too long, is refused", async () => {
+  const w = world("all");
+  const stale = await w.as("viewer", "wrappedPieces", { v: "0".repeat(12), want: [[treeOf(w, "c05"), 0], [w.pack.css.id, 0]] });
+  assert.deepEqual(stale.data, { v: w.pack.v, stale: true, parts: [] });
+  assert.equal(w.fake.sheets.calls.length, 0);
+  for (const want of [undefined, "x", {}, Array(25).fill([w.pack.css.id, 0])]) {
+    const r = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want });
+    assert.deepEqual([r.ok, r.error], [false, "bad_input"]);
+  }
+  assert.deepEqual((await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [] })).data.parts, []);
+});
+
+test("the pack's index is read once and then kept, whoever asks; a kept one from another row is not used", async () => {
+  const w = world("all");
+  const ask = (who) => w.as(who, "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] });
+  await ask("Aron");
+  assert.deepEqual(w.fake.sheets.calls.map((c) => c.range.split("!")[0]), ["Packs", "Data"]);
+  await ask("viewer");
+  await ask("Mika");
+  assert.deepEqual(w.fake.sheets.calls.map((c) => c.range.split("!")[0]), ["Packs", "Data", "Data", "Data"]);
+  const key = "wrap_ix_" + w.pack.v;
+  assert.equal(w.fake.cache[key].includes(w.pack.poster.data), false);
+  w.fake.cache[key] = JSON.stringify({ ...JSON.parse(w.fake.cache[key]), row: 99 });
+  assert.equal((await ask("Aron")).data.parts.length, 1);
+  assert.equal(w.fake.sheets.calls.filter((c) => /^Packs/.test(c.range)).length, 2);
+  w.fake.cache[key] = "{";
+  assert.equal((await ask("Aron")).data.parts.length, 1);
+  // A cache that will not keep it (too big): read each time, still served.
+  const c = world("all");
+  c.fake.world.cachePut_ = () => { throw new Error("Argument too large: value"); };
+  for (let i = 0; i < 2; i++) assert.equal((await c.as("Aron", "wrappedPieces", { v: c.pack.v, want: [[c.pack.css.id, 0]] })).data.parts.length, 1);
+});
+
+test("the minute's budget: the 21st Sheets read is busy and never made; the next minute it goes on; load is not held up", async () => {
+  const w = world("all");
+  for (let i = 0; i < 20; i++) assert.equal((await w.as("Aron", "wrapped", {})).ok, true, "read " + (i + 1));
+  assert.equal(w.fake.sheets.calls.length, 20);
+  for (const [a, args] of [["wrapped", {}], ["wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] }]]) {
+    const r = await w.as("viewer", a, args);
+    assert.deepEqual([r.ok, r.error, r.message], [false, "busy", "Busy. Try again in a moment."]);
+  }
+  assert.equal(w.fake.sheets.calls.length, 20);
+  assert.equal((await w.as("Aron", "load")).data.trip.wrapped.on, true);
+  assert.equal((await w.as("Aron", "wrapped", { v: w.pack.v })).data.same, true);
+  w.fake.ms += 60000;
+  assert.equal((await w.as("viewer", "wrapped", {})).ok, true);
+});
+
+test("a Sheets error, or a pack's row that is not whole, is busy; the log has no id, no cell and nothing Sheets said", async () => {
+  const w = world("all");
+  const books = w.fake.wrappedBooks();
+  const secret = w.pack.css.id;
+  for (const said of ["Quota exceeded (429) for " + books[0], "Requested entity was not found: " + books[1], "Invalid value at 'data.values[0][1]' (LIST), \"paper cranes " + secret + "\"\n    at " + secret + " (x:1:1)"]) {
+    w.fake.sheets.api.Spreadsheets.Values.batchGet = () => { throw new Error(said); };
+    for (const [a, args] of [["wrapped", {}], ["wrappedPieces", { v: w.pack.v, want: [[secret, 0]] }]]) {
+      const r = await w.as("Aron", a, args);
+      assert.deepEqual([r.ok, r.error, r.message], [false, "busy", "Busy. Try again in a moment."]);
+    }
+  }
+  const b = world("all");
+  b.fake.sheets.books[b.fake.wrappedBooks()[0]].tabs.Packs[1][2] = '~{"pack":{"label":"paper cranes';
+  assert.equal((await b.as("Aron", "wrapped", {})).error, "busy");
+  delete b.fake.props.WRAPPED_BOOKS;
+  assert.equal((await b.as("Aron", "wrapped", {})).error, "busy");
+  const log = [...w.fake.consoleLines, ...b.fake.consoleLines].join("\n");
+  assert.ok(log.length > 0);
+  for (const word of [...books, secret, b.pack.css.id, "crane", "Invalid", "FERRY", "Ferry"]) assert.equal(log.includes(word), false, word);
+});
+
+test("a data row that is not that piece, or not whole, is left out of the answer", async () => {
+  const w = world("all");
+  const css = w.pack.css.id;
+  const rows = w.fake.sheets.books[w.fake.wrappedBooks()[1]].tabs.Data;
+  const row = rows.find((r) => r[0] === css + ":0");
+  row[1] = row[1].slice(0, -4);
+  const r = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [w.shared.id, 0]] });
+  assert.deepEqual(r.data.parts.map((p) => p[0]), [w.shared.id]);
+});
+
+test("a look-only link's requests for the section are counted apart: five devices finish on one link, and load and rev never pay for them", async () => {
+  const w = world("all");
+  w.fake.ms = 1e12 - (1e12 % 600000); // the start of a ten-minute window, and all of it in one
+  const start = w.fake.ms;
+  // Each device: 30 pieces, one after the other, busy asked again after 5 s; and the app's own rev every 20 s.
+  const devices = Array.from({ length: 5 }, () => ({ at: start, left: 30, rev: start }));
+  const said = { ok: 0, busy: 0 };
+  while (devices.some((d) => d.left)) {
+    const d = devices.filter((x) => x.left).sort((a, b) => a.at - b.at)[0];
+    w.fake.ms = Math.max(w.fake.ms, d.at);
+    assert.ok(w.fake.ms - start < 600000, "all done in ten minutes");
+    if (w.fake.ms >= d.rev) {
+      assert.equal((await w.as("viewer", "rev")).ok, true);
+      d.rev += 20000;
+    }
+    const r = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] });
+    if (r.ok) d.left--;
+    else assert.deepEqual([r.error, r.message], ["busy", "Busy. Try again in a moment."], "never the link's own cap");
+    said[r.ok ? "ok" : "busy"]++;
+    d.at = w.fake.ms + (r.ok ? 500 : 5000);
+  }
+  assert.equal(said.ok, 150);
+  assert.ok(said.ok + said.busy > 300, "more than load and rev may use between them");
+  assert.equal((await w.as("viewer", "load")).ok, true);
+  // It is a cap all the same, for these two actions only.
+  let last = null;
+  let n = said.ok + said.busy;
+  for (; n < 2000; n++) {
+    last = await w.as("viewer", n % 2 ? "wrapped" : "wrappedPieces", { v: w.pack.v, want: [] });
+    if (!last.ok) break;
+  }
+  assert.deepEqual([n, last.error], [1800, "busy"]);
+  assert.equal((await w.as("viewer", "rev")).ok, true);
+  assert.equal((await w.as("viewer", "load")).ok, true);
+  // And the other way round: a link that used up its load and rev still gets the section.
+  const x = world("all");
+  for (let i = 0; i < 300; i++) await x.as("viewer", "rev");
+  assert.equal((await x.as("viewer", "rev")).error, "busy");
+  assert.equal((await x.as("viewer", "wrapped", { v: x.pack.v })).ok, true);
+});
+
+test("the revision comes from the one properties read: REV is never asked for again", async () => {
+  const w = world("all");
+  for (const [who, action, args] of [["Aron", "wrapped", { v: w.pack.v }], ["viewer", "wrappedPieces", { v: w.pack.v, want: [] }], ["Mika", "wrappedStatus", {}]]) {
+    w.fake.resetCalls();
+    const read = w.fake.world.getProp_;
+    const asked = [];
+    w.fake.world.getProp_ = (name) => { asked.push(name); return read(name); };
+    const r = await w.as(who, action, args);
+    w.fake.world.getProp_ = read;
+    assert.deepEqual([r.ok, r.rev], [true, Number(w.fake.props.REV)], action);
+    assert.equal(asked.includes("REV"), false, action);
+  }
+});
+
+test("the section's reads touch nothing of the trip: no lock, no rev moved, no Log row, no tab but People; the gate holds or fails one", async () => {
+  const w = world("all");
+  const before = JSON.stringify([w.fake.props, w.fake.tables]);
+  for (const who of ["Mika", "Aron", "viewer"]) {
+    w.fake.resetCalls();
+    await w.as(who, "wrapped", {});
+    await w.as(who, "wrappedPieces", { v: w.pack.v, want: [[w.pack.video.id, 0]] });
+    const did = Object.keys(w.fake.calls);
+    assert.deepEqual(did.filter((c) => /^(withLock_|appendObj_|setProp_|setProps_|updateWhere_|plannerTab_)$/.test(c)), []);
+    assert.deepEqual(did.filter((c) => /^(readTable_|readTableOrNull_|columnValues_):/.test(c)), who === "viewer" ? [] : ["readTable_:People"]);
+  }
+  assert.equal(JSON.stringify([w.fake.props, w.fake.tables]), before);
+  w.fake.wrappedGate = async () => "fail";
+  await assert.rejects(w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [] }));
+  w.fake.wrappedGate = null;
+  assert.equal((await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [] })).ok, true);
+});
+
+// ---------- the owner's actions ----------
+
+const b64 = (buf) => buf.toString("base64");
+const piecesOf = (buf, piece = L.pieceChars) => P.wrappedPartChars(buf.length, piece).map((len, n) => b64(buf).substr(n * piece, len));
+// Uploads every asset of a pack as the tool does, a new minute for each request.
+async function upload(w, made) {
+  for (const { id } of P.wrappedAssets(made.pack)) {
+    const parts = piecesOf(made.assets[id], made.pack.piece);
+    for (const [n, data] of parts.entries()) {
+      w.fake.ms += 60000;
+      const r = await w.as("Mika", "wrappedPut", { id, n, of: parts.length, data });
+      assert.deepEqual([r.ok, r.message, r.data], [true, undefined, { id, n }]);
+    }
+  }
+  w.fake.ms += 60000;
+}
+// The books made, nothing up yet, the switch never set.
+function empty() {
+  const w = world("off");
+  const fake = fakeWith({});
+  const keys = { Mika: fake.personKey("Mika"), Aron: fake.personKey("Aron"), viewer: fake.viewerKey("Nana") };
+  return { ...w, fake, as: (who, action, args = {}) => fake({ key: keys[who], action, args }) };
+}
+const tab = (w, book, name) => w.fake.sheets.books[w.fake.wrappedBooks()[book]].tabs[name];
+
+test("an upload, a publish and the switch: then the owner's phone gets it, whole; nobody else does", async () => {
+  const w = empty();
+  const made = makePack({ videoBytes: 1620100 });
+  const ids = P.wrappedAssets(made.pack).map((a) => a.id);
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids })).data, { have: [] });
+  assert.deepEqual((await w.as("Mika", "wrappedStatus")).data, { switch: "off", live: "", prev: "", books: Array(8).fill({ rows: 0, chars: 0 }), ready: true });
+  await upload(w, made);
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids: [...ids, "f".repeat(32)] })).data, { have: ids });
+  const said = await w.as("Mika", "wrappedPublish", { pack: made.pack });
+  assert.deepEqual(said.data, { v: made.pack.v, cards: 5, viewerCards: 3, pieces: ids.length + 2 });
+  assert.equal("WRAPPED" in w.fake.props, false, "a publish does not turn it on");
+  assert.equal("wrapped" in (await w.as("Mika", "load")).data.trip, false);
+  assert.deepEqual((await w.as("Mika", "wrappedSwitch", { to: "owner" })).data, { switch: "owner" });
+  assert.equal((await w.as("Mika", "load")).data.trip.wrapped.v, made.pack.v);
+  assert.equal("wrapped" in (await w.as("Aron", "load")).data.trip, false);
+  w.fake.ms += 60000;
+  const m = (await w.as("Mika", "wrapped", {})).data;
+  assert.deepEqual(m, clone(P.wrappedFor(made.pack, "owner", "Mika")));
+  for (const { id, bytes } of P.wrappedAssets(made.pack)) {
+    const got = [];
+    for (let n = 0; n < P.wrappedPartChars(bytes).length; n++) {
+      w.fake.ms += 60000;
+      got.push(Buffer.from((await w.as("Mika", "wrappedPieces", { v: m.v, want: [[id, n]] })).data.parts[0][2], "base64"));
+    }
+    assert.equal(idOf(Buffer.concat(got)), id);
+  }
+  const st = (await w.as("Mika", "wrappedStatus")).data;
+  assert.deepEqual([st.switch, st.live, st.prev, st.books.reduce((a, b) => a + b.rows, 0)], ["owner", made.pack.v, "", ids.length + 2]);
+  assert.ok(w.fake.wrappedBooks().every((b) => !JSON.stringify(st).includes(b)));
+});
+
+test("wrappedSwitch: off and owner only; all is refused and the switch stays as it was", async () => {
+  for (const sw of ["off", "owner", "all"]) {
+    const w = world(sw);
+    const r = await w.as("Mika", "wrappedSwitch", { to: "all" });
+    assert.deepEqual([r.ok, r.error, r.message], [false, "bad_input", "That one is set by hand in Script Properties."]);
+    for (const to of [undefined, null, "", "ALL", "all ", "on", ["all"], { toString: "all" }, 1]) assert.equal((await w.as("Mika", "wrappedSwitch", { to })).ok, false);
+    assert.equal(w.fake.props.WRAPPED, sw);
+    assert.equal((await w.as("Mika", "wrappedSwitch", { to: "off" })).ok, true);
+    assert.equal(w.fake.props.WRAPPED, "off");
+  }
+});
+
+test("structure: no backend file can set the switch to all: one line writes WRAPPED, and it writes owner or off", () => {
+  const dir = path.join(__dirname, "..", "backend");
+  const lines = [];
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js"))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    for (const line of src.split("\n")) if (/(setProp_|setProperty|setProps_|setProperties|delProp_)\(/.test(line) && /WRAPPED\b(?!_)/.test(line)) lines.push(f + ": " + line.trim());
+    // Nor under another name: a WRAPPED key in an object for setProps_.
+    assert.equal(/\bWRAPPED\s*:/.test(src), false, f);
+  }
+  assert.deepEqual(lines, ['Wrapped.js: setProp_("WRAPPED", args.to === "owner" ? "owner" : "off");']);
+});
+
+test("wrappedPut refuses what is not a piece, stores the same piece once, and nothing it refuses is stored", async () => {
+  const w = empty();
+  const buf = Buffer.alloc(810000 + 30, 3);
+  const id = idOf(buf);
+  const [one, two] = piecesOf(buf);
+  const good = { id, n: 0, of: 2, data: one };
+  const bad = [{ id: "x" }, { id: id.toUpperCase().replace(/\d/g, "A") }, { id: undefined }, { n: -1 }, { n: 2 }, { n: "0" }, { n: 0.5 }, { of: 0 }, { of: 25 }, { of: "2" }, { data: "" }, { data: null }, { data: "!!!!" }, { data: "abc" },
+    { data: one + "AAAA" }, { data: one.slice(0, -4) }, { data: two }, { data: one.slice(0, -4) + "AAA=" }];
+  for (const over of bad) {
+    const r = await w.as("Mika", "wrappedPut", { ...good, ...over });
+    assert.deepEqual([r.ok, r.error], [false, "bad_input"], JSON.stringify(over).slice(0, 60));
+  }
+  assert.equal(w.fake.sheets.calls.length, 0);
+  for (let i = 0; i < 2; i++) assert.deepEqual((await w.as("Mika", "wrappedPut", good)).data, { id, n: 0 });
+  assert.equal(tab(w, 1, "Data").length, 2);
+  assert.equal(tab(w, 0, "Pieces").length, 2);
+  assert.deepEqual(tab(w, 0, "Pieces")[1].slice(0, 6), [id, 0, 2, L.pieceChars, 1, 2]);
+  // One of its two pieces is not the whole asset.
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids: [id] })).data, { have: [] });
+  w.fake.ms += 60000;
+  await w.as("Mika", "wrappedPut", { id, n: 1, of: 2, data: two });
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids: [id] })).data, { have: [id] });
+  for (const ids of [undefined, "x", ["x"], [5], Array(201).fill(id)]) assert.equal((await w.as("Mika", "wrappedHave", { ids })).error, "bad_input");
+});
+
+test("a pack may be cut in half pieces instead: both sizes beside each other, each whole by its own; the video as long either way", async () => {
+  const half = 540000;
+  assert.deepEqual(L.pieceSizes, [L.pieceChars, half]);
+  assert.deepEqual(P.wrappedPartChars(810001, half), [half, half, 4]);
+  assert.deepEqual([P.wrappedVideoPieces(L.pieceChars), P.wrappedVideoPieces(half)], [24, 48]);
+  const cut = (piece, bytes = 1620100, salt = "") => makePack({ videoBytes: bytes, salt, edit: (p) => { p.piece = piece; } });
+  for (const piece of [L.pieceChars, half]) {
+    assert.equal(P.validateWrappedPack(cut(piece, 24 * 810000).pack).ok, true);
+    assert.equal(P.validateWrappedPack(cut(piece, 24 * 810000 + 1).pack).ok, false);
+  }
+  for (const piece of [half - 1, 270000, 0, "540000", null, 2 * L.pieceChars]) assert.equal(P.validateWrappedPack(cut(piece).pack).message, "piece");
+  const w = empty();
+  const [whole, halves] = [cut(L.pieceChars), cut(half)];
+  const ids = P.wrappedAssets(whole.pack).map((a) => a.id);
+  await upload(w, whole);
+  const vid = whole.pack.video.id;
+  // The same assets: the small ones are there for both, the video only as it was cut.
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids })).data.have, ids);
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids, piece: half })).data.have, ids.filter((id) => id !== vid));
+  assert.equal((await w.as("Mika", "wrappedHave", { ids, piece: 7 })).error, "bad_input");
+  assert.match((await w.as("Mika", "wrappedPublish", { pack: halves.pack })).message, /not uploaded: 1/);
+  const parts = piecesOf(whole.assets[vid], half);
+  assert.equal(parts.length, 5);
+  for (const [n, data] of parts.entries()) {
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedPut", { id: vid, n, of: 5, data })).ok, true, String(n));
+    if (n === 2) assert.equal((await w.as("Mika", "wrappedHave", { ids: [vid], piece: half })).data.have.length, 0, "not half of it");
+  }
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedPut", { id: vid, n: 0, of: 49, data: parts[0] })).error, "bad_input");
+  for (const made of [whole, halves]) {
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedPublish", { pack: made.pack })).ok, true);
+    await w.as("Mika", "wrappedSwitch", { to: "owner" });
+    w.fake.ms += 60000;
+    const m = (await w.as("Mika", "wrapped", {})).data;
+    assert.equal(m.piece, made.pack.piece);
+    const got = [];
+    for (let n = 0; n < P.wrappedPartChars(1620100, m.piece).length; n++) got.push((await w.as("Mika", "wrappedPieces", { v: m.v, want: [[vid, n]] })).data.parts[0][2]);
+    assert.equal(idOf(Buffer.from(got.join(""), "base64")), vid);
+    // An answer is never more than one piece of this pack's size.
+    assert.equal((await w.as("Mika", "wrappedPieces", { v: m.v, want: [[vid, 0], [vid, 1]] })).data.parts.length, 1);
+  }
+  // Both are kept (live and before it): clean takes neither cut; and back again.
+  w.fake.ms += 60000;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 0 });
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedLive", { v: whole.pack.v })).ok, true);
+  assert.equal((await world("owner", { pack: halves }).as("Mika", "wrappedPieces", { v: halves.pack.v, want: [[vid, 4]] })).data.parts[0][2], parts[4]);
+});
+
+// The shape of a real pack: 20 cards with small trees, 52 pictures of 60,000
+// to 500,000 characters, styles, two fonts and a video of 18 full pieces.
+function bigPack(video) {
+  return makePack({ edit: (pack, keep) => {
+    const pic = (i) => keep(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("picture " + i), Buffer.alloc(45000 + Math.round(i * 330000 / 51 / 3) * 3, i)]).subarray(0, 45000 + Math.round(i * 330000 / 51 / 3) * 3));
+    const pics = Array.from({ length: 52 }, (_, i) => pic(i));
+    pack.cards = Array.from({ length: 20 }, (_, i) => {
+      const mine = pics.filter((x, k) => k % 20 === i);
+      const tree = { c: "card", k: [...mine.map((x) => ({ t: "img", pic: x.id, alt: "made up" })), "card " + i] };
+      return { id: "c" + String(i + 1).padStart(2, "0"), steps: 0, flash: 0, tree: keep(Buffer.from(JSON.stringify(tree))), pics: mine, viewer: true, who: "" };
+    });
+    pack.fonts.push({ ...pack.fonts[0], ...keep(Buffer.alloc(60000, "another made-up font")) });
+    pack.video = { ...keep(Buffer.alloc(18 * 810000, "video " + video)), secs: 76, w: 720, h: 1280 };
+  } });
+}
+const FULL = "ZZZZ".repeat(L.pieceChars / 4);
+
+test("room is counted in characters: a pack of a real shape and two more videos fit side by side; a full section says how full, and hurts nothing", async () => {
+  const w = empty();
+  const put = async (id, n, of, data) => {
+    w.fake.ms += 60000;
+    return w.as("Mika", "wrappedPut", { id, n, of, data });
+  };
+  const send = async (made) => {
+    for (const { id } of P.wrappedAssets(made.pack)) {
+      const parts = piecesOf(made.assets[id]);
+      for (const [n, data] of parts.entries()) assert.deepEqual(await put(id, n, parts.length, data), { ok: true, data: { id, n }, rev: w.fake.props.REV * 1 });
+    }
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedPublish", { pack: made.pack })).ok, true);
+    w.fake.ms += 60000;
+  };
+  const status = async () => clone((await w.as("Mika", "wrappedStatus")).data);
+  const sum = (s) => s.books.reduce((a, b) => [a[0] + b.rows, a[1] + b.chars], [0, 0]);
+  const packs = [bigPack("one"), bigPack("two"), bigPack("three")];
+  const size = P.wrappedAssets(packs[0].pack).map((a) => P.wrappedPartChars(a.bytes)).flat();
+  assert.equal(size.length, 18 + 20 + 52 + 1 + 2);
+  await send(packs[0]);
+  assert.deepEqual(sum(await status()), [93, size.reduce((a, b) => a + b, 0)]);
+  await send(packs[1]);
+  await send(packs[2]);
+  let s = await status();
+  assert.equal(sum(s)[0], 93 + 18 + 18);
+  assert.deepEqual([s.live, s.prev], [packs[2].pack.v, packs[1].pack.v]);
+  // Then full-size pieces until it is full.
+  let i = 0;
+  let said = null;
+  for (; i < 104; i++) {
+    said = await put(idOf(Buffer.from("filler " + i)), 0, 1, FULL);
+    if (!said.ok) break;
+  }
+  s = await status();
+  assert.ok(s.books.every((b) => b.chars <= L.bookChars && b.chars > L.bookChars - L.pieceChars && b.rows <= L.bookRows), JSON.stringify(s.books));
+  const [rows, chars] = sum(s);
+  assert.deepEqual([said.error, said.message], ["bad_input", "No room left for this piece: " + (chars / 1e6).toFixed(1) + " of 112.3 million characters and " + rows + " of 640 rows are taken. Finish this upload or give it up first, never clean in the middle of one: half an hour after its last piece, clean makes room."]);
+  // Refused: nothing was written, what is up is whole, and one that is there already is still answered.
+  const before = tab(w, 0, "Pieces").length;
+  assert.equal((await put(idOf(Buffer.from("one more")), 0, 1, FULL)).ok, false);
+  assert.equal(tab(w, 0, "Pieces").length, before);
+  assert.equal(s.books.reduce((a, b, k) => a + tab(w, k + 1, "Data").length - 1, 0), rows);
+  assert.equal((await put(idOf(Buffer.from("filler 0")), 0, 1, FULL)).ok, true);
+  w.fake.ms += 60000;
+  const ids = P.wrappedAssets(packs[2].pack).map((a) => a.id);
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids })).data.have, ids);
+  // A small piece still goes in the space a full one could not use.
+  assert.equal((await put(idOf(Buffer.from("small")), 0, 1, "QUJD")).ok, true);
+  // clean: the first video and the filler go, the two packs kept stay whole, and there is room again.
+  w.fake.ms += HALF_HOUR;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 18 + i + 1 });
+  w.fake.ms += 60000;
+  assert.equal(sum(await status())[0], 93 + 18);
+  assert.equal((await put(idOf(Buffer.from("one more")), 0, 1, FULL)).ok, true);
+});
+
+test("a put is not started when the minute has no room to finish it; cut short after its bytes, it is sent again", async () => {
+  const w = empty();
+  const args = { id: idOf(Buffer.from("one")), n: 0, of: 1, data: b64(Buffer.from("one")) };
+  for (let i = 0; i < 18; i++) await w.as("Mika", "wrappedStatus");
+  w.fake.sheets.calls.length = 0;
+  assert.equal((await w.as("Mika", "wrappedPut", args)).error, "busy");
+  assert.deepEqual(w.fake.sheets.calls, []);
+  w.fake.ms += 60000;
+  w.fake.sheets.fails = (op, id, range) => op === "append" && /^Pieces/.test(range);
+  assert.equal((await w.as("Mika", "wrappedPut", args)).error, "busy");
+  w.fake.sheets.fails = null;
+  assert.equal((await w.as("Mika", "wrappedPut", args)).ok, true);
+  assert.deepEqual(clone(tab(w, 0, "Pieces").slice(1).map((r) => [r[0], r[4], r[5]])), [[args.id, 1, 3]], "the first bytes are an orphan nothing points at");
+});
+
+test("wrappedPublish refuses a pack that is not whole or not right, says which, and what is up stays up", async () => {
+  const w = world("owner");
+  const was = w.fake.props.WRAPPED_LIVE;
+  const refuse = async (made, words, name) => {
+    w.fake.ms += 60000;
+    const r = await w.as("Mika", "wrappedPublish", { pack: made && made.pack });
+    assert.deepEqual([r.ok, r.error], [false, "bad_input"], name);
+    assert.match(r.message, words, name);
+    assert.equal(w.fake.props.WRAPPED_LIVE, was, name);
+    assert.equal("WRAPPED_PREV" in w.fake.props, false, name);
+    assert.equal(tab(w, 0, "Packs").length, 2, name);
+  };
+  await refuse(null, /its fields/, "no pack");
+  await refuse(makePack({ edit: (p) => { p.more = 1; } }), /its fields/, "an unknown key");
+  await refuse(makePack({ salt: "2" }), /not uploaded: \d+/, "nothing of it uploaded");
+  // Whole but for one piece of the video.
+  const part = makePack({ salt: "3", videoBytes: 810100 });
+  await upload(w, part);
+  const rows = tab(w, 0, "Pieces");
+  const lost = rows.find((r) => r[0] === part.pack.video.id && r[1] === 1);
+  lost[7] = "yes";
+  await refuse(part, /not uploaded: 1/, "a missing piece");
+  // Somebody who is not on the trip.
+  const who = makePack({ salt: "4", edit: (p) => { p.cards[1].who = "Nobodyatall"; } });
+  await upload(w, who);
+  await refuse(who, /card 2: who/, "a who not in People");
+  assert.equal(JSON.stringify(w.fake.consoleLines).includes("Nobodyatall"), false);
+  // The styles and the trees are read back and checked, whatever the tool said.
+  let salt = 10;
+  for (const word of P.WRAPPED_CSS_BANNED_) {
+    const css = makePack({ salt: String(salt++), edit: (p, keep) => { p.css = keep(Buffer.from(".fact{x:" + word.toUpperCase() + "}")); } });
+    await upload(w, css);
+    await refuse(css, /styles/, word);
+    for (const r of rows.slice(1)) if (r[4] > 1) r[7] = "yes"; // room for the next one
+  }
+  const trees = [{ t: "script" }, { t: "p", href: "x" }, { t: "p", a: { onclick: "x" } }, { t: "p", s: { color: "red" } }, { t: "img", pic: "e".repeat(32) }, Array(700).fill("x"), "x".repeat(2001)];
+  for (const [i, bad] of trees.entries()) {
+    const t = makePack({ salt: "t" + i, edit: (p, keep) => { p.cards[2].tree = keep(Buffer.from(JSON.stringify({ c: "card", k: [].concat(bad) }))); } });
+    await upload(w, t);
+    await refuse(t, /card 3/, "tree " + i);
+    for (const r of rows.slice(1)) if (r[4] > 1) r[7] = "yes";
+  }
+  const notJson = makePack({ salt: "nj", edit: (p, keep) => { p.cards[2].tree = keep(Buffer.from("{secretword")); } });
+  await upload(w, notJson);
+  await refuse(notJson, /card 3/, "not JSON");
+  assert.equal(JSON.stringify(w.fake.consoleLines).includes("secretword"), false);
+});
+
+test("a second publish keeps the first to go back to; back and forward again; a pack that is not there, or not whole any more, is refused", async () => {
+  const w = world("all");
+  const second = makePack({ salt: "b" });
+  await upload(w, second);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: second.pack })).ok, true);
+  const now = async () => {
+    w.fake.ms += 60000;
+    const s = (await w.as("Mika", "wrappedStatus")).data;
+    return [s.live, s.prev];
+  };
+  assert.deepEqual(await now(), [second.pack.v, w.pack.v]);
+  assert.equal((await w.as("viewer", "load")).data.trip.wrapped.v, second.pack.v);
+  // The same pack again changes nothing of what there is to go back to.
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: second.pack })).ok, true);
+  assert.deepEqual(await now(), [second.pack.v, w.pack.v]);
+  assert.deepEqual((await w.as("Mika", "wrappedLive", { v: w.pack.v })).data, { v: w.pack.v });
+  assert.deepEqual(await now(), [w.pack.v, second.pack.v]);
+  assert.deepEqual((await w.as("viewer", "wrapped", {})).data.v, w.pack.v);
+  assert.equal((await w.as("Mika", "wrappedLive", { v: second.pack.v })).ok, true);
+  assert.deepEqual(await now(), [second.pack.v, w.pack.v]);
+  for (const v of ["0".repeat(12), undefined, "x", 5]) assert.equal((await w.as("Mika", "wrappedLive", { v })).ok, false);
+  tab(w, 0, "Pieces").find((r) => r[0] === w.pack.css.id)[7] = "yes";
+  const gone = await w.as("Mika", "wrappedLive", { v: w.pack.v });
+  assert.deepEqual([gone.ok, gone.error], [false, "not_found"]);
+  assert.deepEqual(await now(), [second.pack.v, w.pack.v]);
+});
+
+test("wrappedClean clears what neither the live pack nor the one before names; every other piece keeps its row, and new ones still land right", async () => {
+  const w = world("all");
+  const put = async (text) => {
+    const buf = Buffer.from(text);
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedPut", { id: idOf(buf), n: 0, of: 1, data: b64(buf) })).ok, true);
+    return idOf(buf);
+  };
+  const stray = await put("a stray piece");
+  const second = makePack({ salt: "b" });
+  await upload(w, second);
+  await w.as("Mika", "wrappedPublish", { pack: second.pack });
+  w.fake.ms += 60000;
+  const keep = tab(w, 0, "Pieces").slice(1).filter((r) => r[0] !== stray).map((r) => r.slice());
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 1 });
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids: [stray] })).data, { have: [] });
+  const cells = tab(w, 1, "Data").filter((r) => r[0] === "-");
+  assert.deepEqual([cells.length, cells[0].slice(1).join("")], [1, ""], "its bytes are gone, its row stays");
+  assert.equal(JSON.stringify(tab(w, 1, "Data")).includes(stray), false);
+  assert.deepEqual(tab(w, 0, "Pieces").slice(1).filter((r) => r[7] === ""), keep);
+  // The next append goes under the last row, never into (or above) an old one.
+  const next = await put("a new piece");
+  for (const r of tab(w, 0, "Pieces").slice(1).filter((x) => x[7] === "")) assert.equal(tab(w, r[4], "Data")[r[5] - 1][0], r[0] + ":" + r[1]);
+  assert.deepEqual((await w.as("Mika", "wrappedHave", { ids: [next] })).data, { have: [next] });
+  for (const v of [second.pack.v, w.pack.v]) {
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedLive", { v })).ok, true);
+    const m = (await w.as("viewer", "wrapped", {})).data;
+    assert.equal((await w.as("viewer", "wrappedPieces", { v, want: [[m.css.id, 0], [m.video.id, 0]] })).data.parts.length, 2);
+  }
+  w.fake.ms += HALF_HOUR;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 1 });
+  w.fake.ms += 60000;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 0 });
+});
+
+test("wrappedClean cut short is finished by the next one; bytes no Pieces row names go too; what is empty already is not touched again", async () => {
+  const w = world("all");
+  const put = async (text) => {
+    const buf = Buffer.from(text);
+    w.fake.ms += 60000;
+    return w.as("Mika", "wrappedPut", { id: idOf(buf), n: 0, of: 1, data: b64(buf) });
+  };
+  await put("a stray piece");
+  w.fake.sheets.fails = (op, id, range) => op === "append" && /^Pieces/.test(range);
+  assert.equal((await put("bytes without their row")).error, "busy");
+  // The marks are written, then the emptying fails.
+  w.fake.ms += HALF_HOUR;
+  const book1 = w.fake.wrappedBooks()[1];
+  w.fake.sheets.fails = (op, id) => op === "valuesBatchUpdate" && id === book1;
+  assert.equal((await w.as("Mika", "wrappedClean")).error, "busy");
+  assert.equal(tab(w, 0, "Pieces").filter((r) => r[7] === "yes").length, 1);
+  const bytes = () => JSON.stringify(tab(w, 1, "Data"));
+  for (const text of ["a stray piece", "bytes without their row"]) assert.ok(bytes().includes(b64(Buffer.from(text))));
+  w.fake.sheets.fails = null;
+  w.fake.ms += 60000;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 2 });
+  for (const text of ["a stray piece", "bytes without their row"]) assert.equal(bytes().includes(b64(Buffer.from(text))), false);
+  w.fake.ms += 60000;
+  w.fake.sheets.calls.length = 0;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 0 });
+  assert.ok(w.fake.sheets.calls.length && w.fake.sheets.calls.every((c) => c.op === "batchGet"));
+  // What is up is whole, and the next piece lands under every row there is.
+  const m = (await w.as("viewer", "wrapped", {})).data;
+  assert.equal((await w.as("viewer", "wrappedPieces", { v: m.v, want: [[m.css.id, 0], [m.video.id, 0]] })).data.parts.length, 2);
+  const rows = tab(w, 1, "Data").length;
+  assert.equal((await put("a new piece")).ok, true);
+  assert.deepEqual(clone(tab(w, 0, "Pieces").pop().slice(4, 6)), [1, rows + 1]);
+});
+
+test("wrappedClean leaves an upload alone: refused until it is published, or for half an hour after its last piece", async () => {
+  const w = world("owner");
+  const clean = async () => { w.fake.ms += 60000; return w.as("Mika", "wrappedClean"); };
+  const refused = async (why) => {
+    const before = JSON.stringify(w.fake.sheets.books);
+    const r = await clean();
+    assert.deepEqual([r.ok, r.error, /upload/.test(r.message)], [false, "bad_input", true], why);
+    assert.equal(JSON.stringify(w.fake.sheets.books), before, why);
+  };
+  const made = makePack({ salt: "b" });
+  await upload(w, made);
+  await refused("all up, not published");
+  // The mark in the cache is only the quicker of the two: the pieces' own times say it as well.
+  w.fake.world.cacheDrop_("wrap_up");
+  await refused("the cache let go of it");
+  w.fake.ms += 60000; // a clean keeps 18 of the minute's 20 requests
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: made.pack })).ok, true);
+  assert.deepEqual((await clean()).data, { cleared: 0 });
+  w.fake.ms += 60000;
+  // A put whose second half has not landed: only the mark knows of it.
+  const buf = Buffer.from("on its way");
+  w.fake.sheets.fails = (op, id, range) => op === "append" && /^Pieces/.test(range);
+  assert.equal((await w.as("Mika", "wrappedPut", { id: idOf(buf), n: 0, of: 1, data: b64(buf) })).error, "busy");
+  w.fake.sheets.fails = null;
+  await refused("a put on its way");
+  w.fake.ms += HALF_HOUR;
+  assert.deepEqual((await clean()).data, { cleared: 1 });
+});
+
+test("wrappedClean touches nothing when it cannot tell what the live pack, or the one before, needs", async () => {
+  for (const spoil of [(w) => { w.fake.props.WRAPPED_LIVE = "{"; }, (w) => { w.fake.props.WRAPPED_PREV = "{"; }, (w) => { tab(w, 0, "Packs")[1][2] = "~{"; }]) {
+    const w = world("owner");
+    const buf = Buffer.from("a stray piece");
+    await w.as("Mika", "wrappedPut", { id: idOf(buf), n: 0, of: 1, data: b64(buf) });
+    spoil(w);
+    const before = JSON.stringify(w.fake.sheets.books);
+    assert.equal((await w.as("Mika", "wrappedClean")).ok, false);
+    assert.equal(JSON.stringify(w.fake.sheets.books), before);
+  }
+});
+
+test("before migrate has made the books the owner is told so; nothing else is written by any of it", async () => {
+  const fake = fakeWith();
+  const key = fake.personKey("Mika");
+  const as = (action, args = {}) => fake({ key, action, args });
+  assert.deepEqual((await as("wrappedStatus")).data, { switch: "off", live: "", prev: "", books: [], ready: false });
+  for (const a of ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedClean", "wrappedLive"]) {
+    const r = await as(a, { ids: [], pack: makePack().pack, v: "0".repeat(12), id: "a".repeat(32), n: 0, of: 1, data: "QUJD" });
+    assert.deepEqual([r.ok, r.error], [false, "needs_migrate"], a);
+  }
+  const w = world("owner");
+  const rev = w.fake.props.REV;
+  const log = JSON.stringify(w.fake.tables.Log);
+  w.fake.resetCalls();
+  await w.as("Mika", "wrappedSwitch", { to: "off" });
+  await w.as("Mika", "wrappedPublish", { pack: w.pack });
+  await w.as("Mika", "wrappedClean");
+  assert.equal(w.fake.props.REV, rev);
+  assert.equal(JSON.stringify(w.fake.tables.Log), log);
+  assert.equal(w.fake.calls.withLock_, undefined);
+});
+
+test("structure: Wrapped.js takes no lock, moves no rev, writes no Log, never opens the trip Sheet, no Drive or fetch; its lists are what they are", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "backend", "Wrapped.js"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  for (const word of ["LockService", "withLock_(", "bumpRev_", "appendLog_", "SpreadsheetApp", "readTable", "peopleRows_", "DriveApp", "UrlFetchApp", "lookAtPlan_", "console."]) assert.equal(src.includes(word), false, word);
+  const list = (name) => JSON.parse(src.match(new RegExp("var " + name + " = (\\[[^\\]]*\\]);"))[1]);
+  assert.deepEqual(list("WRAPPED_READ_ACTIONS_"), READS);
+  assert.deepEqual(list("WRAPPED_ADMIN_ACTIONS_"), ADMIN);
+  const actions = fs.readFileSync(path.join(__dirname, "..", "backend", "Actions.js"), "utf8");
+  for (const l of actions.match(/var (CHECK|CLAUDE|VIEWER)_ACTIONS_ = \[[^\]]*\]/g)) assert.equal(/wrapped/i.test(l), false);
+});

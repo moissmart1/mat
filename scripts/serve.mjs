@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, join, normalize, extname, sep } from "node:path";
+import { dirname, join, normalize, extname, resolve as resolvePath, sep } from "node:path";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 // MAT_PORT: another port, so two checkouts can run their tests at the same time.
@@ -23,12 +23,12 @@ function send(res, status, body, type = "text/plain; charset=utf-8") {
   res.end(body);
 }
 
-async function serve(req, res) {
+async function serve(root, req, res) {
   try {
     let pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
     if (pathname.endsWith("/")) pathname += "index.html";
-    const file = normalize(join(ROOT, pathname));
-    if (file !== ROOT && !file.startsWith(ROOT + sep)) return send(res, 403, "Forbidden");
+    const file = normalize(join(root, pathname));
+    if (file !== root && !file.startsWith(root + sep)) return send(res, 403, "Forbidden");
     const info = await stat(file);
     if (!info.isFile()) return send(res, 404, "Not found");
     const body = await readFile(file);
@@ -38,8 +38,9 @@ async function serve(req, res) {
   }
 }
 
-export function startServer(port) {
-  const server = createServer(serve);
+// root: the folder it serves, this repository unless another is given.
+export function startServer(port, root = ROOT) {
+  const server = createServer((req, res) => serve(resolvePath(root), req, res));
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "localhost", () => {
