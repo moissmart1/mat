@@ -56,7 +56,7 @@ test("the page's content rule is the one it had, and media-src blob: alone", () 
 });
 
 test("the player never makes markup from a text", () => {
-  for (const f of ["js/wrapped.js", "js/wrappeddraw.js", "js/views/wrapped.js"]) {
+  for (const f of ["js/wrapped.js", "js/wrappeddraw.js", "js/views/wrapped.js", "js/views/wrappedplay.js"]) {
     for (const word of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "srcdoc", 'setAttribute("style"', "console."]) assert.equal(read(f).includes(word), false, f + ": " + word);
   }
 });

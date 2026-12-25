@@ -69,6 +69,7 @@
 //                  focus, pic: its Blob once here } or null (a picture for the
 //                  whole), videos: [{ what, name, secs, poster, focus }] }: the
 //                  first video and every card's own, what as in start(), name "" and poster null where the pack has none.
+//                  One with no name beside one that has a name is left out: its card plays it in parts.
 //                  Null until the list is known; true of what is in memory too.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
 //   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
@@ -119,6 +120,17 @@ export function handheld({ navigator, matchMedia }) {
 // Whether it opens by itself now. word: from a load answered in this visit.
 export function takeoverDue({ word, seen, status, busy, demo }) {
   return !!word && !seen && status === "ready" && !busy && !demo;
+}
+
+// The cards in the order they are shown. The list has a person's own card first of the people's, which moves the ones
+// between; a card marked to stay (its tree's "stay") is put back at the place it has in the pack, by its number.
+// cards: [{ id, tree } or null, for one whose tree did not come], as the list has them.
+export function inPlace(cards) {
+  const stays = (c) => !!c && isObject(c.tree) && isObject(c.tree.a) && c.tree.a.stay !== undefined && CARD.test(c.id);
+  const out = cards.filter((c) => !stays(c));
+  const place = (c) => Number(c.id.slice(1)) - 1;
+  for (const c of cards.filter(stays).sort((a, b) => place(a) - place(b))) out.splice(Math.max(0, place(c)), 0, c);
+  return out;
 }
 
 const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -634,9 +646,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!r || !r.list || r.who !== String(who() || "")) return null;
     const { v, title, cards, poster, cover, video, videoStill } = r.list;
     const one = (what, { name, secs }, still) => ({ what, name, secs, ...still });
+    const own = cards.filter((c) => c.clip);
+    const named = own.filter((c) => c.clip.name);
     return {
       v, title, poster, cards: cards.length, cover: cover && { ...cover, pic: r.assets.get(cover.id).data },
-      videos: [one("video", video, videoStill), ...cards.filter((c) => c.clip).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE }))],
+      videos: [one("video", video, videoStill), ...(named.length ? named : own).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE }))],
     };
   }
 
@@ -832,11 +846,14 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       const cards = [];
       for (const c of list.cards) {
         const { data } = assets.get(c.tree.id);
-        if (!data) continue;
-        let tree;
+        let tree = null;
         try {
-          tree = JSON.parse(read.decode(data));
+          tree = data && JSON.parse(read.decode(data));
         } catch {
+          // as one that did not come
+        }
+        if (!tree) {
+          cards.push(null);
           continue;
         }
         const pics = {};
@@ -844,7 +861,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         cards.push({ id: c.id, steps: c.steps, flash: c.flash, tree, pics, clip: c.clip && { id: c.clip.id, secs: c.clip.secs } });
       }
       const fonts = list.fonts.filter((f) => assets.get(f.id).data).map(({ id, bytes, ...f }) => ({ ...f, buffer: assets.get(id).data }));
-      return { css: read.decode(assets.get(list.css.id).data), fonts, cards };
+      return { css: read.decode(assets.get(list.css.id).data), fonts, cards: inPlace(cards).filter(Boolean) };
     },
     clip(id) {
       const a = run && run.assets.get(id);

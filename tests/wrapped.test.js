@@ -11,6 +11,7 @@ import { A_MINUTE, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS
 
 const require = createRequire(import.meta.url);
 const { desk, load, sha, withClip } = require("./fixtures/wrapped/fixture.cjs");
+const { withStay } = require("./fixtures/wrapped/play.cjs");
 const { makeBackend, ownKey } = require("./e2e/helpers.cjs");
 const SEED = require("./fixtures/seed.json");
 
@@ -1570,6 +1571,36 @@ test("the list alone: what there is, with its names and stills, and not one piec
 test("a pack with no names and no still of its own, as one made before there were any: the parts say so", async () => {
   const p = await started({ fixture: load({ change: withClip() }) });
   assert.deepEqual(p.wrapped.parts().videos.map((x) => [x.what, x.name, x.poster && x.poster.w]), [["video", "", p.w.live.pack.poster.w], ["c02", "", null]]);
+});
+
+test("two videos on cards, one with a name: the other is played in parts on its card and not offered by itself", async () => {
+  const p = await started({ fixture: load({ change: (src) => {
+    withClip({ name: "Kite film" })(src);
+    src.cards[0].tree.k.push({ t: "div", c: "wv-slot", k: [{ t: "img", pic: "red", alt: "" }] }, { t: "button", a: { act: "clip" }, k: ["Play"] });
+    src.cards[0].clip = { file: "clip.mp4", secs: 3.2, w: 180, h: 320, pad: 0, tail: "another" };
+  } }) });
+  assert.deepEqual(p.wrapped.parts().videos.map((x) => x.what), ["video", "c02"]);
+  assert.equal(Object.keys(p.said().clips).length, 2, "it is fetched all the same");
+});
+
+test("a card that stays: at its own place in the pack, whoever's card comes first of the people's", async () => {
+  const fixture = load({ change: withStay() });
+  const names = async (p) => (await p.wrapped.cards()).cards.map((c) => c.id);
+  const order = {};
+  for (const who of ["Mika", "Aron", "Tess"]) order[who] = await names(await started({ fixture, who }));
+  assert.deepEqual(fixture.pack.cards.map((c) => c.who), ["", "Aron", "", "Tess", "Mika", ""], "c03 is the one that stays");
+  assert.deepEqual(order, { Mika: ["c01", "c05", "c03", "c02", "c04", "c06"], Aron: ["c01", "c02", "c03", "c04", "c05", "c06"], Tess: ["c01", "c04", "c03", "c02", "c05", "c06"] });
+});
+
+test("inPlace: only the ones marked to stay are moved, each to the place in its number, and a card that did not come leaves its place", () => {
+  const c = (id, stay) => ({ id, tree: { c: "card", ...(stay && { a: { stay: "" } }) } });
+  const ids = (list) => WRAPPED.inPlace(list).map((x) => x && x.id);
+  const [c01, c02, c03, c04, c05] = [c("c01"), c("c02"), c("c03", true), c("c04"), c("c05")];
+  assert.deepEqual(ids([c01, c02, c03, c04, c05]), ["c01", "c02", "c03", "c04", "c05"]);
+  assert.deepEqual(ids([c01, c05, c02, c03, c04]), ["c01", "c05", "c03", "c02", "c04"], "the fifth card's person");
+  assert.deepEqual(ids([c01, null, c02, c03, c04]), ["c01", null, "c03", "c02", "c04"], "theirs did not come: it is still after it");
+  assert.deepEqual(ids([c01, c05, c02, c("c03", false), c04]), ["c01", "c05", "c02", "c03", "c04"], "not marked: as the list has it");
+  assert.deepEqual(ids([]), []);
 });
 
 test("one of its videos asked for while the whole is on its way comes before the rest, and nothing twice", async () => {

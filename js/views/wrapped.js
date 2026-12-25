@@ -2,7 +2,8 @@
 // The optional section on the screen, over the whole app: an opening screen (a
 // word cut out of paper, the silent video behind it, filling with ink while
 // the video arrives), the video with sound, then the cards. What it shows
-// comes from js/wrapped.js; its frame is css/wrapped.css.
+// comes from js/wrapped.js; its frame is css/wrapped.css. What there is to do on
+// a card (drag, guess, pick, mark) is js/views/wrappedplay.js.
 //
 // mountWrapped(body, { wrapped, phone, reduce, closed }) -> the view:
 //   open({ auto, from, only })  auto: it opens by itself (a fault then closes it and
@@ -44,6 +45,7 @@ import { offWord } from "../format.js";
 import { letGoUrls } from "../tickets.js";
 import { videoType } from "../wrapped.js";
 import { cssFault, drawCard } from "../wrappeddraw.js";
+import { mountPlay } from "./wrappedplay.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 // The word down the page, drawn for a page 812 high (a shorter one gets a smaller word).
@@ -64,7 +66,10 @@ const BURST_MS = 78; // each of the quick pictures before a card
 const OWN_CSS = ".wr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
   "*{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-user-drag:none!important}" +
   "img:not([data-pick]):not([data-act]){pointer-events:none!important}" +
-  ".wv-slot>video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none!important}";
+  ".wv-slot>video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none!important}" +
+  // For js/views/wrappedplay.js: a drag is the card's own; a video that is only heard is not seen.
+  "[data-slide],[data-scrub],[data-guess]{touch-action:none}[data-tally][hidden]{display:none!important}[data-act=part]:disabled{opacity:.4}[data-part] video{pointer-events:none!important}" +
+  ".wr-snd{position:absolute!important;left:0!important;top:0!important;width:2px!important;height:2px!important;opacity:0!important;pointer-events:none!important}";
 const NOT_HERE = ["contextmenu", "copy", "cut", "selectstart", "dragstart"];
 const ON_TOP = "matWrapped"; // our state in the browser's history, so Back closes it
 
@@ -532,7 +537,6 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     for (const type of ["resize", "orientationchange"]) listen(c, win, type, overX);
 
-    const steps = (card) => Number(card.dataset.steps || 0);
     const fmt = (n, d) => (d ? n.toFixed(d) : Math.round(n).toLocaleString("en-US"));
     function put(node, n) {
       const s = fmt(n, Number(node.dataset.dec || 0));
@@ -557,13 +561,15 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     function paint() {
       fills.forEach((b, i) => {
-        const n = steps(all[i]);
-        b.style.width = (i < at ? 100 : i > at ? 0 : n ? 8 + (92 * step) / n : 100) + "%";
+        const n = play.steps(all[i]);
+        b.style.width = (i < at ? 100 : i > at ? 0 : n ? 8 + (92 * Math.min(step, n)) / n : 100) + "%";
       });
     }
-    function setStep(card, n, fresh) {
+    // by: "drag" when a finger brought it there: its numbers have moved with it.
+    function setStep(card, n, fresh, by = "") {
       step = n;
       card.dataset.step = String(n);
+      card.dataset.by = by;
       for (const node of within(card, "[data-i]")) {
         const i = Number(node.dataset.i);
         node.classList.toggle("shown", i <= n);
@@ -571,10 +577,12 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       }
       for (const node of within(card, "[data-late]")) {
         const late = Number(node.dataset.late || 1);
-        if (n === late && !fresh) count(node);
+        if (n === late && by) put(node, Number(node.dataset.count));
+        else if (n === late && !fresh) count(node);
         else if (n < late && node.dataset.from) put(node, Number(node.dataset.from));
         else if (n > late) put(node, Number(node.dataset.count));
       }
+      play.stepped(card, n, fresh);
       paint();
     }
     // ---- a card's own video ----
@@ -594,6 +602,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     function told() {
       const f = here();
       if (f) say(f);
+      play.told();
     }
     function say(f) {
       const s = wrapped.state();
@@ -664,7 +673,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       on("ended", () => {
         takeOut(f);
         f.mode = "ended";
-        if (step < steps(f.card)) setStep(f.card, step + 1);
+        if (step < play.steps(f.card)) setStep(f.card, step + 1);
         say(f);
       });
       f.v = v;
@@ -750,11 +759,11 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     // The last card's picture changes into the next card's shape.
     function morph(from, hero) {
-      const img = hero.tagName === "IMG" ? hero : hero.querySelector("img");
+      const img = hero.tagName === "IMG" ? hero : hero.querySelector("img.cur") || hero.querySelector("img");
       if (!img) return;
       const to = rectOf(hero);
       const copy = el("img", { class: img.className, alt: "", src: img.src });
-      copy.style.objectPosition = win.getComputedStyle(img).objectPosition;
+      Object.assign(copy.style, { objectPosition: win.getComputedStyle(img).objectPosition, visibility: "visible", position: "static" });
       const ghost = el("div", { class: "ghost" }, copy);
       Object.assign(ghost.style, to);
       stage.append(ghost);
@@ -768,7 +777,9 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     function show(i, dir) {
       if (i < 0 || i >= all.length) return;
       const old = all[at];
+      play.drop();
       putBack();
+      play.leave();
       let from = null;
       if (old && dir > 0 && !calm) {
         const h = old.querySelector("[data-hero]");
@@ -785,6 +796,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         card.classList.add("on");
         stage.append(card);
         for (const node of [card, ...within(card, ".picked")]) node.classList.remove("picked");
+        play.land(card);
         setStep(card, 0, true);
         within(card, "[data-count]:not([data-late])").forEach(count);
         says.textContent = "Card " + (i + 1) + " of " + all.length;
@@ -800,9 +812,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     function next() {
       if (busy || at < 0) return;
+      play.drop();
       halt();
       const card = all[at];
-      if (step >= steps(card)) {
+      if (step >= play.steps(card)) {
         show(at + 1, 1);
         return;
       }
@@ -810,18 +823,32 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       if (step < Number(card.dataset.flash || 0)) light(0.5, 110);
     }
     function back() {
+      play.drop();
       if (busy || at < 0 || halt()) return;
       if (step > 0) setStep(all[at], step - 1);
       else show(at - 1, -1);
     }
 
+    // Before the stage's own click: one that a drag leaves behind never gets that far.
+    const play = mountPlay({
+      win, stage, cards: list, wrapped, player, put, fmt, paint, within, next,
+      listen: (...args) => listen(c, ...args),
+      guard: (fn) => guard(c, fn),
+      files: { up: fileUrl, down: fileDown },
+      gone: () => c.gone,
+      at: () => all[at] || null,
+      step: () => step,
+      busy: () => busy,
+      setStep: (card, n, by) => setStep(card, n, false, by),
+    });
     listen(c, stage, "click", (e) => {
       const r = stage.getBoundingClientRect();
       // A button pressed by key or by a screen reader has no place on the screen: on.
       if (e.detail !== 0 && e.clientX - r.left < r.width / 3) back();
       else next();
     });
-    for (const b of inAll("[data-pick]")) {
+    // A choice on a card with no question of its own (data-ask): the answer is the card's next step.
+    for (const b of all.filter((card) => !card.querySelector("[data-ask]")).flatMap((card) => within(card, "[data-pick]"))) {
       listen(c, b, "click", (e) => {
         if (step > 0 || busy) return; // the answer is shown: a tap is a plain tap again
         e.stopPropagation();
@@ -829,7 +856,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         next();
       });
     }
-    const known = new Set(films.flatMap((f) => [f.button, f.stop]));
+    const known = new Set([...films.flatMap((f) => [f.button, f.stop]), ...play.buttons]);
     for (const b of inAll("[data-act]")) {
       if (b.dataset.act === "again") tap(b, () => watchAgain(c));
       else if (!known.has(b)) b.remove(); // it leads to something this version, or this list, does not have
@@ -839,13 +866,16 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       if (f.stop) tap(f.stop, halt);
     }
     c.undo.push(() => films.forEach(takeOut));
+    c.undo.push(play.leave);
     tap(goBack, back);
     tap(goNext, next);
     tap(x, () => leave(c));
 
     // None of them in the page.
     function off() {
+      play.drop();
       putBack();
+      play.leave();
       round++;
       for (const card of all) {
         card.classList.remove("on");
@@ -870,6 +900,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       away(yes) {
         const f = here();
         if (yes && f && f.v) f.v.pause();
+        if (yes) play.away();
       },
       film: () => ({ state: all[at] ? all[at].dataset.clip || "" : "", video: !!root.querySelector("video") }),
       state: () => ({ at, step, n: all.length }),
