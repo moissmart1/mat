@@ -213,6 +213,47 @@ Prices: https://developers.google.com/maps/billing-and-pricing/pricing
 
 **`fillMealPlaces`** (run from the script editor, after `migrate` and once `PLACES_KEY` is set): fills blank `place_id` cells in the Meals tab, at most 80 lookups a run. A row is looked up when its `place_id` and `status` are blank, by its `maps_q`, else `name_jp`, else `name`, held to a box 0.5° each way around its day's `lat`, `lng` in Days (`locationRestriction`; no region or language bias). A row whose day has no point is not looked up: with no area Google searches near the server that asks, and a bare name could match a shop in another country. Google promises that area only for searches by kind of place, so before writing, the one place found is checked inside the same box by Place Details (mask `id,location`, the Essentials SKU, 10,000 a month free; once per place and box); outside it, or with no position, nothing is written and the log says so. Exactly one place found is written; two found, none or an error write nothing. Its log gives each row's number and a link to check the place it found (open it: a wrong id shows another shop's photo); rows with more than one match or none need the id typed in by hand, or stay without a photo. A place id older than a year may have gone stale: the pick then reads as with no photo.
 
+## An optional extra section
+
+Off by default, and a copy of the app needs none of it. The owner can add one private section of their own to the app. This repository holds only the code that serves and shows it (`backend/Wrapped.js`, and the `wrapped…` helpers in `backend/Pure.js`); what is in it is never here. It is kept in books of its own and given only to a phone the backend has checked.
+
+**It needs `migrate`** (`npm run ship -- --migrate`). `migrate` makes nine private spreadsheets, "MAT wrapped index" and "MAT wrapped 1" to "8", under the permission the app already has, and tests one full-size row once. Its answer's `wrapped` says `ready, write <ms>, read <ms>`, `ready, already` or `failed: <step>` (run it again). It never turns the section on. Do not sort, delete or insert rows in these books: a piece is found by its row.
+
+| Property | What |
+|---|---|
+| `WRAPPED` | The switch: `off`, `owner` or `all`. Absent, or anything else, is off. |
+| `WRAPPED_BOOKS` | The nine books' ids, written by `migrate`. |
+| `WRAPPED_LIVE` | The pack that is up. Absent: there is nothing to show, whatever the switch says. |
+| `WRAPPED_PREV` | The pack before it, to go back to. |
+
+| `WRAPPED` | Who gets it |
+|---|---|
+| `off` | Nobody. |
+| `owner` | The first person by `order` in People, on their own link. |
+| `all` | Everyone on their own link, and look-only links (only what is marked for them). |
+
+The old shared key, the release check's key and the Claude connector never get it. Whoever may not have it gets the answer an unknown action gets, and `load` does not mention it. No code can write `all`: the owner types it in (script.google.com, the project, Project Settings, Script Properties, the row `WRAPPED`). A phone sees a change at its next load. A phone that is open loads again only when `rev` has moved, and nothing about this section ever moves it: after turning the switch or publishing, make any small change in the app (tick something and untick it) and the open phones notice. Phones and tablets only: on a computer the app neither shows it nor asks for it.
+
+**To turn it off:** set `WRAPPED` to `off` in Script Properties, or delete the row. From then on the backend refuses every request for it, and each phone drops what it holds in memory at its next load (nothing of it is ever stored on a phone). No release is needed.
+
+**Limits.** A piece is up to 810,000 bytes, one row of 24 cells. Room is counted in characters: 14,040,000 a book (13 full pieces), 112 million in the eight, and at most 80 pieces a book. A new pack goes up beside the one before it, and only what changed takes room. There are at most 20 Sheets requests a minute for the whole section, beside the Photo Desk's 30 (Google allows 60). Over that the answer is `busy` and the phone waits. A look-only link has 1,800 requests in ten minutes for it, apart from its 300 for everything else. It takes no lock, writes no History and never moves `rev`. Its lines in the executions log are a fixed word and function names, never an id or what a cell holds.
+
+**The commands: `node scripts/wrapped.mjs …`**, with the owner's own key (`MAT_OWNER_KEY` in `~/.config/mat/env`). What a source folder holds is at the top of that file. They write nothing inside this repository, and print ids, counts, sizes and times only. In this order:
+
+| Command | What |
+|---|---|
+| `encode <in> <out>` | Makes a phone-sized copy of a large file, with nothing in it about where or with what it was made, laid out so that a phone can begin before all of it is there. A copy made before this has to be made again. |
+| `pack <folder> [outDir]` | Makes the pack, by default in `~/.config/mat/wrapped/`. Stops on anything that is not allowed and says which rule. `--piece 540000` cuts it in half pieces, should full ones prove slow. |
+| `check <packDir>` | Checks it again. Read its lines on look-only links before going on. |
+| `private <packDir>` | Writes its words beside the scan's private list, so `npm run scan` knows them. |
+| `compare <folder> <packDir> [outDir]` | Shows the page by itself and the pack in the app, on this Mac only, and compares every element's place, size, font and colours, in Chrome and in WebKit, at three sizes. Writes both side by side as pictures, by default in `~/.config/mat/wrapped-compare/`. |
+| `upload <packDir>` | Sends what the books do not have, about six pieces a minute. It takes 18 of the 20 requests a minute, so do it when nobody is opening the section. Run it again after a break. |
+| `publish <packDir>` | Puts it up. The switch stays as it was. |
+| `switch owner` | The owner's own link gets it. `switch off` closes it; `switch all` only says how to do it by hand. |
+| `verify <packDir>` | Reads it all back as the owner's phone does, and compares. It needs the two steps before it. |
+| `status`, `back <version>` | What is up and how full the books are; puts the pack before it up again. |
+| `clean` | Empties what neither the live pack nor the one before it uses. Refused while an upload is under way: until it is published, or for half an hour after its last piece. |
+
 ## You 設定
 
 **Your picture.** In You, "Your picture" opens the phone's own picker. The phone crops the picture to a centred square, shrinks it to 128 × 128 and sends it as a small JPEG (at most 12,000 characters; one that will not fit is refused before anything is sent). It then shows inside your round seal, in place of your initials, on every seal on every phone; Change and Remove are on the same row. Each person sets only their own. Setting, changing or removing it is one History entry, which its owner can undo.

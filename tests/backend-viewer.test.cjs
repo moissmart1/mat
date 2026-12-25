@@ -194,7 +194,9 @@ test("under a viewer key every other action, known or not, is bad_input viewOnly
   const found = new Set([...body.matchAll(/action === "(\w+)"/g), ...body.matchAll(/case "(\w+)":/g)].map((m) => m[1]));
   // The structural check: the list is read from dispatch_ itself, so an action added there is tried here.
   for (const known of ["load", "rev", "history", "ticket", "migrate", "locate", "claudeLink", "listTickets", "listTicketFile", "links", "setLink", "cancelLink", "setViewer", "cancelViewer", "addExpense", "syncPayments", "syncTodos", "undo", "pressStamp", "addTicket", "planDiffs"]) assert.ok(found.has(known), known + " found in dispatch_");
-  const all = [...new Set([...found, "history", "ticket", "migrate", "locate", "setViewer", "cancelViewer", "makeMeTheOwner", "__proto__"])].filter((a) => a !== "load" && a !== "rev");
+  const all = [...new Set([...found, "history", "ticket", "migrate", "locate", "setViewer", "cancelViewer", "makeMeTheOwner", "__proto__",
+    // The optional section's (Wrapped.js; dispatch_ names them by list), its switch off here: no sign of it.
+    "wrapped", "wrappedPieces", "wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive"])].filter((a) => a !== "load" && a !== "rev");
   const args = {
     addExpense: { expense: ramen() }, updateExpense: { id: "seedexp001", patch: { title: "x" } }, deleteExpense: { id: "seedexp001" },
     addStop: { stop: { date: "2037-12-12", title: "x" } }, deleteStop: { id: "planstop1101" }, setDay: { date: "2037-12-12", patch: { title: "x" } },

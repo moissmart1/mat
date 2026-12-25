@@ -15,6 +15,8 @@
 // onBulk(): 一括 Add tickets was tapped (js/views/bulkadd.js); its row is there once the trip has the ticket tabs.
 // onPapers(): 書類 Papers was tapped (issue #94 fix round 1, the owner 2026-11-30): the
 // papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
+// wrappedLabel(): the optional section's name, or "" when this phone has none (its row is then
+// hidden); onWrapped(): the row was tapped (js/views/wrapped.js).
 // onListCheck(): the notice under it, "4 new tickets from the list" (auto-add,
 // the owner's phone only), was tapped; setListNotice({ text, error }) shows it
 // (text "" and error "": hidden).
@@ -111,6 +113,7 @@ const MARKUP = `
   <button type="button" class="set-r" id="setLinks" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">合鍵</span>Links</span><small>A new link for someone, or revoke one</small></span><b>Open</b></button>
   <button type="button" class="set-r" id="setPhone" hidden><span><span class="set-bulk-l"><span class="ikk" aria-hidden="true">端末</span>This phone</span><small id="setPhoneS"></small></span><b id="setPhoneV"></b></button>
   <button type="button" class="set-r" id="setTix" hidden><span>Ticket pictures<small id="setTixS"></small></span><b id="setTixV">On Wi‑Fi and mobile</b></button>
+  <button type="button" class="set-r" id="setWrapped" hidden><span id="setWrappedL"></span><b>Open</b></button>
   <button type="button" class="set-r" id="setHist"><span>History<small>Every change, with undo</small></span><b>Open</b></button>
   <button type="button" class="set-r" id="setFreshRow"><span>Last updated<small>Tap to refresh</small></span><b id="setFresh" data-w="Up to date 00:00"></b></button>
   <span class="set-vh" id="setFreshSay" role="status"></span>
@@ -188,7 +191,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { storage = null, onHistory = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
+export function mountYou(root, store, { storage = null, onHistory = () => {}, wrappedLabel = () => "", onWrapped = () => {}, onBulk = () => {}, onPapers = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -410,6 +413,9 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
     drawTix();
     plannerReview.update();
     bulkRow.hidden = store.state.ticketsReady !== true;
+    const wrappedName = wrappedLabel();
+    $("setWrapped").hidden = !wrappedName;
+    $("setWrappedL").textContent = wrappedName;
     drawListNotice();
     // The Forget row's line, unless it is asking for the second tap or forgetting.
     if (forgetS && forgetArmed === null && !forgetting && forgetS.textContent !== forgetFor(s)) forgetS.textContent = forgetFor(s);
@@ -681,6 +687,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, on
   });
 
   $("setHist").addEventListener("click", () => onHistory());
+  $("setWrapped").addEventListener("click", () => onWrapped());
   // Last updated: Fetching… while it loads, then Up to date ✓ (or No
   // signal) for a moment, then the time of the last fetch.
   let fetching = false;

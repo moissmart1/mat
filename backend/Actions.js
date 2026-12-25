@@ -110,6 +110,14 @@ var MSG_ = {
   photoMarksFull: "No more changes can be saved.",
   // A mark is never queued on the phone (photoBusy says it tries again by itself).
   photoMarkBusy: "Busy. Try again in a moment.",
+  // The optional section (Wrapped.js).
+  wrappedBusy: "Busy. Try again in a moment.",
+  wrappedFull: "No room left for this piece: {full} and {rows} of {cap} rows are taken. Finish this upload or give it up first, never clean in the middle of one: half an hour after its last piece, clean makes room.",
+  wrappedByHand: "That one is set by hand in Script Properties.",
+  wrappedPack: "That pack can’t be used ({why}).",
+  wrappedGone: "That pack isn’t there any more, or not all of it. Publish it again.",
+  wrappedUpload: "An upload was under way in the last half hour, so nothing was cleared. Publish it, or leave it for half an hour, then clean.",
+  wrappedUnsure: "What is up now can’t be read, so nothing was cleared. Publish first.",
   // Look-only links (issue 103).
   viewOnly: "This is a look-only link. It can’t change anything.",
   viewerBusy: "Too many looks just now. It opens again in a few minutes.",
@@ -173,7 +181,7 @@ function handle_(body) {
   }
   if (!holder) return err_("bad_key", MSG_.badKey);
   // A look-only link is capped per link (issue 103); friends are never counted.
-  if (holder.kind === "viewer" && viewerOver_(holder.mark)) return err_("busy", MSG_.viewerBusy);
+  if (holder.kind === "viewer" && viewerOver_(holder.mark, body.action)) return err_("busy", MSG_.viewerBusy);
   return handleAs_(holder, body);
 }
 
@@ -181,12 +189,18 @@ function handle_(body) {
 // (a phone left open asks about 30 times, so three devices on one link stay
 // well under it). Counted in the script cache only. Any throw lets the
 // request through: the cap never locks a viewer out by its own fault.
+// The optional section's two reads (Wrapped.js) are counted apart, so they can
+// never use up what load and rev need. Five devices on one link, each with two
+// requests out and asking again every 5 s while it is busy, are 1,200 requests
+// in ten minutes, and the answered ones a few hundred more: 1,800 leaves room.
 var VIEWER_CAP_ = 300;
-function viewerOver_(mark) {
+var VIEWER_WRAPPED_CAP_ = 1800;
+function viewerOver_(mark, action) {
   try {
-    var key = "VW_" + mark + "_" + Math.floor(clockMs_() / 600000);
+    var apart = WRAPPED_READ_ACTIONS_.indexOf(action) !== -1;
+    var key = (apart ? "VWW_" : "VW_") + mark + "_" + Math.floor(clockMs_() / 600000);
     var n = Number(cacheGet_(key)) || 0;
-    if (n >= VIEWER_CAP_) return true;
+    if (n >= (apart ? VIEWER_WRAPPED_CAP_ : VIEWER_CAP_)) return true;
     cachePut_(key, String(n + 1), 660);
     return false;
   } catch (e) {
@@ -287,13 +301,16 @@ var VIEWER_ACTIONS_ = ["load", "rev"];
 // pre: what handleAs_ has read already ({ props, people }, either null).
 function dispatch_(body, holder, pre) {
   var action = body.action;
-  // A viewer: every other action, known or not, is refused here, before
-  // anything is read; its body.actor is never looked at.
-  if (holder.kind === "viewer" && VIEWER_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.viewOnly);
   var args = body.args === undefined || body.args === null ? {} : body.args;
+  // A viewer: every other action, known or not, is refused here, before
+  // anything is read; its body.actor is never looked at. (The optional
+  // section's two reads go on to its own lock, wrappedAction_.)
+  if (holder.kind === "viewer" && VIEWER_ACTIONS_.indexOf(action) === -1 && !(WRAPPED_READ_ACTIONS_.indexOf(action) !== -1 && isObj_(args))) return err_("bad_input", MSG_.viewOnly);
   if (!isObj_(args)) return err_("bad_input", MSG_.badRequest);
   if (holder.kind === "check" && CHECK_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.checkOnly);
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
+  // The optional section (Wrapped.js): the same, and it decides alone who gets what.
+  if (WRAPPED_READ_ACTIONS_.indexOf(action) !== -1 || WRAPPED_ADMIN_ACTIONS_.indexOf(action) !== -1) return wrappedAction_(action, args, holder, pre);
   // The Photo Desk (Photos.js): no lock, no Log, no rev moved, never the trip Sheet.
   if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder, pre);
   // A meal pick's photo from Google Places (Places.js): a read, no lock but its own count, no Log, no rev moved.
@@ -324,6 +341,8 @@ function dispatch_(body, holder, pre) {
     // The Photo Desk's books and self-test (Photos.js), after the lock is let
     // go, never inside it; it never throws and never fails a migrate.
     if (migrated && migrated.ok && migrated.data) migrated.data.photoDesk = photoSetup_();
+    // The optional section's books and self-test (Wrapped.js): the same rule.
+    if (migrated && migrated.ok && migrated.data) migrated.data.wrapped = wrappedSetup_();
     return migrated;
   }
   // Where things are: run from a terminal like migrate.
@@ -589,7 +608,7 @@ function tripInfo_() {
 // The Script Properties load reads, in one getProperties() (issue 16).
 // SEEN (issue 96, the owner's roll call) and PERSON_KEYS (only each link's
 // day, for that roll call) come in the same read: no read of their own.
-var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "PHOTO_DESK"];
+var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE", "PHOTO_DESK"];
 
 // Whether a person's phone shows the Photo Desk's key in its bottom bar (look
 // A, 2026-12-11): "on" only on a person's own key with the switch on, else
@@ -696,6 +715,9 @@ function load_(holder, pre, args) {
   // The Photo Desk's key in the bar (deskShown_): on the trip, so a phone keeps it with the
   // saved trip and has it with no signal. Only a person's own key is given it.
   if (holder && holder.kind === "person") data.trip.photoDesk = deskShown_(holder, props);
+  // The optional section (Wrapped.js): only when it is up and open to this link; else no such key.
+  var wrapped = wrappedShown_(wrappedView_(holder, pre), props);
+  if (wrapped) data.trip.wrapped = wrapped;
   // Live flight status (Flights.js): what the airports last said, for the
   // phones, while FLIGHT_ON is "1". The release check's key and the
   // connector get an empty list. Never a fetch here. The owner, on their own
@@ -767,9 +789,11 @@ function load_(holder, pre, args) {
 // Days, Stops and Stays tabs only. No lock, no property or row written, no
 // URL fetched (no rate, no planner, no desk), no SEEN.
 function viewerLoad_() {
-  var props = getProps_(["REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP"]);
+  var props = getProps_(["REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE"]);
   var rev = revOf_(props.REV);
   var trip = viewerTrip(tripInfo_());
+  var wrapped = wrappedShown_("viewer", props);
+  if (wrapped) trip.wrapped = wrapped;
   var days = readTable_("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow);
   // Only what is on the plan: a removed stop or stay is not sent at all.
   var stops = readTable_("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow).filter(function (st) { return !st.deleted; });

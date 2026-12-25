@@ -1,0 +1,8 @@
+{
+  "label": "Ferry, wrapped",
+  "title": { "word": "FERRY", "side": "made up", "name": "The Paper Ferry", "dates": "Spring 2037" },
+  "video": "../v.mp4",
+  "posterAt": 1.0,
+  "people": { "one": "Mika", "two": "Aron", "three": "Tess" },
+  "cards": { "c04": { "viewer": false }, "c05": { "viewer": false } }
+}

@@ -29,7 +29,7 @@ const rpc = (method, params, id = 1) => ({ jsonrpc: "2.0", id, method, params })
 const tool = (name, args = {}) => rpc("tools/call", { name, arguments: args });
 const body = (r) => JSON.parse(r.result.content[0].text);
 // migrate also answers the Photo Desk set-up (backend/Photos.js): left out here.
-const noDesk = (d) => { const { photoDesk, ...rest } = d || {}; return rest; };
+const noDesk = (d) => { const { photoDesk, wrapped, ...rest } = d || {}; return rest; };
 
 // A backend with a personal key for each name given; keys[name] is the key.
 function world(names = NAMES, seed = { ...SEED, ...PLAN }, opts) {

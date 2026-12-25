@@ -14,7 +14,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PRIVATE_DIR, ROOT, git, readConfig } from "./release-lib.mjs";
 
@@ -34,9 +34,12 @@ export function worthChecking(s) {
   return /\d/.test(s) || (/[A-Z]/.test(s) && s === s.toUpperCase());
 }
 
+// The list, and beside it the optional section's own words when there are
+// any (wrapped-private.txt, written by `node scripts/wrapped.mjs private`).
 export function privateWords(file = join(PRIVATE_DIR, "private.txt")) {
   if (!existsSync(file)) return null;
-  return readFileSync(file, "utf8").split("\n").map((s) => s.trim()).filter(worthChecking);
+  const more = join(dirname(file), "wrapped-private.txt");
+  return [file, more].filter((f) => existsSync(f)).flatMap((f) => readFileSync(f, "utf8").split("\n")).map((s) => s.trim()).filter(worthChecking);
 }
 
 // [{ rule, line }] for one file's text.

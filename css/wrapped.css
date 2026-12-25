@@ -1,0 +1,129 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+/* The optional section (js/views/wrapped.js): its frame, the opening screen (a word cut out of paper, the
+   video behind it) and the player's keys. The cards bring their own styles with their content, inside a
+   shadow root; nothing here is about them. */
+
+/* Over the whole app. all:initial, so the cards inherit nothing of the app's (they were drawn on a page of
+   their own); the opening screen sets its own type below. */
+#wrapped{all:initial;position:fixed;inset:0;z-index:1000;display:block;overflow:hidden;
+  --cream:#EFE7D3;--print:#15120F;--soft:#5A514A;--shu:#D63C1E;--metro:#8C8279;--paper:#F4F3EE;
+  --f:"Zen Kaku Gothic New","Hiragino Sans",system-ui,sans-serif;
+  --dot:"DotGothic16","Zen Kaku Gothic New",monospace;
+  --seal:"Zen Antique","Hiragino Mincho ProN",serif}
+#wrapped:focus{outline:none}
+/* Nothing in it to select, drag or hold down for a menu (inside the cards js/views/wrapped.js says the same). */
+#wrapped,#wrapped *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+/* Over all of it while the app is not in front. */
+#wrapCover{position:absolute;inset:0;z-index:9;background:var(--cream)}
+@media print{ #wrapped{display:none !important} }
+/* The Home Screen app's height (css/base.css html). */
+@media (display-mode: standalone){ #wrapped{bottom:auto;height:max(100%, 100lvh)} }
+#wrapTake,#wrapBox,#wrapBox>div,#wrapCards{position:absolute;inset:0}
+/* The cards in a box of their own: nothing their styles say reaches over the clear button on their X (its place
+   is the X's own, js/views/wrapped.js; here, the corner, should there be none). */
+#wrapBox,#wrapBox>div{isolation:isolate}
+#wrapOut{position:absolute;z-index:1;top:0;right:0;width:calc(56px + env(safe-area-inset-right, 0px));height:calc(56px + env(safe-area-inset-top, 0px));
+  padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+
+/* ---------- the opening screen ---------- */
+#wrapTake{overflow:hidden;background:var(--cream);color:var(--print);font-family:var(--f);font-size:15px;line-height:1.4;font-weight:500;
+  -webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;
+  --in-t:env(safe-area-inset-top, 0px);--in-r:env(safe-area-inset-right, 0px);--in-b:env(safe-area-inset-bottom, 0px)}
+#wrapTake :focus-visible{outline:2px solid var(--print);outline-offset:2px}
+#wrapTake p,#wrapTake h3{margin:0}
+#wrapTake svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#wrapTake .wt-word{font-family:var(--f);font-weight:900;font-size:184px;text-anchor:middle}
+#wrapTake .wt-dot{font-family:var(--dot);font-weight:400;font-variant-numeric:tabular-nums}
+
+/* keys */
+#wrapTake .wt-key{display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--print);background:var(--paper);color:var(--print);border-radius:6px;
+  height:38px;padding:0 10px;font-family:var(--f);font-weight:900;font-size:13.5px;line-height:1;white-space:nowrap;
+  box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 1px 2px rgba(60,45,30,.22);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#wrapTake .wt-key:active,#wrapTake .wt-ring:active{transform:translateY(1px)}
+#wrapTake .wt-tri{flex:none;display:inline-block;width:0;height:0;border-left:12px solid currentColor;border-top:7.5px solid transparent;border-bottom:7.5px solid transparent;margin-right:9px}
+#wrapTake .wt-pau{flex:none;display:inline-block;width:11px;height:13px;border-left:3.5px solid currentColor;border-right:3.5px solid currentColor;margin-right:8px}
+
+/* the picture: one box, where the upright player shows it; scaled up to stand behind the letters */
+#wrapFrame{position:absolute;overflow:hidden;background:#cfc8ba;transform-origin:50% 50%;z-index:2}
+#wrapFrame.is-moving{transition:transform .5s cubic-bezier(.32,.72,0,1)}
+#wrapFrame img,#wrapFrame video{position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;object-fit:cover;background:none;pointer-events:none}
+#wrapFrame video{opacity:0;transition:opacity .25s}
+#wrapTake[data-mode="play"] #wrapFrame{box-shadow:0 0 0 1.5px var(--print)}
+#wrapTake.is-land[data-mode="play"] #wrapFrame{box-shadow:none}
+
+/* a wide picture played upright: the word faint in the paper, the time and the keys under it */
+#wrapUp{position:absolute;inset:0;z-index:1;opacity:0;pointer-events:none;transition:opacity .3s}
+#wrapTake[data-mode="play"] #wrapUp{opacity:1;pointer-events:auto}
+#wrapTake.is-land #wrapUp,#wrapTake.is-tall #wrapUp{display:none}
+#wrapTake .wt-over{position:absolute;right:16px;font-weight:900;font-size:16px;white-space:nowrap}
+#wrapTake .wt-over i{font-family:var(--seal);font-style:normal;font-weight:400;margin-right:7px}
+#wrapTake .wt-under{position:absolute;left:14px;right:14px}
+#wrapTake .wt-time{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px}
+#wrapTake .wt-time .wt-dot{font-size:13px}
+#wrapTake .wt-scale{position:relative;height:13px;border-bottom:2px solid var(--print);background:linear-gradient(90deg,var(--print) 1px,transparent 1px) 0 100%/var(--tick,8.475%) 7px repeat-x}
+#wrapTake .wt-scale i{position:absolute;left:0;bottom:-2px;height:5px;width:0;background:var(--shu)}
+#wrapTake .wt-keys{display:flex;gap:7px;margin-top:16px}
+#wrapTake .wt-keys .wt-key{flex:1;padding:0 4px;min-width:0}
+
+/* a tall picture, or a wide one held sideways: the keys over its foot, fading while it plays */
+#wrapOver{position:absolute;inset:0;z-index:3;display:none;pointer-events:none}
+#wrapTake.is-land[data-mode="play"] #wrapOver,#wrapTake.is-tall[data-mode="play"] #wrapOver{display:block}
+#wrapBar{position:absolute;left:50%;bottom:calc(14px + var(--in-b));transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:8px 10px;background:var(--cream);
+  border:1.5px solid var(--print);border-radius:8px;pointer-events:auto;transition:opacity .3s;white-space:nowrap}
+#wrapBar.is-dim{opacity:0;pointer-events:none}
+#wrapBar .wt-dot{font-size:13px;margin:0 4px}
+/* the video has run out: the words in the time's place take two lines on a narrow phone */
+#wrapBar.is-out{width:max-content;max-width:calc(100% - 16px);box-sizing:border-box}
+#wrapBar.is-out .wt-clock{white-space:normal;line-height:1.25}
+#wrapTake:not(.is-tall) #wrapBar .wt-of{display:none}
+/* where there is room under a tall picture the keys stand there on the paper, and stay */
+#wrapTake.is-tall.has-room #wrapBar{left:14px;right:14px;bottom:auto;width:auto;transform:none;padding:0;border:0;background:none;gap:8px}
+#wrapTake.is-tall.has-room #wrapBar.is-dim{opacity:1;pointer-events:auto}
+#wrapTake.is-tall.has-room #wrapBar .wt-dot.wt-clock{margin:0 auto 0 2px}
+
+/* the paper with the word cut out of it; while it loads, the word as outlines filling with ink from the top */
+#wrapTake #wrapPaper{z-index:4;will-change:transform}
+#wrapTake #wrapPaper.is-opening{transition:transform .65s cubic-bezier(.7,0,.9,.4)}
+#wrapTake[data-mode="play"] #wrapPaper{display:none}
+#wrapTake #wrapInk{z-index:5;transition:opacity .4s}
+#wrapTake:not(.has-ink) #wrapInk{opacity:0;pointer-events:none}
+
+/* the column beside the word */
+#wrapCol{position:absolute;right:calc(16px + var(--in-r));top:calc(18px + var(--in-t));bottom:calc(22px + var(--in-b));z-index:6;display:flex;flex-direction:column;transition:opacity .2s}
+#wrapTake[data-mode="play"] #wrapCol,#wrapCol.is-out{opacity:0;pointer-events:none}
+#wrapTake .wt-side{-webkit-writing-mode:vertical-rl;writing-mode:vertical-rl;font-family:var(--seal);font-size:17px;letter-spacing:.22em;color:var(--soft);align-self:flex-end;margin-top:38px}
+#wrapTake.is-short .wt-side{display:none}
+#wrapTake .wt-gap{flex:1}
+#wrapCol h3{font-weight:900;font-size:25px;line-height:1.1}
+#wrapCol .wt-dot{font-size:13px;color:var(--soft)}
+#wrapCol h3 + .wt-dot{margin-top:5px}
+#wrapTake .wt-rule{height:0;border-top:1.5px solid var(--print);margin:13px 0 11px}
+#wrapTake .wt-line{display:flex;align-items:baseline;gap:8px;font-weight:900;font-size:15px}
+#wrapTake .wt-line.wt-first,#wrapTake .wt-load{display:none}
+#wrapTake[data-mode="first"] .wt-line.wt-first{display:flex}
+#wrapTake[data-mode="load"] .wt-load,#wrapTake[data-mode="wait"] .wt-load{display:block}
+#wrapCol #wrapNum{display:block;margin-top:3px;color:var(--print)}
+#wrapNote{margin-top:5px;font-size:12.5px;color:var(--soft);line-height:1.35}
+#wrapTake .wt-ring{display:grid;place-items:center;width:92px;height:92px;padding:0;border-radius:50%;background:var(--shu);color:#fff;border:0;margin-top:20px;cursor:pointer;
+  box-shadow:inset 0 -3px 0 rgba(0,0,0,.16),0 2px 4px rgba(60,45,30,.32);-webkit-tap-highlight-color:transparent}
+#wrapTake .wt-ring .wt-tri{border-left-width:26px;border-top-width:16px;border-bottom-width:16px;margin:0 0 0 7px}
+#wrapTake .wt-ring:disabled{background:none;border:2px dashed var(--metro);color:var(--metro);box-shadow:none;cursor:default;transform:none}
+#wrapTake .wt-ring-w{display:block;font-weight:900;font-size:16px;margin-top:7px;width:92px;text-align:center}
+#wrapTake .wt-ring:disabled + .wt-ring-w{color:var(--metro)}
+#wrapCol .wt-key{margin-top:14px;min-width:92px}
+#wrapTake.is-short .wt-ring{margin-top:12px}
+
+/* the way out, in every mode; over the video it stands on the same cream as the keys */
+#wrapX{position:absolute;z-index:7;top:calc(6px + var(--in-t));right:calc(6px + var(--in-r));width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;color:var(--print);
+  cursor:pointer;-webkit-tap-highlight-color:transparent}
+#wrapTake #wrapX svg{position:relative;width:34px;height:34px;padding:10px;border-radius:8px;fill:none;stroke:currentColor;stroke-width:1.6}
+#wrapTake[data-mode="play"] #wrapX svg{background:var(--cream);box-shadow:0 0 0 1.5px var(--print)}
+
+@media (prefers-reduced-motion: reduce){ #wrapTake,#wrapTake *{transition:none !important;animation:none !important} }
+
+/* ---------- the way back on a view-only link: a key in its foot line (index.html #vwLine) ---------- */
+.vw-b{margin:-11px 0;padding:0 2px;min-height:44px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+/* A long name is cut short; on a narrow phone the line's words make room for it (its mark stays, and its spoken name). */
+.vw-b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.vw-line:has(.vw-b:not([hidden])) :is(.vw-mk,.vw-w,.vw-t){flex:none;white-space:nowrap}
+@media (max-width: 374px){ .vw-line:has(.vw-b:not([hidden])) .vw-w{display:none} }

@@ -247,6 +247,12 @@ test("migrate: an answer from the old backend is asked again; the new stamp's an
   assert.deepEqual(waits, [3000, 4500, 6750]);
 });
 
+test("migrate: what the two set-ups said is passed on, for the release to show", async () => {
+  const data = { added: [], stamp: "new", photoDesk: "on, already; tabs ok", wrapped: "ready, write 900, read 400" };
+  const r = await migrateUntilCurrent(async () => ({ ok: true, data }), "new", { sleep: async () => {} });
+  assert.deepEqual(r, { ok: true, added: [], calls: 1, photoDesk: "on, already; tabs ok", wrapped: "ready, write 900, read 400" });
+});
+
 test("migrate: never the new stamp stops with a message and no success", async () => {
   const waits = [];
   let n = 0;

@@ -1,0 +1,1330 @@
+// The optional section over the whole app (js/wrapped.js, js/views/wrapped.js):
+// it opens by itself once, the video arrives in pieces and plays with sound, the
+// cards follow, and whatever goes wrong the app is there. Its content is
+// tests/fixtures/wrapped/ (invented), put up on the real backend in memory.
+//
+// The page's clock is paused (helpers.cjs open), so what waits on a timer or a
+// frame is moved on by `soon`; the video itself runs in real time.
+
+const assert = require("node:assert/strict");
+const { NOON12, WITH_PLAN, makeBackend, open, until, advance, atRest, refusedAMinuteAgo } = require("./helpers.cjs");
+const { desk, load } = require("../fixtures/wrapped/fixture.cjs");
+
+const TAKE = "#wrapTake";
+
+// A phone on its own link, the section on at `to`. gate: the desk's (fixture.cjs).
+async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture = load(), gate = null, ...opts } = {}) {
+  const backend = opts.backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: NOON12 });
+  const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
+  if (gate) w.gate = gate;
+  await open(page, { ...opts, backend, own: viewer ? null : own, viewer });
+  return { backend, w };
+}
+// Waits for `check` in the page, moving the page's own clock on a little each time it looks.
+const soon = (page, check, message, { arg, step = 100, timeout = 10000 } = {}) =>
+  until(async () => {
+    await page.clock.runFor(step);
+    return page.evaluate(check, arg);
+  }, message, timeout);
+const mode = (page, m, message = "the opening screen is at " + m) => soon(page, (want) => document.querySelector("#wrapTake")?.dataset.mode === want, message, { arg: m });
+const showing = (page) => page.evaluate(() => {
+  const host = document.getElementById("wrapped");
+  const phone = document.getElementById("phone");
+  const all = [!host.hidden, phone.inert, phone.classList.contains("wrapped-open")];
+  if (new Set(all).size !== 1) throw new Error("half open: shown " + all[0] + ", inert " + all[1] + ", class " + all[2]);
+  return all[0];
+});
+const opens = (page) => until(() => showing(page), "it opens by itself");
+const closed = (page, message = "it closes") => until(async () => !(await showing(page)), message);
+// The app's first load is in and what it sets off has run.
+const settled = (page) => until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
+const works = async (page) => {
+  assert.equal(await showing(page), false);
+  await page.click("#youBtn");
+  await until(() => page.evaluate(() => document.getElementById("phone").classList.contains("you-open")), "the app answers a tap");
+};
+const film = (page) => page.evaluate(() => {
+  const v = document.querySelector("#wrapFrame video");
+  return { muted: v.muted, paused: v.paused, at: v.currentTime, ended: v.ended };
+});
+// Waits for the video, the page's own clock going along with it (the player looks after it once a second).
+const runs = (page, check, message) => until(async () => {
+  await page.clock.runFor(40);
+  return check(await film(page));
+}, message, 10000);
+// A key of the player's: its bar is brought back first, as a tap on the picture does.
+const press = async (page, n) => {
+  await page.evaluate(() => document.getElementById("wrapFrame").click());
+  await page.click("#wrapBar button:nth-of-type(" + n + ")");
+};
+const words = (page) => page.evaluate(() => Object.fromEntries([["line", ".wt-load .wt-line"], ["num", "#wrapNum"], ["note", "#wrapNote"]].map(([k, q]) => [k, document.querySelector(q).textContent])));
+// The cards: in a shadow root of their own. `cards(page, fn, arg)` runs fn(root, arg) in the page.
+const cards = (page, fn, arg) => page.evaluate("(" + fn + ")(document.getElementById('wrapCards').shadowRoot, " + (JSON.stringify(arg) || "undefined") + ")");
+const on = (page) => page.evaluate(() => {
+  const host = document.getElementById("wrapCards");
+  const card = host && !host.closest("[hidden]") && host.shadowRoot && host.shadowRoot.querySelector(".card.on");
+  return card ? card.className.replace(/ ?\b(card|on)\b ?/g, "") : null;
+});
+const onCard = (page, name) => soon(page, (want) => !!document.getElementById("wrapCards")?.shadowRoot?.querySelector(".card.on." + want), "the card " + name + " is on", { arg: name });
+// Where the clear button over the cards' X is not where the X is: [] when it is.
+const wayOut = (page) => page.evaluate(() => {
+  const [x, out] = [document.getElementById("wrapCards").shadowRoot.querySelector(".x"), document.getElementById("wrapOut")].map((n) => n && n.getBoundingClientRect());
+  return !out ? ["there is none"] : ["left", "top", "width", "height"].filter((k) => !x.width || Math.abs(x[k] - out[k]) > 0.5);
+});
+const go = (page, i, step = 0) => page.evaluate(([i, step]) => globalThis.__matTest.wrapped.go(i, step), [i, step]);
+const at = (page) => page.evaluate(() => globalThis.__matTest.wrapped.state());
+// Everything the page has set moving for `ms` has run.
+const pass = (page, ms) => page.clock.runFor(ms);
+const right = (page) => page.mouse.click(300, 500);
+const left = (page) => page.mouse.click(40, 500);
+// Straight to the cards of a fresh phone.
+async function toCards(page, opts) {
+  const got = await phone(page, opts);
+  await mode(page, "first");
+  await page.click("#wrapSkip");
+  await onCard(page, "opener");
+  await pass(page, 1000);
+  return got;
+}
+// Whether it was seen, and where on the phone anything of it is stored: its name, its version, its pieces' ids.
+const held = (page, w) => page.evaluate(async (marks) => {
+  const found = [];
+  const look = (where, value) => {
+    const text = value instanceof ArrayBuffer ? "" : JSON.stringify(value) || "";
+    if (marks.some((m) => text.includes(m))) found.push(where);
+  };
+  for (const [name, store] of [["localStorage", localStorage], ["sessionStorage", sessionStorage]]) {
+    for (let i = 0; i < store.length; i++) look(name + " " + store.key(i), store.getItem(store.key(i)));
+  }
+  for (const { name } of await indexedDB.databases()) {
+    if (name === "mat-wrapped") found.push("database mat-wrapped");
+    const db = await new Promise((resolve, reject) => {
+      const r = indexedDB.open(name);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    for (const store of db.objectStoreNames) {
+      const [keys, values] = await Promise.all(["getAllKeys", "getAll"].map((all) => new Promise((resolve, reject) => {
+        const r = db.transaction(store).objectStore(store)[all]();
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      })));
+      look("database " + name + "/" + store, [keys, values]);
+    }
+    db.close();
+  }
+  for (const name of await caches.keys()) {
+    look("cache " + name, (await (await caches.open(name)).keys()).map((r) => r.url));
+  }
+  return { seen: localStorage.getItem("mat.wrappedSeen"), found };
+}, [w.live.pack.label, w.live.pack.v, w.live.pack.video.id, w.live.pack.css.id]);
+const again = async (page) => {
+  await page.reload();
+  await settled(page);
+  await pass(page, 500);
+};
+const settingsRow = (page) => page.evaluate(() => {
+  const row = document.getElementById("setWrapped");
+  return row.hidden ? null : document.getElementById("setWrappedL").textContent;
+});
+const openRow = async (page) => {
+  await page.click("#youBtn");
+  await atRest(page, "#you");
+  await page.click("#setWrapped");
+  await opens(page);
+};
+// What a new version's worker sends (update.e2e.cjs).
+const announce = (page) => page.evaluate(() => new Promise((resolve) => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => resolve(true);
+  navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "mat-new-version" }, ports: [ch.port2] }));
+}));
+// A gate that lets `free` requests through and holds the rest until open(), then answers them `as` (a fault's
+// name, or nothing: as usual).
+function hold(free, as) {
+  let go;
+  const shut = new Promise((r) => (go = r));
+  const gate = async ({ n }) => {
+    if (n <= free) return undefined;
+    await shut;
+    return as;
+  };
+  return { gate, open: () => go() };
+}
+
+// The same, let through one at a time: let(n) answers the first n.
+function drip(free) {
+  let most = free;
+  const held = [];
+  const gate = ({ n }) => (n > most ? new Promise((r) => held.push([n, () => r(undefined)])) : undefined);
+  return { gate, let: (n) => {
+    most = n;
+    for (const [k, go] of held.splice(0)) if (k <= n) go(); else held.push([k, go]);
+  } };
+}
+// What the page makes addresses of, and the buffers the video goes into.
+const watchVideo = (page, { without = [], refuse = false } = {}) => page.addInitScript(({ without, refuse }) => {
+  // An iPhone has the managed kind only.
+  if (without.includes("MediaSource") && !without.includes("ManagedMediaSource") && !globalThis.ManagedMediaSource) without = [];
+  const kinds = ["MediaSource", "ManagedMediaSource"].map((name) => globalThis[name]).filter(Boolean);
+  for (const name of without) delete globalThis[name];
+  globalThis.__made = [];
+  globalThis.__buffers = [];
+  const make = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (x) => {
+    globalThis.__made.push(x instanceof Blob ? x.type : x.constructor.name);
+    return make(x);
+  };
+  const done = new Set();
+  for (const kind of kinds) {
+    let on = kind.prototype;
+    while (on && !Object.hasOwn(on, "addSourceBuffer")) on = Object.getPrototypeOf(on);
+    if (!on || done.has(on)) continue;
+    done.add(on);
+    const add = on.addSourceBuffer;
+    on.addSourceBuffer = function (...args) {
+      const b = add.apply(this, args);
+      globalThis.__buffers.push(b);
+      if (refuse) b.appendBuffer = () => { throw new DOMException("no", "InvalidStateError"); };
+      return b;
+    };
+  }
+}, { without, refuse });
+const eight = () => load({ change: (s) => { s.video.pad = 3000000; } }); // eight pieces, half a second in each
+const videoPieces = (w) => w.log.flatMap((r) => (r.args.want || []).filter(([id]) => id === w.live.pack.video.id)).length;
+
+// Opened from its row to the first card, with `css` among the content's own styles, before the player's -> where the X is.
+async function openedWith(page, css) {
+  await openRow(page);
+  await mode(page, "first");
+  await page.click("#wrapSkip");
+  await onCard(page, "opener");
+  await pass(page, 1000);
+  const x = await cards(page, (root) => { const r = root.querySelector(".x").getBoundingClientRect(); return { left: r.left, middle: [r.left + r.width / 2, r.top + r.height / 2] }; });
+  await cards(page, (root, css) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    root.adoptedStyleSheets = [root.adoptedStyleSheets[0], sheet, ...root.adoptedStyleSheets.slice(1)];
+  }, css || "p{}");
+  await go(page, 0);
+  return x;
+}
+
+module.exports = [
+  {
+    name: "the owner: it covers the app after the load, the figures move, and Play wakes",
+    async run({ page }) {
+      const h = hold(2);
+      const { w } = await phone(page, { gate: h.gate });
+      await opens(page);
+      await until(async () => /^0\.4 of 0\.8 MB$/.test((await words(page)).num), "the figures are there");
+      const { line, note } = await words(page);
+      assert.deepEqual([line, note], ["Getting the video", ""]);
+      const at = () => page.evaluate(() => Number(document.querySelector("#wrapInk line").getAttribute("y1")));
+      const before = await at();
+      assert.equal(await page.evaluate(() => document.getElementById("wrapPlay").disabled), true);
+      const box = await page.evaluate(() => {
+        const r = document.getElementById("wrapped").getBoundingClientRect();
+        const on = document.elementFromPoint(innerWidth / 2, innerHeight - 10);
+        return { whole: r.width === innerWidth && r.height === innerHeight, over: document.getElementById("wrapped").contains(on), inside: document.getElementById("wrapped").contains(document.activeElement), label: document.getElementById("wrapped").getAttribute("aria-label") };
+      });
+      assert.deepEqual(box, { whole: true, over: true, inside: true, label: w.live.pack.label });
+      h.open();
+      await mode(page, "first");
+      assert.ok((await at()) > before, "the ink came down");
+      assert.equal(await page.evaluate(() => document.getElementById("wrapPlay").disabled), false);
+      assert.equal(await page.evaluate(() => document.querySelector("#wrapPaper mask .wt-word").textContent), w.live.pack.title.word);
+      await soon(page, () => {
+        const v = document.querySelector("#wrapFrame video");
+        return !v.paused && v.muted && v.currentTime > 0;
+      }, "the silent video runs in the letters");
+    },
+  },
+  {
+    name: "Play: the page opens into the video, with sound, and it runs to its end",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await runs(page, (f) => f.at > 0.2, "the video runs");
+      assert.equal((await film(page)).muted, false);
+      await press(page, 1);
+      await until(async () => (await film(page)).paused, "Pause");
+      await press(page, 2);
+      assert.equal((await film(page)).muted, true);
+      await press(page, 1);
+      await onCard(page, "opener");
+      assert.equal(await cards(page, (root) => root.querySelectorAll(".segs i").length), 5);
+      assert.equal((await film(page)).paused, true);
+    },
+  },
+  {
+    name: "the cards: every state by its number, counts, late lines, the pick, the way back, Watch again",
+    async run({ page }) {
+      await toCards(page);
+      // The owner's own card comes first of the people's: opener, stepper, folder, chooser, closer.
+      assert.deepEqual(await at(page), { at: 0, step: 0, n: 5 });
+      assert.equal(await cards(page, (root) => root.querySelector(".opener .n").textContent), "12.5 km");
+      assert.equal(await cards(page, (root) => root.querySelector("[role=status]").textContent), "Card 1 of 5");
+      await right(page);
+      assert.equal(await on(page), "stepper");
+      const shown = () => cards(page, (root) => [...root.querySelectorAll(".card.on [data-i]")].map((n) => (n.classList.contains("shown") ? "1" : "0") + (n.classList.contains("cur") ? "*" : "")).join(" "));
+      assert.equal(await shown(), "1 0 0 0");
+      await right(page);
+      assert.equal(await shown(), "1 1* 0 0");
+      await right(page);
+      await right(page);
+      assert.equal(await shown(), "1 1 1 1*");
+      await left(page);
+      assert.equal(await shown(), "1 1 1* 0");
+      await go(page, 2);
+      const late = () => cards(page, (root) => { const n = root.querySelector(".card.on [data-late]"); return [n.textContent, n.querySelectorAll("br").length]; });
+      assert.deepEqual([await on(page), await late()], ["folder", ["200", 0]]);
+      await go(page, 2, 1);
+      assert.deepEqual(await late(), ["1,234", 1]);
+      await left(page);
+      await left(page);
+      assert.equal(await on(page), "stepper", "back from the first step is the card before");
+      // The pick: a tap on a face shows the answer; a tap after it is a plain tap.
+      await go(page, 3);
+      const face = async (i) => {
+        const b = await cards(page, (root, i) => { const r = root.querySelectorAll(".card.on .face")[i].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, i);
+        await page.mouse.click(...b);
+      };
+      assert.equal(await cards(page, (root) => root.querySelector(".chooser .fact").textContent), "Who folded the <b>whale</b>?", "text stays text");
+      await face(0);
+      assert.deepEqual([await on(page), (await at(page)).step], ["chooser", 1]);
+      assert.deepEqual(await cards(page, (root) => [...root.querySelectorAll(".card.on .face")].map((f) => f.classList.contains("picked"))), [true, false]);
+      await face(1);
+      // A tap is a tap again: on to the last card, its quick pictures first; a tap past it does nothing.
+      assert.equal(await cards(page, (root) => root.querySelector(".burst").style.display), "block");
+      await right(page);
+      await onCard(page, "closer");
+      await right(page);
+      assert.deepEqual(await at(page), { at: 4, step: 0, n: 5 });
+      assert.deepEqual(await cards(page, (root) => [...root.querySelectorAll(".closer button")].map((b) => b.textContent)), ["Watch again"], "a button for something that is not there is left out");
+      // Watch again: from the start, with sound; then the cards from the first.
+      await page.evaluate(() => document.getElementById("wrapCards").shadowRoot.querySelector("[data-act=again]").scrollIntoView());
+      const again = await cards(page, (root) => { const r = root.querySelector("[data-act=again]").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await page.mouse.click(...again);
+      await mode(page, "play");
+      await runs(page, (f) => f.at > 0.1, "it plays");
+      assert.equal((await film(page)).muted, false);
+      await press(page, 3);
+      await onCard(page, "opener");
+      // The keys.
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await on(page), "stepper");
+      await page.keyboard.press("Space");
+      assert.equal((await at(page)).step, 1);
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      assert.equal(await on(page), "opener");
+      // The cards' own X.
+      const x = await cards(page, (root) => { const r = root.querySelector(".x").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await page.mouse.click(...x);
+      await closed(page);
+      await works(page);
+    },
+  },
+  {
+    name: "a count runs up and a picture grows into the next card's place",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapSkip");
+      await until(async () => (await on(page)) === "opener", "the first card is on");
+      const n = () => cards(page, (root) => Number.parseFloat(root.querySelector(".opener [data-count]").textContent));
+      await pass(page, 200);
+      const early = await n();
+      assert.ok(early >= 3 && early < 12.5, "on its way: " + early);
+      await pass(page, 1000);
+      assert.equal(await n(), 12.5);
+      const ghost = await cards(page, (root) => {
+        root.querySelector(".stage").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 300, clientY: 500, detail: 1 }));
+        return !!root.querySelector(".ghost img");
+      });
+      assert.equal(ghost, true);
+      await until(() => cards(page, (root) => !root.querySelector(".ghost")), "and it is put down");
+    },
+  },
+  {
+    name: "the video plays while it arrives: Play wakes before the last piece; when it runs out it says so, and goes on by itself two pieces later",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      const d = drip(3); // the list and two pieces
+      const { w } = await phone(page, { fixture: eight(), gate: d.gate });
+      await mode(page, "first");
+      assert.ok(videoPieces(w) < 8, "not all of it has been asked for");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      const clock = () => page.evaluate(() => document.querySelector("#wrapBar .wt-clock").firstChild.textContent);
+      await soon(page, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it has run out");
+      const { at: place, paused } = await film(page);
+      assert.ok(place > 0.5 && place < 2.5, "where the second piece ends: " + place);
+      assert.equal(paused, false, "it is not the reader's pause");
+      const bar = await page.evaluate(() => {
+        const r = document.getElementById("wrapBar").getBoundingClientRect();
+        const keys = [...document.querySelectorAll("#wrapBar button")].map((b) => b.getBoundingClientRect());
+        const words = document.querySelector("#wrapBar .wt-clock").getBoundingClientRect();
+        return { in: r.left >= 0 && r.right <= innerWidth && keys.every((k) => k.right <= innerWidth), apart: words.right <= keys[0].left, lines: Math.round(words.height / 16) };
+      });
+      assert.deepEqual(bar, { in: true, apart: true, lines: 2 });
+      await until(() => page.evaluate(() => getComputedStyle(document.getElementById("wrapBar")).opacity === "1"), "the keys are back, had they faded");
+      // One more is not enough.
+      d.let(4);
+      await until(() => videoPieces(w) >= 5, "the next is on its way");
+      await pass(page, 500);
+      assert.equal(await clock(), "Getting the video");
+      d.let(5);
+      await runs(page, (f) => f.at > place + 0.3, "it goes on");
+      assert.match(await clock(), /^\d:\d\d$/);
+      d.let(Infinity);
+      await onCard(page, "opener");
+      const { ended, at: end } = await film(page);
+      assert.ok(ended && end > 3.9, "to its end: " + end);
+    },
+  },
+  {
+    name: "Safari now and then does not say that the video has run out: it is noticed within a second or two all the same",
+    async run({ page }) {
+      await page.addInitScript(() => window.addEventListener("waiting", (e) => e.stopImmediatePropagation(), true));
+      const d = drip(3);
+      await phone(page, { fixture: eight(), gate: d.gate });
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await soon(page, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it says so");
+      d.let(Infinity);
+      await onCard(page, "opener");
+      assert.equal((await film(page)).ended, true, "it went on, to its end");
+    },
+  },
+  {
+    name: "Skip and the X work while it has run out; a piece that fails for good then leads to the cards",
+    async run({ page, newPhone }) {
+      const fixture = eight();
+      const id = fixture.pack.video.id;
+      const gate = ({ action, args }) => (action === "wrappedPieces" && args.want.some(([a, n]) => a === id && n > 1) ? "network" : undefined);
+      const { backend } = await phone(page, { fixture, gate });
+      const out = async (p) => {
+        await mode(p, "first");
+        await p.click("#wrapPlay");
+        await mode(p, "play");
+      };
+      await out(page);
+      await soon(page, () => !!document.getElementById("wrapCards")?.shadowRoot?.querySelector(".card.on.opener"), "the cards, by themselves", { step: 500, timeout: 15000 });
+      const second = await newPhone();
+      await phone(second, { backend });
+      await out(second);
+      await soon(second, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it has run out");
+      await press(second, 3);
+      await soon(second, () => document.getElementById("wrapTake").dataset.mode === "wait" || !!document.getElementById("wrapCards")?.shadowRoot?.querySelector(".card.on"), "Skip leads on", { step: 500 });
+      await second.keyboard.press("Escape");
+      await closed(second);
+      await openRow(second);
+      await out(second);
+      await soon(second, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it has run out again");
+      await second.click("#wrapX");
+      await closed(second);
+      await works(second);
+    },
+  },
+  {
+    name: "another version goes up while the video arrives: never pieces of both; before Play it starts over with the new one, while it plays the cards follow",
+    async run({ page, newPhone }) {
+      const other = (tail) => load({ change: (s) => { s.video.pad = 3000000; s.video.tail = tail; s.video.file = "v.mp4"; } });
+      const d = drip(3);
+      const { backend, w } = await phone(page, { fixture: eight(), gate: d.gate });
+      await mode(page, "first");
+      await w.publish(other("second cut"));
+      d.let(Infinity);
+      await until(() => w.asked("wrapped") === 2, "it asks what there is now");
+      await until(async () => (await page.evaluate(() => globalThis.__matTest.wrapped.video())).id === w.live.pack.video.id, "the player has the new one");
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      await onCard(page, "opener");
+      const { ended } = await film(page);
+      assert.equal(ended, true, "it played to its end");
+      const again = drip(w.log.length + 3);
+      w.gate = again.gate;
+      const second = await newPhone();
+      await phone(second, { backend });
+      await mode(second, "first");
+      await second.click("#wrapPlay");
+      await mode(second, "play");
+      await w.publish(other("third cut"));
+      again.let(Infinity);
+      await onCard(second, "opener");
+      assert.equal((await film(second)).ended, false, "the cards, not a mixture");
+    },
+  },
+  {
+    name: "Watch again plays what is here, on an iPhone's own kind of buffer too; what the browser has dropped it gets again, and nothing is fetched",
+    async run({ page }) {
+      await watchVideo(page, { without: ["MediaSource"] });
+      const { w } = await phone(page);
+      await mode(page, "first");
+      const kind = await page.evaluate(() => [globalThis.__made[0], globalThis.ManagedMediaSource ? "ManagedMediaSource" : "MediaSource"]);
+      assert.equal(kind[0], kind[1]);
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await onCard(page, "opener");
+      const asked = w.asked();
+      const watch = async () => {
+        await go(page, 4);
+        await cards(page, (root) => root.querySelector("[data-act=again]").click());
+        await mode(page, "play");
+        await runs(page, (f) => f.at > 0.3 && f.at < 3 && !f.ended, "it plays from the start");
+      };
+      await watch();
+      await press(page, 3);
+      await onCard(page, "opener");
+      await page.evaluate(() => new Promise((resolve) => {
+        const [b] = globalThis.__buffers;
+        b.addEventListener("updateend", resolve, { once: true });
+        b.remove(0, 3);
+      }));
+      assert.ok(await page.evaluate(() => { const { buffered } = globalThis.__buffers[0]; return !buffered.length || buffered.start(0) > 1; }), "the browser has dropped the first of it");
+      await watch();
+      await onCard(page, "opener");
+      assert.equal(w.asked(), asked);
+      const kinds = await page.evaluate(() => [globalThis.__buffers.length, globalThis.__made.includes("video/mp4")]);
+      assert.deepEqual(kinds, [1, false], "one buffer, and never the whole file");
+    },
+  },
+  {
+    name: "a browser that cannot play it as it arrives, or will not take it: the whole file, then the same",
+    async run({ page, newPhone }) {
+      await watchVideo(page, { without: ["MediaSource", "ManagedMediaSource"] });
+      const h = hold(4);
+      const { backend, w } = await phone(page, { gate: h.gate });
+      await until(async () => /^1\.2 of 1\.6 MB$/.test((await words(page)).num), "it counts to the whole of it");
+      h.open();
+      w.gate = null;
+      const second = await newPhone();
+      await watchVideo(second, { refuse: true });
+      await phone(second, { backend });
+      for (const p of [page, second]) {
+        await mode(p, "first");
+        await until(() => p.evaluate(() => !document.getElementById("wrapPlay").disabled && globalThis.__made.includes("video/mp4")), "Play wakes on the whole file");
+        await p.click("#wrapPlay");
+        await mode(p, "play");
+        await runs(p, (f) => f.at > 0.3, "it plays");
+        await onCard(p, "opener");
+      }
+    },
+  },
+  {
+    name: "Skip before the pictures are in: they come first, and the cards open by themselves",
+    async run({ page }) {
+      const h = hold(2);
+      const { w } = await phone(page, { gate: h.gate });
+      await until(async () => (await words(page)).num !== "", "it has begun");
+      await page.click("#wrapSkip");
+      const said = await words(page);
+      assert.deepEqual([said.line, said.num], ["Getting the pictures", "0 of 6"]);
+      h.open();
+      await onCard(page, "opener");
+      const order = w.log.filter((r) => r.action === "wrappedPieces").flatMap((r) => r.args.want.map(([id]) => id));
+      const pic = w.live.pack.cards[0].pics[0].id;
+      assert.ok(order.indexOf(pic) < order.lastIndexOf(w.live.pack.video.id), "pictures before the rest of the video");
+      // Watch again with the video not here yet, or here by now: either way it plays from there.
+      await go(page, 4);
+      await cards(page, (root) => root.querySelector("[data-act=again]").click());
+      await soon(page, () => ["load", "first", "play"].includes(document.getElementById("wrapTake").dataset.mode) && !document.getElementById("wrapTake").hidden, "the video's page is back");
+    },
+  },
+  {
+    name: "one at a time: only the card on the screen is in the page, with its own words and pictures, on every card and step",
+    async run({ page }) {
+      // Every state the page passes through: how many there are, and how many picture addresses.
+      await page.addInitScript(() => {
+        globalThis.__most = 0;
+        const attach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (...args) {
+          const root = attach.apply(this, args);
+          new MutationObserver(() => {
+            globalThis.__most = Math.max(globalThis.__most, root.querySelectorAll(".card").length);
+          }).observe(root, { childList: true, subtree: true });
+          return root;
+        };
+      });
+      const { w } = await phone(page);
+      const { pack, assets } = w.live;
+      const words = (tree) => (tree.k || []).flatMap((k) => (typeof k === "string" ? [k.trim()] : words(k))).filter((t) => t.length > 5);
+      const all = Object.fromEntries(pack.cards.map((c) => {
+        const tree = JSON.parse(assets[c.tree.id].toString());
+        return [tree.c.replace(/ ?\bcard\b ?/, ""), words(tree)];
+      }));
+      const inPage = () => page.evaluate(() => {
+        const root = document.getElementById("wrapCards")?.shadowRoot;
+        if (!root) return { cards: 0, stray: 0, text: "" };
+        const out = [...root.querySelectorAll("img")].filter((n) => n.hasAttribute("src") && !n.closest(".card.on, .ghost"));
+        return { cards: root.querySelectorAll(".card").length, stray: out.length, text: root.querySelector(".stage").textContent };
+      });
+      const alone = async (name) => {
+        const { cards: n, stray, text } = await inPage();
+        assert.deepEqual([n, stray], [name ? 1 : 0, 0], name || "none is on");
+        for (const [other, lines] of Object.entries(all)) {
+          for (const line of lines) if (other !== name && !(all[name] || []).includes(line)) assert.ok(!text.includes(line), other + " is not there while " + (name || "none") + " is on");
+        }
+      };
+      await mode(page, "first");
+      await pass(page, 1000);
+      await until(() => page.evaluate(() => !!document.getElementById("wrapCards")), "they are ready beforehand");
+      await alone(null);
+      await page.click("#wrapSkip");
+      await onCard(page, "opener");
+      const { n } = await at(page);
+      assert.equal(n, 5);
+      // On through every card and step, by taps, and back again.
+      const visited = [];
+      const settle = async () => {
+        await pass(page, 1000);
+        await until(() => cards(page, (root) => !root.querySelector(".ghost") && root.querySelector(".burst").style.display !== "block"), "nothing is moving");
+      };
+      for (let k = 0; k < 40; k++) {
+        await settle();
+        const name = await on(page);
+        await alone(name);
+        const { at: i, step } = await at(page);
+        visited.push(name + " " + step);
+        if (name === "closer") break;
+        await right(page);
+        assert.ok((await inPage()).cards <= 1, "during the change after " + name + " " + step + ", card " + i);
+      }
+      assert.deepEqual(visited.map((v) => v.split(" ")[0]).filter((v, i, list) => list.indexOf(v) === i), ["opener", "stepper", "folder", "chooser", "closer"]);
+      await left(page);
+      await settle();
+      await alone("chooser");
+      // A page saved from the browser's own menu has the one card in it.
+      if (page.context().browser().browserType().name() === "chromium") {
+        const cdp = await page.context().newCDPSession(page);
+        const saved = (await cdp.send("Page.captureSnapshot", { format: "mhtml" })).data.replace(/=\r?\n/g, "");
+        assert.ok(saved.includes("Who folded the"), "the one on the screen");
+        assert.ok(!saved.includes("That is all the paper") && !saved.includes("Folded so far"), "and no other");
+      }
+      for (let i = 0; i < 2; i++) await right(page); // its answer, then on
+      await onCard(page, "closer");
+      await settle();
+      const b = await cards(page, (root) => { const r = root.querySelector("[data-act=again]").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await page.mouse.click(...b);
+      await mode(page, "play");
+      await alone(null);
+      await press(page, 3);
+      await onCard(page, "opener");
+      await settle();
+      await alone("opener");
+      assert.equal(await page.evaluate(() => globalThis.__most), 1, "never two");
+    },
+  },
+  {
+    name: "whatever the content's styles do, a tap at the X leads out: a card over it, the X gone, no taps, a cover",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapX");
+      await closed(page);
+      for (const css of [
+        ".card{z-index:99}",
+        ".x{display:none!important}",
+        ".top{pointer-events:none}",
+        ".card.on::before{content:'';position:fixed;inset:0;z-index:999}",
+      ]) {
+        const x = await openedWith(page, css);
+        await page.mouse.click(...x.middle);
+        assert.equal(await showing(page), false, css);
+      }
+    },
+  },
+  {
+    name: "whatever the content's styles do, a tap at the X leads out: the whole of it raised, the X moved away",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapX");
+      await closed(page);
+      for (const css of [
+        ":host{z-index:99!important;pointer-events:none!important}",
+        ":host{z-index:99!important}",
+        ".x{transform:translate(-3000px,0)}",
+      ]) {
+        const x = await openedWith(page, css);
+        await page.mouse.click(...x.middle);
+        assert.equal(await showing(page), false, css);
+      }
+    },
+  },
+  {
+    name: "the way out lies on the X on every card and step; beside it a tap is the card's own",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapX");
+      await closed(page);
+      // As it is meant to look: on the X on every card and step, and only there.
+      const x = await openedWith(page, "");
+      const { n } = await at(page);
+      for (let i = 0; i < n; i++) {
+        await go(page, i);
+        await pass(page, 500);
+        assert.deepEqual(await wayOut(page), [], "card " + i);
+      }
+      await go(page, 0);
+      await page.mouse.click(x.left - 4, x.middle[1]);
+      assert.equal(await on(page), "stepper", "a tap beside it goes on");
+      await page.mouse.click(389, x.middle[1]);
+      assert.equal((await at(page)).step, 1, "and at the edge of the screen");
+      const words = await page.evaluate(() => { const b = document.getElementById("wrapOut"); return [b.tabIndex, b.getAttribute("aria-hidden"), b.textContent, getComputedStyle(b).backgroundColor]; });
+      assert.deepEqual(words, [-1, "true", "", "rgba(0, 0, 0, 0)"]);
+      // The X itself, as a screen reader or a key presses it.
+      await cards(page, (root) => root.querySelector(".x").click());
+      assert.equal(await showing(page), false);
+      await works(page);
+    },
+  },
+  {
+    name: "less motion: nothing counts up, bursts, flashes or grows",
+    async run({ page }) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => {
+        globalThis.__moves = 0;
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          if (this.getRootNode() instanceof ShadowRoot) globalThis.__moves++;
+          return animate.apply(this, args);
+        };
+      });
+      await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      assert.equal(await page.evaluate(() => document.getElementById("wrapTake").dataset.mode), "play", "at once");
+      await press(page, 3);
+      await until(async () => (await on(page)) === "opener", "the first card is on");
+      assert.equal(await cards(page, (root) => root.querySelector(".opener [data-count]").textContent), "12.5");
+      for (let i = 0; i < 4; i++) await right(page); // through the stepper
+      for (let i = 0; i < 2; i++) await right(page); // the folder
+      assert.equal(await on(page), "folder");
+      assert.equal(await cards(page, (root) => root.querySelector(".folder [data-late]").textContent), "1,234");
+      await right(page);
+      await right(page);
+      await right(page);
+      assert.equal(await on(page), "closer", "no quick pictures before it");
+      assert.equal(await page.evaluate(() => globalThis.__moves), 0);
+    },
+  },
+  {
+    name: "a style sheet it will not take, and a card it will not draw",
+    async run({ page, newPhone }) {
+      // A card with a tag that is not on the list: left out, its bar too.
+      const { backend, w } = await toCards(page, { fixture: load({ after: (pack, swap, assets) => {
+        const { tree } = pack.cards[1];
+        const node = JSON.parse(assets[tree.id].toString());
+        node.k.push({ t: "iframe" });
+        swap(tree, Buffer.from(JSON.stringify(node)));
+      } }) });
+      assert.deepEqual(await at(page), { at: 0, step: 0, n: 4 });
+      assert.equal(await cards(page, (root) => root.querySelectorAll(".segs i").length), 4);
+      // Styles that would fetch: no cards; it closes and says nothing.
+      w.publish(load({ after: (pack, swap, assets) => swap(pack.css, Buffer.concat([assets[pack.css.id], Buffer.from("\n.card{background:url(x.png)}")])) }));
+      const second = await newPhone();
+      await phone(second, { backend });
+      await mode(second, "first");
+      await second.click("#wrapSkip");
+      await closed(second);
+      await works(second);
+    },
+  },
+  ...[
+    { width: 393, height: 852 },
+    { width: 320, height: 568 },
+    { width: 844, height: 390 },
+    { width: 1180, height: 820 },
+  ].map((viewport) => ({
+    name: "layout at " + viewport.width + " by " + viewport.height + ": all of it on the screen, the stage as its styles say",
+    viewport,
+    async run({ page }) {
+      const outside = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((n) => n.getClientRects().length).map((n) => [n.id || n.className || n.textContent, n.getBoundingClientRect()]).filter(([, r]) => r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5).map(([n, r]) => n + " " + [r.left, r.top, r.right, r.bottom].map(Math.round)), sel);
+      // A line of words is as wide as its words, a button as its box.
+      const crossing = () => page.evaluate(() => {
+        const ink = (n) => {
+          const { left, right, top, bottom, width, height } = n.getBoundingClientRect();
+          if (n.matches("button")) return { left, right, top, bottom, width, height };
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const words = range.getBoundingClientRect();
+          return { left: words.left, right: words.right, top, bottom, width: words.width, height };
+        };
+        const seen = [...document.querySelectorAll("#wrapCol > *, #wrapCol .wt-load > *, #wrapX")].filter((n) => n.getClientRects().length && getComputedStyle(n).display !== "contents" && !n.matches(".wt-gap, .wt-rule, .wt-load"));
+        const boxes = seen.map((n) => [n.id || n.className || n.tagName, ink(n)]).filter(([, r]) => r.width && r.height);
+        const hits = [];
+        boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, q]) => {
+          if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) hits.push(a + " / " + b);
+        }));
+        return hits;
+      });
+      const parts = "#wrapCol > *, #wrapX, #wrapBar, #wrapCol button";
+      const h = hold(2, "network");
+      const { w } = await phone(page, { gate: h.gate });
+      await until(async () => (await words(page)).num !== "", "it has begun");
+      assert.deepEqual([await outside(parts), await crossing()], [[], []], "loading");
+      h.open();
+      await soon(page, () => document.getElementById("wrapRetry").getClientRects().length > 0, "it is stuck", { step: 1000 });
+      assert.deepEqual([await outside(parts), await crossing()], [[], []], "stuck");
+      w.gate = null;
+      await page.click("#wrapRetry");
+      await mode(page, "first");
+      assert.deepEqual([await outside(parts), await crossing()], [[], []], "ready");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      assert.deepEqual(await outside("#wrapX, #wrapBar, #wrapBar button"), [], "playing");
+      assert.ok(await page.evaluate(() => document.querySelector("#wrapBar .wt-clock").getBoundingClientRect().height < 24), "the time on one line");
+      await press(page, 3);
+      await onCard(page, "opener");
+      const stage = await cards(page, (root) => { const r = root.querySelector(".stage").getBoundingClientRect(); return [r.width, r.height, r.left]; });
+      const width = Math.min(430, viewport.width);
+      assert.deepEqual(stage, [width, viewport.height, (viewport.width - width) / 2]);
+      assert.deepEqual(await wayOut(page), [], "the way out lies on the X, and nowhere else");
+    },
+  })),
+  {
+    name: "at 1440 by 900 on a computer there is nothing of it: no page, no row, no key, no request; an iPad has it",
+    viewport: { width: 1440, height: 900 },
+    mobile: false,
+    async run({ page, newPhone }) {
+      const { w, backend } = await phone(page, { to: "all" });
+      const look = await newPhone();
+      await phone(look, { backend, viewer: "Nana", tab: "days" });
+      await look.evaluate(() => localStorage.setItem("mat.wrappedSeen", "1"));
+      await again(look);
+      for (const p of [page, look]) {
+        await settled(p);
+        await pass(p, 2000);
+        assert.equal(await showing(p), false);
+        assert.equal(await settingsRow(p), null);
+        assert.equal(await p.evaluate(() => document.getElementById("vwWrapped").getClientRects().length), 0);
+      }
+      assert.equal(w.asked(), 0);
+      await works(page);
+      // An iPad says it is a Mac, one whose screen takes five fingers.
+      const pad = await newPhone();
+      await pad.addInitScript(() => Object.defineProperties(Navigator.prototype, { maxTouchPoints: { get: () => 5 }, platform: { get: () => "MacIntel" } }));
+      await phone(pad, { backend });
+      await opens(pad);
+      await mode(pad, "first");
+      await pad.click("#wrapX");
+      await closed(pad);
+      assert.equal(await settingsRow(pad), w.live.pack.label);
+    },
+  },
+  {
+    name: "a piece that will not come: it says so, Try again works, Skip and the X work throughout",
+    async run({ page, newPhone }) {
+      let broken = true;
+      const bad = (pack) => ({ action, args }) => (broken && action === "wrappedPieces" && args.want.some(([id, n]) => id === pack.video.id && n > 0) ? "network" : undefined);
+      const fixture = load();
+      const { w, backend } = await phone(page, { fixture, gate: bad(fixture.pack) });
+      await opens(page);
+      await soon(page, () => document.querySelector(".wt-load .wt-line").textContent === "Couldn’t get the video.", "it says so", { step: 1000 });
+      assert.equal(await page.evaluate(() => document.getElementById("wrapPlay").disabled), true);
+      broken = false;
+      await page.click("#wrapRetry");
+      await mode(page, "first");
+      // Another phone: the X while it is still loading; the app is there.
+      broken = true;
+      const second = await newPhone();
+      await phone(second, { backend });
+      await opens(second);
+      await second.click("#wrapX");
+      await closed(second);
+      await works(second);
+      // A third: Skip while it loads leads towards the cards, and Skip once stuck leads to the app.
+      w.gate = ({ action }) => (action === "wrappedPieces" ? "network" : undefined);
+      const third = await newPhone();
+      await phone(third, { backend });
+      await opens(third);
+      await until(() => third.evaluate(() => document.querySelector("#wrapNum").textContent !== ""), "the list is in");
+      await third.click("#wrapSkip");
+      assert.deepEqual([await third.evaluate(() => document.getElementById("wrapTake").dataset.mode), (await words(third)).num], ["wait", "0 of 6"]);
+      await soon(third, () => document.querySelector(".wt-load .wt-line").textContent === "Couldn’t get the pictures.", "it says so", { step: 1000 });
+      await third.click("#wrapSkip");
+      await closed(third);
+      await works(third);
+    },
+  },
+  {
+    name: "no signal on the way: it says so and carries on when it is back",
+    async run({ page, context }) {
+      const h = hold(2);
+      await phone(page, { gate: h.gate });
+      await until(async () => (await words(page)).num !== "", "it has begun");
+      await context.setOffline(true);
+      h.open();
+      await soon(page, () => document.querySelector(".wt-load .wt-line").textContent === "No signal.", "it says so");
+      assert.equal((await words(page)).note, "It carries on when you’re back.");
+      await context.setOffline(false);
+      await mode(page, "first");
+    },
+  },
+  {
+    name: "with no signal when the app opens there is nothing of it: the saved trip does not mention it",
+    async run({ page }) {
+      const { backend, w } = await phone(page, { gate: () => "server" });
+      await until(() => w.asked("wrapped") > 0, "the first visit had the word");
+      await closed(page);
+      await settled(page);
+      assert.equal(await settingsRow(page), w.live.pack.label);
+      w.gate = null;
+      backend.failWith = "network";
+      await page.reload();
+      await settled(page);
+      await advance(page, backend, 5000);
+      assert.equal(await settingsRow(page), null);
+      await works(page);
+    },
+  },
+  {
+    name: "a backend that answers wrongly: nothing opens and the app works",
+    async run({ page }) {
+      const { w, backend } = await phone(page, { gate: () => "server" });
+      await until(() => w.asked("wrapped") > 0, "it asked");
+      await closed(page, "it is gone at once");
+      await advance(page, backend, 30000);
+      assert.equal(w.asked(), 1, "and it does not ask again");
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.wrappedSeen")), null, "a fault is not having seen it");
+      await works(page);
+    },
+  },
+  {
+    name: "nothing of it is stored on the phone, while it is open or after; a database left by an earlier try is deleted",
+    async run({ page }) {
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem("left")) return;
+        sessionStorage.setItem("left", "1");
+        indexedDB.open("mat-wrapped").onsuccess = (e) => e.target.result.close();
+      });
+      const { w } = await toCards(page);
+      assert.deepEqual(await held(page, w), { seen: "1", found: [] });
+      await page.keyboard.press("Escape");
+      await closed(page);
+      await again(page);
+      assert.deepEqual(await held(page, w), { seen: "1", found: [] });
+    },
+  },
+  {
+    name: "once: after the X it does not open again; the Settings row has its name and opens it; twice in a visit fetches once",
+    async run({ page }) {
+      const { w } = await phone(page);
+      const pieces = () => w.log.filter((r) => r.action === "wrappedPieces").flatMap((r) => r.args.want).length;
+      const { piece } = w.live.pack;
+      const all = Object.values(w.live.assets).reduce((sum, b) => sum + Math.ceil((Math.ceil(b.length / 3) * 4) / piece), 0);
+      await mode(page, "first");
+      await until(() => pieces() === all, "all of it has been asked for, each piece once");
+      await page.click("#wrapX");
+      await closed(page);
+      await again(page);
+      assert.equal(await showing(page), false);
+      assert.equal(await settingsRow(page), w.live.pack.label);
+      await openRow(page);
+      await mode(page, "first");
+      await until(() => pieces() === 2 * all, "a new visit fetches all of it");
+      await page.click("#wrapX");
+      await closed(page);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "youBtn", "focus is back at Settings");
+      const asked = w.asked();
+      await openRow(page);
+      await mode(page, "first");
+      await page.click("#wrapSkip");
+      await onCard(page, "opener");
+      assert.equal(w.asked(), asked, "opened again in the same visit, nothing is fetched");
+    },
+  },
+  {
+    name: "a new version of it is no reason to open again; the Settings row has its new name",
+    async run({ page }) {
+      const { w } = await phone(page);
+      await mode(page, "first");
+      await page.click("#wrapX");
+      await closed(page);
+      w.publish(load({ change: (s) => { s.video.tail = "second cut"; s.label = "Paper week, longer"; } }));
+      await again(page);
+      assert.equal(await showing(page), false);
+      assert.equal(await settingsRow(page), "Paper week, longer");
+      await openRow(page);
+      await mode(page, "first");
+    },
+  },
+  {
+    name: "a fault is not having seen it: the next visit opens it",
+    async run({ page }) {
+      const { w } = await phone(page, { gate: () => "server" });
+      await until(() => w.asked("wrapped") > 0, "it asked");
+      await closed(page);
+      w.gate = null;
+      await again(page);
+      await opens(page);
+    },
+  },
+  {
+    name: "a page that dies while it plays does not open it again by itself; the Settings row does",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await again(page);
+      await opens(page); // not begun: as if never opened
+      await mode(page, "first");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await runs(page, (f) => f.at > 0, "it plays");
+      await again(page);
+      await pass(page, 2000);
+      assert.equal(await showing(page), false);
+      await openRow(page);
+      await mode(page, "first");
+      await page.click("#wrapX");
+      await closed(page);
+      await works(page);
+    },
+  },
+  {
+    name: "for the owner only: another person and a look-only link see nothing of it and ask nothing",
+    async run({ page, newPhone }) {
+      const { w, backend } = await phone(page, { own: "Aron" });
+      const look = await newPhone();
+      await phone(look, { backend, viewer: "Nana", tab: "days" });
+      for (const p of [page, look]) {
+        await settled(p);
+        await pass(p, 2000);
+        assert.equal(await showing(p), false);
+        assert.equal(await settingsRow(p), null);
+        assert.equal(await p.evaluate(() => document.getElementById("vwWrapped").getClientRects().length), 0);
+        assert.deepEqual(await held(p, w), { seen: null, found: [] });
+      }
+      assert.equal(w.asked(), 0);
+    },
+  },
+  {
+    name: "a look-only link, once it is on for all: fewer cards, and the way back in the foot line",
+    async run({ page }) {
+      const { w } = await phone(page, { to: "all", viewer: "Nana", tab: "days" });
+      await opens(page);
+      assert.equal(await page.evaluate(() => document.getElementById("vwWrapped").hidden), true, "not before it has been seen");
+      await mode(page, "first");
+      await page.click("#wrapSkip");
+      await onCard(page, "opener");
+      assert.equal((await at(page)).n, 3);
+      await pass(page, 1000);
+      await right(page);
+      assert.equal(await on(page), "folder", "the order it was made in");
+      await page.keyboard.press("Escape");
+      await closed(page);
+      const key = await page.evaluate(() => {
+        const b = document.getElementById("vwWrapped");
+        const r = b.getBoundingClientRect();
+        return { words: b.textContent, high: r.height >= 44, in: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 14 };
+      });
+      assert.deepEqual(key, { words: w.live.pack.label, high: true, in: true });
+      await again(page);
+      assert.equal(await showing(page), false);
+      await page.click("#vwWrapped");
+      await opens(page);
+      await page.click("#wrapX");
+      await closed(page);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "vwWrapped");
+    },
+  },
+  {
+    name: "another person, once it is on for all: their own card comes first of the people's",
+    async run({ page }) {
+      await toCards(page, { to: "all", own: "Tess" });
+      assert.equal((await at(page)).n, 5);
+      const names = [];
+      for (let i = 0; i < 5; i++) {
+        await go(page, i);
+        names.push(await on(page));
+      }
+      assert.deepEqual(names, ["opener", "chooser", "folder", "stepper", "closer"]);
+    },
+  },
+  {
+    name: "a new version of the app while it is open: no reload until it is closed, then one",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      await page.evaluate(() => { window.__notReloaded = true; });
+      const reloaded = () => page.evaluate(() => window.__notReloaded !== true).catch(() => true);
+      assert.equal(await announce(page), true);
+      await pass(page, 10000);
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await pass(page, 10000);
+      assert.equal(await reloaded(), false);
+      await page.click("#wrapX");
+      await closed(page);
+      // Not awaited: the reload it sets off happens inside this call, which then never answers.
+      page.clock.fastForward(4000).catch(() => {});
+      await until(reloaded, "then it reloads");
+      await settled(page);
+      assert.equal(await showing(page), false);
+    },
+  },
+  {
+    name: "Back closes it and leaves the app where it was; Escape does; focus stays inside while it is open",
+    async run({ page }) {
+      await phone(page);
+      await mode(page, "first");
+      const url = page.url();
+      for (let i = 0; i < 6; i++) {
+        await page.keyboard.press("Tab");
+        assert.equal(await page.evaluate(() => { const a = document.activeElement; return a === document.body || document.getElementById("wrapped").contains(a); }), true, "tab " + i);
+      }
+      await page.evaluate(() => globalThis.history.back());
+      await closed(page, "Back closes it");
+      assert.deepEqual([page.url(), await page.evaluate(() => localStorage.getItem("mat.wrappedSeen"))], [url, "1"]);
+      await openRow(page);
+      assert.equal(await page.evaluate(() => globalThis.history.state.matWrapped), 1);
+      await page.keyboard.press("Escape");
+      await closed(page, "Escape closes it");
+      await until(() => page.evaluate(() => !globalThis.history.state || !globalThis.history.state.matWrapped), "its state is off the history");
+      // Shut and opened again before the browser has answered: it stays, and Back still closes it.
+      await page.evaluate(() => {
+        const { wrappedView } = globalThis.__matTest;
+        wrappedView.open();
+        wrappedView.close();
+        wrappedView.open();
+      });
+      await until(() => page.evaluate(() => !!globalThis.history.state && globalThis.history.state.matWrapped === 1), "its state is there");
+      await pass(page, 500);
+      assert.equal(await showing(page), true);
+      await page.evaluate(() => globalThis.history.back());
+      await closed(page, "Back closes it again");
+      await works(page);
+    },
+  },
+  {
+    name: "switched off: the next load drops what was in memory, with no reload; on again it is fetched anew",
+    async run({ page }) {
+      const { w } = await toCards(page);
+      await page.keyboard.press("Escape");
+      await closed(page);
+      w.to = "off";
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      assert.equal(await settingsRow(page), null);
+      const asked = w.asked("wrapped");
+      w.to = "owner";
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await page.keyboard.press("Escape");
+      await until(() => page.evaluate(() => !document.getElementById("phone").classList.contains("you-open")), "Settings is shut");
+      await openRow(page);
+      await mode(page, "first");
+      assert.equal(w.asked("wrapped"), asked + 1);
+    },
+  },
+  {
+    name: "Forget this phone takes it with everything else; a refused link closes it, and it stays seen",
+    async run({ page, newPhone }) {
+      const { backend, w } = await toCards(page);
+      await page.keyboard.press("Escape");
+      await closed(page);
+      assert.equal((await held(page, w)).seen, "1");
+      await page.click("#youBtn");
+      await atRest(page, "#you");
+      await page.dispatchEvent("#setForget", "click");
+      await page.dispatchEvent("#setForget", "click");
+      await until(() => page.evaluate(() => !document.getElementById("gate").hidden), "the phone is forgotten");
+      await until(async () => { const h = await held(page, w); return h.seen === null && !h.found.length; }, "with it");
+      // Another phone, its link refused while the cards are open.
+      const second = await newPhone();
+      await toCards(second, { backend });
+      await refusedAMinuteAgo(second);
+      backend.failWith = "bad_key";
+      await second.evaluate(() => globalThis.__matTest.store.checkRev());
+      await until(() => second.evaluate(() => !document.getElementById("gate").hidden), "the trip is off this phone");
+      assert.equal(await showing(second), false);
+      const { label } = backend.wrapped.live.pack;
+      assert.equal(await second.evaluate((t) => document.documentElement.outerHTML.includes(t), label), false, "its name is nowhere in the page");
+      assert.deepEqual(await held(second, w), { seen: "1", found: [] }, "having seen it stays");
+    },
+  },
+  {
+    name: "nothing in it to take away: no menu, selection, copy, drag, casting, picture in picture or print; every tap still works",
+    async run({ page }) {
+      const title = await (async () => {
+        await phone(page);
+        return page.title();
+      })();
+      await page.evaluate(() => {
+        globalThis.__let = [];
+        for (const type of ["contextmenu", "copy", "selectstart", "dragstart"]) window.addEventListener(type, (e) => e.defaultPrevented || globalThis.__let.push(type));
+      });
+      // Real ones, with the mouse and the keys; and one of each sent to `node`.
+      const tryAll = async (x, y, node) => {
+        await page.mouse.click(x, y, { button: "right" });
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 60, y + 40, { steps: 4 });
+        await page.mouse.up();
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.press("ControlOrMeta+c");
+        const refused = await page.evaluate("[" + node + "].map((n) => ['contextmenu', 'copy', 'cut', 'selectstart', 'dragstart'].filter((type) => n.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, composed: type !== 'selectstart' }))))[0]");
+        assert.deepEqual(refused, [], node);
+        assert.deepEqual(await page.evaluate(() => [String(getSelection()), globalThis.__let]), ["", []], node);
+      };
+      const styles = (node) => page.evaluate("[" + node + "].map((n) => { const s = getComputedStyle(n); return [s.userSelect || s.webkitUserSelect, s.pointerEvents]; })[0]");
+      await mode(page, "first");
+      await tryAll(320, 500, "document.querySelector('#wrapCol h3')");
+      assert.deepEqual(await styles("document.querySelector('#wrapCol h3')"), ["none", "auto"]);
+      assert.deepEqual(await styles("document.querySelector('#wrapFrame video')"), ["none", "none"]);
+      assert.deepEqual(await styles("document.querySelector('#wrapFrame img')"), ["none", "none"]);
+      const video = await page.evaluate(() => {
+        const v = document.querySelector("#wrapFrame video");
+        return [v.disablePictureInPicture, v.disableRemotePlayback, v.getAttribute("x-webkit-airplay"), v.getAttribute("controlslist"), v.controls, v.title];
+      });
+      assert.deepEqual(video, [true, true, "deny", "nodownload noplaybackrate noremoteplayback", false, ""]);
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await runs(page, (f) => f.at > 0, "it plays");
+      const outside = () => page.evaluate(() => [document.title, navigator.mediaSession ? navigator.mediaSession.metadata : null]);
+      assert.deepEqual(await outside(), [title, null]);
+      await press(page, 3);
+      await onCard(page, "opener");
+      await pass(page, 1000);
+      const pic = "document.getElementById('wrapCards').shadowRoot.querySelector('.card.on img')";
+      const was = await at(page);
+      await tryAll(20, 400, pic); // the left third of the first card: a tap there leads nowhere
+      assert.deepEqual(await at(page), was);
+      assert.deepEqual(await styles(pic), ["none", "none"]);
+      // A tap on a picture is still a tap on its card, and a face that is a picture in a button still answers.
+      const middle = (node) => page.evaluate("[" + node + "].map((n) => { const r = n.getBoundingClientRect(); return [r.right - r.width / 4, r.top + r.height / 2]; })[0]");
+      await page.mouse.click(...(await middle(pic)));
+      assert.equal(await on(page), "stepper");
+      await go(page, 3);
+      await page.mouse.click(...(await middle("document.getElementById('wrapCards').shadowRoot.querySelector('.card.on .face')")));
+      assert.deepEqual([await on(page), (await at(page)).step], ["chooser", 1]);
+      assert.deepEqual(await outside(), [title, null]);
+      // On paper: the app without it.
+      await page.emulateMedia({ media: "print" });
+      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("wrapped")).display), "none");
+      await page.emulateMedia({ media: "screen" });
+      await page.keyboard.press("Escape");
+      await closed(page);
+      // Closed: the app's own words can be held down and copied again.
+      assert.equal(await page.evaluate(() => document.body.dispatchEvent(new Event("contextmenu", { bubbles: true, cancelable: true }))), true);
+    },
+  },
+  {
+    name: "while the app is not in front: a plain page over it and nothing plays; back, the video waits at the same place",
+    async run({ page }) {
+      const away = (yes) => page.evaluate((yes) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (yes ? "hidden" : "visible") });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, yes);
+      const covered = () => page.evaluate(() => {
+        const n = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        const r = n.getBoundingClientRect();
+        return n.id === "wrapCover" && n.textContent === "" && getComputedStyle(n).backgroundImage === "none" && r.width === innerWidth && r.height === innerHeight;
+      });
+      await phone(page);
+      await mode(page, "first");
+      await soon(page, () => !document.querySelector("#wrapFrame video").paused, "the silent video runs");
+      await away(true);
+      assert.deepEqual([await covered(), (await film(page)).paused], [true, true]);
+      await away(false);
+      assert.equal(await covered(), false);
+      await until(async () => !(await film(page)).paused, "the silent one goes on");
+      await page.click("#wrapPlay");
+      await mode(page, "play");
+      await runs(page, (f) => f.at > 0.2, "it plays");
+      await away(true);
+      const { at: place, paused } = await film(page);
+      assert.deepEqual([await covered(), paused], [true, true]);
+      // Play from the lock screen's own keys does not start it unseen.
+      await page.evaluate(() => document.querySelector("#wrapFrame video").play().catch(() => {}));
+      await until(async () => (await film(page)).paused, "it stays still");
+      await away(false);
+      const now = await film(page);
+      assert.deepEqual([await covered(), now.paused, now.muted, Math.abs(now.at - place) < 0.2], [false, true, false, true]);
+      assert.equal(await page.evaluate(() => document.querySelector("#wrapBar button").textContent), "Play");
+      await press(page, 1);
+      await onCard(page, "opener");
+      await away(true);
+      assert.equal(await covered(), true, "the cards too");
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow")));
+      assert.equal(await covered(), true);
+      await away(false);
+      assert.deepEqual([await covered(), await on(page)], [false, "opener"]);
+    },
+  },
+  {
+    name: "closed while the browser still reads the video or a picture: no address is let go under it (Safari logs an error)",
+    async run({ page }) {
+      await page.addInitScript(() => {
+        globalThis.__early = [];
+        globalThis.__let = 0;
+        const imgs = [];
+        const make = Document.prototype.createElement;
+        Document.prototype.createElement = function (...args) {
+          const n = make.apply(this, args);
+          if (n.localName === "img") imgs.push(n);
+          return n;
+        };
+        const revoke = URL.revokeObjectURL.bind(URL);
+        URL.revokeObjectURL = (url) => {
+          globalThis.__let++;
+          for (const v of document.querySelectorAll("video")) if (v.src === url) globalThis.__early.push("video");
+          for (const i of imgs) if (i.src === url && !i.complete) globalThis.__early.push("img");
+          revoke(url);
+        };
+      });
+      await toCards(page);
+      // A tap on to the next card, its picture on the way there, and out at once.
+      await right(page);
+      await page.keyboard.press("Escape");
+      await closed(page);
+      await pass(page, 100);
+      assert.ok((await page.evaluate(() => globalThis.__let)) > 1, "they are let go");
+      assert.deepEqual(await page.evaluate(() => globalThis.__early), []);
+    },
+  },
+  {
+    name: "each part broken in turn: the app is never held up, and what can still be shown is",
+    async run({ newPhone, page }) {
+      const breaks = async (p, how, opts) => {
+        if (how) await p.addInitScript(how);
+        await phone(p, opts);
+        return p;
+      };
+      // Styles the browser will not make: Skip leads to the app.
+      await breaks(page, () => { CSSStyleSheet.prototype.replaceSync = () => { throw new Error("no"); }; });
+      await mode(page, "first");
+      await page.click("#wrapSkip");
+      await closed(page);
+      await works(page);
+      // A video no browser can open: the cards, by themselves.
+      const film = await breaks(await newPhone(), null, { fixture: load({ change: (s) => { s.video.file = "red.jpg"; } }) });
+      await onCard(film, "opener");
+      // Sound refused: the player waits with Play on its key, and Skip works.
+      const mute = await breaks(await newPhone(), () => {
+        HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("no", "NotAllowedError"));
+      });
+      await mode(mute, "first");
+      await mute.click("#wrapPlay");
+      await mode(mute, "play");
+      assert.equal(await mute.evaluate(() => document.querySelector("#wrapBar button").textContent), "Play");
+      await press(mute, 3);
+      await onCard(mute, "opener");
+      // No database at all: from memory.
+      const bare = await breaks(await newPhone(), () => Object.defineProperty(globalThis, "indexedDB", { value: undefined }));
+      await mode(bare, "first");
+      await bare.click("#wrapSkip");
+      await onCard(bare, "opener");
+      await bare.keyboard.press("Escape");
+      await closed(bare);
+      await works(bare);
+    },
+  },
+];
