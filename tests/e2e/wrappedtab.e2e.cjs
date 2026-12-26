@@ -402,7 +402,7 @@ module.exports = [
       w.gate = h.gate;
       const go = await again(page, backend);
       await until(() => w.log.length === n + 1, "the list is asked for");
-      assert.deepEqual([w.log[n].action, w.log[n].args], ["wrapped", {}]);
+      assert.deepEqual([w.log[n].action, w.log[n].args], ["wrapped", { lock: true }]);
       h.open();
       await soon(page, () => globalThis.__matTest.store.state.status === "ready" && !!globalThis.__matTest.wrapped, "the app is up");
       await pass(page, 10000);

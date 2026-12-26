@@ -1446,7 +1446,7 @@ module.exports = [
       // may ask again.
       await advance(page, backend, 25000);
       await pass(page, 1000);
-      assert.deepEqual(w.log.map((r) => [r.action, r.args]), [["wrapped", { lead: true }], ["wrapped", {}]], "once more, for the list alone, and then not again");
+      assert.deepEqual(w.log.map((r) => [r.action, r.args]), [["wrapped", { lead: true, lock: true }], ["wrapped", { lock: true }]], "once more, for the list alone, and then not again");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.wrappedSeen")), null, "a fault is not having seen it");
       await works(page);
     },
