@@ -91,6 +91,7 @@ const wants = (id, from = 0) => ({ args }) => (args.want || []).some(([x, n]) =>
 // ---- from the start: what was kept of the last load ----
 
 const KEPT = { "mat.wrappedTab": "1" };
+const stored = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => /wrapped/i.test(k)).sort());
 const kept = (page) => page.evaluate(() => localStorage.getItem("mat.wrappedTab"));
 // Every time the two keys that share the second place were shown, from the start of each document.
 const watchKeys = (page) => page.addInitScript(() => {
@@ -293,15 +294,15 @@ module.exports = [
     },
   })),
   {
-    name: "opened again with the load slow: its tab is in the bar from the start and Tickets never is; its page waits, then fills by itself",
+    name: "opened again with the load slow: its tab is in the bar from the start and Tickets never is; its page fills and its video can play before the load has answered",
     async run({ page }) {
       await watchKeys(page);
       const { backend, w } = await phone(page, { storage: KEPT });
+      const h = hold(({ action }) => action === "wrapped");
+      w.gate = h.gate;
       const go = await again(page, backend);
       assert.deepEqual(await keys(page), [false, true], "before any answer");
       assert.deepEqual(await barOf(page), ["days", "wrapped", "ring", "money", "youBtn"]);
-      const of = () => w.log.filter((r) => /^wrapped/.test(r.action)).length;
-      const before = of();
       await page.click("#wrappedBtn");
       await until(() => page.evaluate(() => document.getElementById("vWrapped").classList.contains("is-active")), "its page shows");
       assert.equal(await waitingLine(page), "Getting ready");
@@ -310,13 +311,127 @@ module.exports = [
       await openSettings(page);
       assert.deepEqual([await visible(page, "setTickets"), await visible(page, "setWrapped")], [true, false]);
       await page.keyboard.press("Escape");
-      await pass(page, 4000);
-      assert.equal(of(), before, "nothing of it is fetched yet");
-      go();
-      await canPlay(page, "whole");
-      assert.deepEqual((await ways(page)).map((x) => x.what), ["video", "whole", "c02"]);
+      h.open();
+      await canPlay(page, "video");
+      const filled = (await ways(page)).map((x) => x.what);
+      assert.deepEqual(filled, ["video", "whole", "c02"]);
       assert.equal(await waitingLine(page), "");
+      assert.equal(await page.evaluate(() => globalThis.__matTest.started === true), false, "the load is still on its way");
+      assert.deepEqual(await stored(page), ["mat.wrappedSeen", "mat.wrappedTab", "mat.wrappedTabSeen"]);
+      go();
+      await started(page);
+      await until(async () => { await pass(page, 100); return w.log.flatMap((r) => r.args.want || []).length > 4; }, "the rest comes");
+      const flat = w.log.flatMap((r) => (r.args.want || []).map(String));
+      assert.deepEqual([w.asked("wrapped"), new Set(flat).size, (await ways(page)).map((x) => x.what)], [1, flat.length, filled]);
       assert.deepEqual(await keys(page), [false, true]);
+    },
+  },
+  {
+    name: "the load first, the list's answer after it: the page fills once, with one list asked for",
+    async run({ page }) {
+      const { backend, w } = await phone(page, { storage: KEPT });
+      const h = hold(({ action }) => action === "wrapped");
+      w.gate = h.gate;
+      const go = await again(page, backend);
+      await page.click("#wrappedBtn");
+      await until(() => w.asked("wrapped") === 1, "it is asked for");
+      go();
+      await started(page);
+      h.open();
+      await canPlay(page, "whole");
+      assert.deepEqual([w.asked("wrapped"), await kept(page), (await ways(page)).length], [1, "1", 3]);
+    },
+  },
+  {
+    name: "switched off, and the list's answer says so before the load does: nothing shows, Days and the Tickets key, and nothing is kept; a refused key says nothing, and the load decides",
+    timeout: 50000,
+    async run({ page }) {
+      const { backend, w } = await phone(page);
+      await tabKey(page);
+      w.to = "off";
+      const go = await again(page, backend);
+      await page.click("#wrappedBtn");
+      await soon(page, () => document.getElementById("vDays").classList.contains("is-active"), "Days");
+      assert.deepEqual([await visible(page, "ticketsBtn"), await visible(page, "wrappedBtn"), await kept(page)], [true, false, null]);
+      assert.equal(await page.evaluate(() => document.getElementById("vWrapped").childElementCount), 0);
+      assert.equal(await page.evaluate(() => globalThis.__matTest.started === true), false, "before the load");
+      w.to = "owner";
+      go(); // on after all
+      await started(page);
+      await tabKey(page);
+      assert.equal(await kept(page), "1");
+      w.gate = () => "bad_key";
+      const on = await again(page, backend);
+      await page.click("#wrappedBtn");
+      await pass(page, 3000);
+      assert.deepEqual([await waitingLine(page), await kept(page)], ["Getting ready", "1"]);
+      w.gate = null;
+      on();
+      await canPlay(page, "whole");
+    },
+  },
+  {
+    name: "another version is up by the time the load answers: the page is the new one's",
+    async run({ page }) {
+      const { backend, w } = await phone(page, { storage: KEPT });
+      const go = await again(page, backend);
+      await page.click("#wrappedBtn");
+      await canPlay(page, "video");
+      await w.publish(NAMED((s) => { s.videoName = "Second film"; s.video.tail = "second cut"; }));
+      go();
+      await started(page);
+      await soon(page, () => /Second film/.test(document.querySelector('#vWrapped [data-what="video"]').textContent), "the new name");
+      await canPlay(page, "whole");
+    },
+  },
+  {
+    name: "opened on Days: the list alone beside the load, then the start of its video once nothing is touched; not a look-only link, a computer, a phone that never had it or one with no signal",
+    timeout: 60000,
+    async run({ page, newPhone }) {
+      const fixture = NAMED((s) => { s.video.pad = 6000000; });
+      const { backend, w } = await phone(page, { fixture, ahead: true });
+      await canPlay(page, "video");
+      const n = w.log.length;
+      const h = hold((r) => r.action === "wrapped");
+      w.gate = h.gate;
+      const go = await again(page, backend);
+      await until(() => w.log.length === n + 1, "the list is asked for");
+      assert.deepEqual([w.log[n].action, w.log[n].args], ["wrapped", {}]);
+      h.open();
+      await canPlay(page, "video");
+      assert.equal(await page.evaluate(() => globalThis.__matTest.started === true), false, "the load is still on its way");
+      go();
+      await started(page);
+      await pass(page, 10000);
+      const mine = w.log.slice(n);
+      const asked = mine.flatMap((r) => r.args.want || []);
+      assert.deepEqual([mine.filter((r) => r.action === "wrapped").length, [...new Set(asked.map(([id]) => id))]], [1, [fixture.pack.video.id]]);
+      assert.equal(new Set(asked.map(String)).size, asked.length);
+      assert.ok((asked.length * fixture.pack.piece * 3) / 4 <= 4e6);
+      const never = async (p, how, storage, before = async () => {}) => {
+        const { backend: b, w: none } = await phone(p, { fixture, ahead: true, ...how });
+        await pass(p, 3000);
+        await p.evaluate((kept) => (kept ? localStorage.setItem("mat.wrappedTab", "1") : localStorage.removeItem("mat.wrappedTab")), storage);
+        await before(p);
+        const was = none.log.length;
+        await again(p, b);
+        await pass(p, 3000);
+        assert.equal(none.log.length, was, JSON.stringify(how));
+      };
+      await never(await newPhone(), { viewer: "Nana", to: "all" }, true);
+      await never(await newPhone(), {}, false);
+      await never(await newPhone(), {}, true, (p) => p.addInitScript(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false })));
+    },
+  },
+  {
+    name: "a computer never asks for it before the load",
+    mobile: false,
+    async run({ page }) {
+      const { backend, w } = await phone(page, { ahead: true });
+      await page.evaluate(() => localStorage.setItem("mat.wrappedTab", "1"));
+      await again(page, backend);
+      await pass(page, 3000);
+      assert.equal(w.log.length, 0);
     },
   },
   {
