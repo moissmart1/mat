@@ -46,6 +46,14 @@ const settle = async () => {
   for (let i = 0; i < 60; i = hashing ? 0 : i + 1) await new Promise((r) => setImmediate(r));
 };
 
+// For what has to come: until it has, however slow the machine.
+async function until(check, what) {
+  for (const end = Date.now() + 10000; !check(); ) {
+    if (Date.now() > end) throw new Error("not within 10 s: " + what);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
+
 // One phone: its storage, a clock moved by hand, and the backend. whole: its browser cannot play the video while it
 // arrives, so it waits for all of it, checked. plain: a backend from before an answer held several pieces, or the
 // list the first of the video: one piece a request, and which is asked for when is easy to see.
@@ -2700,21 +2708,18 @@ test("the host is left alone in a visit: what is on the phone still comes from i
   p.wrapped.loaded(wordOf(p.w.live));
   p.wrapped.start();
   p.wrapped.start("extra");
-  await settle();
+  await until(() => [...p.caches.names.values()].some((x) => x.size === p.locked.files.size), "every file is kept");
   const [[, map]] = p.caches.names;
-  assert.equal(map.size, p.locked.files.size);
   for (const url of [...map.keys()]) if (p.names.get(url.slice(-32))[0] === clip.id) map.delete(url);
   p.host.answer = () => 404;
   const before = p.wants().length;
   const again = await lockedVisit(p);
-  assert.equal(again.keep.off(), true);
+  await until(() => again.keep.off() && again.wrapped.standing("whole").ready && again.wrapped.standing("extra").have >= OPEN && again.wrapped.complete() === "yes", "all but the extra one's rest is here");
   const left = again.wrapped.standing("extra");
   assert.ok(left.ready && left.have < left.pieces, "its rest waits for a tap");
   again.wrapped.start("extra", { alone: true });
-  await settle();
+  await until(() => again.wrapped.standing("extra").have === left.pieces && again.wrapped.complete() === "yes", "all of it is here");
   for (const what of ["whole", "video", "c02", "extra"]) assert.equal(again.wrapped.standing(what).ready, true, what);
-  assert.equal(again.wrapped.standing("extra").have, left.pieces);
-  assert.equal(again.wrapped.complete(), "yes");
   assert.deepEqual([...new Set(p.wants().slice(before).flat().map(([id]) => id))], [clip.id]);
   assert.notEqual(clip.id, extra.id);
   // The lock turned off: gone, as ever.
