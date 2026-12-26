@@ -388,16 +388,27 @@ async function verify([packDir, outDir], ctx) {
   return pack.v;
 }
 
+// Turns the lock of the pack that is up, then looks: a publish that was under
+// way at that moment can have written back how it was.
+async function turned(ctx, v, to) {
+  await ctx.must(ctx, "wrappedLockTurn", { v, to });
+  const s = await statusOf(ctx);
+  if (s.live !== v) stop("Another pack came up meanwhile (" + (s.live || "none") + "); its lock is " + s.lock + ". Run this again if it is still wanted.");
+  if (s.lock !== to) stop("The lock is " + s.lock + ", not " + to + " as asked: something else wrote it at the same moment, a publish perhaps. Run lock-" + to + " again when that is done.");
+}
+
 async function on(args, ctx) {
   const v = await verify(args, ctx);
   await upNow(ctx, v);
-  ctx.log("lock " + (await ctx.must(ctx, "wrappedLockTurn", { v, to: "on" })).data.lock);
+  await turned(ctx, v, "on");
+  ctx.log("lock on");
 }
 
 async function off(args, ctx) {
   const s = await statusOf(ctx);
   if (s.lock !== "on" && s.lock !== "off") return ctx.log("there is no lock for the pack that is up");
-  ctx.log("lock " + (await ctx.must(ctx, "wrappedLockTurn", { v: s.live, to: "off" })).data.lock + ": phones read the books again from their next answer");
+  await turned(ctx, s.live, "off");
+  ctx.log("lock off: phones read the books again from their next answer");
 }
 
 const BY_HAND = " With the backend out of reach the way out is to delete the host's repository by hand (README).";

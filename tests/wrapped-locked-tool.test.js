@@ -464,6 +464,46 @@ test("lock-on only after a passed verify, then phones get the key; lock-off take
   w.clean();
 });
 
+test("lock-on and lock-off look afterwards, and say so when the lock is not as asked: a publish at the same moment can put it back", async (t) => {
+  const w = await desk(t);
+  await w.run("lock", w.pack);
+  await w.run("lock-put", w.pack);
+  const { call } = w.ctx;
+  // Just after the turn is answered, what was there before it is written again.
+  const overlapped = () => {
+    w.ctx.call = async (url, key, action, args) => {
+      const was = w.fake.props.WRAPPED_LOCKS;
+      const r = await call(url, key, action, args);
+      if (action === "wrappedLockTurn") w.fake.props.WRAPPED_LOCKS = was;
+      return r;
+    };
+  };
+  overlapped();
+  await refused(w, ["lock-on", w.pack], /The lock is off, not on as asked.*Run lock-on again/);
+  assert.equal(w.lines.includes("lock on"), false, "nothing says that it is");
+  w.ctx.call = call;
+  assert.match(await w.run("lock-on", w.pack), /\nlock on$/);
+  overlapped();
+  await refused(w, ["lock-off"], /The lock is on, not off as asked.*Run lock-off again/);
+  assert.equal(w.lines.length, 0);
+  w.ctx.call = call;
+  assert.match(await w.run("lock-off"), /^lock off/);
+  assert.deepEqual(w.asked, ["wrappedStatus", "wrappedLockTurn", "wrappedStatus"]);
+  // Another pack came up meanwhile, and its lock is on: that is said too.
+  await w.run("lock-on", w.pack);
+  const next = "abcdefabcdef";
+  w.ctx.call = async (url, key, action, args) => {
+    const r = await call(url, key, action, args);
+    if (action === "wrappedLockTurn") {
+      w.fake.props.WRAPPED_LOCKS = JSON.stringify({ [next]: { ...w.lockOf(), on: true } });
+      w.fake.props.WRAPPED_LIVE = JSON.stringify({ ...JSON.parse(w.fake.props.WRAPPED_LIVE), v: next });
+    }
+    return r;
+  };
+  await refused(w, ["lock-off"], /Another pack came up meanwhile \(abcdefabcdef\); its lock is on\./);
+  w.clean();
+});
+
 test("lock-down: the keys first, then the host, then it waits until the old names are gone", async (t) => {
   const w = await desk(t);
   assert.match(await w.run("lock-off"), /there is no lock/);
