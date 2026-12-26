@@ -595,8 +595,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       return false;
     }
   }
-  // Whether the lock an answer brought (raw) opens the host's files; with none, what was kept under one goes.
-  async function unlock(list, raw) {
+  // Whether the lock an answer brought (raw) opens the host's files: a promise. With none, what was kept under one goes,
+  // and nothing waits for that: false, at once.
+  function unlock(list, raw) {
     const lock = lockFrom(raw, list.piece);
     try {
       if (lock) storage.setItem(HOST_KEY, "1");
@@ -604,11 +605,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     } catch {
       // nowhere to keep it
     }
-    try {
-      return (await keep.use(...(lock ? [list.v, lock, list] : [null]))) === true;
-    } catch {
-      return false; // the old way
-    }
+    const used = (async () => (await keep.use(...(lock ? [list.v, lock, list] : [null]))) === true)().catch(() => false); // not to be used: the old way
+    return lock ? used : false;
   }
 
   // The list: the last opening's when it is the word's own, else asked for.
@@ -652,7 +650,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const first = !known; // no load has answered yet
     if (first && word && live(r)) known = word;
     if (keep && list && live(r)) {
-      r.lock = await unlock(list, lock);
+      const opens = unlock(list, lock);
+      r.lock = opens && (await opens);
       if (r.lock && speed === r.speed) r.speed = measure(); // no piece came with it, so it says nothing of the line
     }
     if (list && live(r)) await use(r, list, was, (assets) => {
