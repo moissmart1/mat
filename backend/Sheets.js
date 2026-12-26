@@ -51,8 +51,9 @@ function readTableOrNull_(tab, columns) {
 // - an error, no header row, or a kind of cell not known: left out (gridTable).
 // {} when the API refuses or fails (its quota, a tab this Sheet lacks): one
 // fixed sentence in the log, never the error's text (it can hold the
-// Sheet's id). Nothing is written.
-function readTables_(tabs) {
+// Sheet's id). Nothing is written. told, when given: told.refused is set when
+// either request failed (the check of LoadReads.js).
+function readTables_(tabs, told) {
   var out = {};
   try {
     var id = SpreadsheetApp.getActiveSpreadsheet().getId();
@@ -72,19 +73,20 @@ function readTables_(tabs) {
       again = batchValues_(id, asks.map(function (a) { return a.range; }), "FORMATTED_STRING");
     } catch (e) {
       again = asks.map(function () { return null; }); // no tab with a number can be told: those are read by readTab_
-      sayTabByTab_();
+      sayTabByTab_(told);
     }
     asks.forEach(function (a, i) {
       if (out[a.tab] && !sameNumbers(out[a.tab], a.from, a.to, again[i])) delete out[a.tab];
     });
     return out;
   } catch (e) {
-    sayTabByTab_();
+    sayTabByTab_(told);
     return {};
   }
 }
 
-function sayTabByTab_() {
+function sayTabByTab_(told) {
+  if (told) told.refused = true;
   if (typeof console !== "undefined" && console.warn) console.warn("readTables_: read tab by tab");
 }
 

@@ -334,7 +334,6 @@ function sheetsVm(tabs, tz) {
   const sheet = (grid) => ({
     getLastColumn() { calls.getLastColumn++; return grid.reduce((n, r) => Math.max(n, r.length), 0); },
     getLastRow() { calls.getLastRow++; return grid.length; },
-    getDataRange() { return this.getRange(1, 1, Math.max(1, grid.length), Math.max(1, grid.reduce((n, r) => Math.max(n, r.length), 0))); },
     getRange(r, c, nr = 1, nc = 1) {
       calls.getRange++;
       return { getValues() { calls.getValues++; return Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (grid[r - 1 + i] && grid[r - 1 + i][c - 1 + j] !== undefined ? grid[r - 1 + i][c - 1 + j] : ""))); } };
@@ -368,33 +367,32 @@ const STAMP_HEAD = ["id", "def", "who", "at", "seed", "gone"];
 
 test("a load reads each stamp tab once; with the tabs missing it asks once and stops", () => {
   const present = sheetsVm({ StampDefs: [DEF_HEAD, ["d1", "2030-01-05", "", "T", "", "lantern", "shu", "round"]], Stamps: [STAMP_HEAD, ["d1|Mika", "d1", "Mika", "2030-01-05T01:00:00.000Z", 7, ""]] }, "Asia/Tokyo");
-  // No Sheets API here, so tablesFor_ reads each tab by the built-in service (with it: tests/backend-loadfast.test.cjs).
-  const book_ = (w) => w.ctx.stampBook_(w.ctx.tablesFor_(["StampDefs", "Stamps"]));
-  const got = book_(present);
+  const got = present.ctx.stampBook_();
   assert.equal(got.defs.length, 1);
   assert.equal(got.stamps.length, 1);
-  // per tab: find it, and read header and rows in one go
-  assert.deepEqual({ ...present.calls }, { getSheetByName: 2, getRange: 2, getLastRow: 0, getLastColumn: 0, getValues: 2 });
+  // per tab: find it (1), read its header (getLastColumn x2 with headersOf_, getRange), the rows (getLastRow + getRange)
+  assert.deepEqual({ ...present.calls }, { getSheetByName: 2, getRange: 4, getLastRow: 2, getLastColumn: 4, getValues: 4 });
   const missing = sheetsVm({}, "Asia/Tokyo");
-  const none = book_(missing);
+  const none = missing.ctx.stampBook_();
   assert.deepEqual([none.defs.length, none.stamps.length], [0, 0]);
   assert.deepEqual({ ...missing.calls }, { getSheetByName: 1, getRange: 0, getLastRow: 0, getLastColumn: 0, getValues: 0 });
   // a StampDefs tab whose header lacks a column the app needs counts as not migrated
   const old = sheetsVm({ StampDefs: [["id", "date"]], Stamps: [STAMP_HEAD] }, "Asia/Tokyo");
-  assert.deepEqual([book_(old).defs.length, old.calls.getSheetByName], [0, 1]);
+  assert.deepEqual([old.ctx.stampBook_().defs.length, old.calls.getSheetByName], [0, 1]);
 });
 
-test("through the fake: one read of each stamp tab per load, no tab or column probes for the stamp tabs; an old Sheet, no more", async () => {
+test("through the fake: one read of each stamp tab per load, no tab or column probes for the stamp tabs; an old Sheet makes one probe", async () => {
   const call = book();
   call.fake.sheetCalls.hasTab = call.fake.sheetCalls.hasColumn = call.fake.sheetCalls.orNull = 0;
   const before = { ...call.fake.tableReads };
   await call("load");
-  assert.deepEqual({ ...call.fake.sheetCalls }, { hasTab: 0, hasColumn: 0, orNull: 0 }, "every tab comes with the one reading (tablesFor_)");
+  // orNull 6: the two stamp tabs, the Tickets tab (the real ticket on a stop), the Papers tab (issue #94), the Meals tab and the Bags tab, each found and read once.
+  assert.deepEqual({ ...call.fake.sheetCalls }, { hasTab: 1, hasColumn: 0, orNull: 6 }, "the one hasTab is the Before list's own");
   assert.equal(call.fake.tableReads.StampDefs - (before.StampDefs || 0), 1);
   assert.equal(call.fake.tableReads.Stamps - (before.Stamps || 0), 1);
   const old = book({ over: { missingTabs: ["StampDefs", "Stamps"] }, defs: [] });
   old.fake.sheetCalls.orNull = 0;
   await old("load");
-  assert.deepEqual({ ...old.fake.sheetCalls }, { hasTab: 0, hasColumn: 0, orNull: 0 });
+  assert.deepEqual({ ...old.fake.sheetCalls }, { hasTab: 1, hasColumn: 0, orNull: 5 }, "the one hasTab is the Before list's own");
   assert.equal(old.fake.tableReads.StampDefs || 0, 0);
 });

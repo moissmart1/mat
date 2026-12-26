@@ -113,6 +113,7 @@ const PHOTOS = script("Photos.js");
 const WRAPPED = script("Wrapped.js");
 // Places (backend/Places.js)
 const PLACES = script("Places.js");
+const LOADREADS = script("LoadReads.js");
 
 const TRIP_KEY = "test-key";
 // The release check's key in tests (the real one lives outside the repo):
@@ -611,6 +612,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   WRAPPED.runInContext(world);
   // Places (backend/Places.js)
   PLACES.runInContext(world);
+  LOADREADS.runInContext(world);
   // A request the connector hands to handle_ is recorded like one from a phone.
   const handle = world.handle_;
 

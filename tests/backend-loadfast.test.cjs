@@ -1,13 +1,15 @@
 // What `load` reads, and how: every tab it needs in two requests to the
 // Sheets API (readTables_, backend/Sheets.js; tablesFor_, Actions.js), with
 // exactly the answer the tab-by-tab reading gave; the built-in service when
-// the API can't; and no read that holds or waits long for the write lock.
+// the API can't; and no read that holds or waits long for the write lock. All
+// of that only while the Script Property LOAD_READS says "fast"; without it,
+// version 107's way, call for call (LoadReads.js: the switch and its check).
 //
 // The real Sheets.js runs here over one made-up Sheet that both services read:
 // SpreadsheetApp as getValues() gives cells (a date cell is a Date in the
 // Sheet's own zone) and the API as values.batchGet documents them (trailing
 // empty cells and rows left out, a date as a serial number or as shown). That
-// Google does the same is not proved by this: checkLoadReads() (Setup.js)
+// Google does the same is not proved by this: loadReadsCheck (LoadReads.js)
 // compares both on the real Sheet. Every value is made up.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -157,17 +159,12 @@ function world({ change, zone, trimsBlankFormulas, scriptZone = "Asia/Tokyo" } =
   vm.runInContext(SHEETS, w, { filename: "Sheets.js" });
   sheet.makeDate = vm.runInContext("(function (ms) { return new Date(ms); })", w);
   const keys = { owner: fake.personKey("Mika"), member: fake.personKey("Aron"), viewer: fake.viewerKey("Home"), check: fake.CHECK_KEY, shared: "test-key" };
-  const quick = w.tablesFor_;
-  // Today's reading (version 107): each tab by itself, header and rows apart.
-  const byTab = () => ({ rows: (t) => w.readTable_(t), rowsOrNull: (t, c) => w.readTableOrNull_(t, c), hasColumn: (t, c) => w.hasColumn_(t, c) });
+  // old: with the switch not there, version 107's way.
   const load = async (who, old) => {
-    w.tablesFor_ = old ? byTab : quick;
+    if (old) delete fake.props.LOAD_READS;
+    else fake.props.LOAD_READS = "fast";
     for (const k of Object.keys(fake.cache)) if (k.startsWith("load_m_")) delete fake.cache[k];
-    try {
-      return who === "claude" ? await fake.claude("load", {}, "Mika") : await fake({ key: keys[who], actor: "Mika", action: "load", args: {} });
-    } finally {
-      w.tablesFor_ = quick;
-    }
+    return who === "claude" ? await fake.claude("load", {}, "Mika") : await fake({ key: keys[who], actor: "Mika", action: "load", args: {} });
   };
   return { fake, w, sheet, grids, keys, load, at };
 }
@@ -177,7 +174,7 @@ const kinds = (rows) => rows && Array.from(rows, (o) => Object.fromEntries(Objec
 
 async function sameEverywhere(w, why) {
   for (const k of Object.keys(w.fake.cache)) delete w.fake.cache[k];
-  const t = w.w.tablesFor_(w.w.LOAD_TABS_);
+  const t = w.w.tablesFor_(w.w.LOAD_TABS_, { LOAD_READS: "fast" });
   for (const tab of w.w.LOAD_TABS_) {
     if (!w.grids[tab]) {
       assert.throws(() => w.w.readTable_(tab), { message: "Missing tab: " + tab + ". Run setup()." });
@@ -338,6 +335,18 @@ test("the API refuses or half answers: tab by tab, the same answer, one fixed se
   }
 });
 
+test("the quick way reads the revision before any tab, so a load is never newer by its number than by its rows", async () => {
+  const w = world();
+  for (const who of ["owner", "viewer"]) {
+    await w.load(who);
+    const rev = Number(w.fake.props.REV);
+    w.sheet.reset();
+    w.sheet.before = (n) => { if (n === 1) w.fake.props.REV = String(rev + 1); };
+    assert.equal((await w.load(who)).rev, rev, who);
+    w.sheet.before = null;
+  }
+});
+
 test("a tab that changes between the two requests is read again, whole", async () => {
   const w = world();
   await w.load("owner");
@@ -350,6 +359,7 @@ test("a tab that changes between the two requests is read again, whole", async (
 
 test("load takes at most 8 of the minute's Sheets requests; over that it reads by the built-in service", async () => {
   const w = world();
+  w.fake.props.LOAD_READS = "fast";
   const asks = () => w.fake({ key: w.keys.member, action: "load", args: {} });
   let ms = 1000 * 60000;
   w.w.clockMs_ = () => ms;
@@ -381,6 +391,7 @@ test("gridTable, numberSpans, sameNumbers", () => {
 test("noteSeen_: a save under way holds a load up for half a second at most, and the next load notes it", async () => {
   let busy = true;
   const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => NOW, lockFails: () => busy });
+  fake.props.LOAD_READS = "fast";
   const key = fake.personKey("Aron");
   const load = async () => fake({ key, action: "load", args: { ready: true } });
   const first = await load();
@@ -407,13 +418,14 @@ test("a load never flushes: what it notes is a property, not a cell", () => {
   ctx.withLock_(() => 1);
   assert.deepEqual(log, ["try 8000", "flush", "release"], "a save as before");
   const src = fs.readFileSync(path.join(__dirname, "..", "backend", "Actions.js"), "utf8");
-  assert.equal((src.match(/READ_LOCK_MS_, true\)/g) || []).length, 2, "the roll call's note and the plan look, nothing else");
+  assert.equal((src.match(/READ_LOCK_MS_, true\)|fast \? READ_LOCK_MS_ : undefined, fast === true\)/g) || []).length, 2, "the roll call's note and the plan look, nothing else");
   assert.equal(/flush\(/.test(src), false);
 });
 
 function looker(opts = {}) {
   const at = { ms: Date.parse(NOW) };
   const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => new Date(at.ms).toISOString(), ...opts });
+  fake.props.LOAD_READS = "fast";
   const key = fake.personKey("Aron");
   const real = fake.world.planPrint_;
   const held = [];
@@ -475,24 +487,187 @@ test("the plan look finds the lock busy: half a second, nothing written, the nex
   assert.equal(await w.rev(), r0 + 1);
 });
 
-// ---------- the owner's check on the real Sheet ----------
+// ---------- the switch ----------
 
-test("checkLoadReads: says each tab is the same, names the kind of a difference and never a cell's text, writes nothing", async () => {
-  const w = world({ change: (g, set) => { set("Stays", 2, "first_night", date(50384, "10 Dec")); } });
-  w.w.checkLoadReads();
-  const said = w.fake.logged.join("\n");
-  for (const tab of w.w.LOAD_TABS_) assert.match(said, new RegExp("^" + tab + ": the same", "m"));
-  assert.match(said, /^Stays: the same, .*built-in service.*first_night/m);
-  assert.match(said, /Nothing differs/);
-  assert.equal(w.sheet.calls.flush, undefined);
-  // An API that rounds a number and drops a row.
-  const off = world();
-  const real = off.w.readTables_;
-  off.w.readTables_ = (tabs) => { const t = real(tabs); t.Expenses.rows[0][3] = "secret words"; t.Stops.rows.pop(); return t; };
-  off.w.checkLoadReads();
-  const bad = off.fake.logged.join("\n");
-  assert.match(bad, /^Expenses: DIFFERENT, .*row 2 amount: number, now string/m);
-  assert.match(bad, /^Stops: DIFFERENT, .*rows/m);
-  assert.match(bad, /Do not release/);
-  for (const secret of ["secret words", off.keys.owner, "made-up-sheet", ...off.grids.Stops.slice(1).map((r) => r[3])]) assert.equal(bad.includes(secret), false);
+test("the switch: only \"fast\" is the quick way; absent or anything else is version 107's, call for call", async () => {
+  const w = world();
+  w.fake.props.FLIGHT_ON = "1";
+  await w.load("owner");
+  await w.load("member");
+  for (const k of Object.keys(w.fake.cache)) delete w.fake.cache[k];
+  const said = {};
+  for (const value of [undefined, "", "off", "on", "FAST", "fast ", "true"]) {
+    if (value === undefined) delete w.fake.props.LOAD_READS;
+    else w.fake.props.LOAD_READS = value;
+    const cost = [];
+    for (const who of ["owner", "member", "viewer"]) {
+      w.sheet.reset();
+      w.fake.resetCalls();
+      const r = await w.fake({ key: w.keys[who], actor: "Mika", action: "load", args: {} });
+      cost.push(w.sheet.total());
+      assert.equal(w.sheet.calls.batchGet, undefined);
+      assert.equal(w.sheet.calls.getDataRange, undefined);
+      // The owner's flight count is a read of its own, as it was.
+      assert.equal(w.fake.calls.getProps_, who === "owner" ? 2 : 1, String(value) + " " + who);
+      said[who] = said[who] || r;
+      assert.deepEqual(r, said[who]);
+    }
+    assert.deepEqual(cost, OLD_COST, String(value));
+  }
+  assert.equal(Object.keys(w.fake.cache).some((k) => k.startsWith("load_m_")), false, "nothing counted");
+  for (const who of ["owner", "member", "viewer"]) assert.deepEqual(await w.load(who), said[who], "and the quick way says the same");
+});
+
+test("the switch off: the roll call and the plan look take the lock as version 107 did", async () => {
+  for (const value of [undefined, "off"]) {
+    let busy = true;
+    const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => NOW, lockFails: () => busy });
+    if (value) fake.props.LOAD_READS = value;
+    const key = fake.personKey("Aron");
+    await fake({ key, action: "load", args: { ready: true } });
+    assert.equal(fake.lockWaitedMs(), 8000);
+    await fake({ key, action: "rev", args: {} });
+    assert.equal(fake.lockWaitedMs(), 9000);
+    busy = false;
+    delete fake.cache.PLAN_LOOK;
+    const real = fake.world.planPrint_;
+    let held = null;
+    fake.world.planPrint_ = (tabs) => { held = fake.lockHeld(); return real(tabs); };
+    await fake({ key, action: "rev", args: {} });
+    assert.equal(held, true);
+  }
+});
+
+const HOLDERS = ["member", "viewer", "shared", "check", "claude", "none"];
+const askAs = (w, who, action, args) => (who === "claude" ? w.fake.claude(action, args, "Mika") : w.fake({ key: who === "none" ? "no-such-key" : w.keys[who], actor: "Mika", action, args }));
+
+test("the switch and its check are the owner's own key's alone: everyone else gets, byte for byte, what an unknown action gets, and nothing is read or set", async () => {
+  const w = world();
+  const said = {};
+  for (const who of HOLDERS) {
+    for (const [action, args] of [["loadReads", {}], ["loadReads", { to: "on" }], ["loadReads", { to: "off" }], ["loadReadsCheck", {}], ["loadReads", "x"], ["loadReadsCheck", null]]) {
+      const unknown = JSON.stringify(await askAs(w, who, "noSuchThing", args));
+      w.sheet.reset();
+      const r = await askAs(w, who, action, args);
+      assert.equal(r.ok, false);
+      assert.equal(JSON.stringify(r), unknown, who + " " + action);
+      assert.equal(w.sheet.calls.batchGet, undefined);
+      assert.ok((w.sheet.calls.getSheetByName || 0) <= 4, "People, and no more");
+      assert.equal("LOAD_READS" in w.fake.props, false);
+    }
+    said[who] = await askAs(w, who, "loadReadsCheck", {});
+  }
+  assert.deepEqual(HOLDERS.map((who) => said[who].error), ["bad_input", "bad_input", "bad_input", "bad_input", "bad_input", "bad_key"]);
+  const refused = w.w.wrappedView_;
+  w.w.wrappedView_ = () => { throw new Error("boom"); };
+  assert.equal((await askAs(w, "owner", "loadReads", { to: "on" })).ok, false);
+  w.w.wrappedView_ = refused;
+  assert.equal("LOAD_READS" in w.fake.props, false);
+  const list = (name) => Array.from(require("node:vm").runInContext(name, w.w));
+  for (const a of list("LOAD_READS_ACTIONS_")) for (const l of ["CHECK_ACTIONS_", "CLAUDE_ACTIONS_", "VIEWER_ACTIONS_"]) assert.equal(list(l).includes(a), false);
+  assert.equal(/loadReads|LOAD_READS/.test(fs.readFileSync(path.join(__dirname, "..", "backend", "Mcp.js"), "utf8")), false, "no tool of the connector");
+});
+
+test("loadReads: the owner turns it on and off and is told how it stands; nothing else moves", async () => {
+  const w = world();
+  const rev = Number(w.fake.props.REV);
+  const others = () => JSON.stringify([{ ...w.fake.props, LOAD_READS: null, SEEN: null }, w.fake.tables]);
+  const before = others();
+  const ask = async (args) => { w.fake.resetCalls(); const r = await askAs(w, "owner", "loadReads", args); assert.equal(w.fake.calls.withLock_, undefined); assert.equal(w.fake.calls.appendObj_, undefined); return r; };
+  assert.deepEqual(await ask({}), { ok: true, data: { reads: "off" }, rev });
+  assert.deepEqual(await ask({ to: "on" }), { ok: true, data: { reads: "on" }, rev });
+  assert.equal(w.fake.props.LOAD_READS, "fast");
+  assert.deepEqual((await ask({})).data, { reads: "on" });
+  w.sheet.reset();
+  await askAs(w, "member", "load", {});
+  assert.equal(w.sheet.calls.batchGet, 2, "the very next load");
+  for (const to of ["fast", "", null, true, 1, ["on"], {}]) assert.equal((await ask({ to })).error, "bad_input");
+  assert.equal(w.fake.props.LOAD_READS, "fast");
+  assert.deepEqual((await ask({ to: "off" })).data, { reads: "off" });
+  assert.equal(w.fake.props.LOAD_READS, "off");
+  assert.ok(others() === before, "no cell, no other property");
+});
+
+test("loadReadsCheck: each tab the same or different, the columns that make it slower, the times; never a cell, a row or a key; nothing written", async () => {
+  for (const sw of [undefined, "fast"]) {
+    const w = world({ change: (g, set) => { set("Stays", 2, "first_night", date(50384, "10 Dec")); set("Stops", 3, "note", error("#N/A")); delete g.Bags; } });
+    if (sw) w.fake.props.LOAD_READS = sw;
+    const kept = JSON.stringify([w.fake.props, w.grids]);
+    w.fake.resetCalls();
+    const r = await askAs(w, "owner", "loadReadsCheck", {});
+    // A tab this Sheet lacks: Google refuses the whole request, so the quick way was not compared.
+    assert.equal(r.data.refused, true);
+    assert.ok(r.data.tabs.every((t) => t.is === "same" && t.way === "slower"));
+    w.grids.Bags = [P.TABS.Bags.slice()];
+    const { data } = await askAs(w, "owner", "loadReadsCheck", {});
+    assert.deepEqual(Object.keys(data).sort(), ["moved", "ms", "reads", "refused", "tabs"]);
+    assert.deepEqual([data.moved, data.refused, data.reads], [false, false, sw ? "on" : "off"]);
+    assert.deepEqual(data.tabs.map((t) => t.tab), Array.from(w.w.LOAD_TABS_));
+    for (const t of data.tabs) assert.deepEqual(t, { tab: t.tab, is: "same", way: /^(Stays|Stops)$/.test(t.tab) ? "slower" : "fast", columns: t.tab === "Stays" ? ["first_night"] : t.tab === "Stops" ? ["note"] : [] });
+    assert.ok(Object.values(data.ms).every((n) => typeof n === "number"));
+    for (const c of ["withLock_", "setProp_", "setProps_", "appendObj_"]) assert.equal(w.fake.calls[c], undefined, c);
+    assert.equal(w.sheet.calls.flush, undefined);
+    w.grids.Bags = undefined;
+    assert.equal(JSON.stringify([w.fake.props, w.grids]), kept);
+  }
+});
+
+test("loadReadsCheck finds any difference in either quick way, in kind too, and says only which tab", async () => {
+  const w = world();
+  const real = { readTables_: w.w.readTables_, readTab_: w.w.readTab_ };
+  const spoil = {
+    "a word for a number": (t) => { t.rows[0][3] = String(t.rows[0][3]); },
+    "another value": (t) => { t.rows[0][1] = "secret words"; },
+    "a row less": (t) => { t.rows.pop(); },
+    "a row more": (t) => { t.rows.push(t.rows[0]); },
+    "a column less": (t) => { t.headers.pop(); t.rows.forEach((r) => r.pop()); },
+    "a column by another name": (t) => { t.headers[1] = "secret words"; },
+  };
+  for (const [name, fn] of Object.entries(spoil)) {
+    for (const way of ["readTables_", "readTab_"]) {
+      w.w[way] = way === "readTables_" ? (tabs, told) => { const t = real.readTables_(tabs, told); fn(t.Expenses); return t; } : (tab) => { const t = real.readTab_(tab); if (tab === "Expenses") fn(t); return t; };
+      for (const k of Object.keys(w.fake.cache)) delete w.fake.cache[k];
+      const r = await askAs(w, "owner", "loadReadsCheck", {});
+      w.w[way] = real[way];
+      assert.deepEqual(r.data.tabs.filter((t) => t.is !== "same").map((t) => t.tab), ["Expenses"], name + ", " + way);
+      const said = JSON.stringify(r) + w.fake.logged.join() + w.fake.consoleLines.join();
+      for (const secret of ["secret words", w.keys.owner, "made-up-sheet", ...w.grids.Stops.slice(1).map((x) => x[3])]) assert.equal(said.includes(secret), false);
+    }
+  }
+});
+
+test("loadReadsCheck says when the revision moved while it read, and when Google refused or the minute was used up", async () => {
+  const w = world();
+  w.sheet.before = (n) => { if (n === 1) w.fake.props.REV = String(Number(w.fake.props.REV) + 1); };
+  const r = await askAs(w, "owner", "loadReadsCheck", {});
+  assert.equal(r.data.moved, true);
+  assert.equal(r.rev, Number(w.fake.props.REV));
+  w.sheet.before = null;
+  assert.equal((await askAs(w, "owner", "loadReadsCheck", {})).data.moved, false);
+  for (const fails of [() => true, (n) => n % 2 === 0]) {
+    const f = world();
+    f.sheet.fails = fails;
+    const got = (await askAs(f, "owner", "loadReadsCheck", {})).data;
+    assert.equal(got.refused, true);
+    assert.ok(got.tabs.every((t) => t.is === "same"));
+  }
+  const full = world();
+  full.w.tablesRoom_ = () => false;
+  assert.equal((await askAs(full, "owner", "loadReadsCheck", {})).data.refused, true);
+  assert.equal(full.sheet.calls.batchGet, undefined);
+});
+
+test("sameRows and slowColumns", () => {
+  const d = (ms) => new Date(ms);
+  assert.equal(P.sameRows(null, null), true);
+  assert.equal(P.sameRows(null, []), false);
+  assert.equal(P.sameRows([], null), false);
+  assert.equal(P.sameRows([{ a: "x", b: 1 }, { a: "", b: "" }], [{ a: "x", b: 1 }]), true, "an empty row at the end");
+  assert.equal(P.sameRows([{ a: "" }, { a: "x" }], [{ a: "x" }]), false, "but not above another");
+  assert.equal(P.sameRows([{ a: "x" }], [{ a: "x" }, { a: "" }]), false);
+  assert.equal(P.sameRows([{ a: d(5) }], [{ a: d(5) }]), true);
+  for (const [a, b] of [[1, "1"], [d(5), 5], [d(5), d(6)], [true, "TRUE"], ["", 0], ["x", "x "]]) assert.equal(P.sameRows([{ a }], [{ a: b }]), false, String(a));
+  assert.equal(P.sameRows([{ a: 1 }], [{ b: 1 }]), false);
+  assert.deepEqual(P.slowColumns("Days", [{ date: d(5), title: "#N/A", mine: d(5) }, { date: "x" }]), ["date", "title"], "a column somebody added by hand is not named");
+  assert.deepEqual(P.slowColumns("Days", null), []);
 });
