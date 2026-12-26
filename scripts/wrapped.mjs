@@ -15,6 +15,19 @@
 //   node scripts/wrapped.mjs verify <packDir>      reads it all back as the owner's phone does
 //   node scripts/wrapped.mjs status | back <version> | clean
 //
+// After those, the same pack as locked files on a host (scripts/wrapped-locked.mjs;
+// README, "Locked files on a host"); [out] is where they are made, by default
+// ~/.config/mat/wrapped-locked/<version>/:
+//
+//   node scripts/wrapped.mjs lock-rehearse               all of it with made-up bytes, on the real host
+//   node scripts/wrapped.mjs lock <packDir> [out]        new keys, in the backend only; the files
+//   node scripts/wrapped.mjs lock-check <packDir> [out]  every file is locked, and nothing else is there
+//   node scripts/wrapped.mjs lock-put <packDir> [out]    checks again, then replaces all the host has
+//   node scripts/wrapped.mjs lock-verify <packDir> [out] reads it all back from the host
+//   node scripts/wrapped.mjs lock-on <packDir> [out]     verifies, then gives phones the key
+//   node scripts/wrapped.mjs lock-off                    phones read the books again
+//   node scripts/wrapped.mjs lock-down [out]             the keys deleted, the host emptied
+//
 // <pageDir> holds index.html (the cards as .stage > section.card, the styles in
 // the page), the pictures as p/<name>.jpg, and pack.json: label, title { word,
 // side, name, dates }, video (a path), posterAt (seconds), people (data-who ->
@@ -48,6 +61,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PRIVATE_DIR, ROOT, call, liveStamp, privateEnv, readConfig, withoutKeys, writtenBackendStamp } from "./release-lib.mjs";
 import { P, Stop, assetId, assetsFault, needsNew, packPage, packSummary, packVersion, packFault, piecesOf, privateWordsOf, repoFault, requestsFor, rowFault, stylesTell, treesOf } from "./wrapped-lib.mjs";
+import { LOCKED } from "./wrapped-locked.mjs";
 import { hasParts, kindsOf, playFault } from "./wrapped-play.mjs";
 
 const L = P.WRAPPED_LIMITS;
@@ -386,7 +400,7 @@ const PUT_EVERY_MS = 10000;
 const WAIT_MS = 10000;
 const TRIES = 13;
 // Asked again when the answer was lost: the same question twice does no harm.
-const AGAIN = ["load", "wrapped", "wrappedPieces", "wrappedHave", "wrappedPut", "wrappedStatus"];
+const AGAIN = ["load", "wrapped", "wrappedPieces", "wrappedHave", "wrappedPut", "wrappedStatus", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet"];
 
 // One question, answered or stopped: busy is waited out, for two minutes at most.
 async function ask(ctx, action, args = {}) {
@@ -518,7 +532,8 @@ async function clean(args, ctx) {
 
 // ---- which command ----
 
-const COMMANDS = { encode, pack, check, private: privateList, compare, upload, publish, switch: turn, verify, status, back, clean };
+const COMMANDS = { encode, pack, check, private: privateList, compare, upload, publish, switch: turn, verify, status, back, clean,
+  ...Object.fromEntries(Object.entries(LOCKED).map(([name, fn]) => [name, (args, ctx) => fn(args, { ...ctx, ask, must, readPack })])) };
 
 // ctx: { log, env, apiUrl, call, liveStamp, now, sleep }; in tests, stand-ins for the
 // network, the clock and git.
