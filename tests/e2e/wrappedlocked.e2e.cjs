@@ -140,6 +140,59 @@ const offline = (page, yes) => page.evaluate((yes) => {
   Object.defineProperty(navigator, "onLine", { configurable: true, get: () => !yes });
   globalThis.dispatchEvent(new Event(yes ? "offline" : "online"));
 }, yes);
+// What is on the screen, when nothing of it is still to come. Two things made two pictures of the same page differ on a
+// slow machine (GitHub, 2026-12-26): the page can play before the recap's own picture is in ("whole" is about the video);
+// and Chrome, when pictures come one by one, paints only their part again, which leaves the round corners of a card a
+// shade off (10 pixels). So: all pictures in, and hidden for one picture, so that all of it is painted at once. The fades
+// over first (.view, css/base.css: real time, not the page's clock): hidden in the middle of one, WebKit showed both screens.
+const drawn = async (page, card = false) => {
+  await soon(page, (card) => {
+    globalThis.__pictures = [...(card ? document.getElementById("wrapCards").shadowRoot.querySelectorAll(".card.on img") : document.querySelectorAll("#vWrapped img"))];
+    return document.fonts.status === "loaded" && globalThis.__pictures.every((n) => !n.hidden && n.complete && n.naturalWidth > 0);
+  }, "all of its pictures are in", card);
+  await page.evaluate(() => Promise.all(globalThis.__pictures.map((n) => n.decode())).then(() => {}));
+  const still = (message) => until(() => page.evaluate(() => !document.getAnimations().some((a) => a.playState === "running" && a.timeline === document.timeline && a.effect.getTiming().iterations !== Infinity)), message);
+  await still("its fades are over");
+  const shoot = () => page.screenshot({ animations: "disabled" });
+  const hide = (yes) => page.evaluate((yes) => { document.documentElement.style.visibility = yes ? "hidden" : ""; }, yes);
+  let none = null;
+  if (!card) { // the cards are drawn whole when they open, and stay visible in one that is hidden
+    await hide(true);
+    none = await shoot();
+    await hide(false);
+    await still("nothing moves");
+  }
+  // WebKit may still give the picture from before: one that is there, twice the same.
+  let last = none;
+  return until(async () => {
+    const now = await shoot();
+    const was = last;
+    last = now;
+    return !(none && now.equals(none)) && !!was && now.equals(was) && now;
+  }, "it is painted", 15000);
+};
+// To the pixel. If not: how many differ, and where; and the runner keeps both pictures.
+const same = async (page, [one, other], what) => {
+  if (one.equals(other)) return;
+  const far = await page.evaluate(async (both) => {
+    const [a, b] = await Promise.all(both.map(async (text) => {
+      const pic = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
+      const g = Object.assign(document.createElement("canvas"), { width: pic.width, height: pic.height }).getContext("2d");
+      g.drawImage(pic, 0, 0);
+      return g.getImageData(0, 0, pic.width, pic.height);
+    }));
+    if (a.width !== b.width || a.height !== b.height) return "another size";
+    const [xs, ys] = [[], []];
+    for (let i = 0; i < a.data.length; i += 4) {
+      if ([0, 1, 2].every((k) => a.data[i + k] === b.data[i + k])) continue;
+      xs.push((i / 4) % a.width);
+      ys.push(Math.floor(i / 4 / a.width));
+    }
+    const ends = (all) => all.reduce(([lo, hi], n) => [Math.min(lo, n), Math.max(hi, n)], [Infinity, -1]).join(" to ");
+    return xs.length + " pixels, x " + ends(xs) + ", y " + ends(ys);
+  }, [one, other].map((png) => png.toString("base64")));
+  throw Object.assign(new Error(what + " looks different with a lock: " + far), { pictures: { [what + " with a lock"]: one, [what + " without"]: other } });
+};
 // Taps a video's button, and it plays.
 const watch = async (page, what) => {
   await page.click(way(what));
@@ -158,18 +211,18 @@ module.exports = [
       const shots = [];
       for (const p of [page, other]) {
         await toPage(p);
-        await soon(p, () => ["whole", "video", "c02"].every((what) => globalThis.__matTest.wrappedWay.standing(what).ready), "it can all play");
+        await soon(p, () => ["whole", "cards", "video", "c02"].every((what) => globalThis.__matTest.wrappedWay.standing(what).ready), "it can all play");
         await p.clock.runFor(3000);
-        const page1 = await p.screenshot({ animations: "disabled" });
+        const page1 = await drawn(p);
         await p.click(way("whole"));
         await opened(p);
         await soon(p, () => !!globalThis.__matTest.wrapped.state(), "the cards");
         await p.clock.runFor(5000);
-        shots.push([page1, await p.screenshot({ animations: "disabled" })]);
+        shots.push([page1, await drawn(p, true)]);
         await out(p);
       }
-      assert.ok(shots[0][0].equals(shots[1][0]), "its page");
-      assert.ok(shots[0][1].equals(shots[1][1]), "its first card");
+      await same(page, [shots[0][0], shots[1][0]], "its page");
+      await same(page, [shots[0][1], shots[1][1]], "its first card");
       assert.equal(w.asked("wrappedPieces"), 0);
       assert.ok(host.log.length > 0 && host.log.length === new Set(host.log).size, "no file is fetched twice");
       await watch(page, "video");
@@ -188,6 +241,9 @@ module.exports = [
       await started(page);
       await toPage(page);
       for (const what of ["video", "c02", "extra"]) {
+        // Its first two files have to be read and unlocked before it can play. A tap in that moment waits, and says so
+        // rightly (GitHub, 2026-12-26, a slow one); once they are read, none does, and the host is silent all along.
+        await soon(page, (what) => globalThis.__matTest.wrappedWay.standing(what).ready, what + " can play from the phone", what);
         await watch(page, what);
         await out(page);
       }
