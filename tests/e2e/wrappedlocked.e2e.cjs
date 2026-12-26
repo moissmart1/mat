@@ -322,7 +322,9 @@ module.exports = [
   {
     name: "one file on the host is not what it was: that part comes from the Sheets, the video plays to its end, and the changed file is not kept",
     async run({ page }) {
-      const { w, host } = await phone(page);
+      let known;
+      const armed = new Promise((done) => (known = done)); // the host answers nothing before it is known which file is bad
+      const { w, host } = await phone(page, { answer: (name) => armed.then(() => host.answer(name)) });
       const nameOf = await namesOf(host, w);
       const bad = await nameOf(w.live.pack.video.id, 2);
       host.answer = (name) => {
@@ -331,6 +333,7 @@ module.exports = [
         other[1000] ^= 1;
         return other;
       };
+      known();
       await toPage(page);
       await watch(page, "video");
       await ends(page);
