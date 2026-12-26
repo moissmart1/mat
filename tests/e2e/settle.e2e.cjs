@@ -83,16 +83,17 @@ function answersAfter(page, backend, delays) {
   };
 }
 // How the one stamped row looks once its hit has landed: its words, its class, and how strong its stamp and amount are.
-const stampedLook = async (page) => {
-  await until(() => page.evaluate(() => {
-    const st = document.querySelector("#slip .s-row.is-paid .stamp");
-    return !!st && st.getAnimations().every((a) => a.playState === "finished");
-  }), "the stamp has landed");
-  return page.evaluate(() => {
+// Looked at in one go: asked twice, a slow machine starts the stamp's drop in between.
+const stampedLook = (page) => {
+  return until(() => page.evaluate(() => {
     const row = document.querySelector("#slip .s-row.is-paid");
+    const st = row && row.querySelector(".stamp");
+    if (!st) return null;
     const op = (sel) => Number(getComputedStyle(row.querySelector(sel)).opacity);
+    op(".stamp"); // the style is up to date, so a drop that is due has begun
+    if (!st.getAnimations().every((a) => a.playState === "finished")) return null;
     return { sub: row.querySelector(".s-sub").textContent, faded: row.classList.contains("is-pending"), stamp: op(".stamp"), amount: op(".s-l") };
-  });
+  }), "the stamp has landed");
 };
 const SETTLED = { sub: "Paid Sat Dec 12. Nothing more to send.", faded: false, stamp: 1, amount: 1 };
 const WAITS = { sub: "Will send when the trip sheet answers", faded: true, stamp: 0.55, amount: 0.55 };

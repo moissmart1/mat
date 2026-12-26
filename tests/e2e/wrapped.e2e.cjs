@@ -2270,6 +2270,48 @@ module.exports = [
     },
   })),
   {
+    name: "one video by itself, Watch again: an end told late, before it has moved, does not stop it on the first picture; its own end does",
+    viewport: { width: 320, height: 568 },
+    async run({ page }) {
+      await phone(page, { ...SEEN, fixture: CLIP() });
+      await settled(page);
+      await page.evaluate(() => globalThis.__matTest.wrappedWay.fetch("video"));
+      await until(async () => (await page.evaluate(() => globalThis.__matTest.wrappedWay.standing("video"))).ready, "it is ready");
+      await page.evaluate(() => {
+        const b = document.createElement("button");
+        b.id = "way";
+        b.style.cssText = "position:fixed;left:0;top:0;width:60px;height:60px;z-index:900";
+        b.addEventListener("click", () => globalThis.__matTest.wrappedWay.open("video", b));
+        document.body.append(b);
+      });
+      await page.click("#way");
+      const label = () => page.evaluate(() => document.querySelector("#wrapBar button").textContent);
+      await runs(page, (f) => f.ended, "its end");
+      await until(async () => (await label()) === "Watch again", "Watch again");
+      // The next play is told of an end at once, as Safari's engine does now and then.
+      await page.evaluate(() => {
+        const v = document.querySelector("#wrapFrame video");
+        const { play } = v;
+        globalThis.__late = 0;
+        v.play = function () {
+          const p = play.call(v);
+          if (globalThis.__late++ === 0) {
+            v.pause();
+            v.dispatchEvent(new Event("ended"));
+          }
+          return p;
+        };
+      });
+      await press(page, 1);
+      await runs(page, (f) => f.at > 0.2 && f.at < 2 && !f.paused, "again from the start");
+      assert.equal(await label(), "Pause");
+      assert.equal(await page.evaluate(() => globalThis.__late), 2, "begun once more, not over and over");
+      await runs(page, (f) => f.ended, "its own end");
+      await until(async () => (await label()) === "Watch again", "Watch again at its own end");
+      assert.equal(await page.evaluate(() => globalThis.__late), 2);
+    },
+  },
+  {
     name: "one video by itself, asked for before it is here: its page says so, Try again works, then Play; it is not having seen the whole",
     async run({ page, newPhone }) {
       const fixture = CLIP();

@@ -1382,6 +1382,13 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       v.loop = false;
       v.muted = false;
       muteWords();
+      restarted = v.ended;
+      fromStart();
+    }
+    // Played to its end and begun again, and not seen to move since: Safari's engine can still tell of the end it
+    // was at, and then stands on the first picture. That end is not this one's: from the start once more (once).
+    let restarted = false;
+    function fromStart() {
       try {
         if (v.currentTime > 0.1) v.currentTime = 0;
       } catch {
@@ -1475,6 +1482,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       v.style.opacity = 1;
     });
     listen(c, v, "timeupdate", () => {
+      if (restarted && !v.seeking && v.currentTime > 0.05 && v.currentTime < lengthOf() - 0.3) restarted = false;
       tick();
       feed();
     });
@@ -1492,6 +1500,11 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     });
     listen(c, v, "pause", pauseWords);
     listen(c, v, "ended", () => {
+      if (restarted && !gone && isMode("play")) {
+        restarted = false;
+        fromStart();
+        return;
+      }
       tick();
       if (c.only) pauseWords();
       else if (isMode("play")) wantCards(c);

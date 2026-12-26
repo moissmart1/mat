@@ -171,7 +171,8 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     throw new Error("the app did not load within " + GOTO_MS / 1000 + " s: " + e.message.split("\n")[0]);
   }
   // Initial geometry is measured with the faces the page has requested.
-  await step("fonts.ready", () => stepLimit(page.evaluate(() => document.fonts.ready.then(() => true)), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s"), 0);
+  // Chrome now and then never keeps that promise though every face is in (status "loaded"): after 3 s that counts too.
+  await step("fonts.ready", () => stepLimit(Promise.race([page.evaluate(() => document.fonts.ready.then(() => true)), facesIn(page)]), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s"), 0);
   // MAT_E2E_STEPS: the page's own times since its navigation began (first paint, the app's first draw).
   if (log && process.env.MAT_E2E_STEPS) {
     const t = await page.evaluate(() => {
@@ -184,6 +185,16 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     if (t) log.steps.push({ name: "page: fcp " + t.fcp + " ms, DOM ready " + t.dcl + " ms, load " + t.load + " ms", at: Date.now() - log.t0, ms: 0, mark: true });
   }
   return be;
+}
+// After 3 s: every face the page asked for is in, twice in a row.
+async function facesIn(page) {
+  await new Promise((r) => setTimeout(r, 3000));
+  for (let seen = 0; seen < 2; ) {
+    seen = await page.evaluate(() => document.body.offsetWidth > 0 && document.fonts.status === "loaded").catch(() => false) ? seen + 1 : 0;
+    if (page.isClosed()) return false;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return true;
 }
 const GOTO_MS = 15000;
 const FONTS_MS = 10000;
