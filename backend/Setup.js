@@ -534,3 +534,42 @@ function ticketDeskKey() {
     : "TICKET_DESK_URL is set but is not a script.google.com address: the desk won’t be asked.";
   Logger.log(deskSaid);
 }
+// ---- load's reading, compared on the real Sheet ----
+// Run from the script editor. Reads every tab load reads in both ways: tab by
+// tab as version 107 did (readTableOrNull_), and as load does now (readTables_;
+// readTab_ for a tab that leaves out). Logs for each tab whether every cell is
+// the same in kind and value, and how long each way took. It writes nothing
+// anywhere, takes no lock, and never logs a cell's text: only a tab, a row
+// number, a column's name and the two kinds. Run it while nobody is saving; a
+// save in between shows as a difference, so run it once more before trusting one.
+function checkLoadReads() {
+  var t0 = clockMs_();
+  var quick = readTables_(LOAD_TABS_);
+  var t1 = clockMs_();
+  var old = {};
+  LOAD_TABS_.forEach(function (tab) { old[tab] = readTableOrNull_(tab, []); });
+  var t2 = clockMs_();
+  var differs = 0;
+  LOAD_TABS_.forEach(function (tab) {
+    var has = Object.prototype.hasOwnProperty.call(quick, tab);
+    var plain = readTab_(tab);
+    var objs = function (t) { return t ? t.rows.map(function (row) { return rowToObj(t.headers, row); }) : null; };
+    var diffs = rowsDiffer(old[tab], objs(plain)).map(function (d) { return "built-in service: " + d; });
+    if (has) diffs = diffs.concat(rowsDiffer(old[tab], objs(quick[tab])).map(function (d) { return "Sheets API: " + d; }));
+    if (diffs.length) differs++;
+    var why = has ? "read by the Sheets API" : "read by the built-in service" + (old[tab] === null ? " (no such tab)" : dateColumns_(old[tab]));
+    Logger.log(tab + ": " + (diffs.length ? "DIFFERENT, " : "the same, ") + (old[tab] || []).length + " rows, " + why + (diffs.length ? ". " + diffs.slice(0, 5).join("; ") : ""));
+  });
+  Logger.log("Tab by tab " + (t2 - t1) + " ms, all at once " + (t1 - t0) + " ms.");
+  Logger.log(differs ? differs + " of the tabs differ. Run it once more; if they still do: Do not release." : "Nothing differs.");
+}
+
+// Which columns hold a date or an error, for a tab the API's cells were not trusted for.
+function dateColumns_(rows) {
+  var cols = {};
+  rows.forEach(function (r) {
+    Object.keys(r).forEach(function (k) { if (r[k] instanceof Date || (typeof r[k] === "string" && GRID_ERROR_RE_.test(r[k]))) cols[k] = true; });
+  });
+  var names = Object.keys(cols);
+  return names.length ? " (a date, a time or an error in " + names.join(", ") + ")" : " (the API refused, or a cell it can’t vouch for)";
+}

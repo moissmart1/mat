@@ -1,0 +1,498 @@
+// What `load` reads, and how: every tab it needs in two requests to the
+// Sheets API (readTables_, backend/Sheets.js; tablesFor_, Actions.js), with
+// exactly the answer the tab-by-tab reading gave; the built-in service when
+// the API can't; and no read that holds or waits long for the write lock.
+//
+// The real Sheets.js runs here over one made-up Sheet that both services read:
+// SpreadsheetApp as getValues() gives cells (a date cell is a Date in the
+// Sheet's own zone) and the API as values.batchGet documents them (trailing
+// empty cells and rows left out, a date as a serial number or as shown). That
+// Google does the same is not proved by this: checkLoadReads() (Setup.js)
+// compares both on the real Sheet. Every value is made up.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { createFakeBackend, readCell } = require("./fake-backend.cjs");
+const P = require("../backend/Pure.js");
+
+const SEED = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "seed.json"), "utf8"));
+const PLAN = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "plan.json"), "utf8"));
+const SHEETS = fs.readFileSync(path.join(__dirname, "..", "backend", "Sheets.js"), "utf8");
+const NOW = "2037-12-11T03:00:00.000Z";
+const FALLBACK = "readTables_: read tab by tab";
+
+// ---------- the made-up Sheet ----------
+
+// A cell is a string, a number, a boolean, "" (empty), or one of these.
+const date = (serial, shown) => ({ serial, shown }); // a date, a time or a duration
+const error = (text) => ({ error: text });
+const blankFormula = () => ({ blank: true }); // a formula that gives ""
+const formula = (value) => value; // both services give what a formula works out
+
+const ZERO = Date.UTC(1899, 11, 30);
+function wallMs(ms, zone) {
+  const p = {};
+  for (const x of new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", era: "short", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(ms))) p[x.type] = x.value;
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+}
+function momentOf(serial, zone) {
+  const wall = ZERO + Math.round(serial * 86400) * 1000;
+  let ms = wall;
+  for (let i = 0; i < 3; i++) ms += wall - wallMs(ms, zone);
+  return ms;
+}
+
+// grids: { tab: rows of cells, row 1 the header }.
+function madeUpSheet(grids, { zone = "Asia/Tokyo", trimsBlankFormulas = true } = {}) {
+  const calls = {};
+  const count = (k) => { calls[k] = (calls[k] || 0) + 1; };
+  const state = { grids, calls, fails: null, asked: [], zone, makeDate: (ms) => new Date(ms), before: null };
+  const used = (v) => v !== "" && v !== undefined;
+  const lastRow = (g) => g.reduce((n, r, i) => (r.some(used) ? i + 1 : n), 0);
+  const lastCol = (g) => g.reduce((n, r) => Math.max(n, r.reduce((m, v, i) => (used(v) ? i + 1 : m), 0)), 0);
+  const builtIn = (v) => {
+    if (v === undefined) return "";
+    if (v === null || typeof v !== "object") return v;
+    if (v.blank) return "";
+    if (v.error) return v.error;
+    return state.makeDate(momentOf(v.serial, zone));
+  };
+  const sheet = (g) => {
+    const range = (r, c, nr, nc) => ({
+      getValues() {
+        count("getValues");
+        if (nr < 1 || nc < 1) throw new Error("The number of rows in the range must be at least 1.");
+        return Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => builtIn((g[r - 1 + i] || [])[c - 1 + j])));
+      },
+    });
+    return {
+      getLastRow() { count("getLastRow"); return lastRow(g); },
+      getLastColumn() { count("getLastColumn"); return lastCol(g); },
+      getRange: (r, c, nr = 1, nc = 1) => range(r, c, nr, nc),
+      getDataRange() { count("getDataRange"); return range(1, 1, Math.max(1, lastRow(g)), Math.max(1, lastCol(g))); },
+    };
+  };
+  state.SpreadsheetApp = {
+    getActiveSpreadsheet: () => ({
+      getId: () => "made-up-sheet",
+      getSheetByName(n) { count("getSheetByName"); return grids[n] ? sheet(grids[n]) : null; },
+    }),
+    flush() { count("flush"); },
+  };
+  const col = (letters) => letters.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  state.Sheets = { Spreadsheets: { Values: { batchGet(id, opts) {
+    count("batchGet");
+    state.asked.push(opts);
+    assert.equal(id, "made-up-sheet");
+    assert.equal(opts.valueRenderOption, "UNFORMATTED_VALUE");
+    if (state.before) state.before(calls.batchGet);
+    if (state.fails && state.fails(calls.batchGet)) throw new Error("Quota exceeded for made-up-sheet (429)");
+    const api = (v) => {
+      if (v === undefined) return "";
+      if (v === null || typeof v !== "object") return v;
+      if (v.blank) return trimsBlankFormulas ? "" : { keep: true };
+      if (v.error) return v.error;
+      return opts.dateTimeRenderOption === "FORMATTED_STRING" ? v.shown : v.serial;
+    };
+    return { valueRanges: opts.ranges.map((r) => {
+      const m = /^'((?:[^']|'')+)'(?:!([A-Z]+)(\d+):([A-Z]+)(\d+))?$/.exec(r);
+      const g = m && grids[m[1].replace(/''/g, "'")];
+      if (!g) throw new Error("Unable to parse range: " + r);
+      const [r1, r2, c1, c2] = m[2] ? [+m[3], +m[5], col(m[2]), col(m[4])] : [1, g.length, 0, Infinity];
+      const values = g.slice(r1 - 1, r2).map((row) => {
+        const cells = Array.from(row, api).slice(c1, c2 === Infinity ? undefined : c2 + 1);
+        while (cells.length && cells[cells.length - 1] === "") cells.pop();
+        return cells.map((v) => (v && v.keep ? "" : v));
+      });
+      while (values.length && values[values.length - 1].length === 0) values.pop();
+      return values.length ? { range: r, majorDimension: "ROWS", values: JSON.parse(JSON.stringify(values)) } : { range: r, majorDimension: "ROWS" };
+    }) };
+  } } } };
+  // What reached the Sheet: a tab found, its last row or column, cells read, a request to the API.
+  state.total = () => Object.values(calls).reduce((a, b) => a + b, 0);
+  state.reset = () => { for (const k of Object.keys(calls)) delete calls[k]; state.asked.length = 0; };
+  return state;
+}
+
+// ---------- a trip with every tab filled ----------
+
+const blankRow = (tab, o) => P.TABS[tab].map((h) => (o[h] === undefined ? "" : o[h]));
+const MORE = {
+  Papers: [{ id: "paper0000001", kind: "insurance", title: "Made-up cover", note: "007", added_by: "Mika", added_at: "2037-11-20T10:00:00.000Z" }, { id: "paper0000002", kind: "pass", title: "Gone", deleted_at: "2037-11-21T10:00:00.000Z" }],
+  Meals: [{ date: "2037-12-11", meal: "lunch", rank: "1", time: "12:30", name: "Made-up Soba", order: "Cold soba", score: "4.4" }, { date: "2037-12-11", meal: "dinner", status: "planned", name: "Together" }],
+  Bags: [{ flight: "XX 123", who: "", cabin_kg: "7", checked_kg: "23", drop_min: "60", notes: "!Kg: weighed\nplain", checked_on: "2037-12-01" }],
+  Todos: [{ id: "1", item: "Made-up item", book_by: "2037-11-30", status: "Not booked" }, { id: "2", item: "Gone item", gone: "yes" }],
+  StampDefs: [{ id: "stampdef0001", date: "2037-12-11", name_ja: "\u6d45\u8349", name_en: "Asakusa", motif: "lantern", ink: "shu", shape: "round" }],
+  Stamps: [{ id: "stampdef0001|Mika", def: "stampdef0001", who: "Mika", at: "2037-12-11T01:00:00.000Z", seed: 4294967295 }],
+  Tickets: [{ id: "ticket000001", stop: "planstop1101", who: "Mika", page: "1", mime: "image/jpeg", w: "800", h: "600", size: "1234", chunks: "2", by: "Mika", at: "2037-11-20T10:00:00.000Z" }, { id: "ticket000002", paper: "paper0000002", chunks: "1", by: "Mika" }, { id: "ticket000003", stop: "planstop1101", chunks: "1", gone: "yes" }],
+};
+
+// The fake backend with the real Sheets.js over a made-up Sheet holding the
+// same rows. change(grids, set) puts odd cells in; set(tab, row, column, cell):
+// row 2 is the first under the header.
+function world({ change, zone, trimsBlankFormulas, scriptZone = "Asia/Tokyo" } = {}) {
+  const at = { now: NOW };
+  const fake = createFakeBackend({ ...SEED, ...PLAN, plannerId: "fakePlanner_made_up", desk: true }, { clock: () => at.now });
+  const grids = {};
+  for (const tab of Object.keys(P.TABS)) {
+    const h = P.TABS[tab];
+    grids[tab] = [h.slice(), ...fake.tables[tab].map((r) => h.map((c) => readCell(P.isTextColumn(tab, c), r[c]))), ...(MORE[tab] || []).map((o) => blankRow(tab, o))];
+  }
+  const set = (tab, row, column, cell) => {
+    while (grids[tab].length < row) grids[tab].push(P.TABS[tab].map(() => ""));
+    grids[tab][row - 1][grids[tab][0].indexOf(column)] = cell;
+  };
+  if (change) change(grids, set);
+  const sheet = madeUpSheet(grids, { zone, trimsBlankFormulas });
+  const w = fake.world;
+  w.SpreadsheetApp = sheet.SpreadsheetApp;
+  w.Sheets = sheet.Sheets;
+  w.Session = { getScriptTimeZone: () => scriptZone };
+  w.Utilities = { formatDate(d, tz, how) {
+    const iso = new Date(wallMs(d.getTime(), tz)).toISOString();
+    return how === "HH:mm:ss" ? iso.slice(11, 19) : iso.slice(0, 10);
+  } };
+  vm.runInContext(SHEETS, w, { filename: "Sheets.js" });
+  sheet.makeDate = vm.runInContext("(function (ms) { return new Date(ms); })", w);
+  const keys = { owner: fake.personKey("Mika"), member: fake.personKey("Aron"), viewer: fake.viewerKey("Home"), check: fake.CHECK_KEY, shared: "test-key" };
+  const quick = w.tablesFor_;
+  // Today's reading (version 107): each tab by itself, header and rows apart.
+  const byTab = () => ({ rows: (t) => w.readTable_(t), rowsOrNull: (t, c) => w.readTableOrNull_(t, c), hasColumn: (t, c) => w.hasColumn_(t, c) });
+  const load = async (who, old) => {
+    w.tablesFor_ = old ? byTab : quick;
+    for (const k of Object.keys(fake.cache)) if (k.startsWith("load_m_")) delete fake.cache[k];
+    try {
+      return who === "claude" ? await fake.claude("load", {}, "Mika") : await fake({ key: keys[who], actor: "Mika", action: "load", args: {} });
+    } finally {
+      w.tablesFor_ = quick;
+    }
+  };
+  return { fake, w, sheet, grids, keys, load, at };
+}
+
+// Cells with their kind, so that 1 and "1", or a Date and its text, never pass for the same.
+const kinds = (rows) => rows && Array.from(rows, (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Object.prototype.toString.call(v) === "[object Date]" ? "Date " + v.getTime() : typeof v + " " + String(v)])));
+
+async function sameEverywhere(w, why) {
+  for (const k of Object.keys(w.fake.cache)) delete w.fake.cache[k];
+  const t = w.w.tablesFor_(w.w.LOAD_TABS_);
+  for (const tab of w.w.LOAD_TABS_) {
+    if (!w.grids[tab]) {
+      assert.throws(() => w.w.readTable_(tab), { message: "Missing tab: " + tab + ". Run setup()." });
+      assert.throws(() => t.rows(tab), { message: "Missing tab: " + tab + ". Run setup()." });
+      assert.equal(t.rowsOrNull(tab, []), null);
+      continue;
+    }
+    const old = kinds(w.w.readTable_(tab));
+    const now = kinds(t.rows(tab));
+    // Rows at the end with nothing in them but a formula that gives "": the API may leave them out.
+    while (now.length < old.length && Object.values(old[old.length - 1]).every((v) => v === "string ")) old.pop();
+    assert.deepEqual(now, old, why + ": the cells of " + tab);
+  }
+  for (const who of ["owner", "member", "viewer", "check", "shared", "claude"]) {
+    await w.load(who, true); // the first load notes SEEN
+    const old = await w.load(who, true);
+    const now = await w.load(who, false);
+    assert.equal(old.ok, true, why + ": " + JSON.stringify(old).slice(0, 200));
+    assert.deepEqual(now, old, why + ": load as " + who);
+  }
+}
+
+// ---------- the same answer ----------
+
+test("load answers exactly what tab by tab reading answers: owner, member, look-only, check, shared key, connector", async () => {
+  const w = world();
+  await sameEverywhere(w, "the full plan");
+  const d = (await w.load("owner")).data;
+  assert.ok(d.stops.length > 3 && d.expenses.length > 3 && d.papers.length === 1 && d.meals.length === 2 && d.bags.length === 1 && d.todos.length === 1 && d.stamps.length === 1 && d.tickets.length === 1, "every tab has something to compare");
+  assert.equal(d.ticketList, true);
+  assert.deepEqual(w.fake.consoleLines, []);
+});
+
+const ODD = {
+  "a date typed as a date, in a text column": (g, set) => { set("Stops", 2, "date", date(50385, "12/11/2037")); set("Stays", 2, "first_night", date(50384, "10 Dec")); set("Days", 3, "date", date(50385, "Fri")); set("Trip", 2, "value", date(50383, "2037-12-09")); },
+  "a date in a number column": (g, set) => { set("Expenses", 2, "amount", date(50405, "1/2")); set("Stops", 2, "travel_min", date(50405.5, "1/2 12:00")); },
+  "a date that shows as a bare number": (g, set) => { set("Expenses", 2, "amount", date(50405, "50405")); },
+  "times": (g, set) => { set("Stops", 2, "time", date(0.3958333333333333, "9:30")); set("Stops", 3, "time", 0.5); set("Stops", 4, "boards", date(0, "0:00")); set("Meals", 2, "time", date(0.999988425925926, "23:59:59")); },
+  "times over midnight": (g, set) => { set("Stops", 2, "time", date(1.0625, "25:30")); set("Stops", 3, "time", 1.0625); set("Stops", 4, "time", "25:30"); },
+  "a date with a time": (g, set) => { set("Stamps", 2, "at", date(50385.42, "2037-12-11 10:04:48")); set("Expenses", 2, "added_at", date(50385.999, "x")); set("Settlements", 2, "stamped_at", date(50385.001, "x")); },
+  "blanks": (g, set) => { g.Stops.splice(2, 0, P.TABS.Stops.map(() => "")); g.Expenses.splice(1, 0, P.TABS.Expenses.map(() => "")); g.Trip.splice(1, 0, ["", ""]); set("Stays", 2, "name", ""); set("Expenses", 3, "amount", ""); set("People", 2, "order", ""); },
+  "short rows, and rows of the API's own length": (g) => { g.Stops[1].length = 4; g.Expenses[1].length = 6; g.Days[1].length = 1; },
+  "leading zeros and numbers as text": (g, set) => { set("Stops", 2, "tk_ref", "0012"); set("Stays", 2, "phone", "0312345678"); set("Papers", 2, "note", "007"); set("Todos", 2, "id", "01"); set("Expenses", 2, "amount", "0100"); },
+  "numbers in text columns": (g, set) => { set("Stops", 2, "lat", 35.7147651); set("Stops", 2, "lng", 139.7966553); set("Todos", 2, "id", 1); set("Bags", 2, "cabin_kg", 7); set("Tickets", 2, "chunks", 2); set("Meals", 2, "rank", 2); },
+  "numbers of every size": (g, set) => { set("Expenses", 2, "amount", 0.1 + 0.2); set("Expenses", 3, "amount", -1234.5); set("Expenses", 2, "rate", 1e-7); set("Settlements", 2, "seed", 4294967295); set("Settlements", 2, "cad", 1e21); },
+  "formulas": (g, set) => { set("Expenses", 2, "amount", formula(1200)); set("Stops", 2, "title", formula("Worked out")); set("Stops", 3, "fixed", formula(true)); set("Stops", 3, "note", blankFormula()); set("Days", 2, "title", blankFormula()); },
+  "a formula that gives nothing, below the last row": (g, set) => { for (const t of ["Stops", "Expenses", "Meals", "Bags", "Trip", "People", "Stamps", "Days"]) { g[t].push(P.TABS[t].map(() => ""), P.TABS[t].map((h, i) => (i === 1 ? blankFormula() : ""))); } },
+  "error cells": (g, set) => { set("Stops", 2, "note", error("#N/A")); set("Expenses", 2, "amount", error("#DIV/0!")); set("Stays", 2, "link", error("#REF!")); set("Trip", 3, "value", error("#ERROR!")); set("Days", 2, "title", error("Loading...")); },
+  "yes, no and ticked boxes": (g, set) => { set("Stops", 2, "fixed", true); set("Stops", 3, "fixed", false); set("Stops", 2, "booked", "TRUE"); set("People", 2, "simplify", "false"); set("Stays", 2, "self_checkin", true); },
+  "text that looks like something else": (g, set) => { set("Stops", 2, "title", "'=SUM(A1)"); set("Stops", 3, "title", "#1 ramen, wow!"); set("Stops", 2, "note", " two\nlines\t"); set("Expenses", 2, "title", "=not a formula"); set("Expenses", 3, "title", "2037-12-11"); set("People", 2, "initials", "1/2"); },
+  "more columns than the app knows, one with no name, and columns moved": (g) => { g.Stops[0].push("mine", ""); g.Stops[1].push("x", 5); g.Days.forEach((r) => r.reverse()); g.Expenses.forEach((r, i) => r.unshift(i ? date(50385, "x") : "my own date")); },
+  "a header that is a number or a date": (g) => { g.Stops[0].push(2037); g.Stays[0].push(date(50385, "Dec 11")); },
+  "a tab with its header only": (g) => { for (const t of ["Stops", "Expenses", "Settlements", "Meals", "Bags", "Papers", "Tickets", "Stamps", "Todos"]) g[t].length = 1; },
+  "a tab with nothing in it at all": (g) => { for (const t of ["Meals", "Bags", "Papers", "Tickets", "Todos", "StampDefs", "Expenses"]) g[t] = []; },
+  "an older Sheet: tabs not there": (g) => { for (const t of ["Meals", "Bags", "Papers", "Tickets", "Todos", "StampDefs", "Stamps"]) delete g[t]; },
+  "an older Sheet: columns not there": (g) => { for (const [t, c] of [["Tickets", "planner_id"], ["Bags", "cabin_kg"], ["Meals", "name"], ["Papers", "deleted_at"], ["Stamps", "gone"], ["Stops", "ride"]]) { const i = g[t][0].indexOf(c); g[t].forEach((r) => r.splice(i, 1)); } },
+};
+for (const [name, change] of Object.entries(ODD)) {
+  test("odd cells, the same answer: " + name, async () => {
+    for (const zone of ["Asia/Tokyo", "America/Toronto", "Europe/London"]) {
+      await sameEverywhere(world({ change, zone }), name + " (the Sheet in " + zone + ")");
+    }
+    await sameEverywhere(world({ change, trimsBlankFormulas: false }), name + " (the API keeps blank formulas)");
+  });
+}
+
+test("odd cells: the ones that matter are really there, and a date never reaches the phone as a number", async () => {
+  const dates = world({ change: ODD["a date typed as a date, in a text column"], zone: "America/Toronto" });
+  const d = (await dates.load("owner")).data;
+  // Midnight in the Sheet's own zone, read in the script's: the same day in Tokyo.
+  assert.equal(d.trip[dates.grids.Trip[1][0]], "2037-12-09");
+  assert.ok(d.stops.some((s) => s.date === "2037-12-11"));
+  assert.equal(JSON.stringify(d).includes("5038"), false, "no serial number anywhere");
+  const errors = (await world({ change: ODD["error cells"] }).load("owner")).data;
+  assert.equal(errors.stops[0].note, "#N/A");
+});
+
+const ROUNDS = Number(process.env.LOADFAST_ROUNDS) || 25;
+test("cells of every kind at random: the same rows and the same load", async () => {
+  let seed = 20371211;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const odd = () => pick(["", "", "0", "007", "x y", "'=x", "TRUE", true, false, 0, 1, 12.5, 50385, 0.4, date(50385, "Dec 11"), date(0.4, "9:36"), date(1.2, "28:48"), date(50385.4, "50385.4"), error("#N/A"), error("#VALUE!"), blankFormula(), "2037-12-11"]);
+  for (let round = 0; round < ROUNDS; round++) {
+    const w = world({ zone: pick(["Asia/Tokyo", "America/Toronto", "UTC"]), trimsBlankFormulas: rnd() < 0.5, change: (g) => {
+      for (const tab of Object.keys(g)) {
+        // People keeps its names, so that the keys still open the trip; some tabs stay clean.
+        const from = tab === "People" ? 1 : 0;
+        if (rnd() < 0.4) continue;
+        for (let n = Math.floor(rnd() * 5); n >= 0; n--) if (g[tab].length > 1) pick(g[tab].slice(1))[from + Math.floor(rnd() * (g[tab][0].length - from))] = odd();
+      }
+    } });
+    await sameEverywhere(w, "round " + round);
+  }
+});
+
+// ---------- what it costs ----------
+
+// Version 107, counted the same way on the same Sheet (a tab found, its last
+// row, its last column, its header, its rows): 74 for a friend's load, 78 for
+// the owner's (the Tickets header once more), 20 for a look-only link's.
+const OLD_COST = [78, 74, 20];
+test("Sheet calls a load: 2, and 20 to 78 tab by tab", async () => {
+  const w = world();
+  await w.load("owner");
+  await w.load("member");
+  const cost = async (who, old) => { w.sheet.reset(); await w.load(who, old); return w.sheet.total(); };
+  assert.deepEqual([await cost("owner", true), await cost("member", true), await cost("viewer", true)], OLD_COST);
+  for (const who of ["owner", "member", "shared", "check", "claude", "viewer"]) {
+    assert.equal(await cost(who), 2, who);
+    assert.deepEqual(w.sheet.calls, { batchGet: 2 }, who + ": no tab looked up, nothing flushed");
+  }
+  assert.deepEqual(w.sheet.asked.map((o) => o.dateTimeRenderOption), ["SERIAL_NUMBER", "FORMATTED_STRING"]);
+  assert.deepEqual(Array.from(w.sheet.asked[0].ranges), ["'Trip'", "'Days'", "'Stops'", "'Stays'"], "a look-only link's load asks for its four tabs only");
+  await w.load("owner");
+  assert.ok(w.sheet.asked[3].ranges.every((r) => /^'(People|Stamps|Stops|Expenses|Settlements)'![A-Z]+2:[A-Z]+\d+$/.test(r)), "the second request: only the columns with numbers in them: " + w.sheet.asked[3].ranges);
+  // One tab with a date in it is read by the built-in service; the others stay as they are.
+  const one = world({ change: (g, set) => set("Stops", 2, "date", date(50385, "Dec 11")) });
+  await one.load("owner");
+  one.sheet.reset();
+  await one.load("owner");
+  assert.deepEqual(one.sheet.calls, { batchGet: 2, getSheetByName: 1, getDataRange: 1, getValues: 1 });
+});
+
+test("the owner's load with flights on: one read of the Script Properties, the same flight count", async () => {
+  const w = world();
+  w.fake.props.FLIGHT_ON = "1";
+  w.fake.props.FLIGHT_DAY_CAP = "40";
+  w.fake.props["FLIGHT_USED_2037-12-11"] = "7";
+  w.fake.props.FLIGHT_PROBLEMS = JSON.stringify([{ text: "Made-up problem." }]);
+  await w.load("owner");
+  w.fake.resetCalls();
+  const d = (await w.load("owner")).data;
+  assert.equal(w.fake.calls.getProps_, 1);
+  assert.deepEqual(d.flightUse, { used: 7, cap: 40, problems: ["Made-up problem."] });
+});
+
+test("the API refuses or half answers: tab by tab, the same answer, one fixed sentence and never the error's text", async () => {
+  for (const [name, fails, calls] of [
+    ["the first request", () => true, { batchGet: 1, getSheetByName: 14, getDataRange: 14, getValues: 14 }],
+    ["the second request", (n) => n === 2, { batchGet: 2, getSheetByName: 4, getDataRange: 4, getValues: 4 }],
+  ]) {
+    const w = world();
+    await w.load("owner");
+    const old = await w.load("owner", true);
+    w.sheet.reset();
+    w.sheet.fails = fails;
+    assert.deepEqual(await w.load("owner"), old, name);
+    assert.deepEqual(w.sheet.calls, calls, name);
+    assert.deepEqual(w.fake.consoleLines, [FALLBACK]);
+  }
+  const short = world();
+  const old = await short.load("member", true);
+  const real = short.w.Sheets.Spreadsheets.Values.batchGet;
+  for (const answer of [() => null, () => ({}), (id, o) => ({ valueRanges: real(id, o).valueRanges.slice(1) }), (id, o) => ({ valueRanges: o.ranges.map(() => ({})) }), (id, o) => ({ valueRanges: o.ranges.map(() => ({ values: "x" })) })]) {
+    short.w.Sheets.Spreadsheets.Values.batchGet = answer;
+    assert.deepEqual((await short.load("member")).data.stops, old.data.stops);
+  }
+});
+
+test("a tab that changes between the two requests is read again, whole", async () => {
+  const w = world();
+  await w.load("owner");
+  w.sheet.reset();
+  w.sheet.before = (n) => { if (n === 2) w.grids.Expenses.splice(1, 1); };
+  const got = await w.load("owner");
+  w.sheet.before = null;
+  assert.deepEqual(got.data.expenses, (await w.load("owner", true)).data.expenses);
+});
+
+test("load takes at most 8 of the minute's Sheets requests; over that it reads by the built-in service", async () => {
+  const w = world();
+  const asks = () => w.fake({ key: w.keys.member, action: "load", args: {} });
+  let ms = 1000 * 60000;
+  w.w.clockMs_ = () => ms;
+  const first = await asks();
+  for (let i = 0; i < 6; i++) assert.deepEqual((await asks()).data, first.data);
+  assert.equal(w.sheet.calls.batchGet, P.LOAD_SHEETS_MINUTE);
+  assert.ok(P.LOAD_SHEETS_MINUTE + P.SHEETS_MINUTE.all < 60, "some are left for the planner");
+  ms += 60000;
+  await asks();
+  assert.equal(w.sheet.calls.batchGet, P.LOAD_SHEETS_MINUTE + 2, "the next minute");
+  w.w.cacheGet_ = () => { throw new Error("no cache"); };
+  assert.equal((await asks()).ok, true);
+});
+
+// ---------- the pure half ----------
+
+test("gridTable, numberSpans, sameNumbers", () => {
+  assert.deepEqual(P.gridTable([["a", "", "b"], [], ["x", 1], ["", true, "", "far"]]), { headers: ["a", "", "b", ""], rows: [["", "", "", ""], ["x", 1, "", ""], ["", true, "", "far"]] });
+  for (const bad of [undefined, null, "x", [], [[]], [["", ""], ["x"]], [["a", 5], ["x"]], [["a"], "row"], [["a"], [{}]], [["a"], ["#N/A"]], [["a"], ["#NAME?"]], [["a"], ["#DIV/0!"]], [["a"], ["Loading..."]]]) assert.equal(P.gridTable(bad), null, JSON.stringify(bad));
+  assert.ok(P.gridTable([["a"], ["#2FB6E8"], ["#1 ramen, wow!"], ["Loading bay"]]), "ordinary text");
+  const t = P.gridTable([["a", "b", "c", "d", "e"], [1, "x", "", "", 2], ["", "", "", 3, ""]]);
+  assert.deepEqual(P.numberSpans(t), [{ from: 0, to: 0 }, { from: 3, to: 4 }]);
+  assert.equal(P.sameNumbers(t, 3, 4, [["", 2], [3]]), true);
+  for (const again of [null, [], [["", 2]], [["", "2"], [3]], [["", 2], [4]], [["", 2], "3"]]) assert.equal(P.sameNumbers(t, 3, 4, again), false, JSON.stringify(again));
+});
+
+// ---------- the lock ----------
+
+test("noteSeen_: a save under way holds a load up for half a second at most, and the next load notes it", async () => {
+  let busy = true;
+  const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => NOW, lockFails: () => busy });
+  const key = fake.personKey("Aron");
+  const load = async () => fake({ key, action: "load", args: { ready: true } });
+  const first = await load();
+  assert.equal(first.ok, true);
+  assert.equal(first.data.readyKept, false);
+  assert.equal(fake.lockWaitedMs(), 500);
+  assert.equal(fake.props.SEEN, undefined);
+  assert.deepEqual(fake.consoleLines, []);
+  busy = false;
+  assert.equal((await load()).data.readyKept, true);
+  assert.match(fake.props.SEEN, /Aron/);
+  fake.resetCalls();
+  await load();
+  assert.equal(fake.calls.withLock_, undefined, "nothing new to note: no lock at all");
+});
+
+test("a load never flushes: what it notes is a property, not a cell", () => {
+  const log = [];
+  const ctx = vm.createContext({ LockService: { getScriptLock: () => ({ tryLock: (ms) => { log.push("try " + ms); return true; }, releaseLock: () => log.push("release") }) }, SpreadsheetApp: { flush: () => log.push("flush") } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "backend", "Env.js"), "utf8"), ctx);
+  ctx.withLock_(() => 1, 500, true);
+  assert.throws(() => ctx.withLock_(() => { throw new Error("boom"); }, 500, true), /boom/);
+  assert.deepEqual(log.splice(0), ["try 500", "release", "try 500", "release"]);
+  ctx.withLock_(() => 1);
+  assert.deepEqual(log, ["try 8000", "flush", "release"], "a save as before");
+  const src = fs.readFileSync(path.join(__dirname, "..", "backend", "Actions.js"), "utf8");
+  assert.equal((src.match(/READ_LOCK_MS_, true\)/g) || []).length, 2, "the roll call's note and the plan look, nothing else");
+  assert.equal(/flush\(/.test(src), false);
+});
+
+function looker(opts = {}) {
+  const at = { ms: Date.parse(NOW) };
+  const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => new Date(at.ms).toISOString(), ...opts });
+  const key = fake.personKey("Aron");
+  const real = fake.world.planPrint_;
+  const held = [];
+  const during = { run: null };
+  fake.world.planPrint_ = (tabs) => {
+    held.push(fake.lockHeld());
+    const print = real(tabs);
+    if (during.run) during.run();
+    during.run = null;
+    return print;
+  };
+  const rev = async (later = 60) => { at.ms += later * 1000; return (await fake({ key, action: "rev", args: {} })).rev; };
+  const edit = (title) => { fake.tables.Stops[0].title = title; };
+  return { fake, key, rev, edit, held, during };
+}
+
+test("the plan look reads outside the lock, and takes it only when there is something to write", async () => {
+  const w = looker();
+  const r0 = await w.rev();
+  w.fake.resetCalls();
+  assert.equal(await w.rev(), r0);
+  assert.equal(w.fake.calls.withLock_, undefined, "nothing changed: no lock");
+  w.edit("Changed by hand");
+  assert.equal(await w.rev(), r0 + 1);
+  assert.equal(w.fake.calls.withLock_, 1);
+  assert.deepEqual(w.held, [false, false, false], "never held while the tabs are read");
+});
+
+test("the plan look: a save, or another look, while it was reading: it writes nothing, and the change still arrives once", async () => {
+  const w = looker();
+  const r0 = await w.rev();
+  // A save lands while the tabs are read: its own revision tells the phones.
+  w.edit("Changed by hand");
+  w.during.run = () => { w.fake.props.REV = String(r0 + 1); };
+  const kept = w.fake.props.PLAN_PRINT;
+  assert.equal(await w.rev(), r0 + 1, "the save's revision, not one more");
+  assert.equal(w.fake.props.PLAN_PRINT, kept, "a print that may be of neither revision is not kept");
+  assert.equal(await w.rev(10), r0 + 1, "ten seconds on: looked again, kept");
+  assert.equal(w.fake.props.PLAN_PRINT.split(":")[0], String(r0 + 1));
+  assert.equal(await w.rev(), r0 + 1);
+  // Two looks side by side see the same edit: one moves the revision, the other finds that and stops.
+  w.edit("Changed again");
+  let other;
+  w.during.run = () => { delete w.fake.cache.PLAN_LOOK; other = w.fake.world.lookAtPlan_(); };
+  assert.equal(await w.rev(), r0 + 2);
+  assert.equal(other, r0 + 2);
+  assert.equal(await w.rev(), r0 + 2, "moved once");
+});
+
+test("the plan look finds the lock busy: half a second, nothing written, the next look does it", async () => {
+  let busy = false;
+  const w = looker({ lockFails: () => busy });
+  const r0 = await w.rev();
+  w.edit("Changed by hand");
+  busy = true;
+  assert.equal(await w.rev(), r0);
+  assert.equal(w.fake.lockWaitedMs(), 500);
+  busy = false;
+  assert.equal(await w.rev(), r0 + 1);
+});
+
+// ---------- the owner's check on the real Sheet ----------
+
+test("checkLoadReads: says each tab is the same, names the kind of a difference and never a cell's text, writes nothing", async () => {
+  const w = world({ change: (g, set) => { set("Stays", 2, "first_night", date(50384, "10 Dec")); } });
+  w.w.checkLoadReads();
+  const said = w.fake.logged.join("\n");
+  for (const tab of w.w.LOAD_TABS_) assert.match(said, new RegExp("^" + tab + ": the same", "m"));
+  assert.match(said, /^Stays: the same, .*built-in service.*first_night/m);
+  assert.match(said, /Nothing differs/);
+  assert.equal(w.sheet.calls.flush, undefined);
+  // An API that rounds a number and drops a row.
+  const off = world();
+  const real = off.w.readTables_;
+  off.w.readTables_ = (tabs) => { const t = real(tabs); t.Expenses.rows[0][3] = "secret words"; t.Stops.rows.pop(); return t; };
+  off.w.checkLoadReads();
+  const bad = off.fake.logged.join("\n");
+  assert.match(bad, /^Expenses: DIFFERENT, .*row 2 amount: number, now string/m);
+  assert.match(bad, /^Stops: DIFFERENT, .*rows/m);
+  assert.match(bad, /Do not release/);
+  for (const secret of ["secret words", off.keys.owner, "made-up-sheet", ...off.grids.Stops.slice(1).map((r) => r[3])]) assert.equal(bad.includes(secret), false);
+});

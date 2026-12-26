@@ -23,14 +23,16 @@ function world() {
   return { fake, keys, at };
 }
 
-// What one request cost: Sheet tab reads (People apart), and Script
+// What one request cost: Sheet reads (a tab, or all of load's tabs at once:
+// readTables_, at most two requests to the Sheets API; tests/backend-loadfast.test.cjs
+// counts those for real), People apart, and Script
 // Properties calls as Apps Script makes them (plannerId_ is one read,
 // deskReady_ two; getRateInfo_'s one read is the same before and after and
 // left out).
 function cost(c) {
   const n = (k) => c[k] || 0;
   return {
-    sheetReads: n("readTable_") + n("readTableOrNull_") + n("columnValues_") + n("cellsAt_"),
+    sheetReads: n("readTables_") + n("readTab_") + n("readTable_") + n("readTableOrNull_") + n("columnValues_") + n("cellsAt_"),
     peopleRows: n("readTable_:People"),
     peopleNames: n("columnValues_:People"),
     props: n("getProp_") + n("getProps_") + n("plannerId_") + 2 * n("deskReady_"),
@@ -39,6 +41,7 @@ function cost(c) {
 
 async function measured(fake, body) {
   fake.resetCalls();
+  for (const k of Object.keys(fake.cache)) if (k.startsWith("load_m_")) delete fake.cache[k]; // a minute of its own for each load
   const env = await fake(body);
   assert.equal(env.ok, true, JSON.stringify(env));
   return { env, cost: cost(fake.calls) };
@@ -59,29 +62,28 @@ test("issue 16 budgets: load, the 20-second check, a write and a pull", async ()
   const pull = await measured(fake, { key: keys.Mika, action: "syncTodos", args: { force: true } });
   assert.deepEqual(pull.cost, { sheetReads: 5, peopleRows: 1, peopleNames: 0, props: 7 }, "a pull over 26 items");
 
-  // Issue 94: every load reads the Papers tab once more (12, was 11).
-  // Meals: and the Meals tab once more (13).
+  // Every tab load needs (14) comes in one reading, People among them.
   // Issue 96: a person's first load of all (or one whose ready answer
   // changed) writes SEEN, reading it once more inside the lock; every other
   // load costs what it did.
   const first = await measured(fake, { key: keys.Mika, action: "load", args: { ready: true } });
-  assert.deepEqual(first.cost, { sheetReads: 14, peopleRows: 1, peopleNames: 0, props: 4 }, "the owner's first load: SEEN read again under the lock");
+  assert.deepEqual(first.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 0, props: 4 }, "the owner's first load: SEEN read again under the lock");
   const owner = await measured(fake, { key: keys.Mika, action: "load", args: { ready: true } });
   assert.equal(owner.env.data.ticketList, true, "the owner's busiest load");
-  assert.deepEqual(owner.cost, { sheetReads: 14, peopleRows: 1, peopleNames: 0, props: 3 }, "load as the owner");
+  assert.deepEqual(owner.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 0, props: 3 }, "load as the owner");
   await measured(fake, { key: keys.Aron, action: "load", args: {} });
   const aron = await measured(fake, { key: keys.Aron, action: "load", args: {} });
-  assert.deepEqual(aron.cost, { sheetReads: 14, peopleRows: 1, peopleNames: 0, props: 3 }, "load on Aron's key");
+  assert.deepEqual(aron.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 0, props: 3 }, "load on Aron's key");
   // Issue 155: a person's check looks at the plan tabs at most once a minute:
-  // one print of them, the revision and the kept print read under the lock.
+  // one print of them, and the revision and the kept print in one read under the lock.
   const look = await measured(fake, { key: keys.Aron, action: "rev", args: {} });
-  assert.deepEqual(look.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 1, props: 5 }, "the 20-second check that looks at the plan");
+  assert.deepEqual(look.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 1, props: 4 }, "the 20-second check that looks at the plan");
   assert.equal(fake.calls.planPrint_, 1, "one print of the plan tabs");
   const rev = await measured(fake, { key: keys.Aron, action: "rev", args: {} });
   assert.deepEqual(rev.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 1, props: 3 }, "the 20-second check: People's name column only");
   assert.equal(fake.calls.planPrint_, undefined, "no print within the minute");
   const shared = await measured(fake, { key: SHARED, actor: "Mika", action: "load", args: {} });
-  assert.deepEqual(shared.cost, { sheetReads: 14, peopleRows: 1, peopleNames: 0, props: 3 }, "load on the shared key");
+  assert.deepEqual(shared.cost, { sheetReads: 1, peopleRows: 0, peopleNames: 0, props: 3 }, "load on the shared key");
   const sharedRev = await measured(fake, { key: SHARED, actor: "Mika", action: "rev", args: {} });
   assert.deepEqual(sharedRev.cost, { sheetReads: 0, peopleRows: 0, peopleNames: 0, props: 3 }, "rev on the shared key reads no People, as before");
   const write = await measured(fake, { key: keys.Aron, action: "claimTodo", args: { id: "3", on: true } });
@@ -102,13 +104,13 @@ test("issue 16: the 20-second check still refuses a key whose person left the tr
 
 test("issue 16: load's rev is read before People, so it is never newer than the people it hands back", async () => {
   const { fake, keys } = world();
-  const realRead = fake.world.readTable_;
+  const realRead = fake.world.readTables_;
   let wrote = false;
   // A change to People lands just after load has read it (another phone's
   // setPerson, as its lock would let it): People changes and REV moves on.
-  fake.world.readTable_ = (tab) => {
-    const rows = realRead(tab);
-    if (tab === "People" && !wrote) {
+  fake.world.readTables_ = (tabs) => {
+    const rows = realRead(tabs);
+    if (tabs.includes("People") && !wrote) {
       wrote = true;
       fake.tables.People.find((r) => r.name === "Aron").initials = "ZZ";
       fake.props.REV = String(Number(fake.props.REV) + 1);
@@ -117,7 +119,7 @@ test("issue 16: load's rev is read before People, so it is never newer than the 
   };
   const before = Number(fake.props.REV);
   const load = await fake({ key: keys.Mika, action: "load", args: {} });
-  fake.world.readTable_ = realRead;
+  fake.world.readTables_ = realRead;
   assert.equal(load.ok, true);
   assert.equal(wrote, true);
   // Old people with the new rev would leave the phone on them until the next write.

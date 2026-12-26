@@ -36,6 +36,82 @@ function readTableOrNull_(tab, columns) {
   });
 }
 
+// ---- the tabs load reads (tablesFor_, Actions.js) ----
+
+// Several whole tabs in at most two requests to the Sheets API, instead of
+// some five calls a tab: { tab: { headers, rows } }, rows as getValues()
+// gives them below row 1. A tab is left out whenever its cells could differ
+// in any way from what getValues() gives, and is then read by readTab_:
+// - the first request gives every cell unformatted, and a date, a time or a
+//   duration as a plain number. getValues() gives those as a Date in the
+//   Sheet's own zone; none is ever worked out here. The second request asks
+//   for the columns that held a number once more, dates as words this time:
+//   a number that is not the same number again was a date (or the tab
+//   changed in between), and that tab is left out;
+// - an error, no header row, or a kind of cell not known: left out (gridTable).
+// {} when the API refuses or fails (its quota, a tab this Sheet lacks): one
+// fixed sentence in the log, never the error's text (it can hold the
+// Sheet's id). Nothing is written.
+function readTables_(tabs) {
+  var out = {};
+  try {
+    var id = SpreadsheetApp.getActiveSpreadsheet().getId();
+    var got = batchValues_(id, tabs.map(function (tab) { return tabA1_(tab); }), "SERIAL_NUMBER");
+    var asks = [];
+    tabs.forEach(function (tab, i) {
+      var table = gridTable(got[i]);
+      if (!table) return;
+      out[tab] = table;
+      numberSpans(table).forEach(function (s) {
+        asks.push({ tab: tab, from: s.from, to: s.to, range: tabA1_(tab) + "!" + colLetter(s.from) + "2:" + colLetter(s.to) + (table.rows.length + 1) });
+      });
+    });
+    if (!asks.length) return out;
+    var again;
+    try {
+      again = batchValues_(id, asks.map(function (a) { return a.range; }), "FORMATTED_STRING");
+    } catch (e) {
+      again = asks.map(function () { return null; }); // no tab with a number can be told: those are read by readTab_
+      sayTabByTab_();
+    }
+    asks.forEach(function (a, i) {
+      if (out[a.tab] && !sameNumbers(out[a.tab], a.from, a.to, again[i])) delete out[a.tab];
+    });
+    return out;
+  } catch (e) {
+    sayTabByTab_();
+    return {};
+  }
+}
+
+function sayTabByTab_() {
+  if (typeof console !== "undefined" && console.warn) console.warn("readTables_: read tab by tab");
+}
+
+// A tab's name as an A1 range of its own: 'Trip'.
+function tabA1_(tab) {
+  return "'" + String(tab).replace(/'/g, "''") + "'";
+}
+
+// The cells of each range, in the order asked. Throws when an answer is
+// missing, so that nothing is ever taken for an empty tab.
+function batchValues_(id, ranges, dates) {
+  var res = Sheets.Spreadsheets.Values.batchGet(id, { ranges: ranges, majorDimension: "ROWS", valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: dates });
+  var list = res && res.valueRanges;
+  if (!list || list.length !== ranges.length) throw new Error("batchGet: not every range came back");
+  return ranges.map(function (r, i) { return (list[i] && list[i].values) || []; });
+}
+
+// One whole tab by the built-in service, header and rows in one read:
+// { headers, rows }, or null when the Sheet has no such tab. The same cells
+// as readTable_'s two reads (getDataRange is A1 to the last column and row).
+function readTab_(tab) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tab);
+  if (!sh) return null;
+  var cells = sh.getDataRange().getValues();
+  return { headers: cells[0].map(String), rows: cells.slice(1) };
+}
+
 // Writes one row below the last, formatting it first (text columns "@", the
 // rest "General") so it never relies on setup() having formatted enough rows.
 // Callers hold the write lock, so getLastRow() + 1 is free.
