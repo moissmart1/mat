@@ -11,6 +11,7 @@
 // Nothing of it is kept on the phone: it is in memory for this visit only, so
 // opening it again in the visit fetches nothing and a reload fetches it all.
 // That is a courtesy, not a lock: a web page cannot stop a screen recording.
+// (Beside it, one flag says that there is a section; see tabKept below.)
 //
 // createWrapped({ api, storage, online, now, later, digest, who, shown, busy, indexedDB }) ->
 //   loaded(word)   a load answered, or null: there is none (any more). Null
@@ -84,6 +85,10 @@
 // their way. While it is not shown those go first: no further piece is asked
 // for until they are done (the two at most that are on their way come in).
 //
+// tabKept(storage), keepTab(storage, on), tabToKeep(...), tabDue(...): the one thing of the
+// section that stays on the phone, a flag that the last load gave this phone
+// the section (mat.wrappedTab, "1"), so its tab is in the bar from the start.
+//
 // createTakeover (below): it opens by itself, once all is ready and the
 // moment is calm. stillness: whether the phone is being touched.
 //
@@ -92,6 +97,7 @@
 // here throws, and nothing is logged.
 
 export const SEEN_KEY = "mat.wrappedSeen";
+export const TAB_KEY = "mat.wrappedTab";
 export const PIECE_TIMEOUT_MS = 60000;
 export const RETRIES = [2000, 5000, 10000];
 export const BUSY_WAIT_MS = 5000;
@@ -119,6 +125,34 @@ export function handheld({ navigator, matchMedia }) {
   } catch {
     return false;
   }
+}
+
+// Never anything of the section itself: no label, title or version.
+export function tabKept(storage) {
+  try {
+    return storage.getItem(TAB_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function keepTab(storage, on) {
+  try {
+    if (on) storage.setItem(TAB_KEY, "1");
+    else storage.removeItem(TAB_KEY);
+  } catch {
+    // nowhere to keep it: the bar waits for the load
+  }
+}
+
+// Whether to keep the flag after a load that answered. A look-only link keeps none: it has no tabs.
+export const tabToKeep = ({ viewer, word }) => !viewer && !!word;
+
+// Whether the section's tab has its place in the bar. Once a load has answered since this start (answered), only
+// its word counts; until then, what was kept of the last one, on a phone or a tablet. Never on a look-only link,
+// which has no tabs, or before the trip is over.
+export function tabDue({ viewer, over, answered, word, kept, handheld }) {
+  if (viewer || !over) return false;
+  return answered ? !!word : !!(kept && handheld);
 }
 
 // Whether it opens by itself now. word: from a load answered in this visit.

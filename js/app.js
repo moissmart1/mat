@@ -66,7 +66,7 @@ import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
-import { createTakeover, createWrapped, handheld, stillness, takeoverDue } from "./wrapped.js";
+import { createTakeover, createWrapped, handheld, keepTab, stillness, tabDue, tabKept, tabToKeep, takeoverDue } from "./wrapped.js";
 import { mountWrapped } from "./views/wrapped.js";
 import { mountWays } from "./views/wrappedtab.js";
 
@@ -332,6 +332,7 @@ function start() {
   let wrapped; // the optional section, and its screen
   let wrappedView;
   let wrappedRaw = null; // its word as the last load gave it: never in the trip, which is saved on the phone
+  let wrappedAnswered = false; // a load has answered since this start
   const withoutWord = (answer, args) => {
     const { wrapped: word, ...trip } = (answer && answer.data && answer.data.trip) || {};
     if (!(args && args.peek)) wrappedRaw = word || null; // a peek may be at another link's trip
@@ -496,6 +497,7 @@ function start() {
       compass?.close(false);
       wrappedView?.close();
       wrappedRaw = null;
+      if (!(opts && opts.memoryOnly)) keepTab(raw, false);
       wrapped?.wipe();
       keyHere = null;
       resetWhere();
@@ -586,8 +588,13 @@ function start() {
   // After every load that answered. A fault in it is its own: the load's other work goes on.
   function wrappedWord() {
     try {
+      const early = !wrapped.word();
+      wrappedAnswered = true; // from here on only the word says whether there is a tab
       wrapped.loaded(handheld(window) ? wrappedRaw : null); // on a computer there is none
+      keepTab(raw, tabToKeep({ viewer: viewer(), word: wrapped.word() }));
       takeover.loaded();
+      // Its page was opened before the word came: it fills now.
+      if (early && tabs.tab() === "wrapped") wrappedShown();
     } catch {
       // the app as it is
     }
@@ -864,6 +871,8 @@ function start() {
     here: () => tabs.tab() === "wrapped" && !wrappedView.isOpen(),
     clear: () => wrappedClear(),
     seal: settingsSeal("sealWrapped"),
+    // The tab is up before the load has answered: the page's waiting word, or that nothing can come.
+    early: () => (!wrappedTab() ? "" : !store.state.hasNetwork || store.state.online === false ? offWord(store.state) : "Getting ready"),
   });
   tabs.onShown((t) => (t === "wrapped" ? wrappedPage.show() : wrappedPage.hide()));
 
@@ -1296,8 +1305,9 @@ function start() {
   // then in Settings (js/views/you.js). Not on a look-only link, which has no tabs.
   const wrappedBtn = document.getElementById("wrappedBtn");
   function wrappedTab() {
-    return !viewer() && !!wrapped.word() && tripOver(store.state, Date.now());
+    return tabDue({ viewer: viewer(), over: tripOver(store.state, Date.now()), answered: wrappedAnswered, word: wrapped.word(), kept: tabKept(raw), handheld: handheld(window) });
   }
+  let keptFor = storage.getItem("mat.key"); // whose link the kept flag is of
   let tabWas = false; // as the bar was last laid
   // Lays the bar out from both: Before (before the trip), Tickets (from its first day) or Wrapped (after it) in the second place.
   function layBar() {
@@ -1448,9 +1458,17 @@ function start() {
   // top right of the head line by css/base.css.
   document.getElementById("vTickets").prepend(settingsSeal("sealTickets"));
   layBar(); // the handle exists now: the slip's count and the badge catch up
-  // The Wrapped tab comes with the word of a load, or as the trip's last day ends.
+  // The Wrapped tab comes with the word of a load (or what was kept of the last one), or as the trip's last day ends.
   const lookBar = () => {
+    // Another link holds this phone now: what was kept was the last one's.
+    const key = storage.getItem("mat.key");
+    if (key !== keptFor) {
+      if (keptFor) keepTab(raw, false);
+      keptFor = key;
+    }
     if (wrappedTab() !== tabWas) layBar();
+    // Its page with no word yet: the signal may have gone or come.
+    if (tabs.tab() === "wrapped" && !wrapped.word()) wrappedPage.update();
   };
   store.subscribe(lookBar);
   wrapped.subscribe(lookBar);

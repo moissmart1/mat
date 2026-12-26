@@ -5,7 +5,7 @@
 // The page's clock is paused (helpers.cjs open): `soon` moves it on.
 
 const assert = require("node:assert/strict");
-const { NOON12, WITH_PLAN, makeBackend, open, until, atRest } = require("./helpers.cjs");
+const { NOON12, WITH_PLAN, makeBackend, open, ownKey, until, atRest } = require("./helpers.cjs");
 const { desk, load, withClip, withExtra } = require("../fixtures/wrapped/fixture.cjs");
 const { withPlay } = require("../fixtures/wrapped/play.cjs");
 
@@ -83,7 +83,175 @@ const hide = (page, yes) => page.evaluate((yes) => {
 }, yes);
 const wants = (id, from = 0) => ({ args }) => (args.want || []).some(([x, n]) => x === id && n >= from);
 
+// ---- from the start: what was kept of the last load ----
+
+const KEPT = { "mat.wrappedTab": "1" };
+const kept = (page) => page.evaluate(() => localStorage.getItem("mat.wrappedTab"));
+// Every time the two keys that share the second place were shown, from the start of each document.
+const watchKeys = (page) => page.addInitScript(() => {
+  const saw = (globalThis.__keys = { ticketsBtn: false, wrappedBtn: false });
+  new MutationObserver((records) => {
+    // A record of `hidden` with no old value: it was on show until this change.
+    for (const r of records) if (r.type === "attributes" && r.target.id in saw && r.oldValue === null) saw[r.target.id] = true;
+    for (const id of Object.keys(saw)) {
+      const b = document.getElementById(id);
+      if (b && !b.hidden) saw[id] = true;
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+});
+const keys = (page) => page.evaluate(() => [globalThis.__keys.ticketsBtn, globalThis.__keys.wrappedBtn]); // [Tickets, Wrapped] ever shown
+// Reloads with the loads held back, or with no answer to anything for "network"; a look at another link's trip goes through. (The
+// desk's gate sees only the section's own requests, so the load is held at the backend.) Gives what lets them go.
+async function again(page, backend, how = "held") {
+  const { handle } = backend;
+  let open;
+  const shut = new Promise((r) => (open = r));
+  backend.handle = async (body) => {
+    if (how === "network") throw new Error("network"); // no signal: nothing gets an answer
+    if (body.action === "load" && !(body.args && body.args.peek)) {
+      await shut;
+    }
+    return handle(body);
+  };
+  await page.reload();
+  await until(() => page.evaluate(() => !!globalThis.__matTest && !!globalThis.__matTest.store.state.trip), "the saved trip is up");
+  return () => {
+    backend.handle = handle;
+    open();
+  };
+}
+const started = (page) => until(() => page.evaluate(() => globalThis.__matTest.started === true), "the app has started");
+const waitingLine = (page) => page.evaluate(() => [...document.querySelectorAll("#vWrapped [role=status]")].map((n) => n.textContent).join("|"));
+
 module.exports = [
+  {
+    name: "opened again with the load slow: its tab is in the bar from the start and Tickets never is; its page waits, then fills by itself",
+    async run({ page }) {
+      await watchKeys(page);
+      const { backend, w } = await phone(page, { storage: KEPT });
+      const go = await again(page, backend);
+      assert.deepEqual(await keys(page), [false, true], "before any answer");
+      assert.deepEqual(await barOf(page), ["days", "wrapped", "ring", "money", "youBtn"]);
+      const of = () => w.log.filter((r) => /^wrapped/.test(r.action)).length;
+      const before = of();
+      await page.click("#wrappedBtn");
+      await until(() => page.evaluate(() => document.getElementById("vWrapped").classList.contains("is-active")), "its page shows");
+      assert.equal(await waitingLine(page), "Getting ready");
+      assert.equal(await visible(page, "sealWrapped"), true, "Settings is there");
+      assert.equal(await page.evaluate(() => document.querySelectorAll("#vWrapped .ww-b").length), 0);
+      await openSettings(page);
+      assert.deepEqual([await visible(page, "setTickets"), await visible(page, "setWrapped")], [true, false]);
+      await page.keyboard.press("Escape");
+      await pass(page, 4000);
+      assert.equal(of(), before, "nothing of it is fetched yet");
+      go();
+      await canPlay(page, "whole");
+      assert.deepEqual((await ways(page)).map((x) => x.what), ["video", "whole", "c02"]);
+      assert.equal(await waitingLine(page), "");
+      assert.deepEqual(await keys(page), [false, true]);
+    },
+  },
+  {
+    name: "what is kept of it is one flag, \"1\": no name, title or version of it",
+    async run({ page }) {
+      const { w } = await phone(page);
+      await tabKey(page);
+      assert.equal(await kept(page), "1");
+      const all = await page.evaluate(() => JSON.stringify(localStorage));
+      const { label, title } = w.live.pack;
+      for (const word of [label, title.name, title.dates, w.live.pack.v].filter(Boolean)) assert.equal(all.includes(word), false, word);
+    },
+  },
+  {
+    name: "a phone that never had the section: Tickets while the load is out, and nothing is kept",
+    async run({ page }) {
+      await watchKeys(page);
+      const { backend } = await phone(page, { own: "Aron" });
+      assert.equal(await kept(page), null);
+      await again(page, backend);
+      assert.deepEqual(await keys(page), [true, false]);
+    },
+  },
+  {
+    name: "switched off since: its tab until the load says so, then Tickets, Days if its page was open, and Tickets from the next start",
+    async run({ page }) {
+      await watchKeys(page);
+      const { backend, w } = await phone(page);
+      await tabKey(page);
+      w.to = "off";
+      const go = await again(page, backend);
+      await page.click("#wrappedBtn");
+      go();
+      await started(page);
+      await until(() => page.evaluate(() => document.getElementById("vDays").classList.contains("is-active")), "Days");
+      assert.deepEqual([await visible(page, "ticketsBtn"), await visible(page, "wrappedBtn"), await kept(page)], [true, false, null]);
+      assert.equal(await page.evaluate(() => document.getElementById("vWrapped").childElementCount), 0);
+      await again(page, backend);
+      assert.deepEqual(await keys(page), [true, false]);
+    },
+  },
+  {
+    name: "no answer at the start: the tab stays, Tickets is in Settings, its page says why, and fills when an answer comes",
+    async run({ page }) {
+      await watchKeys(page);
+      const { backend } = await phone(page);
+      await tabKey(page);
+      const go = await again(page, backend, "network");
+      await started(page);
+      assert.deepEqual([await keys(page), await kept(page)], [[false, true], "1"], "a load that failed changes nothing");
+      await page.click("#wrappedBtn");
+      await soon(page, () => (document.querySelector("#vWrapped [role=status]") || {}).textContent === "Can’t reach the trip sheet", "no answer");
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+        globalThis.dispatchEvent(new Event("offline"));
+      });
+      await soon(page, () => document.querySelector("#vWrapped [role=status]").textContent === "No signal", "no signal");
+      await openSettings(page);
+      assert.equal(await visible(page, "setTickets"), true);
+      await page.keyboard.press("Escape");
+      go();
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true });
+        return globalThis.__matTest.store.refresh();
+      });
+      await canPlay(page, "whole");
+      assert.equal((await ways(page)).length, 3);
+    },
+  },
+  {
+    name: "a look-only link has no tab of it, whatever was kept",
+    async run({ page }) {
+      await watchKeys(page);
+      const { backend } = await phone(page, { viewer: "Nana", to: "all", storage: KEPT });
+      assert.equal(await kept(page), null, "none is kept on a look-only link, whatever it may see");
+      await page.evaluate(() => localStorage.setItem("mat.wrappedTab", "1"));
+      await again(page, backend);
+      assert.equal((await keys(page))[1], false);
+    },
+  },
+  {
+    name: "a computer keeps its Tickets key, whatever was kept, and the answer takes the flag off",
+    mobile: false,
+    async run({ page }) {
+      await watchKeys(page);
+      const { backend } = await phone(page, { storage: KEPT });
+      assert.equal(await kept(page), null);
+      await page.evaluate(() => localStorage.setItem("mat.wrappedTab", "1"));
+      await again(page, backend);
+      assert.deepEqual(await keys(page), [true, false]);
+    },
+  },
+  {
+    name: "another link takes the phone: what was kept of the last one is gone before the next load answers",
+    async run({ page }) {
+      const { backend } = await phone(page, { own: "Aron", to: "all" });
+      await tabKey(page);
+      assert.equal(await kept(page), "1");
+      await page.evaluate((key) => history.replaceState(null, "", "#k=" + key), ownKey(backend, "Tess"));
+      await again(page, backend);
+      await soon(page, () => localStorage.getItem("mat.wrappedTab") === null && !document.getElementById("ticketsBtn").hidden, "the flag is gone and Tickets is back");
+    },
+  },
   {
     name: "after the trip its tab has the Tickets key's place; Tickets is in Settings and opens from there, with no key lit; nothing is fetched until the page is opened",
     async run({ page }) {
