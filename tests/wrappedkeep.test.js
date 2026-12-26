@@ -135,7 +135,14 @@ test("what counts as a failure, and what is asked once more; after three the hos
   p.host.answer = null;
   await settle();
   assert.deepEqual(await asks(5), ["failed", 0]);
+  assert.deepEqual([await asks(0), p.keep.kept(id, 0)], [[true, 0], true], "what is kept is there all the same");
+  // Kept and no longer good: gone, and the host is not asked for it.
+  const map = p.caches.names.get(KEPT + FIXTURE.pack.v);
+  for (const url of map.keys()) map.set(url, Buffer.alloc(9));
   assert.deepEqual([await asks(0), p.keep.kept(id, 0)], [["failed", 0], false]);
+  // The clean-up is as ever.
+  await p.keep.wipe();
+  assert.deepEqual([[...p.caches.names.keys()], p.keep.kept(id, 1), await asks(1)], [[], false, ["failed", 0]]);
 });
 
 test("with no signal: it says so and counts nothing; what is kept is there all the same", async () => {
@@ -193,6 +200,7 @@ function clocked() {
       return timer;
     },
     cancel: (timer) => (timers = timers.filter((x) => x !== timer)),
+    now: () => t,
   });
   p.pass = async (ms) => {
     const end = t + ms;
@@ -208,7 +216,7 @@ function clocked() {
   };
   p.sleep = async (ms) => {
     t += ms;
-    const due = timers.filter((x) => x.at <= t);
+    const due = timers.filter((x) => x.at <= t).sort((a, b) => a.at - b.at);
     timers = timers.filter((x) => x.at > t);
     due.forEach((x) => x.fn());
     await settle();
@@ -297,6 +305,36 @@ test("slow is not silent: an answer that begins late has its 20 s, and one that 
   assert.equal(stuck.got, null);
   await p.pass(FILE_MS - 18000);
   assert.deepEqual([stuck.got, p.host.asked.filter((url) => url === p.host.asked[3]).length], ["failed", 1], "and not asked for again");
+});
+
+test("the limit is 5 s and no less: a first byte after 4.5 s, and the file comes from the host", async () => {
+  const p = clocked();
+  await p.use();
+  const go = [];
+  p.host.answer = (name) => new Promise((resolve) => go.push(() => resolve(new Response(LOCKED.files.get(name)))));
+  const two = [p.ask(0), p.ask(1)];
+  await p.pass(4500);
+  assert.deepEqual(two.map((x) => x.got), [null, null]);
+  go.forEach((x) => x());
+  await p.pass(0);
+  assert.deepEqual([two.map((x) => x.got), p.host.asked.length, p.keep.off()], [[true, true], 2, false]);
+});
+
+test("a phone that slept after 4.5 s of silence: the 5 s begin again as it wakes; one that did not sleep has had them", async () => {
+  for (const [ms, slept] of [[8000, true], [500, false]]) {
+    const p = clocked();
+    await p.use();
+    p.host.answer = never;
+    const two = [p.ask(0), p.ask(1)];
+    await p.pass(4500);
+    await p.sleep(ms);
+    assert.deepEqual([two.map((x) => x.got), p.keep.off()], slept ? [[null, null], false] : [["failed", "failed"], true]);
+    if (!slept) continue;
+    await p.pass(SILENT_MS - 1);
+    assert.deepEqual(two.map((x) => x.got), [null, null]);
+    await p.pass(1);
+    assert.deepEqual([two.map((x) => x.got), p.host.asked.length, p.keep.off()], [["failed", "failed"], 2, true]);
+  }
 });
 
 test("a phone that slept with files on their way: waking is no silence", async () => {

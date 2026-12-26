@@ -2693,11 +2693,39 @@ test("a later visit with all of it kept: it may begin after two parts, with no s
   assert.deepEqual([p.host.asked.length, again.wrapped.complete(), again.said().why], [host, "yes", ""]);
   for (const what of ["whole", "video", "c02", "extra"]) assert.equal(again.wrapped.standing(what).ready, true, what);
 });
+test("the host is left alone in a visit: what is on the phone still comes from it, and only what is not is asked of the Sheets", async () => {
+  const p = await lockedPhone({ start: false });
+  const { cards, extra } = p.w.live.pack;
+  const { clip } = cards.find((c) => c.clip);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  p.wrapped.start("extra");
+  await settle();
+  const [[, map]] = p.caches.names;
+  assert.equal(map.size, p.locked.files.size);
+  for (const url of [...map.keys()]) if (p.names.get(url.slice(-32))[0] === clip.id) map.delete(url);
+  p.host.answer = () => 404;
+  const before = p.wants().length;
+  const again = await lockedVisit(p);
+  assert.equal(again.keep.off(), true);
+  const left = again.wrapped.standing("extra");
+  assert.ok(left.ready && left.have < left.pieces, "its rest waits for a tap");
+  again.wrapped.start("extra", { alone: true });
+  await settle();
+  for (const what of ["whole", "video", "c02", "extra"]) assert.equal(again.wrapped.standing(what).ready, true, what);
+  assert.equal(again.wrapped.standing("extra").have, left.pieces);
+  assert.equal(again.wrapped.complete(), "yes");
+  assert.deepEqual([...new Set(p.wants().slice(before).flat().map(([id]) => id))], [clip.id]);
+  assert.notEqual(clip.id, extra.id);
+  // The lock turned off: gone, as ever.
+  await again.keep.use(null);
+  assert.deepEqual([[...p.caches.names.keys()], again.keep.kept(extra.id, 0)], [[], false]);
+});
 // Another start of the app on phone p: its cache and its host, the same backend.
 async function lockedVisit(p, before = () => {}) {
   const q = { w: p.w, online: true, t: 0, timers: [] };
   const later = (fn, ms) => q.timers.push({ at: q.t + ms, fn });
-  q.keep = createKeep({ caches: p.caches, origin: "https://app.test", online: () => q.online, lib: LOCKS, later, cancel: () => {}, fetch: p.host.fetch });
+  q.keep = createKeep({ caches: p.caches, origin: "https://app.test", online: () => q.online, lib: LOCKS, later, cancel: () => {}, now: () => q.t, fetch: p.host.fetch });
   const api = async (action, args) => ({ data: (await p.backend.handle({ key: ownKey(p.backend, "Mika"), action, args })).data });
   q.wrapped = createWrapped({ api, storage: p.storage, online: () => q.online, now: () => q.t, later, who: () => "Mika", shown: () => q.shown !== false, busy: () => !!q.busy, digest: hashOf, chance: () => 0, indexedDB: fakePhotoIDB(), keep: q.keep });
   q.said = () => q.wrapped.state();
@@ -2915,10 +2943,11 @@ test("on a clock of its own, the host takes the questions and never answers: the
 });
 
 // A file is 270,000 bytes: 2.2 s at 1 Mbit/s, and one asked for beside others begins behind them.
-test("on a clock of its own, a slow line that works, its first byte after 0.2 s or 1.5 s: every file comes from the host, none from the Sheets", async () => {
+test("on a clock of its own, a slow line that works, its first byte after 0.2 s or 1.5 s, and a good one whose first byte takes 4.5 s: every file comes from the host, none from the Sheets", async () => {
   const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
   const made = makePack(code.P);
-  for (const line of [1, 4]) for (const ttfb of [TIMES.even.host.ttfb, [1.5]]) {
+  // 4.5 s on a good line only: at 1 Mbit/s, behind the start's own load, that is more than 5 s of nothing.
+  for (const [line, ttfb] of [[1, TIMES.even.host.ttfb], [1, [1.5]], [4, TIMES.even.host.ttfb], [4, [1.5]], [25, [4.5]]]) {
     const r = await run(code, made, { ...TIMES.even, line, host: { ...TIMES.even.host, ttfb } }, { lock: true, load: 6, tap: 0, watch: true });
     assert.ok(r.pieces === 0 && r.twice === 0 && r.host === 120, JSON.stringify([line, ttfb, r]));
   }

@@ -470,7 +470,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   const pieceBytes = (a, n) => sum(a.sizes.slice(n * a.per, (n + 1) * a.per));
   const pieceOf = (a, part) => a.id + ":" + Math.floor(part / a.per);
   // The host's files are used: there is a lock for what is up, and it has not failed too often.
-  const hosted = (r) => r.lock && keep.on() && !keep.off();
+  const hosted = (r) => locked(r) && !keep.off();
+  // The files kept on the phone are used, whether the host is or not.
+  const locked = (r) => r.lock && keep.on();
 
   function sleep(r, ms) {
     return new Promise((resolve) => {
@@ -846,29 +848,31 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     name, a, late: ["cards", "clip"].includes(name),
     most: a.kind === "video" && (hold || early(r)) ? aheadPieces(a.sizes, toBegin(a.sizes, a.secs, r.rate, r.one)) : Infinity,
   })));
-  // The pieces still to ask for; not those just refused, until their rest is over. Of the host's, only what it would not give.
+  // The pieces still to ask for; not those just refused, until their rest is over. Of the host's, only what it would not give;
+  // once it is left alone, not what the phone has kept (files() takes that).
   function pending(r, hold = holds()) {
     const out = [];
     const had = new Set();
     const host = hosted(r);
+    const onPhone = (a, i) => locked(r) && keep.kept(a.id, i);
     for (const { name, a, most, late } of rows(r, hold)) {
       if (a.state !== "part" || (hold && late)) continue;
       const books = r.list.books[a.id];
       a.chars.forEach((chars, n) => {
         const key = a.id + ":" + n;
         if (n * a.per >= most || had.has(key) || r.out.has(key) || r.held.has(key) || (host && !r.old.has(key))) return;
-        if (a.sizes.slice(n * a.per, (n + 1) * a.per).every((_, i) => a.parts.has(n * a.per + i))) return;
+        if (a.sizes.slice(n * a.per, (n + 1) * a.per).every((_, i) => a.parts.has(n * a.per + i) || (!r.old.has(key) && onPhone(a, n * a.per + i)))) return;
         had.add(key);
         out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
       });
     }
     return out;
   }
-  // The files still to take, in order: { a, n (the part), held, need }.
+  // The files still to take, in order: { a, n (the part), held, need }. With the host left alone, all that pending() may leave to the phone.
   function files(r) {
     const out = [];
     const had = new Set();
-    for (const { a, most, held, need } of openings(r)) {
+    for (const { a, most, held, need } of hosted(r) ? openings(r) : [...openings(r), ...rows(r, false)]) {
       if (a.state !== "part") continue;
       for (let n = 0; n < Math.min(most, a.sizes.length); n++) {
         const key = a.id + ":" + n;
@@ -916,7 +920,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // Takes what it may of the host's files. Those the phone has kept ask nobody anything, so they wait for nothing.
   // True: some have to wait, and nothing that is on its way will say when.
   function takeFiles(r) {
-    const still = r.phase === "stalled";
+    const still = r.phase === "stalled" || !hosted(r);
     // A line that takes long over one file: the start's own load would feel each of them.
     const slow = loading() && r.rate !== null && r.rate * HOLD_S < ((r.list.piece / 4) * 3) / PER;
     let waits = false;
@@ -970,7 +974,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   function pump(r) {
     if (!live(r) || !r.list || r.renewing) return;
-    const waits = hosted(r) && takeFiles(r);
+    const waits = locked(r) && takeFiles(r);
     if (r.phase === "stalled") return;
     for (;;) {
       const want = next(r);
@@ -1093,7 +1097,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     return have;
   }
   // All that is not here is kept on the phone: nothing has to be waited for.
-  const near = (r, a) => hosted(r) && a.sizes.every((_, n) => a.parts.has(n) || keep.kept(a.id, n));
+  const near = (r, a) => locked(r) && a.sizes.every((_, n) => a.parts.has(n) || keep.kept(a.id, n));
   // How many bytes of a video have to be here before it begins. Until the speed of the host is known: its opening, and a
   // part more than is here, since what was kept says nothing of the line, and on a slow one the rest would not keep up.
   // The extra one, whose rest waits for a tap, begins with its opening when nothing else is left to tell the speed.
