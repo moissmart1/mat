@@ -238,6 +238,7 @@ Off by default, and a copy of the app needs none of it. The owner can add one pr
 | `WRAPPED_BOOKS` | The nine books' ids, written by `migrate`. |
 | `WRAPPED_LIVE` | The pack that is up. Absent: there is nothing to show, whatever the switch says. |
 | `WRAPPED_PREV` | The pack before it, to go back to. |
+| `WRAPPED_LOCKS` | The keys of a pack's locked files, when there are any (below, "Locked files on a host"), written by the tool. Never type in it, copy it or show it. |
 
 | `WRAPPED` | Who gets it |
 |---|---|
@@ -261,7 +262,7 @@ A pack may have one whole video more (`extra`, below): it is one more small butt
 
 `node tests/wrapped-minutes.mjs [another checkout]` runs the phone's code against the backend's on a clock of its own, with those times, and prints how long one, three and four phones need. That an answer of four pieces takes 2 s more than one of one piece is assumed there, not measured. With a pack of 31 MB on a good line: the video plays after 6 s and all of it is here after 26 s; with it in the script cache, 3 s and 17 s.
 
-**To turn it off:** set `WRAPPED` to `off` in Script Properties, or delete the row. From then on the backend refuses every request for it, and each phone drops what it holds in memory at its next load (nothing of it is ever stored on a phone). No release is needed.
+**To turn it off:** set `WRAPPED` to `off` in Script Properties, or delete the row. From then on the backend refuses every request for it, and each phone drops what it holds in memory at its next load. No release is needed. Nothing of it is ever stored on a phone in the clear. With locked files on a host a phone keeps those, still locked, and never their key, which it has in memory only; they are deleted at that same load.
 
 **Limits.** A piece is up to 810,000 bytes, one row of 24 cells. Room is counted in characters: 14,040,000 a book (13 full pieces), 112 million in the eight, and at most 80 pieces a book. A new pack goes up beside the one before it, and only what changed takes room. The section and the Photo Desk share one count of 45 Sheets requests a minute (Google allows 60, and the planner needs some): the section gets at most 30 of them, the Photo Desk at most 30, and 15 are the Photo Desk's whatever the section does. Over that the answer is `busy` and the phone waits. The section's part is counted without a lock (the script lock is for saving): each request takes a place of its own in the script cache and looks whether it still has it. Runs side by side may get past the count by a few, for which the 15 that Google allows beyond the 45 leave room. The list and the pieces read stay in the script cache for six hours, the longest there is, at most 400 entries of its 1,000 and never the extra video, so a second phone's cost no Sheets request (of a pack over about 26 MB the last pieces do not fit and are read each time); the switch, the version, the link and what it may have are looked at first on every request all the same, so `off` works at once. Another pack put up, or `switch off`, clears them away. A look-only link has 1,800 requests in ten minutes for it, apart from its 300 for everything else. It takes no lock, writes no History and never moves `rev`. Its lines in the executions log are a fixed word and function names, never an id or what a cell holds.
 
@@ -304,6 +305,31 @@ A video played in parts is the card's `clip` in `pack.json`, with no `clipName`,
 | `verify <packDir>` | Reads it all back, a piece a request, and compares; the extra video's requests and times are printed apart. It needs the two steps before it. |
 | `status`, `back <version>` | What is up and how full the books are; puts the pack before it up again. |
 | `clean` | Empties what neither the live pack nor the one before it uses. Refused while an upload is under way: until it is published, or for half an hour after its last piece. |
+
+### Locked files on a host
+
+Optional, and beside the books, which stay as they are. The same pack can also lie as locked files in a public repository of its own, served by GitHub Pages under the same account as the app: the same origin, and much faster than the web app. The backend gives a phone the key, behind every check above and only in its answer to `wrapped`; the files are of no use without it. What a phone can't get from the host it gets from the books. `js/wrappedlock.js` has the format: AES-256-GCM, a file for each 270,000 bytes, names that say nothing. The small files are joined first, so nobody sees how many pictures there are. An older version of the app never asks for a lock and gets what it always got.
+
+**What others can learn.** Anybody who finds the repository sees how many files there are, how big each is, and from that about how many videos; they can tell that it belongs to the app. They can open nothing. A look-only link's phone gets one key of two: what is kept from such links is locked with the other, and the backend does not tell it that there is one. But who looks at the repository with such a phone sees files that it never asks for. Whoever is let in can copy the key and read that pack's files for as long as a copy of them exists; so every `lock` draws new keys, and every phone fetches a new pack whole. Files that were replaced or taken down are not gone from GitHub at once: the repository's public activity shows the ids of the old commits, and by them the old files can stay within reach for a while. Deleting the repository ends that, but a fork or a copy that somebody has made outlives it. All of it stays locked, wherever it is.
+
+**Before the first time:** a public repository with a neutral name in small letters, under the app's account, with Pages on for its `main` branch; and two lines in `~/.config/mat/env`: `MAT_LOCKED_REMOTE`, its git address, exactly as GitHub shows it under Code: `https://github.com/<owner>/<name>.git`, never with a token in it, or the SSH one, and `MAT_LOCKED_SITE`, its public address with a slash at the end. Everything in that repository is replaced by force each time, so the tool stops when the two are not of one repository, when it is the app's own or not under the app's account, when somebody has changed it since the tool looked, or when it holds anything that the tool or a new repository would not.
+
+**In this order**, with the backend that knows locks live: `lock-rehearse` once; then for each pack `upload`, `publish` and `verify` as above (the books are what phones fall back on), and `lock`, `lock-put`, `lock-verify`, `lock-on`. `[outDir]` is where the files are made, by default `~/.config/mat/wrapped-locked/<version>/`; a folder inside a checkout of this repository is refused. A key is never written to a file, printed, or put in an address or on a command line.
+
+| Command | What |
+|---|---|
+| `lock-rehearse` | All of it on the real host with made-up bytes: locks them, scans, puts them up, reads them back, takes them down, sees that they are gone. The backend is asked only how the lock stands; with one on it refuses, since this replaces what is on the host. Ends with `rehearsal passed`. |
+| `lock <packDir> [outDir]` | Draws two new keys, gives them to the backend, turned off, and makes the files. Refused while the pack's lock is on, and for a pack that is not the one that is up. Then runs `lock-check`. |
+| `lock-check <packDir> [outDir]` | The scan. Nothing but plain files with the names that the keys give, none missing, none more; each opens with the backend's keys and is the pack's own bytes; none has the start of one of the pack's files in it, starts like a file of a known kind, looks other than random, or holds a word of the private list. (Words of fewer than seven bytes are left out: in so many random bytes they turn up by chance.) It says which rule does not hold, never a name. |
+| `lock-put <packDir> [outDir]` | Only for the pack that is up. Runs that scan again and stops unless it passes. Then what was scanned becomes the one commit in the repository, with nothing before it and nobody's name on the commit. GitHub's public activity does name the account that pushed it, which is the app's own. |
+| `lock-verify <packDir> [outDir]` | Waits for Pages, up to ten minutes, then fetches every file as a phone does, compares and opens it. The folder's own address and made-up names have to answer 404. Prints how many files, the median and the slowest time. |
+| `lock-on <packDir> [outDir]` | Runs `lock-verify` and stops unless it passes; then phones get the key with their next answer. Looks afterwards, and says so if the lock is not on. |
+| `lock-off` | They get none from their next answer on, and read the books. No release. Looks afterwards, and says so if the lock is not off. Don't run it during a `publish`: that could turn the lock on again. |
+| `lock-down [outDir]` | Deletes every pack's keys in the backend, then empties the repository, then waits until the host has none of the old files (up to a quarter of an hour), and sees that the backend still has no lock. |
+
+**When the backend can't be reached,** `lock-down` stops before it touches the host. The way out then is by hand: on github.com, the repository, Settings, at the very end Delete this repository. The site goes with it (a copy at the edge can answer for some minutes more), and phones read the books again once the backend answers. Run `lock-down` for the keys then; without its repository it deletes them, says that git failed, and stops there.
+
+After `back` to an earlier pack that had a lock on, run `lock-off`, or `lock` and the rest for it: the host has the later pack's files, and phones would look there first.
 
 ## You 設定
 

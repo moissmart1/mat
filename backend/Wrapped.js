@@ -423,7 +423,8 @@ function wrappedPut_(args, ctx) {
 
 // Points WRAPPED_LIVE at a pack's row; what was up before (when it was
 // another pack) becomes WRAPPED_PREV, in the same write. So do the locks: one
-// of a pack that is neither is dropped.
+// of a pack that is neither is dropped. They are read again here: a publish
+// takes many seconds, and a lock turned off or deleted meanwhile stays so.
 function wrappedPointAt_(pack, row, ctx) {
   var props = {};
   var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
@@ -431,8 +432,9 @@ function wrappedPointAt_(pack, row, ctx) {
     props.WRAPPED_PREV = JSON.stringify(ctx.live);
     prev = ctx.live;
   }
-  if (ctx.props.WRAPPED_LOCKS) props.WRAPPED_LOCKS = JSON.stringify(wrappedLocksOf_(ctx.locks, [pack.v, prev && prev.v]));
   props.WRAPPED_LIVE = JSON.stringify({ v: pack.v, row: row, at: nowIso_(), label: pack.label, title: pack.title });
+  var locks = getProp_("WRAPPED_LOCKS");
+  if (locks) props.WRAPPED_LOCKS = JSON.stringify(wrappedLocksOf_(wrappedLocksFrom(locks), [pack.v, prev && prev.v]));
   setProps_(props);
   if (ctx.live && ctx.live.v !== pack.v) wrappedForget_(ctx);
 }
@@ -537,7 +539,10 @@ function wrappedLockPut_(args, ctx) {
   var made = wrappedLockEntry(args, wrappedIndex_(ctx).pack);
   if (!made.ok) return no(made.message);
   var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
-  var locks = wrappedLocksOf_(ctx.locks, [prev && prev.v]);
+  // Again, as they are now: the pack may have been read from its book.
+  var now = wrappedLocksFrom(getProp_("WRAPPED_LOCKS"));
+  if (now[ctx.live.v] && now[ctx.live.v].on) return err_("bad_input", MSG_.wrappedLockOn);
+  var locks = wrappedLocksOf_(now, [prev && prev.v]);
   made.value.at = nowIso_();
   locks[ctx.live.v] = made.value;
   setProp_("WRAPPED_LOCKS", JSON.stringify(locks));
@@ -549,7 +554,15 @@ function wrappedLockOf_(args, ctx) {
 }
 
 // wrappedLockTurn { v, to }: "on", "off", or "gone": its keys are deleted.
+// { all: true, to: "gone" }: every pack's, with nothing up or the property
+// damaged too -> { lock: "gone", packs: how many there were }.
 function wrappedLockTurn_(args, ctx) {
+  ctx.locks = wrappedLocksFrom(getProp_("WRAPPED_LOCKS")); // as they are now
+  if (args.all !== undefined) {
+    if (args.all !== true || args.to !== "gone" || args.v !== undefined) return err_("bad_input", MSG_.badRequest);
+    setProp_("WRAPPED_LOCKS", "{}");
+    return ok_({ lock: "gone", packs: Object.keys(ctx.locks).length }, ctx.rev);
+  }
   if (args.to !== "on" && args.to !== "off" && args.to !== "gone") return err_("bad_input", MSG_.badRequest);
   var entry = wrappedLockOf_(args, ctx);
   if (!entry) return err_("not_found", MSG_.wrappedLockNone);

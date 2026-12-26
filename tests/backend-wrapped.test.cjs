@@ -2153,6 +2153,65 @@ test("another pack up, or one before it again: a lock is given for its own pack 
   assert.deepEqual(held().sort(), [v2, v3].sort());
 });
 
+// `then` runs once, in the middle of a request: when it calls that function.
+function during(w, name, then) {
+  const was = w.fake.world[name];
+  w.fake.world[name] = (...args) => {
+    w.fake.world[name] = was;
+    then();
+    return was(...args);
+  };
+}
+
+test("a lock turned off or deleted while a publish, a lock or a turn is under way stays so", async () => {
+  const publish = (w) => w.as("Mika", "wrappedPublish", { pack: w.pack });
+  const set = (w, f) => () => { const all = JSON.parse(w.fake.props[LOCKS]); f(all, w.pack.v); w.fake.props[LOCKS] = JSON.stringify(all); };
+  const held = (w) => JSON.parse(w.fake.props[LOCKS])[w.pack.v];
+  const gone = lockedWorld("all");
+  during(gone, "wrappedPackRow", set(gone, (all, v) => { delete all[v]; }));
+  assert.equal((await publish(gone)).ok, true);
+  assert.equal(held(gone), undefined, "deleted");
+  const off = lockedWorld("all");
+  during(off, "wrappedPackRow", set(off, (all, v) => { all[v].on = false; }));
+  assert.equal((await publish(off)).ok, true);
+  assert.equal(held(off).on, false, "turned off");
+  // wrappedLockPut: one turned on meanwhile is not replaced; the one before, deleted meanwhile, does not come back.
+  const put = lockedWorld("all", { on: false });
+  const other = { a: Buffer.alloc(32, 5).toString("base64"), p: Buffer.alloc(32, 6).toString("base64") };
+  during(put, "wrappedLockEntry", set(put, (all, v) => { all[v].on = true; }));
+  assert.equal((await put.as("Mika", "wrappedLockPut", putArgs(put, other))).message, "That pack’s lock is on. Turn it off first.");
+  assert.deepEqual([held(put).a, held(put).on], [LOCK.a, true]);
+  const prev = lockedWorld("all", { on: false });
+  const v0 = "0".repeat(12);
+  prev.fake.props.WRAPPED_PREV = JSON.stringify({ ...JSON.parse(prev.fake.props.WRAPPED_LIVE), v: v0 });
+  set(prev, (all, v) => { all[v0] = all[v]; })();
+  during(prev, "wrappedLockEntry", set(prev, (all) => { delete all[v0]; }));
+  assert.equal((await prev.as("Mika", "wrappedLockPut", putArgs(prev, other))).ok, true);
+  assert.deepEqual(Object.keys(JSON.parse(prev.fake.props[LOCKS])), [prev.pack.v]);
+  // wrappedLockTurn, deleted after the request's first read.
+  const turn = lockedWorld("all", { on: false });
+  during(turn, "wrappedLockTurn_", () => { turn.fake.props[LOCKS] = "{}"; });
+  assert.equal((await turn.as("Mika", "wrappedLockTurn", { v: turn.pack.v, to: "on" })).error, "not_found");
+  assert.equal(turn.fake.props[LOCKS], "{}");
+});
+
+test("every lock deleted at once: by the owner alone, with no pack up, with the property damaged or absent", async () => {
+  const all = { all: true, to: "gone" };
+  const two = (w) => { const o = JSON.parse(w.fake.props[LOCKS]); w.fake.props[LOCKS] = JSON.stringify({ ...o, ["0".repeat(12)]: o[w.pack.v] }); };
+  for (const [name, packs, spoil] of [["two packs", 2, two], ["none up", 1, (w) => { delete w.fake.props.WRAPPED_LIVE; }], ["damaged", 0, (w) => { w.fake.props[LOCKS] = w.fake.props[LOCKS].slice(0, -1); }], ["absent", 0, (w) => { delete w.fake.props[LOCKS]; }], ["no books", 1, (w) => { delete w.fake.props.WRAPPED_BOOKS; }]]) {
+    const w = lockedWorld("all");
+    spoil(w);
+    assert.deepEqual((await w.as("Mika", "wrappedLockTurn", all)).data, { lock: "gone", packs }, name);
+    assert.equal(w.fake.props[LOCKS], "{}", name);
+    assert.equal((await w.as("Mika", "wrappedStatus")).data.lock, "none", name);
+  }
+  const w = lockedWorld("all");
+  const kept = w.fake.props[LOCKS];
+  for (const who of HOLDERS.filter((h) => h !== "Mika")) assert.equal(JSON.stringify(await w.as(who, "wrappedLockTurn", all)), JSON.stringify(await w.as(who, "noSuchThing")), who);
+  for (const args of [{ all: true, to: "off" }, { all: true, to: "on" }, { all: true }, { all: "true", to: "gone" }, { all: false, to: "gone" }, { all: 1, to: "gone", v: w.pack.v }, { ...all, v: w.pack.v }]) assert.equal((await w.as("Mika", "wrappedLockTurn", args)).error, "bad_input", JSON.stringify(args));
+  assert.equal(w.fake.props[LOCKS], kept);
+});
+
 test("hid is exactly what a look-only link may not have; a picture on a card it does get is not in it", () => {
   const packs = [makePack(), withClips({ c01: { viewer: false }, c05: { viewer: false } }), withClips({ c02: { viewer: true } }), withExtraOf(false), withExtraOf(true)];
   for (const { pack, shared, only } of packs) {
