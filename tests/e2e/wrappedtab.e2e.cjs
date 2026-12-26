@@ -31,6 +31,16 @@ async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer =
   if (gate) w.gate = gate;
   if (plain) w.plain = true; // one piece a request (fixture.cjs)
   if (!ahead) await page.addInitScript(SAVES);
+  const { handle } = backend;
+  backend.open = backend.open || 0; // how many questions have no answer yet
+  backend.handle = async (body) => {
+    backend.open++;
+    try {
+      return await handle(body);
+    } finally {
+      backend.open--;
+    }
+  };
   await open(page, { tab: "days", ...opts, nowMs, backend, own: viewer ? null : own, viewer, storage: { ...(seen ? SEEN : {}), ...storage } });
   await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
   await page.evaluate(() => globalThis.__matTest.store.idle());
@@ -146,6 +156,17 @@ const hint = (page) => page.evaluate(() => {
 const ON = [true, 1, "Wrapped, new"];
 const OFF = [false, 0, null];
 const tabSeen = (page) => page.evaluate(() => localStorage.getItem("mat.wrappedTabSeen"));
+
+const FILM = () => NAMED((s) => { s.video.pad = 6000000; });
+// What a page was fetching by itself (the head start) has all arrived: none of it is counted as the next page's.
+const allCome = async ({ backend, w }) => {
+  let [seen, still] = [-1, 0];
+  await until(async () => {
+    still = !backend.open && seen === w.log.length ? still + 1 : 0;
+    seen = w.log.length;
+    return still >= 10;
+  }, "the page before has stopped fetching", 15000);
+};
 
 module.exports = [
   {
@@ -391,12 +412,12 @@ module.exports = [
     },
   },
   {
-    name: "opened on Days: the list alone beside the load, the start of its video once that has answered or failed; not a look-only link, a computer, a phone that never had it or one with no signal",
-    timeout: 60000,
-    async run({ page, newPhone }) {
-      const fixture = NAMED((s) => { s.video.pad = 6000000; });
+    name: "opened on Days: the list alone beside the load, the start of its video once that has answered",
+    async run({ page }) {
+      const fixture = FILM();
       const { backend, w } = await phone(page, { fixture, ahead: true });
       await canPlay(page, "video");
+      await allCome({ backend, w });
       const n = w.log.length;
       const h = hold((r) => r.action === "wrapped");
       w.gate = h.gate;
@@ -416,7 +437,13 @@ module.exports = [
       assert.deepEqual([mine.filter((r) => r.action === "wrapped").length, [...new Set(asked.map(([id]) => id))]], [1, [fixture.pack.video.id]]);
       assert.equal(new Set(asked.map(String)).size, asked.length);
       assert.ok((asked.length * fixture.pack.piece * 3) / 4 <= 4e6);
-      // The load fails: the film is not held for good.
+    },
+  },
+  {
+    name: "opened on Days, and the load fails: the film is not held for good",
+    async run({ page }) {
+      const { backend, w } = await phone(page, { fixture: FILM(), ahead: true });
+      await canPlay(page, "video");
       const { handle } = backend;
       const m = w.log.length;
       backend.handle = async (body) => {
@@ -427,29 +454,26 @@ module.exports = [
       await started(page);
       await canPlay(page, "video");
       assert.equal(w.log.slice(m).filter((r) => r.action === "wrapped").length, 1);
-      backend.handle = handle;
-      const never = async (p, how, storage, before = async () => {}) => {
-        const { backend: b, w: none } = await phone(p, { fixture, ahead: true, ...how });
-        await pass(p, 3000);
-        await p.evaluate((kept) => (kept ? localStorage.setItem("mat.wrappedTab", "1") : localStorage.removeItem("mat.wrappedTab")), storage);
-        await before(p);
-        // What the page was fetching by itself (the head start) has all arrived: none of it is counted as the next page's.
-        let [seen, still] = [-1, 0];
-        await until(() => {
-          still = seen === none.log.length ? still + 1 : 0;
-          seen = none.log.length;
-          return still >= 10;
-        }, "the page before has stopped fetching", 15000);
-        const was = none.log.length;
-        await again(p, b);
-        await pass(p, 3000);
-        assert.equal(none.log.length, was, JSON.stringify(how));
-      };
-      await never(await newPhone(), { viewer: "Nana", to: "all" }, true);
-      await never(await newPhone(), {}, false);
-      await never(await newPhone(), {}, true, (p) => p.addInitScript(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false })));
     },
   },
+  ...[
+    ["a look-only link", { viewer: "Nana", to: "all" }, true],
+    ["a phone that never had it", {}, false],
+    ["one with no signal", {}, true, (p) => p.addInitScript(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }))],
+  ].map(([what, how, storage, before = async () => {}]) => ({
+    name: "opened on Days, " + what + ": it is not asked for beside the load",
+    async run({ page }) {
+      const { backend, w } = await phone(page, { fixture: FILM(), ahead: true, ...how });
+      await pass(page, 3000);
+      await page.evaluate((kept) => (kept ? localStorage.setItem("mat.wrappedTab", "1") : localStorage.removeItem("mat.wrappedTab")), storage);
+      await before(page);
+      await allCome({ backend, w });
+      const was = w.log.length;
+      await again(page, backend);
+      await pass(page, 3000);
+      assert.equal(w.log.length, was, JSON.stringify(how));
+    },
+  })),
   {
     name: "a computer never asks for it before the load",
     mobile: false,
