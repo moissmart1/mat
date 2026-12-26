@@ -84,6 +84,14 @@ const runs = (page, check, message) => until(async () => {
   await page.clock.runFor(40);
   return check(await film(page));
 }, message, 10000);
+// The browser has the first video's picture, the page's clock standing meanwhile. Play wakes after 1.5 s of that clock
+// even where the browser has not opened the video (OPEN_ANYWAY_MS), and one here is less than one real second: on a
+// slow GitHub Mac Play was pressed on nothing, and the ten seconds for playing to its end were over before it had a
+// picture (2026-12-26, run 51927196587: 0:00, and only the still; the same with its first piece taken in 8 s late).
+const opensFilm = (page) => until(() => page.evaluate(() => document.querySelector("#wrapFrame video").readyState >= 2), "the browser has opened the video", 25000);
+// It has played all there is and says so. The clock no faster than the video, which plays in real time: on that clock a
+// piece is given up for good (17 s of tries), and with it this moment, for the cards.
+const ranOut = (page, message = "it has run out") => soon(page, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", message, { step: 40 });
 // A key of the player's: its bar is brought back first, as a tap on the picture does.
 const press = async (page, n) => {
   await page.evaluate(() => document.getElementById("wrapFrame").click());
@@ -491,6 +499,7 @@ module.exports = [
       const { w } = await byHand(page, { fixture: eight(), gate: d.gate });
       await mode(page, "first");
       assert.ok(videoPieces(w) < 8, "not all of it has been asked for");
+      await opensFilm(page);
       await page.click("#wrapPlay");
       await mode(page, "play");
       const clock = () => page.evaluate(() => document.querySelector("#wrapBar .wt-clock").firstChild.textContent);
@@ -527,6 +536,7 @@ module.exports = [
       const d = drip(3);
       await byHand(page, { fixture: eight(), gate: d.gate });
       await mode(page, "first");
+      await opensFilm(page);
       await page.click("#wrapPlay");
       await mode(page, "play");
       await soon(page, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it says so");
@@ -573,6 +583,7 @@ module.exports = [
       const { backend } = await byHand(page, { fixture, gate });
       const out = async (p) => {
         await mode(p, "first");
+        await opensFilm(p);
         await p.click("#wrapPlay");
         await mode(p, "play");
       };
@@ -581,14 +592,14 @@ module.exports = [
       const second = await newPhone();
       await byHand(second, { backend });
       await out(second);
-      await soon(second, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it has run out");
+      await ranOut(second);
       await press(second, 3);
       await soon(second, () => document.getElementById("wrapTake").dataset.mode === "wait" || !!document.getElementById("wrapCards")?.shadowRoot?.querySelector(".card.on"), "Skip leads on", { step: 500 });
       await second.keyboard.press("Escape");
       await closed(second);
       await openRow(second);
       await out(second);
-      await soon(second, () => document.querySelector("#wrapBar .wt-clock").firstChild.textContent === "Getting the video", "it has run out again");
+      await ranOut(second, "it has run out again");
       await second.click("#wrapX");
       await closed(second);
       await works(second);
