@@ -35,9 +35,12 @@ const EVERY = 15000;
 
 // ---- where the host is ----
 
-// { remote, site, base } from the private settings, or it stops. The remote is
-// replaced by force, so it has to be the repository the address is of, and
-// never the app's own.
+// { remote, site, base } from the private settings, or it stops. All that is in
+// the remote is replaced, so only one form is taken: the repository on GitHub
+// that the address is of, under the app's own account, and never the app's own.
+// Nothing may stand before an @ but git's own name: a token there would be put
+// on a command line. ctx.localRemote is the tests' stand-in, a folder on this
+// Mac; run() gets it from them alone, no setting and no argument can give it.
 function hostOf(ctx) {
   const { MAT_LOCKED_REMOTE: remote, MAT_LOCKED_SITE: site } = ctx.env;
   if (!remote || !site) stop("There is no MAT_LOCKED_REMOTE or no MAT_LOCKED_SITE in " + join("~", ".config", "mat", "env") + ".");
@@ -51,9 +54,11 @@ function hostOf(ctx) {
   if (url.origin !== app.origin) stop("MAT_LOCKED_SITE is not where the app is: a phone only reads files from the app's own origin.");
   if (url.href !== site || url.username || url.password || !/^\/[a-z0-9][a-z0-9-]{0,38}\/$/.test(url.pathname) || url.search || url.hash) stop("MAT_LOCKED_SITE has to end in the repository's name, in small letters, and a slash.");
   if (url.pathname === app.pathname) stop("MAT_LOCKED_SITE is the app itself.");
-  if (/^-|[\s"'\\]/.test(remote) || /^[a-z+]+:\/\/[^/@]*:[^/@]*@/i.test(remote)) stop("MAT_LOCKED_REMOTE is not a plain address of a repository, without a password in it.");
-  if ("/" + remote.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop() + "/" !== url.pathname) stop("MAT_LOCKED_REMOTE and MAT_LOCKED_SITE are not the same repository's.");
-  return { remote, site, base: url.pathname };
+  const [, owner, name] = /^(?:git@github\.com:|https:\/\/github\.com\/)([A-Za-z0-9-]+)\/([a-z0-9-]+)\.git$/.exec(remote) || [];
+  if (!owner) stop("MAT_LOCKED_REMOTE has to be the address GitHub shows under Code, https://github.com/<owner>/<name>.git or the SSH one, with nothing else in it, a password or a token least of all.");
+  if (owner.toLowerCase() !== app.hostname.split(".")[0]) stop("MAT_LOCKED_REMOTE is not under the app's own account.");
+  if ("/" + name + "/" !== url.pathname) stop("MAT_LOCKED_REMOTE and MAT_LOCKED_SITE are not the same repository's.");
+  return { remote: ctx.localRemote || remote, site, base: url.pathname };
 }
 
 // ---- the folder ----
@@ -184,7 +189,7 @@ function git(dir, args, { input, local = true } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(?!SSH|ASKPASS)/.test(k)));
   Object.assign(env, { GIT_TERMINAL_PROMPT: "0" }, local && { HOME: dir, XDG_CONFIG_HOME: dir, GIT_CONFIG_NOSYSTEM: "1", TZ: "UTC" });
   const r = spawnSync("git", ["-c", "user.name=" + AUTHOR[0], "-c", "user.email=" + AUTHOR[1], "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, env, input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (r.error || r.status !== 0) stop("git " + args[0] + (local ? "" : " to the host's repository") + " failed." + (local ? "" : " Look at MAT_LOCKED_REMOTE, the network and your sign-in."));
+  if (r.error || r.status !== 0) stop("git " + args[0] + (local ? "" : " to the host's repository") + " failed." + (local ? "" : " Look at MAT_LOCKED_REMOTE, the network and your sign-in" + (args[0] === "push" ? ", and whether somebody else has changed main meanwhile" : "") + "."));
   return r.stdout;
 }
 
@@ -195,16 +200,21 @@ const refsOf = (dir, remote) => git(dir, ["ls-remote", remote], { local: false }
 const REPLACED = /^(?:[0-9a-f]{32}|\.nojekyll|README\.md|LICENSE|\.gitignore)$/;
 
 // One commit with exactly these files and nothing before it becomes all there
-// is in the host's repository. got: Map name -> Buffer.
+// is in the host's repository. got: Map name -> Buffer. -> the names of the
+// locked files that were there before.
 function putSite({ remote }, got) {
   const dir = mkdtempSync(join(tmpdir(), "locked-"));
   try {
     git(dir, ["init", "-q", "--bare", "--template=", "."]);
     const before = refsOf(dir, remote);
     if (before.some(([ref]) => ref !== "refs/heads/main")) stop("The host's repository has other branches or tags. Take them away first: old files would stay in them. Nothing was pushed.");
+    let looked = "";
+    let was = [];
     if (before.length) {
       git(dir, ["fetch", "-q", "--depth=1", "--no-tags", remote, "refs/heads/main"], { local: false });
-      if (git(dir, ["ls-tree", "-r", "-z", "--name-only", "FETCH_HEAD"]).split("\0").some((name) => name && !REPLACED.test(name))) stop("The host's repository holds something this tool did not put there, and all of it would be replaced. Is it the right one? Nothing was pushed.");
+      looked = git(dir, ["rev-parse", "FETCH_HEAD"]).trim();
+      was = git(dir, ["ls-tree", "-r", "-z", "--name-only", looked]).split("\0").filter(Boolean);
+      if (was.some((name) => !REPLACED.test(name))) stop("The host's repository holds something this tool did not put there, and all of it would be replaced. Is it the right one? Nothing was pushed.");
     }
     mkdirSync(join(dir, "files"), { mode: 0o700 });
     const names = [...got.keys()].sort();
@@ -219,10 +229,12 @@ function putSite({ remote }, got) {
     const holds = git(dir, ["ls-tree", "-r", "-z", "--full-tree", commit]);
     const should = names.map((n) => "100644 blob " + digest("sha1", "blob " + got.get(n).length + "\0", got.get(n)) + "\t" + n + "\0").join("");
     if (!right || holds !== should) stop("The scan, rule 8: the commit is not what was scanned. Nothing was pushed.");
-    git(dir, ["push", "-q", "--force", remote, commit + ":refs/heads/main"], { local: false });
+    // Only in place of the very commit looked at above (none: a new repository): git refuses when main has moved since.
+    git(dir, ["push", "-q", "--force-with-lease=refs/heads/main:" + looked, remote, commit + ":refs/heads/main"], { local: false });
     // The commit named by its own hash is the one looked at above: it has no parent.
     const after = refsOf(dir, remote);
     if (after.length !== 1 || after[0][0] !== "refs/heads/main" || after[0][1] !== commit) stop("The host's repository does not hold that one commit and nothing else. Look at it, then run this again.");
+    return was.filter((name) => NAME.test(name));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -308,6 +320,7 @@ const statusOf = async (ctx) => (await ctx.must(ctx, "wrappedStatus")).data;
 
 async function upNow(ctx, v) {
   const s = await statusOf(ctx);
+  if (s.live !== v && s.lock === "on") stop("The lock of the pack that is up is on (" + s.live + "), and this is another one: phones are reading that one's files. Turn it off first.");
   if (s.live !== v) stop("This pack is not the one that is up (" + (s.live || "none") + "): upload, publish and verify it first.");
   return s;
 }
@@ -354,8 +367,13 @@ async function check([packDir, outDir], ctx) {
   return got;
 }
 
+// Only the files of the pack that is up. With its lock on that is still right:
+// the scan has just opened them with the very keys that phones are given.
 async function put(args, ctx) {
+  const { v } = ctx.readPack(args[0]).pack;
+  await upNow(ctx, v);
   const got = await check(args, ctx);
+  await upNow(ctx, v); // the scan takes a while
   putSite(hostOf(ctx), got);
   ctx.log("put: " + files(got.size - 1) + " in one commit, and nothing else is in the repository");
 }
@@ -382,25 +400,40 @@ async function off(args, ctx) {
   ctx.log("lock " + (await ctx.must(ctx, "wrappedLockTurn", { v: s.live, to: "off" })).data.lock + ": phones read the books again from their next answer");
 }
 
+const BY_HAND = " With the backend out of reach the way out is to delete the host's repository by hand (README).";
+
+// Every key in the backend deleted, whatever is up or not. -> of how many packs.
+async function allGone(ctx, then) {
+  let r;
+  try {
+    r = await ctx.ask(ctx, "wrappedLockTurn", { all: true, to: "gone" });
+  } catch (e) {
+    throw e instanceof Stop ? new Stop(e.message + then) : e;
+  }
+  return r.error ? stop("wrappedLockTurn: " + r.error + ". " + r.message + then) : r.data.packs;
+}
+
+// The lists of files made on this Mac: that folder's, else every pack's in the usual place.
+function madeLists(ctx, outDir) {
+  if (outDir) return [readMade(outOf(ctx, "", outDir)) || stop("There is no made.json in that folder. Nothing was done.")];
+  const all = outOf(ctx, "");
+  return (existsSync(all) ? readdirSync(all) : []).map((v) => readMade(join(all, v))).filter(Boolean);
+}
+
 async function down([outDir], ctx) {
   const host = hostOf(ctx);
-  const s = await statusOf(ctx);
-  const up = [s.live, s.prev].filter(Boolean);
-  const made = (outDir ? [outOf(ctx, "", outDir)] : up.map((v) => outOf(ctx, v))).map(readMade).filter(Boolean);
-  if (outDir && !made.length) stop("There is no made.json in that folder. Nothing was done.");
-  let keys = 0;
-  for (const v of new Set([...up, ...made.map((m) => m.v)])) {
-    const r = await ctx.ask(ctx, "wrappedLockTurn", { v, to: "gone" });
-    if (r.error && r.error !== "not_found") stop("wrappedLockTurn: " + r.error + ". " + r.message + " Nothing was taken off the host yet.");
-    if (!r.error) keys++;
-  }
-  ctx.log("the keys of " + keys + (keys === 1 ? " pack" : " packs") + " are deleted in the backend");
-  putSite(host, new Map([[PLAIN, Buffer.alloc(0)]]));
+  const made = madeLists(ctx, outDir);
+  const packs = await allGone(ctx, " Nothing was taken off the host." + BY_HAND);
+  ctx.log("every key is deleted in the backend (" + packs + (packs === 1 ? " pack)" : " packs)"));
+  const was = putSite(host, new Map([[PLAIN, Buffer.alloc(0)]]));
   ctx.log("the repository is empty but for " + PLAIN);
-  const names = [...new Set(made.flatMap((m) => m.files.map((f) => f[0])))];
+  const names = [...new Set([...was, ...made.flatMap((m) => m.files.map((f) => f[0]))])];
   if (names.length) await goneFrom(ctx, host, names);
-  else ctx.log("no made.json here, so the host was not asked for the old names");
-  ctx.log("GitHub can still give an old commit, locked, to somebody who knows its id. Only deleting the repository ends that: on github.com, the repository, Settings, at the very end Delete this repository.");
+  // A publish or a lock that was under way may have written a key since.
+  if (await allGone(ctx, " The host is empty; whether the backend has a key again is not known: run this again." + BY_HAND)) ctx.log("a key had been written again meanwhile: deleted too");
+  if ((await statusOf(ctx)).lock !== "none") stop("The backend has a lock again: something else is writing one. Run this again when it is done.");
+  ctx.log("the backend has no lock");
+  ctx.log("Old commits: GitHub's public activity of the repository shows their ids, and the old files can stay within reach by them for a while. Deleting the repository ends that (github.com, the repository, Settings, at the very end Delete this repository), but not for a fork or a copy that somebody has made. All of it stays locked.");
 }
 
 // Random bytes in the shape of a pack: the first video, a card's own and the
@@ -474,5 +507,5 @@ const guarded = (fn) => async (args, ctx) => {
 };
 
 // ctx beside what run() has: ask, must, readPack (wrapped.mjs); in tests also
-// fetch, appSite, privateDir and words, stand-ins for the network and this Mac.
+// fetch, appSite, localRemote, privateDir and words, stand-ins for the network and this Mac.
 export const LOCKED = Object.fromEntries(Object.entries({ lock, "lock-check": check, "lock-put": put, "lock-verify": verify, "lock-on": on, "lock-off": off, "lock-down": down, "lock-rehearse": rehearse }).map(([name, fn]) => [name, guarded(fn)]));

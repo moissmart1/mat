@@ -5,7 +5,7 @@
 // does. Made-up content only; the clock moves only by the tool's own waits.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -23,6 +23,8 @@ const { createFakeBackend } = require("./fake-backend.cjs");
 const PLAN = require("./fixtures/plan.json");
 const { load, withClip } = require("./fixtures/wrapped/fixture.cjs");
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The scan for private data takes git at github.com for a mail address: "(at)" in these.
+const at = (remote) => remote.replace("(at)", "@");
 const tmp = (name) => mkdtempSync(join(tmpdir(), name + "-"));
 
 // Every key any of it uses, as the browser's own code is handed it.
@@ -78,10 +80,12 @@ async function desk(t, { seed = {} } = {}) {
   mkdirSync(w.private);
   w.out = join(w.private, "wrapped-locked", made.pack.v);
   w.site = join(w.out, "site");
-  w.env = { MAT_OWNER_KEY: fake.personKey("Mika"), MAT_LOCKED_REMOTE: remote, MAT_LOCKED_SITE: origin + "/made-up/" };
+  // The app is at 127.0.0.1 here, so its account is "127": the remote is checked
+  // as a real one is, and git is then given the folder in its place.
+  w.env = { MAT_OWNER_KEY: fake.personKey("Mika"), MAT_LOCKED_REMOTE: at("git(at)github.com:127/made-up.git"), MAT_LOCKED_SITE: origin + "/made-up/" };
   w.ctx = {
     log: (s) => { w.lines.push(s); w.printed.push(s); }, env: w.env, apiUrl: "https://example.test/exec", now: () => fake.ms, sleep: async (ms) => { fake.ms += ms; },
-    appSite: origin + "/mat/", privateDir: w.private, words: () => ["paper cranes on the ferry"],
+    appSite: origin + "/mat/", localRemote: remote, privateDir: w.private, words: () => ["paper cranes on the ferry"],
     call: async (url, key, action, args = {}) => {
       w.asked.push(action);
       w.sent.push({ action, args });
@@ -107,7 +111,7 @@ async function desk(t, { seed = {} } = {}) {
   w.clean = () => {
     assert.ok(seenKeys.size >= 2);
     const all = forms();
-    for (const text of [...w.printed, fake.consoleLines.join("\n")]) for (const f of [...all, w.env.MAT_OWNER_KEY, remote, w.env.MAT_LOCKED_SITE]) assert.equal(text.includes(f), false, "printed");
+    for (const text of [...w.printed, fake.consoleLines.join("\n")]) for (const f of [...all, w.env.MAT_OWNER_KEY, remote, w.env.MAT_LOCKED_REMOTE, w.env.MAT_LOCKED_SITE]) assert.equal(text.includes(f), false, "printed");
     const raw = [...seenKeys.values()];
     for (const file of filesUnder(dir)) {
       const bytes = readFileSync(file);
@@ -175,13 +179,52 @@ test("the private settings: both there, the app's own origin, one repository, ne
   for (const [over, words] of [
     [{ MAT_LOCKED_REMOTE: "" }, /no MAT_LOCKED_REMOTE/], [{ MAT_LOCKED_SITE: undefined }, /no MAT_LOCKED_SITE/], [{ MAT_LOCKED_SITE: "made-up" }, /not an address/],
     [{ MAT_LOCKED_SITE: "https://example.test/made-up/" }, /not where the app is/], [{ MAT_LOCKED_SITE: site.slice(0, -1) }, /slash/], [{ MAT_LOCKED_SITE: site + "?x=1" }, /slash/], [{ MAT_LOCKED_SITE: app.origin + "/" }, /slash/],
-    [{ MAT_LOCKED_SITE: site.replace("//", "//me:secretsecret@") }, /slash/], [{ MAT_LOCKED_SITE: w.ctx.appSite, MAT_LOCKED_REMOTE: join(w.dir, "mat.git") }, /the app itself/],
-    [{ MAT_LOCKED_REMOTE: join(w.dir, "other.git") }, /not the same/], [{ MAT_LOCKED_REMOTE: "https://me:secretsecret@example.test/made-up.git" }, /password/], [{ MAT_LOCKED_REMOTE: "--upload-pack=x/made-up" }, /plain address/],
+    [{ MAT_LOCKED_SITE: site.replace("//", "//me:secretsecret@") }, /slash/], [{ MAT_LOCKED_SITE: w.ctx.appSite, MAT_LOCKED_REMOTE: at("git(at)github.com:127/mat.git") }, /the app itself/],
+    [{ MAT_LOCKED_REMOTE: at("git(at)github.com:127/other.git") }, /not the same/],
   ]) {
     Object.assign(w.env, { MAT_LOCKED_REMOTE: remote, MAT_LOCKED_SITE: site }, over);
     for (const argv of [["lock", w.pack], ["lock-put", w.pack], ["lock-down"], ["lock-rehearse"]]) await assert.rejects(w.run(...argv), (e) => words.test(e.message) && !/secretsecret/.test(e.message), JSON.stringify(over));
     assert.equal(w.asked.length, 0, "the backend is not asked for anything");
   }
+});
+
+test("the remote: the repository on GitHub that the address is of, under the app's account, in one of two forms; a token is never repeated", async (t) => {
+  const w = await desk(t);
+  Object.assign(w.ctx, { appSite: "https://somebody.github.io/mat/" });
+  w.env.MAT_LOCKED_SITE = "https://somebody.github.io/made-up/";
+  const tell = async (remote) => {
+    w.env.MAT_LOCKED_REMOTE = at(remote);
+    return w.run("lock-check", w.pack).then(() => "", (e) => e.message);
+  };
+  for (const remote of ["git(at)github.com:somebody/made-up.git", "https://github.com/somebody/made-up.git", "https://github.com/SomeBody/made-up.git"]) assert.match(await tell(remote), /run lock first/, remote);
+  const form = /has to be the address GitHub shows under Code/;
+  for (const [remote, words] of [
+    ["https://secretsecret(at)github.com/somebody/made-up.git", form], ["https://me:secretsecret(at)github.com/somebody/made-up.git", form], ["https://(at)github.com/somebody/made-up.git", form], ["secretsecret(at)github.com:somebody/made-up.git", form],
+    ["https://example.test/somebody/made-up.git", form], ["git(at)example.test:somebody/made-up.git", form], ["https://github.com.example.test/somebody/made-up.git", form], ["https://github.com:8443/somebody/made-up.git", form],
+    ["http://github.com/somebody/made-up.git", form], ["ssh://git(at)github.com/somebody/made-up.git", form], ["https://github.com/somebody/made-up", form], ["https://github.com/somebody/made-up.git/", form],
+    ["https://github.com/x/somebody/made-up.git", form], ["https://github.com/somebody/made-up.git?x=secretsecret", form], ["git(at)github.com:somebody/made-up.git\n", form], [" git(at)github.com:somebody/made-up.git", form],
+    [w.remote, form], ["file://" + w.remote, form], ["../made-up.git", form], ["--upload-pack=x/made-up.git", form], ["ext::sh -c x/made-up.git", form],
+    ["https://github.com/another/made-up.git", /not under the app's own account/], ["git(at)github.com:somebody-else/made-up.git", /not under the app's own account/], ["git(at)github.com:somebody/other.git", /not the same/],
+  ]) {
+    const said = await tell(remote);
+    assert.match(said, words, remote);
+    assert.equal(/secretsecret/.test(said + w.lines.join()), false, "not repeated");
+  }
+  assert.equal(w.asked.length, 0);
+});
+
+test("the real command line takes no folder for the remote, whatever the settings and arguments say", async (t) => {
+  const w = await desk(t);
+  const own = join(w.dir, "settings"); // in place of ~/.config/mat
+  mkdirSync(own);
+  writeFileSync(join(own, "env"), ["MAT_LOCKED_SITE=https://moissmart1.github.io/made-up/", "MAT_LOCKED_REMOTE=" + w.remote, "MAT_LOCAL_REMOTE=" + w.remote, "LOCALREMOTE=" + w.remote, "localRemote=" + w.remote, ""].join("\n"));
+  const say = (more, ...args) => spawnSync(process.execPath, [join(ROOT, "scripts", "wrapped.mjs"), "lock-rehearse", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: w.dir, MAT_PRIVATE_DIR: own, ...more } });
+  for (const r of [say({}), say({ localRemote: w.remote, MAT_LOCAL_REMOTE: w.remote, appSite: "http://127.0.0.1/" }, "--localRemote=" + w.remote, "localRemote")]) {
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /MAT_LOCKED_REMOTE has to be the address GitHub shows under Code/);
+    assert.equal((r.stdout + r.stderr).includes(w.remote), false);
+  }
+  assert.equal(w.main(), "");
 });
 
 test("the scan refuses, each by its rule, and lock-put pushes nothing then", async (t) => {
@@ -303,6 +346,78 @@ test("lock-put replaces nothing it did not put there: another project, another b
   w.clean();
 });
 
+// While fn runs, `shell` runs just before each push, with $GIT and $REPO.
+async function beforePush(w, shell, fn) {
+  const bin = join(w.dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const real = execFileSync("which", ["git"]).toString().trim();
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nGIT=" + real + "\nREPO='" + w.remote + "'\ncase \" $* \" in *\" push \"*)\n" + shell + "\n;; esac\nexec $GIT \"$@\"\n", { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = bin + ":" + PATH;
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = PATH;
+  }
+}
+
+test("lock-put and lock-down replace only the commit they looked at: what somebody pushes in between stays", async (t) => {
+  const w = await desk(t);
+  await w.run("lock", w.pack);
+  const theirs = `B=$(echo theirs | $GIT --git-dir "$REPO" hash-object -w --stdin)
+T=$(printf '100644 blob %s\\tindex.html\\n' "$B" | $GIT --git-dir "$REPO" mktree)
+C=$($GIT --git-dir "$REPO" -c user.name=x -c user.email=x@example.test commit-tree $T -m theirs)
+$GIT --git-dir "$REPO" update-ref refs/heads/main $C`;
+  // A new repository, with nothing in it when it was looked at.
+  await beforePush(w, theirs, () => refused(w, ["lock-put", w.pack], /git push to the host's repository failed.*changed main meanwhile/));
+  assert.deepEqual(w.names(), ["index.html"]);
+  w.git("update-ref", "-d", "refs/heads/main");
+  // One with this tool's files.
+  await w.run("lock-put", w.pack);
+  for (const argv of [["lock-put", w.pack], ["lock-down"]]) {
+    await beforePush(w, theirs, () => refused(w, argv, /git push to the host's repository failed.*changed main meanwhile/));
+    assert.deepEqual(w.names(), ["index.html"], argv[0]);
+    w.git("update-ref", "-d", "refs/heads/main");
+    if (argv[0] === "lock-put") await w.run("lock-put", w.pack);
+  }
+  w.clean();
+});
+
+test("lock-put: only the pack that is up, before the scan and after it; with the lock on, only its own files", async (t) => {
+  const w = await desk(t);
+  await w.run("lock", w.pack);
+  await w.run("lock-put", w.pack);
+  await w.run("lock-on", w.pack);
+  // The live pack's own files again: the same ones that phones are reading.
+  const names = w.names();
+  assert.match(await w.run("lock-put", w.pack), /put: /);
+  assert.deepEqual(w.names(), names);
+  // Its lock on, and files under other keys: the scan holds it.
+  const live = JSON.parse(w.fake.props.WRAPPED_LIVE);
+  const locks = JSON.parse(w.fake.props.WRAPPED_LOCKS);
+  const mine = locks[live.v];
+  w.fake.props.WRAPPED_LOCKS = JSON.stringify({ [live.v]: { ...mine, a: randomBytes(32).toString("base64") } });
+  const was = w.main();
+  await refused(w, ["lock-put", w.pack], /The scan, rule 3/);
+  // Another pack is up.
+  const next = "abcdefabcdef";
+  const turn = (on) => {
+    w.fake.props.WRAPPED_LOCKS = JSON.stringify({ [live.v]: mine, [next]: { ...mine, a: randomBytes(32).toString("base64"), p: randomBytes(32).toString("base64"), on } });
+    w.fake.props.WRAPPED_PREV = JSON.stringify(live);
+    w.fake.props.WRAPPED_LIVE = JSON.stringify({ ...live, v: next });
+  };
+  turn(true);
+  await refused(w, ["lock-put", w.pack], /phones are reading that one's files/);
+  turn(false);
+  await refused(w, ["lock-put", w.pack], /not the one that is up/);
+  // It comes up while the scan runs.
+  w.fake.props.WRAPPED_LIVE = JSON.stringify(live);
+  w.ctx.words = () => { turn(true); return ["paper cranes on the ferry"]; };
+  await refused(w, ["lock-put", w.pack], /phones are reading that one's files/);
+  assert.equal(w.main(), was, "nothing was pushed by any of it");
+  w.clean();
+});
+
 test("lock-verify: all of it from the host; it waits for Pages; a changed and a missing file, and a host that answers for anything, are found", async (t) => {
   const w = await desk(t);
   await w.run("lock", w.pack);
@@ -365,7 +480,9 @@ test("lock-down: the keys first, then the host, then it waits until the old name
   const from = w.fake.ms;
   w.page = (name) => (names.includes(name) && w.fake.ms < from + 9 * 60000 ? { status: 200, body: Buffer.alloc(1) } : null);
   const said = await w.run("lock-down");
-  assert.match(said, new RegExp("gone from the host: " + names.length + " files\\n.*deleting the repository", "s"));
+  assert.match(said, new RegExp("^every key is deleted in the backend .*\\nthe repository is empty.*\\ngone from the host: " + names.length + " files\\nthe backend has no lock\\nOld commits: ", "s"));
+  const last = said.split("\n").pop();
+  for (const words of [/public activity of the repository shows their ids/, /for a while/, /Deleting the repository ends that/, /not for a fork/, /All of it stays locked/]) assert.match(last, words);
   assert.ok(w.fake.ms >= from + 9 * 60000);
   assert.deepEqual(w.names(), [".nojekyll"]);
   assert.match(w.git("cat-file", "commit", "main").toString(), /^tree \w+\nauthor site /, "and no parent");
@@ -381,8 +498,46 @@ test("lock-down with the backend refusing: nothing is taken off the host before 
   await w.run("lock-put", w.pack);
   const was = w.main();
   w.lose = (action) => action === "wrappedLockTurn";
-  await refused(w, ["lock-down"], /No answer from the backend/);
+  await refused(w, ["lock-down"], /No answer from the backend.*Nothing was taken off the host.*delete the host's repository by hand/);
   assert.equal(w.main(), was);
+  const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+  assert.match(readme, /When the backend can't be reached,.*Delete this repository/, "and the README says how");
+  assert.match(readme, /public activity shows the ids of the old commits.*a fork or a copy that somebody has made outlives it\. All of it stays locked/);
+  w.clean();
+});
+
+test("lock-down deletes every pack's keys, with nothing up and with the property damaged too, and empties the host all the same", async (t) => {
+  const w = await desk(t);
+  for (const spoil of [
+    () => { const all = JSON.parse(w.fake.props.WRAPPED_LOCKS); w.fake.props.WRAPPED_LOCKS = JSON.stringify({ ...all, abcdefabcdef: all[made.pack.v] }); },
+    () => { delete w.fake.props.WRAPPED_LIVE; },
+    () => { delete w.fake.props.WRAPPED_LIVE; rmSync(w.private, { recursive: true }); },
+    () => { w.fake.props.WRAPPED_LOCKS = w.fake.props.WRAPPED_LOCKS.slice(0, -1); },
+  ]) {
+    const live = w.fake.props.WRAPPED_LIVE;
+    await w.run("lock", w.pack);
+    await w.run("lock-put", w.pack);
+    const n = w.names().length - 1;
+    spoil();
+    assert.match(await w.run("lock-down"), new RegExp("gone from the host: " + n + " files\nthe backend has no lock"));
+    assert.equal(w.fake.props.WRAPPED_LOCKS, "{}");
+    assert.deepEqual(w.names(), [".nojekyll"]);
+    w.fake.props.WRAPPED_LIVE = live;
+  }
+  w.clean();
+});
+
+test("lock-down ends only with no lock in the backend: a key written while the host was emptied goes too, and one that comes again stops it", async (t) => {
+  const w = await desk(t);
+  await w.run("lock", w.pack);
+  await w.run("lock-put", w.pack);
+  await w.run("lock-on", w.pack);
+  const locks = w.fake.props.WRAPPED_LOCKS;
+  w.page = () => { w.fake.props.WRAPPED_LOCKS = locks; return null; };
+  assert.match(await w.run("lock-down"), /written again meanwhile: deleted too\nthe backend has no lock/);
+  assert.equal(w.fake.props.WRAPPED_LOCKS, "{}");
+  w.lose = (action) => { if (action === "wrappedStatus") w.fake.props.WRAPPED_LOCKS = locks; return false; };
+  await refused(w, ["lock-down"], /The backend has a lock again/);
   w.clean();
 });
 
