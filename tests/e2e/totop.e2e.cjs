@@ -40,8 +40,20 @@ const roomy = (page, tab) =>
     }
   }, view(tab));
 const scrollTo = (page, tab, y) => page.evaluate(([sel, y]) => { document.querySelector(sel).scrollTop = y; }, [view(tab), y]);
+// The same, and the browser has told the page of it (the scroll event comes with the next frame, not with the
+// assignment): for a scroll that is followed by the clock at once and not by a wait for what it shows. Moving the
+// clock first let the earlier wait run out before the page knew of the new scroll (seen in Chrome, 2026-12-26).
+const scrolledTo = (page, tab, y) => page.evaluate(([sel, y]) => new Promise((done) => {
+  const v = document.querySelector(sel);
+  v.addEventListener("scroll", () => done(), { once: true });
+  v.scrollTop = y;
+}), [view(tab), y]);
 const top = (page, tab) => page.evaluate((sel) => Math.round(document.querySelector(sel).scrollTop), view(tab));
 const shown = (page) => page.evaluate(() => { const b = document.querySelector(".to-top"); const s = getComputedStyle(b); return s.visibility === "visible" && Number(s.opacity) > 0.5; });
+// Whether it is on at this instant: the class and what follows from it at once. For a check at one moment, not
+// shown(): its opacity is still fading in for 0.2 s after it comes on, and a look within that time read it as
+// not shown (the pointer case, 2026-12-12; "still there just before the wait ends", WebKit on CI, 2026-12-26).
+const on = (page) => page.evaluate(() => { const b = document.querySelector(".to-top"); return b.classList.contains("is-on") && getComputedStyle(b).visibility === "visible"; });
 const gone = (page) => page.evaluate(() => { const s = getComputedStyle(document.querySelector(".to-top")); return s.visibility === "hidden"; });
 
 // Nine points over the circle's box, the circle let through: nothing of the bar, Ring up, the slot's key or the undo line is under it,
@@ -162,7 +174,7 @@ module.exports = [
       await until(() => shown(page), "shown while scrolling");
       assert.equal(await page.$eval(".to-top", (b) => b.getAttribute("aria-hidden")), "false");
       await page.clock.fastForward(IDLE - 100);
-      assert.equal(await shown(page), true, "still there just before the wait ends");
+      assert.equal(await on(page), true, "still there just before the wait ends");
       await page.clock.fastForward(200);
       await goneSoon(page, "gone 1.5 s after the last scroll");
       assert.equal(await page.$eval(".to-top", (b) => b.getAttribute("aria-hidden")), "true");
@@ -205,7 +217,7 @@ module.exports = [
       await until(() => shown(page), "shown");
       await page.focus(".to-top");
       await page.clock.fastForward(IDLE * 3);
-      assert.equal(await shown(page), true, "kept while it has focus");
+      assert.equal(await on(page), true, "kept while it has focus");
       await page.evaluate(() => document.querySelector(".to-top").blur());
       await page.clock.fastForward(IDLE + 100);
       await goneSoon(page, "gone after focus left and the wait ran");
@@ -273,10 +285,10 @@ module.exports = [
       await scrollTo(page, "money", 300);
       await until(() => shown(page), "shown at 300");
       await page.clock.fastForward(1000);
-      assert.equal(await shown(page), true, "still there 1 s after the last scroll");
-      await scrollTo(page, "money", 310); // a scroll again: the wait starts over
+      assert.equal(await on(page), true, "still there 1 s after the last scroll");
+      await scrolledTo(page, "money", 310); // a scroll again: the wait starts over
       await page.clock.fastForward(1000);
-      assert.equal(await shown(page), true, "the wait starts over on each scroll");
+      assert.equal(await on(page), true, "the wait starts over on each scroll");
       await page.click(".to-top");
       await until(async () => (await top(page, "money")) === 0, "the glide reaches the top");
       await until(() => gone(page), "it goes at the top");
