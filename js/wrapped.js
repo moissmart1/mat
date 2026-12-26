@@ -1195,8 +1195,8 @@ export function stillness(target, now = () => performance.now()) {
 // The head start: on a phone where the section has been seen, the list, the stills and the start of the first
 // video (aheadPieces: 3 to 4 MB) are fetched before anybody asks, with nothing on the screen, so that Play plays at
 // once; the rest comes when it is asked for. After a load that gave the word (loaded()), or once the
-// list asked for beside the first load has come, once the app has no request of its own on its way (that first load
-// aside) and the moment is calm; once an app start. It yields to the app's requests
+// list asked for beside the first load has come, once the app has no request of its own on its way (that first
+// load too) and the moment is calm; once an app start. It yields to the app's requests
 // as all of it does while it is not shown, and stops while the app is not in front (away(), again()). The tab, or a tap on
 // one of its buttons, takes over what is here and on its way. Not where the phone is asked to save data. Nothing opens.
 export function createHeadStart({ wrapped, due, calm, front = () => true, saving = () => !!globalThis.navigator?.connection?.saveData, later = (fn, ms) => setTimeout(fn, ms) }) {

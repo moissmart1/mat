@@ -207,7 +207,7 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
     };
     const x = { phone, from: from + (load === null ? tap || 0 : 0) * 1000, play: null, stood: 0, all: null, filled: null, loaded: null };
     if (load !== null) {
-      const head = createHeadStart({ wrapped: phone, due: () => !!phone.word(), calm: () => tap === null && t >= from + STILL_S * 1000, saving: () => false, later: (fn, ms) => at(t + ms, fn) });
+      const head = createHeadStart({ wrapped: phone, due: () => !!phone.word(), calm: () => tap === null && x.loaded !== null && t >= from + STILL_S * 1000, saving: () => false, later: (fn, ms) => at(t + ms, fn) });
       let page = false;
       const show = () => {
         page = true;

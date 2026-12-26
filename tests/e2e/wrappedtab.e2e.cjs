@@ -385,7 +385,7 @@ module.exports = [
     },
   },
   {
-    name: "opened on Days: the list alone beside the load, then the start of its video once nothing is touched; not a look-only link, a computer, a phone that never had it or one with no signal",
+    name: "opened on Days: the list alone beside the load, the start of its video once that has answered or failed; not a look-only link, a computer, a phone that never had it or one with no signal",
     timeout: 60000,
     async run({ page, newPhone }) {
       const fixture = NAMED((s) => { s.video.pad = 6000000; });
@@ -398,16 +398,30 @@ module.exports = [
       await until(() => w.log.length === n + 1, "the list is asked for");
       assert.deepEqual([w.log[n].action, w.log[n].args], ["wrapped", {}]);
       h.open();
-      await canPlay(page, "video");
-      assert.equal(await page.evaluate(() => globalThis.__matTest.started === true), false, "the load is still on its way");
+      await soon(page, () => globalThis.__matTest.store.state.status === "ready" && !!globalThis.__matTest.wrapped, "the app is up");
+      await pass(page, 10000);
+      assert.equal(w.log.length, n + 1, "none of the film beside the load");
       go();
       await started(page);
+      await canPlay(page, "video");
       await pass(page, 10000);
       const mine = w.log.slice(n);
       const asked = mine.flatMap((r) => r.args.want || []);
       assert.deepEqual([mine.filter((r) => r.action === "wrapped").length, [...new Set(asked.map(([id]) => id))]], [1, [fixture.pack.video.id]]);
       assert.equal(new Set(asked.map(String)).size, asked.length);
       assert.ok((asked.length * fixture.pack.piece * 3) / 4 <= 4e6);
+      // The load fails: the film is not held for good.
+      const { handle } = backend;
+      const m = w.log.length;
+      backend.handle = async (body) => {
+        if (body.action === "load") throw new Error("network");
+        return handle(body);
+      };
+      await page.reload();
+      await started(page);
+      await canPlay(page, "video");
+      assert.equal(w.log.slice(m).filter((r) => r.action === "wrapped").length, 1);
+      backend.handle = handle;
       const never = async (p, how, storage, before = async () => {}) => {
         const { backend: b, w: none } = await phone(p, { fixture, ahead: true, ...how });
         await pass(p, 3000);

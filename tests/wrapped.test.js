@@ -2392,10 +2392,10 @@ test("left and come back while the list is on its way: it is not asked for again
   assert.deepEqual([q.wrapped.word(), q.wrapped.parts(), q.heard, q.w.log.length], [null, null, 0, 1]);
 });
 
-test("the head start with the load still on its way: after the list, one request at a time, its 4 MB at most; not again when the load comes, whichever is first", async () => {
-  for (const loadFirst of [false, true]) {
+test("the head start beside the start's load: the list alone; its film once the load has answered, or failed, 4 MB at most; not again after, whichever is first", async () => {
+  for (const loadFirst of [false, true, null]) {
     const p = await soon("");
-    const head = createHeadStart({ wrapped: p.wrapped, due: () => !!p.wrapped.word(), calm: () => true, saving: () => false, later: (fn, ms) => p.timers.push({ at: p.t + ms, fn }) });
+    const head = createHeadStart({ wrapped: p.wrapped, due: () => !!p.wrapped.word(), calm: () => !p.loading, saving: () => false, later: (fn, ms) => p.timers.push({ at: p.t + ms, fn }) });
     if (loadFirst) {
       await p.answer();
       head.loaded();
@@ -2404,22 +2404,28 @@ test("the head start with the load still on its way: after the list, one request
     await p.go();
     head.loaded(); // as the app does when it has heard
     await settle();
+    if (!loadFirst) {
+      await p.pass(20000);
+      assert.equal(p.w.log.length, 1, "nothing beside the load");
+      if (loadFirst === null) p.loading = false; // it failed: no word of it
+      else await p.answer();
+      await p.pass(LOOK_MS);
+    }
     const n = p.w.log.length;
-    assert.deepEqual([p.wrapped.standing("video").ready, p.most, p.w.asked("wrapped")], [true, loadFirst ? 2 : 1, 1], String(loadFirst));
+    assert.deepEqual([p.wrapped.standing("video").ready, p.most, p.w.asked("wrapped")], [true, 2, 1], String(loadFirst));
     assert.ok(p.said().video.got <= AHEAD_MOST);
-    if (!loadFirst) await p.answer();
     head.loaded();
     await p.pass(60000);
     assert.equal(p.w.log.length, n, "no second one");
   }
 });
 
-test("on a clock of its own, with a load of 6 and of 10 s: the page is filled within 5 s and its video may play within 10, however long the load takes, which comes as soon as without", async () => {
+test("on a clock of its own, with a load of 6 and of 10 s: the page is filled within 5 s and its video may play within 10, however long the load takes, which comes as soon as without; on Days the film waits for it", async () => {
   const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
   const made = makePack(code.P);
   for (const load of [6, 10]) for (const tap of [0.5, 3, null]) for (const full of [false, true]) {
     const r = await run(code, made, TIMES.uneven, { load, tap, full });
-    assert.ok(r.filled[0] <= 5 && r.play[0] <= 10 && r.loaded[0] <= load + 0.2 && r.twice === 0, JSON.stringify([load, tap, full, r]));
+    assert.ok(r.filled[0] <= 5 && (tap === null ? r.play[0] > r.loaded[0] : r.play[0] <= 10) && r.loaded[0] <= load + 0.2 && r.twice === 0, JSON.stringify([load, tap, full, r]));
   }
 });
 

@@ -589,7 +589,8 @@ function start() {
   const headStart = createHeadStart({
     wrapped,
     due: () => !viewer() && !!wrapped.word() && wrapped.seen() && !clock.demoDay(),
-    calm: () => !wrappedYields() && wrappedCalm(),
+    // Nobody has opened it: its film waits for the start's own load, answered or failed (the list does not).
+    calm: () => !startLoad && !wrappedYields() && wrappedCalm(),
     front: () => document.visibilityState !== "hidden",
   });
   // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
