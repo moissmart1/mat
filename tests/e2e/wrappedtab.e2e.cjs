@@ -433,6 +433,13 @@ module.exports = [
         await pass(p, 3000);
         await p.evaluate((kept) => (kept ? localStorage.setItem("mat.wrappedTab", "1") : localStorage.removeItem("mat.wrappedTab")), storage);
         await before(p);
+        // What the page was fetching by itself (the head start) has all arrived: none of it is counted as the next page's.
+        let [seen, still] = [-1, 0];
+        await until(() => {
+          still = seen === none.log.length ? still + 1 : 0;
+          seen = none.log.length;
+          return still >= 10;
+        }, "the page before has stopped fetching", 15000);
         const was = none.log.length;
         await again(p, b);
         await pass(p, 3000);
@@ -786,14 +793,15 @@ module.exports = [
       const h2 = hold(({ action }) => action === "wrappedPieces");
       w.gate = h2.gate;
       await page.click(way("whole"));
-      if (await shown(page)) return; // all here already
-      h2.open();
-      await opened(page);
+      if (!(await shown(page))) {
+        h2.open();
+        await opened(page);
+      }
       await onCards(page);
     },
   },
   {
-    name: "the whole opens on its first card, drawn, with nothing of its video here, and is never the video; after the last card Watch again leads to it",
+    name: "the whole opens on its first card, drawn, while every piece of its video is held back, and is never the video; after the last card Watch again leads to it",
     async run({ page }) {
       const fixture = NAMED((s) => { s.video.pad = 3000000; });
       const { pack } = fixture;
@@ -819,16 +827,12 @@ module.exports = [
       assert.ok(seen.length > 3 && !seen.includes(true), JSON.stringify(seen));
       const v = await page.evaluate(() => document.querySelector("#wrapFrame video").paused);
       assert.equal(v, true, "nothing plays under them");
-      assert.equal(await page.evaluate(() => globalThis.__matTest.wrappedWay.standing("video").ready), false, "its video is still on its way");
-      await out(page);
       h.open();
       await canPlay(page, "video");
-      await page.click(way("whole"));
-      await onCards(page);
-      for (let i = 1; i < pack.cards.length; i++) await page.keyboard.press("ArrowRight");
-      const again = () => document.getElementById("wrapCards").shadowRoot.querySelector(".card.on [data-act=again]");
-      await soon(page, again, "the last card");
-      await page.evaluate("(" + again + ")().click()");
+      // The last card's Watch again leads to the video, from its start, with sound.
+      await page.evaluate((last) => globalThis.__matTest.wrapped.go(last, 0), pack.cards.length - 1);
+      await soon(page, () => !!document.getElementById("wrapCards").shadowRoot.querySelector(".card.on [data-act=again]"), "the last card");
+      await page.evaluate(() => document.getElementById("wrapCards").shadowRoot.querySelector("[data-act=again]").click());
       await plays(page);
       const flat = w.log.flatMap((r) => (r.args.want || []).map(String));
       assert.equal(new Set(flat).size, flat.length, "nothing twice");

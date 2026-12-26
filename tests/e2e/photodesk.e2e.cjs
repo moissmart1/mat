@@ -92,7 +92,7 @@ async function ready(page, be, who = "Mika", nowMs = NOON12) {
 // Opening the desk asks for the frames; they draw once the answer is in.
 async function openDesk(page, opts) {
   await page.evaluate((o) => globalThis.__matTest.openPhotoDesk(null, o), opts || null);
-  await atRest(page, "#photoDesk");
+  await atRest(page, "#photoDesk", { timeout: 10000 }); // as long as the waits beside it: WebKit on a slow machine took over 5 s once
   await until(() => page.evaluate(() => globalThis.__matTest.photoDesk().available() && !!document.querySelector("#photoDesk .pd-roll")), "the frames are in", 10000);
 }
 const refresh = (page) => page.evaluate(() => globalThis.__matTest.photoDesk().refresh());
