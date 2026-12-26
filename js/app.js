@@ -598,7 +598,7 @@ function start() {
       const early = !wrapped.word();
       wrappedAnswered = true; // from here on only the word says whether there is a tab
       wrapped.loaded(handheld(window) ? wrappedRaw : null); // on a computer there is none
-      keepTab(raw, tabToKeep({ viewer: viewer(), word: wrapped.word() }));
+      keepTab(raw, tabToKeep({ viewer: viewer(), over: tripOver(store.state, Date.now()), word: wrapped.word() }));
       takeover.loaded();
       // Its page was opened before the word came: it fills now.
       if (early && tabs.tab() === "wrapped") wrappedShown();
@@ -1315,7 +1315,7 @@ function start() {
   // then in Settings (js/views/you.js). Not on a look-only link, which has no tabs.
   const wrappedBtn = document.getElementById("wrappedBtn");
   function wrappedTab() {
-    return tabDue({ viewer: viewer(), over: tripOver(store.state, Date.now()), answered: wrappedAnswered, word: wrapped.word(), kept: tabKept(raw), handheld: handheld(window) });
+    return tabDue({ viewer: viewer(), unread: store.state.status === "boot", over: tripOver(store.state, Date.now()), answered: wrappedAnswered, word: wrapped.word(), kept: tabKept(raw), handheld: handheld(window) });
   }
   let keptFor = storage.getItem("mat.key"); // whose link the kept flag is of
   let tabWas = false; // as the bar was last laid

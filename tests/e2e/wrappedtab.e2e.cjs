@@ -94,11 +94,14 @@ const KEPT = { "mat.wrappedTab": "1" };
 const kept = (page) => page.evaluate(() => localStorage.getItem("mat.wrappedTab"));
 // Every time the two keys that share the second place were shown, from the start of each document.
 const watchKeys = (page) => page.addInitScript(() => {
-  const saw = (globalThis.__keys = { ticketsBtn: false, wrappedBtn: false });
+  const saw = (globalThis.__keys = { ticketsBtn: false, wrappedBtn: false, gone: false }); // gone: Wrapped, once shown, was hidden
   new MutationObserver((records) => {
     // A record of `hidden` with no old value: it was on show until this change.
-    for (const r of records) if (r.type === "attributes" && r.target.id in saw && r.oldValue === null) saw[r.target.id] = true;
-    for (const id of Object.keys(saw)) {
+    for (const r of records) if (r.type === "attributes" && r.target.id in saw && r.oldValue === null) {
+      saw[r.target.id] = true;
+      if (r.target.id === "wrappedBtn" && r.target.hidden) saw.gone = true;
+    }
+    for (const id of ["ticketsBtn", "wrappedBtn"]) {
       const b = document.getElementById(id);
       if (b && !b.hidden) saw[id] = true;
     }
@@ -154,6 +157,52 @@ module.exports = [
       assert.deepEqual((await ways(page)).map((x) => x.what), ["video", "whole", "c02"]);
       assert.equal(await waitingLine(page), "");
       assert.deepEqual(await keys(page), [false, true]);
+    },
+  },
+  {
+    name: "a saved trip in the larger store, read late: its tab is in the bar from the first paint, never gone, and no key moves",
+    async run({ page }) {
+      await watchKeys(page);
+      // The saved trip never fits in localStorage; while the tab's switch is on, the larger store does not open until let.
+      await page.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) {
+          if (this === window.localStorage && k === "mat.cache") throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+          return real.call(this, k, v);
+        };
+        const open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (name, ...more) {
+          if (name !== "mat-plan" || sessionStorage.getItem("e2e.holdPlan") !== "1") return open.call(this, name, ...more);
+          const req = {};
+          new Promise((go) => (globalThis.__openPlan = go)).then(() => {
+            const r = open.call(this, name, ...more);
+            for (const on of ["onupgradeneeded", "onsuccess", "onerror"]) r[on] = () => {
+              if (on !== "onerror") req.result = r.result;
+              if (req[on]) req[on]();
+            };
+          });
+          return req;
+        };
+      });
+      await phone(page);
+      await tabKey(page);
+      await until(() => page.evaluate(() => localStorage.getItem("mat.cacheIn") !== null), "the trip is in the larger store");
+      assert.equal(await kept(page), "1");
+      await page.evaluate(() => sessionStorage.setItem("e2e.holdPlan", "1"));
+      await page.reload();
+      await until(() => page.evaluate(() => !!globalThis.__openPlan), "the saved trip is being read");
+      const bar = () => page.evaluate(() => [...document.querySelectorAll("#nav button")].filter((b) => b.getClientRects().length).map((b) => {
+        const r = b.getBoundingClientRect();
+        return [b.dataset.tab || b.id, Math.round(r.left), Math.round(r.width)];
+      }));
+      assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.status), "boot");
+      const before = await bar();
+      assert.deepEqual(before.map(([key]) => key), ["days", "wrapped", "ring", "money", "youBtn"]);
+      await page.evaluate(() => globalThis.__openPlan());
+      await started(page);
+      assert.deepEqual(await bar(), before);
+      assert.deepEqual(await keys(page), [false, true]);
+      assert.equal(await page.evaluate(() => globalThis.__keys.gone), false, "never taken away");
     },
   },
   {
@@ -226,12 +275,13 @@ module.exports = [
   {
     name: "a look-only link has no tab of it, whatever was kept",
     async run({ page }) {
-      await watchKeys(page);
       const { backend } = await phone(page, { viewer: "Nana", to: "all", storage: KEPT });
       assert.equal(await kept(page), null, "none is kept on a look-only link, whatever it may see");
       await page.evaluate(() => localStorage.setItem("mat.wrappedTab", "1"));
       await again(page, backend);
-      assert.equal((await keys(page))[1], false);
+      // What is on the screen, not every change: with a flag put here by hand (the app keeps none on such a link),
+      // the key is laid for an instant before the saved trip says what the link is, in the same task.
+      assert.equal(await visible(page, "wrappedBtn"), false);
     },
   },
   {
@@ -286,6 +336,7 @@ module.exports = [
     name: "during the trip nothing changes: the Tickets key, its own row in Settings, no row for Tickets; nor after it for somebody who may not see it",
     async run({ page, newPhone }) {
       await phone(page, { nowMs: NOON12 });
+      assert.equal(await page.evaluate(() => localStorage.getItem("mat.wrappedTab")), null, "nothing is kept during the trip");
       const after = await newPhone();
       await phone(after, { own: "Aron" });
       for (const [p, row] of [[page, true], [after, false]]) {

@@ -168,14 +168,16 @@ export function keepTab(storage, on) {
   }
 }
 
-// Whether to keep the flag after a load that answered. A look-only link keeps none: it has no tabs.
-export const tabToKeep = ({ viewer, word }) => !viewer && !!word;
+// Whether to keep the flag after a load that answered: only after the trip, so that a phone still on it never shows
+// the tab while its saved trip is being read. A look-only link keeps none: it has no tabs.
+export const tabToKeep = ({ viewer, over, word }) => !viewer && !!over && !!word;
 
 // Whether the section's tab has its place in the bar. Once a load has answered since this start (answered), only
 // its word counts; until then, what was kept of the last one, on a phone or a tablet. Never on a look-only link,
-// which has no tabs, or before the trip is over.
-export function tabDue({ viewer, over, answered, word, kept, handheld }) {
-  if (viewer || !over) return false;
+// which has no tabs, or before the trip is over. unread: the saved trip is not read yet, so whether it is over can't
+// be told; the flag, kept only after a trip, stands for it.
+export function tabDue({ viewer, unread = false, over, answered, word, kept, handheld }) {
+  if (viewer || !(unread || over)) return false;
   return answered ? !!word : !!(kept && handheld);
 }
 
