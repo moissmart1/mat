@@ -84,16 +84,25 @@ function answersAfter(page, backend, delays) {
 }
 // How the one stamped row looks once its hit has landed: its words, its class, and how strong its stamp and amount are.
 // Looked at in one go: asked twice, a slow machine starts the stamp's drop in between.
+// Landed: no animation still to finish, and the stamp as strong as the amount beside it, which never fades
+// in (css/money.css: both are 1, or both faded on a row that waits). WebKit on a slow machine has named no
+// animation while the stamp was still coming in (opacity 0.119881, CI 2026-12-26).
 const stampedLook = (page) => {
-  return until(() => page.evaluate(() => {
-    const row = document.querySelector("#slip .s-row.is-paid");
-    const st = row && row.querySelector(".stamp");
-    if (!st) return null;
-    const op = (sel) => Number(getComputedStyle(row.querySelector(sel)).opacity);
-    op(".stamp"); // the style is up to date, so a drop that is due has begun
-    if (!st.getAnimations().every((a) => a.playState === "finished")) return null;
-    return { sub: row.querySelector(".s-sub").textContent, faded: row.classList.contains("is-pending"), stamp: op(".stamp"), amount: op(".s-l") };
-  }), "the stamp has landed");
+  let last = null;
+  return until(async () => {
+    last = await page.evaluate(() => {
+      const row = document.querySelector("#slip .s-row.is-paid");
+      const st = row && row.querySelector(".stamp");
+      if (!st) return null;
+      const op = (sel) => Number(getComputedStyle(row.querySelector(sel)).opacity);
+      op(".stamp"); // the style is up to date, so a drop that is due has begun
+      const still = st.getAnimations().some((a) => a.playState !== "finished");
+      return { still, look: { sub: row.querySelector(".s-sub").textContent, faded: row.classList.contains("is-pending"), stamp: op(".stamp"), amount: op(".s-l") } };
+    });
+    return last && !last.still && last.look.stamp === last.look.amount && last.look;
+  }, "the stamp has finished coming in").catch((e) => {
+    throw new Error(e.message + ", last seen " + JSON.stringify(last));
+  });
 };
 const SETTLED = { sub: "Paid Sat Dec 12. Nothing more to send.", faded: false, stamp: 1, amount: 1 };
 const WAITS = { sub: "Will send when the trip sheet answers", faded: true, stamp: 0.55, amount: 0.55 };
