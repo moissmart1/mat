@@ -3544,10 +3544,47 @@ function wrappedSwitch(raw) {
 }
 
 // Whether the switch is open to this view ("owner", "person", "viewer"; anything else never).
-function wrappedOpen(sw, view) {
+// listed: true (and nothing like it) when the owner has turned this one link on
+// (wrappedListed); it counts under "owner" only.
+function wrappedOpen(sw, view, listed) {
   if (view !== "owner" && view !== "person" && view !== "viewer") return false;
   if (sw === "all") return true;
-  return sw === "owner" && view === "owner";
+  return sw === "owner" && (view === "owner" || listed === true);
+}
+
+// Which link of a person's or a look-only one it is (linkMark's, never its "x").
+var WRAPPED_MARK_RE_ = /^[0-9a-f]{12}$/;
+
+// WRAPPED_LINKS: the single links the owner has turned on, { person: { name:
+// { mark, at } }, viewer: { the same } }. Not whole: nobody. An entry that is
+// not whole is left out.
+function wrappedLinksFrom(raw) {
+  var none = { person: {}, viewer: {} };
+  if (typeof raw !== "string" || raw === "") return none;
+  var o;
+  try {
+    o = JSON.parse(raw);
+  } catch (e) {
+    return none;
+  }
+  if (!isObj_(o) || !isObj_(o.person) || !isObj_(o.viewer)) return none;
+  var out = { person: {}, viewer: {} };
+  ["person", "viewer"].forEach(function (kind) {
+    Object.keys(o[kind]).forEach(function (name) {
+      var x = o[kind][name];
+      if (name === "" || name === "__proto__" || !isObj_(x) || typeof x.mark !== "string" || !WRAPPED_MARK_RE_.test(x.mark) || typeof x.at !== "string") return;
+      out[kind][name] = { mark: x.mark, at: x.at };
+    });
+  });
+  return out;
+}
+
+// Whether this very link is among them: its kind, its name and its mark. A
+// link that was replaced, or made again under the same name, has another mark.
+function wrappedListed(links, view, name, mark) {
+  if (view !== "person" && view !== "viewer") return false;
+  if (typeof name !== "string" || typeof mark !== "string" || !WRAPPED_MARK_RE_.test(mark)) return false;
+  return Object.prototype.hasOwnProperty.call(links[view], name) && links[view][name].mark === mark;
 }
 
 // One line of text of lo to hi characters, with no control character.
@@ -4210,5 +4247,5 @@ function wrappedTextOf(b64) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { gridTable, numberSpans, sameNumbers, sameRows, slowColumns, LOAD_SHEETS_MINUTE, SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_DATA_FORM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, wrappedHidden, wrappedLocksFrom, wrappedLockEntry, wrappedLockFor, sheetsSlots, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
+  module.exports = { gridTable, numberSpans, sameNumbers, sameRows, slowColumns, LOAD_SHEETS_MINUTE, SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_DATA_FORM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLinksFrom, wrappedListed, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, wrappedHidden, wrappedLocksFrom, wrappedLockEntry, wrappedLockFor, sheetsSlots, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
 }

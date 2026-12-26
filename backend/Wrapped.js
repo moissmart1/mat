@@ -4,7 +4,8 @@
 // repository. Only a phone this file has checked is ever given any of it.
 //
 // Kept apart from everything else, as the Photo Desk (Photos.js):
-// - No lock, no Log row, REV read and never moved, the trip Sheet never opened.
+// - No Log row, REV read and never moved, the trip Sheet never opened. No lock
+//   either, but for one action, wrappedLink: the script lock, properties only.
 // - Only the Sheets advanced service, under the existing spreadsheets scope
 //   (no new permission). Every request first passes the minute's budget:
 //   one count with the Photo Desk's (sheetsTake_, SHEETS_MINUTE), a part of
@@ -22,13 +23,17 @@
 //   to `wrapped`, to a phone that asks for them and that this file has let in;
 //   a look-only link gets one of the two. Never in load, a log or an error.
 // - No code sets the switch to "all": the owner types that in by hand.
+// - WRAPPED_LINKS (Script Property): the single links the owner has turned on in
+//   Settings, a person's own or a look-only one, by name and mark. Under "owner"
+//   they are let in too; nothing but wrappedLink writes it. A link that is
+//   replaced starts off; another pack put up changes nothing in it.
 // - The log gets a fixed word for what went wrong (wrappedReport_), never what
 //   Sheets said: its text can quote a range, an id or a cell.
 
 // What anyone the switch is open to may ask for, and what only the owner on
 // their own link may (dispatch_ sends both here).
 var WRAPPED_READ_ACTIONS_ = ["wrapped", "wrappedPieces"];
-var WRAPPED_ADMIN_ACTIONS_ = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet"];
+var WRAPPED_ADMIN_ACTIONS_ = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet", "wrappedLinks", "wrappedLink"];
 // Thrown inside this file only, and always caught here: the answer is busy.
 var WRAPPED_BUSY_ = { wrappedBusy: true };
 
@@ -44,13 +49,21 @@ function wrappedView_(holder, pre) {
   return names.length && names[0] === holder.name ? "owner" : "person";
 }
 
+// The one rule of who may open the section, for load and for every read: the
+// switch, and under "owner" also the links turned on one by one (WRAPPED_LINKS).
+// holder.mark: which link of theirs the request came on (holderOf_); a holder
+// with none is never listed.
+function wrappedLetIn_(holder, view, props) {
+  return wrappedOpen(wrappedSwitch(props.WRAPPED), view, wrappedListed(wrappedLinksFrom(props.WRAPPED_LINKS), view, holder.name, holder.mark));
+}
+
 // What load adds to the trip: { on: true, v, label, title } when the switch is
 // open to this view and a pack is up, else null (the key is then absent,
 // never "off"). props: load's one read of the properties. No Sheets call, and
 // it never throws: a broken section never breaks a load.
-function wrappedShown_(view, props) {
+function wrappedShown_(holder, view, props) {
   try {
-    if (!view || !props || !wrappedOpen(wrappedSwitch(props.WRAPPED), view)) return null;
+    if (!view || !props || !wrappedLetIn_(holder, view, props)) return null;
     var live = wrappedLiveFrom(props.WRAPPED_LIVE);
     return live ? { on: true, v: live.v, label: live.label, title: live.title } : null;
   } catch (e) {
@@ -76,9 +89,9 @@ function wrappedAction_(action, args, holder, pre) {
     var view = wrappedView_(holder, pre);
     var admin = WRAPPED_ADMIN_ACTIONS_.indexOf(action) !== -1;
     if (!view || (admin && view !== "owner")) return closed;
-    var props = getProps_(["REV", "WRAPPED", "WRAPPED_BOOKS", "WRAPPED_LIVE", "WRAPPED_PREV", "WRAPPED_LOCKS"]);
+    var props = getProps_(["REV", "WRAPPED", "WRAPPED_BOOKS", "WRAPPED_LIVE", "WRAPPED_PREV", "WRAPPED_LOCKS", "WRAPPED_LINKS"]);
     var live = wrappedLiveFrom(props.WRAPPED_LIVE);
-    if (!admin && (!live || !wrappedOpen(wrappedSwitch(props.WRAPPED), view))) return closed;
+    if (!admin && (!live || !wrappedLetIn_(holder, view, props))) return closed;
     var books = wrappedBooksFrom(props.WRAPPED_BOOKS);
     var n = Number(props.REV);
     var locks = wrappedLocksFrom(props.WRAPPED_LOCKS);
@@ -101,6 +114,8 @@ function wrappedAction_(action, args, holder, pre) {
     if (action === "wrappedStatus") return wrappedStatus_(ctx);
     if (action === "wrappedLockTurn") return wrappedLockTurn_(args, ctx);
     if (action === "wrappedLockGet") return wrappedLockGet_(args, ctx);
+    if (action === "wrappedLinks") return ok_(wrappedLinksSaid_(ctx.props, pre), ctx.rev);
+    if (action === "wrappedLink") return wrappedLink_(args, ctx, pre);
     if (!ctx.books) return err_("needs_migrate", MSG_.needsMigrate);
     if (action === "wrappedHave") return wrappedHave_(args, ctx);
     if (action === "wrappedPut") return wrappedPut_(args, ctx);
@@ -363,6 +378,74 @@ function wrappedSwitch_(args, ctx) {
   setProp_("WRAPPED", args.to === "owner" ? "owner" : "off");
   if (args.to === "off" && ctx.live) wrappedForget_(ctx);
   return ok_({ switch: args.to }, ctx.rev);
+}
+
+// Every link but the owner's, as it stands now: people in their order, then the
+// look-only ones, each { kind, name, mark }. mark: "" with no link, "x" when its
+// entry can't be used (linkMark).
+function wrappedLinksNow_(pre) {
+  var keys = rawPersonKeys_();
+  var viewers = viewerKeys_();
+  return namesOf_(pre.people).slice(1).map(function (name) {
+    return { kind: "person", name: name, mark: markOf_(keys, name) };
+  }).concat(Object.keys(viewers).map(function (name) {
+    return { kind: "viewer", name: name, mark: linkMark(viewers[name]) };
+  }));
+}
+
+// wrappedLinks -> { switch, live, label, links: [{ kind, name, mark, on }] },
+// for the owner's Settings. Never a key, a hash, an id or where anything is kept.
+function wrappedLinksSaid_(props, pre) {
+  var live = wrappedLiveFrom(props.WRAPPED_LIVE);
+  var on = wrappedLinksFrom(props.WRAPPED_LINKS);
+  return {
+    switch: wrappedSwitch(props.WRAPPED), live: !!live, label: live ? live.label : "",
+    links: wrappedLinksNow_(pre).map(function (l) {
+      return { kind: l.kind, name: l.name, mark: l.mark, on: wrappedListed(on, l.kind, l.name, l.mark) };
+    }),
+  };
+}
+
+// wrappedLink { kind, name, mark, on }: lets one link in, or takes it off ->
+// as wrappedLinks. mark: the link the owner was shown; another one by now is
+// stale. Read again and written under the script lock, so that of two taps
+// close together neither is lost. Entries of links that are gone or were
+// replaced are dropped in the same write.
+var WRAPPED_LINK_CAP_ = 40; // turned on in ten minutes; turning off is never counted
+function wrappedLink_(args, ctx, pre) {
+  var kind = args.kind, name = args.name, mark = args.mark;
+  if ((kind !== "person" && kind !== "viewer") || !linkableName_(name) || typeof mark !== "string" || !WRAPPED_MARK_RE_.test(mark) || typeof args.on !== "boolean") return err_("bad_input", MSG_.badRequest);
+  return withLock_(function () {
+    var props = getProps_(["WRAPPED", "WRAPPED_LIVE", "WRAPPED_LINKS"]);
+    if (!wrappedLiveFrom(props.WRAPPED_LIVE)) return err_("bad_input", MSG_.badRequest);
+    var links = wrappedLinksNow_(pre);
+    var mine = links.filter(function (l) { return l.kind === kind && l.name === name; })[0];
+    if (!mine) return err_("bad_input", MSG_.badRequest);
+    if (mine.mark !== mark) return err_("stale", MSG_.linkMoved);
+    if (args.on && wrappedLinkOver_()) return err_("busy", MSG_.wrappedBusy);
+    var was = wrappedLinksFrom(props.WRAPPED_LINKS);
+    var next = { person: {}, viewer: {} };
+    links.forEach(function (l) {
+      var had = wrappedListed(was, l.kind, l.name, l.mark);
+      if (l.kind === kind && l.name === name ? args.on : had) next[l.kind][l.name] = had ? was[l.kind][l.name] : { mark: l.mark, at: nowIso_() };
+    });
+    props.WRAPPED_LINKS = JSON.stringify(next);
+    setProp_("WRAPPED_LINKS", props.WRAPPED_LINKS);
+    return ok_(wrappedLinksSaid_(props, pre), ctx.rev);
+  }, undefined, true);
+}
+
+// Counted as viewerOver_ does: in the script cache only, and any throw lets it through.
+function wrappedLinkOver_() {
+  try {
+    var key = "WLINK_" + Math.floor(clockMs_() / 600000);
+    var n = Number(cacheGet_(key)) || 0;
+    if (n >= WRAPPED_LINK_CAP_) return true;
+    cachePut_(key, String(n + 1), 660);
+    return false;
+  } catch (e) {
+    return false;
+  }
 }
 
 // wrappedStatus: the switch, what is up and what was before it, the live rows

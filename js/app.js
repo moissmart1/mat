@@ -1187,6 +1187,7 @@ function start() {
     },
     // The optional section again: its row, while there is one and no tab for it.
     wrappedLabel: () => (wrapped.word() && !wrappedTab() ? wrapped.word().label : ""),
+    wrappedLive: () => !!wrapped.word(),
     onWrapped: () => {
       you.close(false);
       openWrapped(youKey());

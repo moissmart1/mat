@@ -413,7 +413,7 @@ test("a set-up that fails, or throws outright, never fails a migrate", async () 
 // ---------- who may get what (the matrix) ----------
 
 const READS = ["wrapped", "wrappedPieces"];
-const ADMIN = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet"];
+const ADMIN = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet", "wrappedLinks", "wrappedLink"];
 
 // A fake with a pack up and the switch at sw; keys for everyone who could ask.
 function world(sw, { pack: made = makePack(), seed, lock } = {}) {
@@ -1632,14 +1632,296 @@ test("before migrate has made the books the owner is told so; nothing else is wr
   assert.equal(w.fake.calls.withLock_, undefined);
 });
 
-test("structure: Wrapped.js takes no lock, moves no rev, writes no Log, never opens the trip Sheet, no Drive or fetch; its lists are what they are", () => {
+test("structure: Wrapped.js takes no lock but one, for properties only, moves no rev, writes no Log, never opens the trip Sheet, no Drive or fetch; its lists are what they are", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "backend", "Wrapped.js"), "utf8").replace(/^\s*\/\/.*$/gm, "");
-  for (const word of ["LockService", "withLock_(", "bumpRev_", "appendLog_", "SpreadsheetApp", "readTable", "peopleRows_", "DriveApp", "UrlFetchApp", "lookAtPlan_", "console."]) assert.equal(src.includes(word), false, word);
+  for (const word of ["LockService", "bumpRev_", "appendLog_", "SpreadsheetApp", "readTable", "peopleRows_", "DriveApp", "UrlFetchApp", "lookAtPlan_", "console."]) assert.equal(src.includes(word), false, word);
+  assert.deepEqual([src.match(/withLock_\(/g).length, /function wrappedLink_\([^]*?return withLock_\([^]*?\n  \}, undefined, true\);\n\}/.test(src)], [1, true]);
   const list = (name) => JSON.parse(src.match(new RegExp("var " + name + " = (\\[[^\\]]*\\]);"))[1]);
   assert.deepEqual(list("WRAPPED_READ_ACTIONS_"), READS);
   assert.deepEqual(list("WRAPPED_ADMIN_ACTIONS_"), ADMIN);
   const actions = fs.readFileSync(path.join(__dirname, "..", "backend", "Actions.js"), "utf8");
   for (const l of actions.match(/var (CHECK|CLAUDE|VIEWER)_ACTIONS_ = \[[^\]]*\]/g)) assert.equal(/wrapped/i.test(l), false);
+});
+
+// ---------- single links the owner turns on (WRAPPED_LINKS) ----------
+
+const MARK = "0123456789ab";
+const linksText = (person = {}, viewer = {}) => JSON.stringify({ person, viewer });
+
+test("wrappedOpen with a listed link: opens a person and a look-only link under owner, by the word true alone; nothing under off", () => {
+  for (const v of ["person", "viewer"]) {
+    assert.equal(P.wrappedOpen("owner", v, true), true, v);
+    for (const odd of [false, undefined, null, 1, "true", {}, [true]]) assert.equal(P.wrappedOpen("owner", v, odd), false, v + " " + String(odd));
+  }
+  for (const v of ["owner", "person", "viewer"]) for (const sw of ["off", "on", undefined]) assert.equal(P.wrappedOpen(sw, v, true), false);
+  for (const v of ["claude", "", null, undefined]) for (const sw of ["owner", "all"]) assert.equal(P.wrappedOpen(sw, v, true), false);
+});
+
+test("wrappedLinksFrom and wrappedListed: anything not whole is nobody, or that entry left out; a link is its kind, its name and its mark", () => {
+  const none = JSON.stringify({ person: {}, viewer: {} });
+  const good = { mark: MARK, at: "2037-12-12T04:00:00.000Z" };
+  for (const raw of [null, undefined, "", "{", "[]", "null", "7", '"x"', "{}", JSON.stringify({ person: { Aron: good } }), JSON.stringify({ person: [], viewer: {} }), JSON.stringify({ person: { Aron: good }, viewer: null })]) assert.equal(JSON.stringify(P.wrappedLinksFrom(raw)), none, String(raw));
+  const some = P.wrappedLinksFrom('{"viewer":{},"person":{"__proto__":' + JSON.stringify(good) + ',"":' + JSON.stringify(good) + ',"Aron":' + JSON.stringify(good) + ',"Tess":{"mark":"x","at":""},"A":{"mark":"' + MARK.toUpperCase() + '","at":""},"B":{"mark":"' + MARK + '0","at":""},"C":{"mark":"' + MARK + '"},"D":null,"E":"' + MARK + '"}}');
+  assert.deepEqual(clone(some), { person: { Aron: good }, viewer: {} });
+  assert.equal(P.wrappedListed(some, "person", "Aron", MARK), true);
+  for (const [kind, name, mark] of [["viewer", "Aron", MARK], ["owner", "Aron", MARK], ["person", "aron", MARK], ["person", "Aron", "0".repeat(12)], ["person", "Aron", undefined], ["person", "Aron", ""], ["person", "Tess", "x"], ["person", "toString", MARK], ["person", "__proto__", MARK], ["person", undefined, MARK], ["__proto__", "Aron", MARK]]) {
+    assert.equal(P.wrappedListed(some, kind, name, mark), false, [kind, name, mark].join(" "));
+  }
+});
+
+// The owner's list as their phone is told it: { "person Aron": { kind, name, mark, on }, ... }.
+const linksOf = async (w) => Object.fromEntries((await w.as("Mika", "wrappedLinks")).data.links.map((l) => [l.kind + " " + l.name, l]));
+// The owner's tap on a row, with the mark it was shown.
+async function turn(w, kind, name, on) {
+  const { mark } = (await linksOf(w))[kind + " " + name];
+  return w.as("Mika", "wrappedLink", { kind, name, mark, on });
+}
+const KIND = { Aron: ["person", "Aron"], Tess: ["person", "Tess"], viewer: ["viewer", "Nana"] };
+// Whether this link gets the section: the same in its load and in both reads, and shut is what an unknown action gets.
+async function has(w, who) {
+  const load = await w.as(who, "load");
+  assert.equal(load.ok, true);
+  const shown = "wrapped" in load.data.trip;
+  const unknown = JSON.stringify(await w.as(who, "noSuchThing"));
+  for (const [action, args] of [["wrapped", { v: w.pack.v }], ["wrappedPieces", { v: w.pack.v, want: [] }]]) {
+    const r = await w.as(who, action, args);
+    assert.equal(r.ok, shown, who + " " + action);
+    if (!shown) assert.equal(JSON.stringify(r), unknown, who + " " + action);
+  }
+  return shown;
+}
+const whoHas = async (w) => {
+  const out = [];
+  for (const who of ["Mika", "Aron", "Tess", "viewer"]) if (await has(w, who)) out.push(who);
+  return out;
+};
+
+test("wrappedLinks: every other person in their order, then the look-only links, with their marks; no key, hash or id", async () => {
+  const w = world("owner");
+  w.fake.world.setPersonKeys_({ Mika: w.fake.world.personKeys_().Mika, Aron: w.fake.world.personKeys_().Aron });
+  const r = await w.as("Mika", "wrappedLinks");
+  const mark = (all, name) => JSON.parse(w.fake.props[all])[name].hash.slice(0, 12);
+  assert.deepEqual(r.data, {
+    switch: "owner", live: true, label: w.pack.label,
+    links: [
+      { kind: "person", name: "Aron", mark: mark("PERSON_KEYS", "Aron"), on: false },
+      { kind: "person", name: "Tess", mark: "", on: false },
+      { kind: "viewer", name: "Nana", mark: mark("VIEWER_KEYS", "Nana"), on: false },
+    ],
+  });
+  assert.equal(/[0-9a-f]{13}/.test(JSON.stringify(r)), false);
+  const down = world("off");
+  delete down.fake.props.WRAPPED_LIVE;
+  const none = (await down.as("Mika", "wrappedLinks")).data;
+  assert.deepEqual([none.switch, none.live, none.label, none.links.length], ["off", false, "", 3]);
+});
+
+test("a look-only link and one with no key, too, are refused both actions, and write nothing", async () => {
+  const w = world("owner");
+  await turn(w, "viewer", "Nana", true);
+  await turn(w, "person", "Aron", true);
+  const { mark } = (await linksOf(w))["person Tess"];
+  const before = JSON.stringify(w.fake.props);
+  // Being let in gives nobody the owner's actions.
+  for (const [who, error, message] of [["viewer", "bad_input", "This is a look-only link. It can’t change anything."], ["none", "bad_key", undefined], ["Aron", "bad_input", undefined], ["Tess", "bad_input", undefined], ["claude", "bad_input", undefined]]) {
+    const unknown = await w.as(who, "noSuchThing");
+    for (const [action, args] of [["wrappedLinks", {}], ["wrappedLink", { kind: "person", name: "Tess", mark, on: true }]]) {
+      const r = await w.as(who, action, args);
+      assert.equal(JSON.stringify(r), JSON.stringify(unknown), who + " " + action);
+      assert.equal(r.error, error);
+      if (message) assert.equal(r.message, message);
+    }
+  }
+  assert.equal(JSON.stringify(w.fake.props), before);
+});
+
+test("a person let in gets it, whole; the others' answers are what they were before there was any list; taken off, it is shut at once", async () => {
+  const w = world("owner");
+  const tess = JSON.stringify(await w.as("Tess", "load"));
+  const nana = JSON.stringify(await w.as("viewer", "load"));
+  const said = await turn(w, "person", "Aron", true);
+  assert.deepEqual(said.data.links.map((l) => l.name + " " + l.on), ["Aron true", "Tess false", "Nana false"]);
+  assert.deepEqual(said.data, (await w.as("Mika", "wrappedLinks")).data);
+  assert.deepEqual(await whoHas(w), ["Mika", "Aron"]);
+  assert.equal(JSON.stringify(await w.as("Tess", "load")), tess);
+  assert.equal(JSON.stringify(await w.as("viewer", "load")), nana);
+  assert.deepEqual((await w.as("Aron", "load")).data.trip.wrapped, { on: true, v: w.pack.v, label: w.pack.label, title: w.pack.title });
+  assert.deepEqual(listOnly((await w.as("Aron", "wrapped", {})).data), clone(P.wrappedFor(w.pack, "person", "Aron")));
+  assert.equal((await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] })).data.parts.length, 1);
+  assert.equal((await turn(w, "person", "Aron", false)).ok, true);
+  assert.deepEqual(await whoHas(w), ["Mika"]);
+});
+
+test("a look-only link let in gets only what is marked for it, and one lock key of two; another one gets nothing", async () => {
+  const w = lockedWorld("owner");
+  const other = w.fake.viewerKey("Gran");
+  const before = JSON.stringify(await w.fake({ key: other, action: "load", args: {} }));
+  await turn(w, "viewer", "Nana", true);
+  assert.deepEqual(await whoHas(w), ["Mika", "viewer"]);
+  const list = (await w.as("viewer", "wrapped", { lock: true })).data;
+  assert.deepEqual(list.cards.map((c) => c.id), ["c01", "c02", "c03"]);
+  assert.ok(list.lock);
+  assert.deepEqual(list.lock, clone(P.wrappedLockFor(P.wrappedLocksFrom(w.fake.props.WRAPPED_LOCKS)[w.pack.v], "viewer")));
+  assert.equal("hid" in list.lock, false);
+  const hidden = [[treeOf(w, "c04"), 0], [treeOf(w, "c05"), 0], [w.only.id, 0]];
+  assert.deepEqual((await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: hidden })).data.parts, []);
+  assert.equal(JSON.stringify(await w.fake({ key: other, action: "load", args: {} })), before);
+  assert.equal((await w.fake({ key: other, action: "wrapped", args: {} })).ok, false);
+});
+
+test("a name that is in People twice: Off turns it off", async () => {
+  const w = world("owner");
+  w.fake.tables.People.push({ ...w.fake.tables.People.find((r) => r.name === "Aron") });
+  assert.deepEqual((await turn(w, "person", "Aron", true)).data.links.map((l) => l.name + " " + l.on), ["Aron true", "Aron true", "Tess false", "Nana false"]);
+  assert.equal(await has(w, "Aron"), true);
+  assert.deepEqual((await turn(w, "person", "Aron", false)).data.links.filter((l) => l.on), []);
+  assert.equal(await has(w, "Aron"), false);
+});
+
+test("under all and off the list changes nothing; the owner can still read and set it", async () => {
+  for (const [sw, open] of [["all", ["Mika", "Aron", "Tess", "viewer"]], ["off", []]]) {
+    const w = world(sw);
+    assert.equal((await turn(w, "person", "Aron", true)).ok, true);
+    assert.deepEqual(await whoHas(w), open, sw);
+    assert.equal((await turn(w, "person", "Aron", false)).data.switch, sw);
+    assert.deepEqual(await whoHas(w), open, sw);
+  }
+});
+
+test("a link that is replaced, or made again under the same name, starts off; the mark it had is stale and writes nothing", async () => {
+  const w = world("owner");
+  const was = await linksOf(w);
+  await turn(w, "person", "Aron", true);
+  await turn(w, "viewer", "Nana", true);
+  assert.deepEqual(await whoHas(w), ["Mika", "Aron", "viewer"]);
+  const fresh = { Aron: "a-new-made-up-key-for-aron", viewer: "a-new-made-up-key-for-nana" };
+  assert.equal((await w.as("Mika", "setLink", { name: "Aron", hash: sha(fresh.Aron), was: was["person Aron"].mark })).ok, true);
+  assert.equal((await w.as("Mika", "cancelViewer", { name: "Nana", was: was["viewer Nana"].mark })).ok, true);
+  assert.equal((await w.as("Mika", "setViewer", { name: "Nana", hash: sha(fresh.viewer), was: "" })).ok, true);
+  for (const who of ["Aron", "viewer"]) {
+    const as = (action, args = {}) => w.fake({ key: fresh[who], action, args });
+    const load = await as("load");
+    assert.deepEqual([load.ok, "wrapped" in load.data.trip, (await as("wrapped", {})).ok], [true, false, false], who);
+  }
+  const before = JSON.stringify(w.fake.props);
+  for (const id of ["person Aron", "viewer Nana"]) {
+    assert.equal((await linksOf(w))[id].on, false, id);
+    const { kind, name, mark } = was[id];
+    const r = await w.as("Mika", "wrappedLink", { kind, name, mark, on: true });
+    assert.deepEqual([r.ok, r.error, r.message], [false, "stale", "That link was changed somewhere else just now. Look again."]);
+  }
+  assert.equal(JSON.stringify(w.fake.props), before);
+  // The next set drops the entries of links that are no more.
+  await turn(w, "person", "Tess", true);
+  const kept = JSON.parse(w.fake.props.WRAPPED_LINKS);
+  assert.deepEqual([Object.keys(kept.person), Object.keys(kept.viewer)], [["Tess"], []]);
+});
+
+test("another pack published, or the one before it again, and the switch off and on: the links that are on stay on, the others off", async () => {
+  const w = empty();
+  const first = makePack();
+  const second = makePack({ salt: " again" });
+  await upload(w, first);
+  await w.as("Mika", "wrappedPublish", { pack: first.pack });
+  await w.as("Mika", "wrappedSwitch", { to: "owner" });
+  await turn(w, "person", "Aron", true);
+  const list = w.fake.props.WRAPPED_LINKS;
+  const shows = async (who) => ((await w.as(who, "load")).data.trip.wrapped || {}).v;
+  const check = async (v, at) => assert.deepEqual([await shows("Mika"), await shows("Aron"), await shows("viewer"), w.fake.props.WRAPPED_LINKS], [v, v, undefined, list], at);
+  await check(first.pack.v, "the first");
+  await upload(w, second);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: second.pack })).ok, true);
+  await check(second.pack.v, "another one up");
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedLive", { v: first.pack.v })).ok, true);
+  await check(first.pack.v, "the one before it again");
+  await w.as("Mika", "wrappedSwitch", { to: "off" });
+  assert.deepEqual([await shows("Mika"), await shows("Aron")], [undefined, undefined]);
+  await w.as("Mika", "wrappedSwitch", { to: "owner" });
+  await check(first.pack.v, "off and on");
+});
+
+test("wrappedLink refuses what is no other link of the trip, and writes nothing; the 41st On in ten minutes is busy, an Off never", async () => {
+  const w = world("owner");
+  const good = { kind: "person", name: "Aron", mark: (await linksOf(w))["person Aron"].mark, on: true };
+  const own = JSON.parse(w.fake.props.PERSON_KEYS).Mika.hash.slice(0, 12);
+  const before = JSON.stringify(w.fake.props);
+  for (const odd of [{ name: "Mika", mark: own }, { name: "Nobody" }, { name: "aron" }, { name: "" }, { name: "__proto__" }, { name: 5 }, { kind: "viewer" }, { kind: "viewer", name: "Gran" }, { kind: "owner" }, { kind: undefined }, { mark: "" }, { mark: "x" }, { mark: undefined }, { on: 1 }, { on: "true" }, { on: undefined }]) {
+    const r = await w.as("Mika", "wrappedLink", { ...good, ...odd });
+    assert.deepEqual([r.ok, r.error], [false, "bad_input"], JSON.stringify(odd));
+  }
+  assert.equal(JSON.stringify(w.fake.props), before);
+  const down = world("owner");
+  delete down.fake.props.WRAPPED_LIVE;
+  assert.equal((await turn(down, "person", "Aron", true)).error, "bad_input");
+  assert.equal("WRAPPED_LINKS" in down.fake.props, false);
+  const at = Date.now();
+  w.fake.world.clockMs_ = () => at; // one ten minutes, whenever this runs
+  for (let i = 0; i < 40; i++) assert.equal((await w.as("Mika", "wrappedLink", good)).ok, true, "On " + (i + 1));
+  const over = await w.as("Mika", "wrappedLink", { ...good, name: "Tess", mark: (await linksOf(w))["person Tess"].mark });
+  assert.equal(over.error, "busy");
+  assert.equal((await linksOf(w))["person Tess"].on, false);
+  assert.equal((await w.as("Mika", "wrappedLink", { ...good, on: false })).data.links[0].on, false);
+});
+
+test("a set writes WRAPPED_LINKS alone, under the script lock and without the trip Sheet; load costs the same with a list and without", async () => {
+  const w = world("owner");
+  const cost = async (who) => {
+    w.fake.resetCalls();
+    w.fake.propReads.length = 0;
+    await w.as(who, "load");
+    return JSON.stringify([w.fake.calls, w.fake.propReads]);
+  };
+  await w.as("Aron", "load"); // the first notes that they have opened it
+  const costs = [await cost("Aron"), await cost("viewer")];
+  const { mark } = (await linksOf(w))["person Aron"];
+  const { WRAPPED_LINKS: none, ...props } = w.fake.props;
+  const tables = JSON.stringify(w.fake.tables);
+  assert.equal(none, undefined);
+  // The list as it stands is read inside the lock: what another tap wrote just before is kept.
+  const lock = w.fake.world.withLock_;
+  const tess = JSON.parse(w.fake.props.PERSON_KEYS).Tess.hash.slice(0, 12);
+  w.fake.world.withLock_ = (...args) => {
+    w.fake.props.WRAPPED_LINKS = linksText({ Tess: { mark: tess, at: "then" } });
+    return lock(...args);
+  };
+  w.fake.resetCalls();
+  assert.equal((await w.as("Mika", "wrappedLink", { kind: "person", name: "Aron", mark, on: true })).ok, true);
+  w.fake.world.withLock_ = lock;
+  const did = w.fake.calls;
+  assert.deepEqual([did.withLock_, did.lockFlush, did.setProp_, did.appendObj_, did.updateWhere_], [1, undefined, 1, undefined, undefined]);
+  assert.deepEqual(Object.keys(did).filter((c) => /^(readTable_|readTab_|readTableOrNull_|columnValues_):/.test(c)), ["readTable_:People"], "who asks, and no more");
+  const { WRAPPED_LINKS: list, ...after } = w.fake.props;
+  assert.deepEqual([after, JSON.stringify(w.fake.tables)], [props, tables], "no switch, no rev, no Log");
+  assert.deepEqual([JSON.parse(list).person.Tess, JSON.parse(list).person.Aron.mark], [{ mark: tess, at: "then" }, mark]);
+  assert.deepEqual([await cost("Aron"), await cost("viewer")], costs);
+  // On again keeps when it was turned on.
+  await turn(w, "person", "Tess", true);
+  assert.equal(JSON.parse(w.fake.props.WRAPPED_LINKS).person.Tess.at, "then");
+});
+
+test("a list that is damaged, or a holder with no mark, lets nobody in and never hurts the owner's own", async () => {
+  const w = world("owner");
+  const mark = JSON.parse(w.fake.props.PERSON_KEYS).Aron.hash.slice(0, 12);
+  for (const raw of ["{", "[]", '{"person":7}', JSON.stringify({ person: { Aron: { mark, at: "" } } }), linksText({}, { Aron: { mark, at: "" } }), linksText({ aron: { mark, at: "" } }), linksText({ Aron: { mark: "0".repeat(12), at: "" } })]) {
+    w.fake.props.WRAPPED_LINKS = raw;
+    assert.deepEqual(await whoHas(w), ["Mika"], raw);
+  }
+  w.fake.props.WRAPPED_LINKS = linksText({ Aron: { mark, at: "" } });
+  assert.deepEqual(await whoHas(w), ["Mika", "Aron"]);
+  const people = w.fake.world.peopleRows_();
+  for (const holder of [{ kind: "person", name: "Aron" }, { kind: "claude", name: "Aron", mark }, { kind: "shared", name: "Aron", mark }, { kind: "check", mark }]) assert.equal(w.fake.world.wrappedAction_("wrapped", {}, holder, { people }).ok, false, holder.kind);
+});
+
+test("structure: one place decides who may open the section, and one line writes the list", () => {
+  const dir = path.join(__dirname, "..", "backend");
+  const code = fs.readdirSync(dir).filter((n) => n.endsWith(".js")).map((f) => fs.readFileSync(path.join(dir, f), "utf8").replace(/^\s*\/\/.*$/gm, "")).join("\n");
+  assert.equal(code.match(/\bwrappedOpen\(/g).length, 2, "its own line and wrappedLetIn_'s");
+  assert.equal(code.match(/\bwrappedLetIn_\(/g).length, 3, "its own line, load's and the reads'");
+  assert.equal(code.match(/setProp_\("WRAPPED_LINKS"/g).length, 1);
+  // The tool has no way to it.
+  const tools = path.join(__dirname, "..", "scripts");
+  for (const f of fs.readdirSync(tools).filter((n) => n.endsWith(".mjs"))) assert.equal(/wrappedLink\b|wrappedLinks\b|WRAPPED_LINKS/.test(fs.readFileSync(path.join(tools, f), "utf8")), false, f);
 });
 
 // ---------- a card's own video ("clip") ----------

@@ -3282,6 +3282,15 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
   async function cancelViewer(name, was) {
     return (await call("cancelViewer", { name, was })).data;
   }
+  // Who else gets the optional section, link by link (Settings, the owner's phone only), the same way: plain
+  // calls, nothing kept. mark: which link of theirs the list showed. Each answers with the whole list.
+  async function wrappedLinks() {
+    if (state.viewer) return null;
+    return (await call("wrappedLinks", {})).data;
+  }
+  async function setWrappedLink(kind, name, mark, on) {
+    return (await call("wrappedLink", { kind, name, mark, on })).data;
+  }
 
   // ---- payments from the planner sheet ----
 
@@ -3574,7 +3583,7 @@ export function createStore({ hasNetwork = () => true, later = defaultLater, api
       return () => subs.delete(fn);
     },
     boot, refresh, checkRev, flush, idle, queueChanged, storageEvent, readyTick,
-    setMe, setPerson, markSeen, pageHidden, pageShown, networkChanged, forgot, unsentCount, notify, clearNotice, toldNow, readTold, claudeToken, linksList, setLink, cancelLink, setViewer, cancelViewer, syncPayments, autoPayments,
+    setMe, setPerson, markSeen, pageHidden, pageShown, networkChanged, forgot, unsentCount, notify, clearNotice, toldNow, readTold, claudeToken, linksList, setLink, cancelLink, setViewer, cancelViewer, wrappedLinks, setWrappedLink, syncPayments, autoPayments,
     syncTodos, tickTodo, claimTodo,
     pressStamp,
     addTicket, ticketOutcome, fetchTicket, listTickets, listTicketFile, mealPhotos,

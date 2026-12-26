@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reportText, plannerWord, problemHead } from "../js/views/you.js";
+import { reportText, plannerWord, problemHead, wrappedLinkRows } from "../js/views/you.js";
 import { freshText, historySentence, localDay } from "../js/format.js";
 
 const base = { me: "Aron", screen: "Money", version: "7", when: "Sat Dec 12, 13:20" };
@@ -76,4 +76,18 @@ test("problemHead: id, row and description, each left out when missing; all thre
   ];
   for (const [p, said] of cases) assert.equal(problemHead(p), said, JSON.stringify(p));
   assert.equal(problemHead({}), "A payment row", "fields that are not there at all");
+});
+
+test("wrappedLinkRows: a row for each link, On or Off and tapped under owner; all On and none tapped under all; nothing with no pack or the switch off", () => {
+  const links = [{ kind: "person", name: "Aron", mark: "0123456789ab", on: true }, { kind: "person", name: "Tess", mark: "", on: false }, { kind: "person", name: "Odd", mark: "x", on: false }, { kind: "viewer", name: "Nana", mark: "ba9876543210", on: false }];
+  const answer = { switch: "owner", live: true, label: "Paper week", links };
+  const said = wrappedLinkRows(answer);
+  assert.deepEqual([said.title, said.line], ["Who else gets Paper week", "They see it the next time their app loads."]);
+  const words = (r) => r.rows.map((x) => [x.name, x.sub, x.value, x.tap].join("|"));
+  assert.deepEqual(words(said), ["Aron|Own link|On|true", "Tess|No link yet|Off|false", "Odd|No link yet|Off|false", "Nana|At-home link|Off|true"]);
+  const all = wrappedLinkRows({ ...answer, switch: "all" });
+  assert.equal(all.line, "Everyone has it now.");
+  assert.deepEqual(words(all), ["Aron|Own link|On|false", "Tess|No link yet||false", "Odd|No link yet||false", "Nana|At-home link|On|false"]);
+  assert.deepEqual(words(wrappedLinkRows({ ...answer, links: [] })), ["No other links yet|||false"]);
+  for (const none of [null, undefined, {}, { ...answer, live: false }, { ...answer, switch: "off" }, { ...answer, links: undefined }]) assert.equal(wrappedLinkRows(none), null);
 });

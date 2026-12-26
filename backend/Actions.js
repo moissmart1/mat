@@ -325,7 +325,7 @@ function dispatch_(body, holder, pre) {
   if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder, pre);
   // A meal pick's photo from Google Places (Places.js): a read, no lock but its own count, no Log, no rev moved.
   if (action === "mealPhoto") return mealPhoto_(args, holder);
-  if (action === "load") return holder.kind === "viewer" ? viewerLoad_() : load_(holder, pre, args);
+  if (action === "load") return holder.kind === "viewer" ? viewerLoad_(holder) : load_(holder, pre, args);
   if (action === "rev") {
     // Issue 155: a person's 20-second check also looks (once a minute, and
     // just after the revision moved) for plan edits written into the Sheet
@@ -745,7 +745,7 @@ function tripInfo_(tables) {
 // SEEN (issue 96, the owner's roll call) and PERSON_KEYS (only each link's
 // day, for that roll call) come in the same read: no read of their own.
 // LOAD_READS: how load reads the tabs (tablesFor_).
-var LOAD_PROPS_ = ["LOAD_READS", "REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE", "PHOTO_DESK"];
+var LOAD_PROPS_ = ["LOAD_READS", "REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE", "WRAPPED_LINKS", "PHOTO_DESK"];
 
 // Those, and with them the day's rate (Rate.js) and the owner's flight count
 // (Flights.js): with the switch on, one read for all of a load.
@@ -860,7 +860,7 @@ function load_(holder, pre, args) {
   // saved trip and has it with no signal. Only a person's own key is given it.
   if (holder && holder.kind === "person") data.trip.photoDesk = deskShown_(holder, props);
   // The optional section (Wrapped.js): only when it is up and open to this link; else no such key.
-  var wrapped = wrappedShown_(wrappedView_(holder, pre), props);
+  var wrapped = wrappedShown_(holder, wrappedView_(holder, pre), props);
   if (wrapped) data.trip.wrapped = wrapped;
   // Live flight status (Flights.js): what the airports last said, for the
   // phones, while FLIGHT_ON is "1". The release check's key and the
@@ -932,12 +932,12 @@ function load_(holder, pre, args) {
 // properties first (the rev is never newer than the data), then the Trip,
 // Days, Stops and Stays tabs only. No lock, no property or row written, no
 // URL fetched (no rate, no planner, no desk), no SEEN.
-function viewerLoad_() {
-  var props = getProps_(["LOAD_READS", "REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE"]);
+function viewerLoad_(holder) {
+  var props = getProps_(["LOAD_READS", "REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE", "WRAPPED_LINKS"]);
   var rev = revOf_(props.REV);
   var tables = tablesFor_(VIEWER_TABS_, props);
   var trip = viewerTrip(tripInfo_(tables));
-  var wrapped = wrappedShown_("viewer", props);
+  var wrapped = wrappedShown_(holder, "viewer", props);
   if (wrapped) trip.wrapped = wrapped;
   var days = tables.rows("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow);
   // Only what is on the plan: a removed stop or stay is not sent at all.

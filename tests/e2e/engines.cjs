@@ -37,6 +37,7 @@ const WEBKIT_FILES = [
   "wrappedreveal", // Reveal on its questions
   "wrappedmusic", // its music
   "wrappedbeat", // and its cards on the beat
+  "wrappedlinks", // who else gets it: the owner's rows in Settings
   "wrappedpage", // and its cards against the page they came from
   "wrappedtab", // and the ways back to it: its tab, and the slip on a look-only link
   "you", // the You 設定 sheet (Settings)

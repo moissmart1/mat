@@ -17,6 +17,8 @@
 // papers sheet (js/views/papers.js). Its row is next to Add tickets, always there, for everyone.
 // wrappedLabel(): the optional section's name, or "" when this phone has none (its row is then
 // hidden); onWrapped(): the row was tapped (js/views/wrapped.js).
+// wrappedLive(): this phone has the optional section, whether its way in is that row or a tab. On the
+// owner's phone the rows under it then say who else gets it, link by link (wrappedLinkRows).
 // ticketsHere(): the Tickets key is not in the bar (the Wrapped tab has its place,
 // js/app.js layBar): the row Tickets stands above Papers; onTickets(): it was tapped.
 // onListCheck(): the notice under it, "4 new tickets from the list" (auto-add,
@@ -56,6 +58,7 @@ import { clock, dayHead, dayShort, localDay, freshText, historySentence, ownerNa
 import { HOW_LINES, standalone } from "./first.js";
 import { copyText } from "../clip.js";
 import { heldLine } from "../store.js";
+import { ownerOf } from "../check.js";
 import { fillSeal, choosePicture, isPicture } from "../picture.js";
 
 const NOT_YET = "Not updated yet";
@@ -81,6 +84,8 @@ const SAID_MS = 2000; // how long a row says it worked
 const HEARD_FETCHED = "Up to date.";
 const HEARD_NEW = "New lines came in.";
 const FAILED_MS = 3000; // how long a row says it did not
+const SAVING = "Saving…";
+const NOT_SAVED = "Couldn’t save. Try again.";
 const PULLED_MS = 4000; // how long Planner payments says what came in
 
 const MARKUP = `
@@ -178,6 +183,28 @@ export function problemHead({ id, row, what } = {}) {
   return parts.length ? parts.join(" · ") : "A payment row";
 }
 
+// Who else gets the optional section, from the backend's list ({ switch, live, label, links: [{ kind, name,
+// mark, on }] }): the title, the line under it, and a row for each link, or null when there is nothing to say.
+// tap: the row turns its link on or off; with the switch at "all" everyone has it and none does.
+export function wrappedLinkRows(answer) {
+  const { switch: to, live, label, links } = answer || {};
+  if (live !== true || (to !== "owner" && to !== "all") || !Array.isArray(links)) return null;
+  const rows = links.map(({ kind, name, mark, on }) => {
+    const none = !mark || mark === "x";
+    return {
+      kind, name, mark,
+      sub: kind === "viewer" ? "At-home link" : none ? "No link yet" : "Own link",
+      value: to === "owner" ? (on === true ? "On" : "Off") : none ? "" : "On",
+      tap: to === "owner" && !none,
+    };
+  });
+  return {
+    title: "Who else gets " + label,
+    line: to === "all" ? "Everyone has it now." : "They see it the next time their app loads.",
+    rows: rows.length ? rows : [{ name: "No other links yet", sub: "", value: "", tap: false }],
+  };
+}
+
 // "Sat Dec 12, 13:20", in the phone's own clock.
 function whenText(ms) {
   return dayHead(localDay(ms), []).en + ", " + clock(ms);
@@ -194,7 +221,7 @@ const FORGET_SURE = "Tap again to take everything off this phone";
 const forgetFor = (s) => (s && s.held ? FORGET_FOR + ". " + heldLine(s.held.n, s.held.who) : FORGET_FOR);
 const FORGET_MS = 5000; // how long the row waits for the second tap
 
-export function mountYou(root, store, { storage = null, onHistory = () => {}, wrappedLabel = () => "", onWrapped = () => {}, onBulk = () => {}, onPapers = () => {}, ticketsHere = () => false, onTickets = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
+export function mountYou(root, store, { storage = null, onHistory = () => {}, wrappedLabel = () => "", onWrapped = () => {}, wrappedLive = () => false, onBulk = () => {}, onPapers = () => {}, ticketsHere = () => false, onTickets = () => {}, onListCheck = () => {}, onCheck = () => {}, onLinks = () => {}, phone = null, onPhone = () => {}, checkCount = () => null, onDemo = () => {}, demo = null, getKey = () => null, screen = () => "Money", where = null, onForget = async () => {}, onTixMode = () => {}, onTips = () => {}, youKey = () => document.getElementById("youBtn") } = {}) {
   const scrim = el("div", "scrim");
   scrim.id = "youScrim";
   scrim.hidden = true;
@@ -419,6 +446,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, wr
     const wrappedName = wrappedLabel();
     $("setWrapped").hidden = !wrappedName;
     $("setWrappedL").textContent = wrappedName;
+    drawWrappedLinks();
     $("setTickets").hidden = !ticketsHere();
     drawListNotice();
     // The Forget row's line, unless it is asking for the second tap or forgetting.
@@ -523,6 +551,7 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, wr
       mail.scrollIntoView({ block: "center" });
       mail.focus({ preventScroll: true });
     } else $("youDone").focus({ preventScroll: true });
+    askWrappedLinks();
   }
 
   // restoreFocus: give focus back to the way into You on screen (youKey).
@@ -693,6 +722,99 @@ export function mountYou(root, store, { storage = null, onHistory = () => {}, wr
   $("setHist").addEventListener("click", () => onHistory());
   $("setWrapped").addEventListener("click", () => onWrapped());
   $("setTickets").addEventListener("click", () => onTickets());
+
+  // ---- who else gets the optional section ----
+  // On the owner's phone only, while there is one: made here, never in MARKUP, so that no other phone has any
+  // of it or asks for it. The backend's list is kept for this run of the app, and every answer is the whole
+  // list; only the answer to the newest question counts.
+  let linksSaid = null; // the list as last answered
+  let linksAsk = 0; // counts the questions
+  let linkSaving = null; // the link whose tap is on its way
+  let linksWait = false; // from a tap until the list is known again: no second tap, one save at a time
+  let linkNodes = []; // the title, the line and the rows as drawn
+  let linksDrawn = ""; // what they were drawn from, but for their values
+  const sameLink = (a, b) => !!a && a.kind === b.kind && a.name === b.name;
+  const hasLinks = () => ownerOf(store.state) && store.state.status === "ready" && wrappedLive();
+
+  function drawWrappedLinks() {
+    const said = hasLinks() ? wrappedLinkRows(linksSaid) : null;
+    // The rows stay the same elements while only a value changes: focus stays, and a screen reader hears the change.
+    const shape = said ? JSON.stringify([said.title, said.line, said.rows.map((r) => [r.kind, r.name, r.sub, r.tap])]) : "";
+    if (shape !== linksDrawn) {
+      linksDrawn = shape;
+      for (const n of linkNodes) n.remove();
+      linkNodes = said ? [el("div", "set-h", said.title), el("div", "set-h", said.line), ...said.rows.map(linkRow)] : [];
+      $("setWrapped").after(...linkNodes);
+    }
+    if (said) said.rows.forEach((r, i) => fillLinkRow(linkNodes[i + 2], r));
+  }
+  function linkRow(r) {
+    const n = el(r.tap ? "button" : "div", "set-r");
+    const words = el("span", "", r.name);
+    if (r.sub) words.append(el("small", "", r.sub));
+    n.append(words);
+    if (r.value) n.append(el("b"));
+    if (r.tap) {
+      n.type = "button";
+      n.setAttribute("role", "switch");
+      n.lastChild.setAttribute("aria-live", "polite");
+      n.lastChild.dataset.w = SAVING;
+      n.addEventListener("click", () => tapLink(r));
+    }
+    return n;
+  }
+  function fillLinkRow(n, r) {
+    if (!r.value) return;
+    const word = sameLink(linkSaving, r) ? SAVING : r.value;
+    if (n.lastChild.textContent !== word) n.lastChild.textContent = word;
+    if (!r.tap) return;
+    n.setAttribute("aria-checked", r.value === "On" ? "true" : "false");
+    n.disabled = linksWait;
+  }
+
+  // Once each time Settings opens. No answer: no rows, and nothing is said of it.
+  async function askWrappedLinks() {
+    if (!hasLinks() || linksWait) return; // the save on its way brings the list
+    const [asked, mine] = [session, ++linksAsk];
+    let said = null;
+    try {
+      if (navigator.onLine !== false) said = await store.wrappedLinks();
+    } catch {
+      said = null;
+    }
+    if (asked !== session || mine !== linksAsk) return;
+    linksSaid = said;
+    drawWrappedLinks();
+  }
+
+  async function tapLink({ kind, name }) {
+    // As the list has it now: the row may have been drawn from an earlier one.
+    const link = linksWait ? null : linksSaid.links.find((l) => sameLink(l, { kind, name }));
+    if (!link) return;
+    const had = document.activeElement;
+    linkSaving = link;
+    linksWait = true;
+    linksAsk++; // an answer to a question from before the tap is out of date
+    drawWrappedLinks();
+    let doubt = false;
+    try {
+      linksSaid = await store.setWrappedLink(kind, name, link.mark, !link.on);
+    } catch (err) {
+      doubt = !err.notSent;
+      store.notify(err.code === "network" ? offWord(store.state) + TRY_AGAIN : err.message || NOT_SAVED);
+    }
+    linkSaving = null;
+    if (doubt) {
+      drawWrappedLinks();
+      // It may have been saved all the same: the list as it stands now. Not to be had: as it was before the tap.
+      linksSaid = await store.wrappedLinks().catch(() => linksSaid);
+    }
+    linksWait = false;
+    drawWrappedLinks();
+    // A row loses the focus while it can't be used.
+    if (opened && had && had.isConnected && sheet.contains(had) && document.activeElement === document.body) had.focus({ preventScroll: true });
+  }
+
   // Last updated: Fetching… while it loads, then Up to date ✓ (or No
   // signal) for a moment, then the time of the last fetch.
   let fetching = false;

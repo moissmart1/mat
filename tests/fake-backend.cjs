@@ -348,7 +348,8 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     // (same envelope as Env.js withLock_).
     // A lock that is not freed waits its 8 seconds first (lockWaited; or
     // waitMs), as tryLock does, so the connector's retry timing can be tested.
-    withLock_(fn, waitMs) {
+    // calls.lockFlush: how often it ended by flushing the trip Sheet (not with propsOnly).
+    withLock_(fn, waitMs, propsOnly) {
       if (lockFails && lockFails()) {
         lockWaited += typeof waitMs === "number" && waitMs > 0 ? waitMs : 8000;
         return { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." };
@@ -358,6 +359,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       try {
         return fn();
       } finally {
+        if (propsOnly !== true) calls.lockFlush = (calls.lockFlush || 0) + 1;
         held.app = was;
       }
     },
