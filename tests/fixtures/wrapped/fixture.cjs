@@ -11,6 +11,7 @@
 //   pad: about so many bytes longer, for several pieces. viewer: look-only
 //   links get it too. name: what it is called; still: a file here that is its
 //   still (videoName in src names the main one). long: one of 15.8 s, not 3.2, for what has to happen while it plays. Without it no card has one, as in a pack made before there were any.
+// withExtra({ pad, viewer, name, still, long }) -> a change for load: the whole video more a pack may have, on no card.
 // desk(backend, fixture, { to }) -> puts that pack (null: none yet) up on
 //   a helpers' backend through the real actions (backend/Wrapped.js), and:
 //   to          "off" | "owner" | "all": the switch, may be set at any time.
@@ -74,6 +75,12 @@ function withClip({ pad = 0, viewer = false, tail = "", name, still, long = fals
   };
 }
 
+function withExtra({ pad = 0, viewer = true, name = "First try", still = "grey.jpg", long = false } = {}) {
+  return (src) => {
+    src.extra = { file: long ? "long.mp4" : "clip.mp4", secs: long ? 15.8 : 3.2, w: 180, h: 320, pad, tail: "xtra", viewer, name, still };
+  };
+}
+
 function load({ change = null, after = null } = {}) {
   const src = JSON.parse(read("pack.json").toString("utf8"));
   if (change) change(src);
@@ -83,12 +90,13 @@ function load({ change = null, after = null } = {}) {
     piece: src.piece,
     css: src.css.join("\n"),
     cards: src.cards.map((c) => element(c.tree, c)),
-    sidecar: { label: src.label, title: src.title, videoName: src.videoName, videoStill: src.videoStill && { at: 0, focus: src.videoStill.focus }, cover: src.cover, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer, clipName: c.clip.name, clipPosterAt: c.clip.still && 0 }) }])) },
+    sidecar: { label: src.label, title: src.title, videoName: src.videoName, videoStill: src.videoStill && { at: 0, focus: src.videoStill.focus }, cover: src.cover, extra: src.extra && { file: src.extra.file, name: src.extra.name, viewer: src.extra.viewer, ...(src.extra.still && { still: { at: 0, focus: "50% 20%" } }) }, people: Object.fromEntries(src.cards.filter((c) => c.who).map((c) => [c.who, c.who])), cards: Object.fromEntries(src.cards.map((c) => [c.id, { viewer: c.viewer, ...(c.clip && { clip: c.clip.file, clipViewer: c.clip.viewer, clipName: c.clip.name, clipPosterAt: c.clip.still && 0 }) }])) },
     readPicture: (name) => read(name + ".jpg"),
     readFont: (from) => fs.readFileSync(require.resolve(from)),
     video: { bytes: longer(read(file), pad, tail), ...video },
     poster: { ...poster, bytes: read(still) },
     videoStill: src.videoStill && { ...poster, bytes: read(src.videoStill.file) },
+    extra: src.extra && { bytes: longer(read(src.extra.file), src.extra.pad, src.extra.tail), secs: src.extra.secs, w: src.extra.w, h: src.extra.h, still: src.extra.still && { ...poster, bytes: read(src.extra.still) } },
     clips: Object.fromEntries(src.cards.filter((c) => c.clip).map(({ id, clip: { file: own, pad: more, tail: end, secs, w, h, still: own1 } }) => [id, { bytes: longer(read(own), more, end), secs, w, h, ...(own1 && { poster: { ...poster, bytes: read(own1) } }) }])),
   });
   const assets = Object.fromEntries(made);
@@ -155,4 +163,4 @@ function desk(backend, fixture, { to = "all" } = {}) {
   return w;
 }
 
-module.exports = { load, withClip, desk, sha };
+module.exports = { load, withClip, withExtra, desk, sha };

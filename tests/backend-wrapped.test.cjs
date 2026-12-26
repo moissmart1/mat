@@ -1650,3 +1650,86 @@ test("a still of the video's own for its large button: a small JPEG with a focus
   assert.equal("videoStill" in P.wrappedFor(pack, "owner", ""), false);
   assert.equal("videoStill" in P.wrappedBare({ ...pack, videoStill }), false);
 });
+
+// ---------- the whole video more ("extra") ----------
+
+const FIRST_TRY = Buffer.concat([CLIP, Buffer.from("an earlier cut")]);
+const withExtra = (more = {}, bytes = FIRST_TRY) => makePack({ edit: (pack, keep) => {
+  pack.extra = { ...keep(bytes), secs: 80, w: 720, h: 1280, viewer: false, name: "First try", still: { ...STILL, focus: "50% 20%" }, ...more };
+} });
+
+test("a pack may have one whole video more, on no card: checked field by field, up to 19 pieces; a pack without one is as it was", () => {
+  const said = (edit) => {
+    const { pack } = withExtra();
+    edit(pack.extra, pack);
+    const r = P.validateWrappedPack(pack);
+    return r.ok ? "" : r.message;
+  };
+  for (const fine of [() => {}, (x) => { delete x.still; }, (x) => { x.viewer = true; }, (x) => { x.bytes = 15000000; }, (x) => { x.bytes = 15390000; }]) assert.equal(said(fine), "", String(fine));
+  assert.equal(L.extraPieces, 19);
+  assert.ok(P.wrappedPartChars(15000000).length <= L.extraPieces, "15 MB");
+  for (const bad of [
+    (x) => { delete x.name; }, (x) => { x.name = ""; }, (x) => { x.name = "x".repeat(41); }, (x) => { x.name = "two\nlines"; }, (x) => { x.more = 1; }, (x) => { delete x.viewer; }, (x) => { x.viewer = "yes"; },
+    (x) => { x.bytes = 15390001; }, (x) => { x.secs = 0; }, (x) => { x.secs = 601; }, (x) => { x.w = 0; }, (x) => { x.h = 1.5; }, (x) => { x.id = "secretword"; },
+    (x) => { x.still = null; }, (x) => { delete x.still.focus; }, (x) => { x.still.focus = "top"; }, (x) => { x.still.data = "secretword"; }, (x) => { x.poster = STILL; },
+    (x, p) => { p.extra = null; }, (x, p) => { p.extra = [x]; }, (x, p) => { p.extra = "secretword"; },
+    (x, p) => { Object.assign(x, { id: p.video.id, bytes: p.video.bytes }); }, (x, p) => { Object.assign(x, p.css); }, (x, p) => { Object.assign(x, p.cards[4].tree); }, (x, p) => { Object.assign(x, p.cards[4].pics[0]); },
+    (x, p) => { p.cards[0].clip = { id: x.id, bytes: x.bytes, secs: 3, w: 180, h: 320, viewer: true }; },
+  ]) assert.equal(said(bad), "extra", String(bad));
+  const plain = makePack().pack;
+  for (const view of ["owner", "person", "viewer"]) assert.equal("extra" in P.wrappedFor(plain, view, ""), false);
+  assert.equal("extra" in P.wrappedBare(plain), false);
+});
+
+test("who is told of the extra video, and may ask for it: a look-only link only when it is marked for it, and it is told nothing else", async () => {
+  for (const viewer of [false, true]) {
+    const made = withExtra({ viewer }, Buffer.concat([FIRST_TRY, Buffer.alloc(900000, 7)])); // two pieces
+    const { extra, v } = made.pack;
+    assert.equal(P.wrappedAssets(made.pack).pop().id, extra.id, "last of all");
+    assert.equal(P.wrappedBare(made.pack).extra.still, undefined, "its still is not in the cache's copy");
+    for (const view of ["owner", "person", "viewer"]) {
+      const gets = view !== "viewer" || viewer;
+      const { viewer: own, ...shown } = extra;
+      assert.deepEqual(P.wrappedFor(made.pack, view, "").extra, gets ? shown : undefined, view);
+      assert.equal(P.wrappedAllowed(made.pack, view)[extra.id], gets ? true : undefined, view);
+    }
+    const w = world("all", { pack: made });
+    const want = [[extra.id, 0], [extra.id, 1]];
+    for (const who of ["Mika", "Tess"]) {
+      const got = [];
+      for (const one of want) got.push((await w.as(who, "wrappedPieces", { v, want: [one] })).data.parts[0][2]);
+      assert.equal(idOf(Buffer.from(got.join(""), "base64")), extra.id, who);
+    }
+    const list = JSON.stringify(await w.as("viewer", "wrapped", {}));
+    for (const word of [extra.id, "First try", STILL.data, '"extra"']) assert.equal(list.includes(word), viewer, word);
+    const said = await w.as("viewer", "wrappedPieces", { v, want });
+    if (viewer) assert.deepEqual(said.data.parts.map((p) => [p[0], p[1]]), [[extra.id, 0]]);
+    else assert.equal(JSON.stringify(said), JSON.stringify(await w.as("viewer", "wrappedPieces", { v, want: [["f".repeat(32), 0], ["f".repeat(32), 1]] })));
+    assert.equal(JSON.stringify(await w.as("viewer", "load")).includes(extra.id), false);
+  }
+  for (const v of [1, "true", {}, null]) {
+    const loose = withExtra({ viewer: v }).pack;
+    assert.equal("extra" in P.wrappedFor(loose, "viewer", ""), false);
+    assert.equal(P.wrappedAllowed(loose, "viewer")[loose.extra.id], undefined);
+  }
+});
+
+test("a pack from before there was an extra video stays readable beside one with it: up, back, and clean spares both", async () => {
+  const w = empty();
+  const old = withClips({ c02: { viewer: true } });
+  const next = withExtra();
+  await upload(w, old);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: old.pack })).ok, true);
+  await w.as("Mika", "wrappedSwitch", { to: "owner" });
+  w.fake.ms += 60000;
+  await upload(w, next);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: next.pack })).ok, true);
+  w.fake.ms += 60000;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 0 });
+  for (const made of [old, next]) {
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedLive", { v: made.pack.v })).ok, true);
+    const m = (await w.as("Mika", "wrapped", {})).data;
+    assert.deepEqual([m.v, m.extra && m.extra.name], [made.pack.v, made === next ? "First try" : undefined]);
+  }
+});

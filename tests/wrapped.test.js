@@ -10,7 +10,7 @@ import * as WRAPPED from "../js/wrapped.js";
 import { A_MINUTE, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS, RETRIES, SEEN_KEY, STEADY, STILL_MS, YIELD_MS, createTakeover, createWrapped, handheld, outlasts, partsOf, planRequests, stillness, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
 
 const require = createRequire(import.meta.url);
-const { desk, load, sha, withClip } = require("./fixtures/wrapped/fixture.cjs");
+const { desk, load, sha, withClip, withExtra } = require("./fixtures/wrapped/fixture.cjs");
 const { withPlay, withStay } = require("./fixtures/wrapped/play.cjs");
 const { makeBackend, ownKey, viewerKey } = require("./e2e/helpers.cjs");
 const SEED = require("./fixtures/seed.json");
@@ -1691,4 +1691,143 @@ test("for the page: the cover, the video as far as it has to be to begin, the re
   assert.ok(at(pack.video.id, 6) > Math.max(...pics.map((x) => at(x.id, 0))), "the pictures before the rest of it");
   assert.ok(at(pack.video.id, 6) < at(pack.cards[1].clip.id, 0));
   assert.equal(p.wrapped.standing("whole").ready, true);
+});
+
+test("the page's cards say which videos it may offer right after the cover, before anything of the first video", async () => {
+  // Two videos of which the list alone can't say it: as in a pack from before the list did.
+  const p = phone({ fixture: load({ change: (src) => { src.piece = 540000; src.video.pad = 4 * 405000; withClip({ pad: 500000 })(src); } }), whole: false });
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start("whole");
+  await settle();
+  const { pack } = p.w.live;
+  const order = p.wants().flat().map(([id]) => id);
+  const cover = p.wrapped.parts().cover.id;
+  assert.deepEqual(order.slice(0, 3), [cover, pack.cards[1].tree.id, pack.video.id]);
+  assert.deepEqual(p.wants()[0].map(([id]) => id), [cover, pack.cards[1].tree.id], "in the cover's own request");
+});
+
+// ---- the extra video ----
+
+const extra = (more = {}) => (src) => { withClip({ pad: 900000, name: "Kite film" })(src); withExtra({ pad: 2500000, ...more })(src); };
+const asks = (p) => { const { id } = p.w.live.pack.extra; return p.wants().filter((want) => want.some(([x]) => x === id)).length; };
+
+test("the extra video: told of with its name and still, last; no part of the whole, and nothing of it fetched until it is asked for", async () => {
+  for (const order of ["video", "cards", "ready", "page"]) {
+    const p = phone({ fixture: load({ change: extra() }), whole: false });
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.first(order);
+    p.wrapped.start("whole");
+    await settle();
+    const { still: { focus, ...still }, name, secs } = p.w.live.pack.extra;
+    assert.deepEqual(p.wrapped.parts().videos.map((x) => x.what), ["video", "c02", "extra"], order);
+    assert.deepEqual(p.wrapped.parts().videos[2], { what: "extra", name, secs, poster: still, focus });
+    assert.deepEqual([asks(p), p.wrapped.complete(), p.wrapped.standing("whole").ready, p.said().phase], [0, "yes", true, "idle"], order);
+    assert.deepEqual([p.wrapped.standing("extra").ready, p.wrapped.standing("extra").none, p.wrapped.file("extra")], [false, false, null]);
+    assert.deepEqual(Object.keys(p.said().clips), [p.w.live.pack.cards[1].clip.id], "it is no card's");
+  }
+});
+
+test("the extra video asked for: whole, checked, before what else is on its way; closed and opened again it is in hand", async () => {
+  const p = phone({ fixture: load({ change: extra() }), whole: false });
+  p.wrapped.loaded(wordOf(p.w.live));
+  let go;
+  const shut = new Promise((r) => (go = r));
+  p.w.gate = async ({ n }) => { if (n > 1) await shut; };
+  p.wrapped.first("page");
+  p.wrapped.start("whole");
+  await settle();
+  const before = p.wants().length;
+  p.wrapped.first("extra");
+  p.wrapped.start("extra");
+  go();
+  await settle();
+  const { pack } = p.w.live;
+  assert.deepEqual(p.wants().slice(before, before + 4).map((want) => want[0]), [0, 1, 2, 3].map((n) => [pack.extra.id, n]));
+  const { ready, got, total } = p.wrapped.standing("extra");
+  assert.deepEqual([ready, got, total], [true, pack.extra.bytes, pack.extra.bytes]);
+  assert.equal(sha(await text(p.wrapped.file("extra"))), pack.extra.id);
+  assert.equal(p.wrapped.file("extra").type, "video/mp4");
+  assert.deepEqual(p.wrapped.about("extra").video, { secs: pack.extra.secs, w: 180, h: 320 });
+  assert.equal(p.wrapped.complete(), "yes", "and the rest after it");
+  const all = p.wants().flat().map(String);
+  assert.equal(new Set(all).size, all.length, "nothing twice");
+  const blob = p.wrapped.file("extra");
+  p.wrapped.stop();
+  assert.deepEqual([p.wrapped.standing("extra").ready, p.wrapped.holds(blob)], [true, true]);
+  const n = p.w.log.length;
+  p.wrapped.start("extra", { alone: true });
+  await settle();
+  assert.deepEqual([p.w.log.length, p.wrapped.file("extra") === blob], [n, true]);
+});
+
+test("the extra video let go of again: no further piece of it, and the whole goes on; asked for with nothing else on its way, it comes", async () => {
+  const p = phone({ fixture: load({ change: extra() }), whole: false });
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start("whole");
+  await settle();
+  let go;
+  const shut = new Promise((r) => (go = r));
+  p.w.gate = async () => { await shut; };
+  p.wrapped.first("extra");
+  p.wrapped.start("extra");
+  await settle();
+  assert.equal(asks(p), AT_ONCE);
+  p.wrapped.start("whole"); // the page is told once more that it shows: whoever waits, waits on
+  p.wrapped.first("page");
+  p.wrapped.start("whole", { alone: true });
+  go();
+  p.w.gate = null;
+  await settle();
+  assert.deepEqual([asks(p), p.wrapped.standing("extra").ready], [AT_ONCE, false]);
+  p.wrapped.first("extra");
+  p.wrapped.start("extra");
+  p.wrapped.start("whole");
+  await settle();
+  const { extra: its, piece } = p.w.live.pack;
+  assert.deepEqual([asks(p), p.wrapped.standing("extra").ready], [partsOf(its.bytes, piece).length, true], "what had come was kept");
+});
+
+test("an extra video that will not come, or is not what its name says, stops nothing else and says why; asked for again it is fetched again", async () => {
+  const p = phone({ fixture: load({ change: extra() }), whole: false });
+  const { id } = p.w.live.pack.extra;
+  const its = ({ args }) => (args.want || []).some(([x]) => x === id);
+  p.w.gate = (r) => (its(r) ? "server" : undefined);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start("whole");
+  p.wrapped.start("extra");
+  await settle();
+  for (const ms of RETRIES) await p.pass(ms);
+  assert.deepEqual([p.wrapped.standing("extra").why, p.wrapped.complete(), p.said().phase], ["failed", "yes", "idle"]);
+  p.w.gate = null;
+  p.wrapped.retry();
+  await settle();
+  assert.equal(p.wrapped.standing("extra").ready, true);
+});
+
+test("a list whose extra video can't be one is a list without it", async () => {
+  for (const spoil of [(x) => (x.id = "secretword"), (x) => (x.secs = 0), (x) => (x.bytes = -1), (x, d) => (x.id = d.video.id), (x, d) => (x.id = d.cards[0].tree.id), (x, d) => (d.extra = "x"), (x, d) => (d.extra = null)]) {
+    const p = phone({ fixture: load({ change: withExtra() }), whole: false });
+    p.w.answered = (action, data) => { if (action === "wrapped") spoil(data.extra, data); return data; };
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start("whole");
+    await settle();
+    assert.deepEqual([p.wrapped.parts().videos.map((x) => x.what), p.wrapped.standing("extra").none, p.wrapped.complete(), p.wrapped.about("extra")], [["video"], true, "yes", null], String(spoil));
+  }
+});
+
+test("another version, or another person, while the extra video is on its way: it is asked for in the new one", async () => {
+  const p = phone({ fixture: load({ change: extra() }), whole: false });
+  p.shown = false;
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("extra");
+  p.wrapped.start("whole");
+  p.wrapped.start("extra");
+  await settle();
+  const next = load({ change: (src) => { extra()(src); src.extra.tail = "2222"; } });
+  await p.w.publish(next);
+  p.wrapped.loaded(wordOf(next));
+  await settle();
+  assert.deepEqual([p.said().v, p.wrapped.standing("extra").ready, sha(await text(p.wrapped.file("extra")))], [next.pack.v, true, next.pack.extra.id]);
 });

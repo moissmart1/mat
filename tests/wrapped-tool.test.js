@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { packPage, packSummary, parseStyle, pictureFault, privateWordsOf, repoFault, rewriteCss, stylesTell, treesOf } from "../scripts/wrapped-lib.mjs";
-import { clipFault, clipsOf, encodeArgs, packFolder, packVideoFault, pieceArg, run, smallArg, videoFault, walkPage, writePack } from "../scripts/wrapped.mjs";
+import { assetId, needsNew, packPage, packSummary, parseStyle, pictureFault, privateWordsOf, repoFault, rewriteCss, stylesTell, treesOf } from "../scripts/wrapped-lib.mjs";
+import { clipFault, clipsOf, encodeArgs, extraFault, extraOf, packFolder, packVideoFault, pieceArg, run, smallArg, videoFault, walkPage, writePack } from "../scripts/wrapped.mjs";
 import { differenceOf, forAll } from "../scripts/wrapped-compare.mjs";
 import { privateWords } from "../scripts/scan.mjs";
 
@@ -31,7 +31,7 @@ const build = (cards, over = {}) => packPage({
   piece: over.piece,
   cards, css: over.css || ":root{--ink:#111}\n.fact{margin:0}\n", sidecar: { ...SIDE, cards: cards.length > 1 ? SIDE.cards : {}, ...(over.sidecar || {}) },
   readPicture: over.readPicture || ((name) => pic(name)), readFont: () => Buffer.from("a made-up font"),
-  video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, clips: over.clips, videoStill: over.videoStill, poster: { w: 540, h: 960, bytes: pic("poster") },
+  video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, clips: over.clips, videoStill: over.videoStill, extra: over.extra, poster: { w: 540, h: 960, bytes: pic("poster") },
 });
 const two = () => [card({ "data-steps": "1" }, el("p", { class: "fact" }, "paper ", el("b", {}, "cranes"), " on the ferry")), card({ "data-who": "a" }, el("img", { src: "p/kite.jpg", alt: "A green kite" }))];
 
@@ -590,7 +590,8 @@ test("stills that are each small enough and together too long for the pack's row
   const page = withClip();
   const with2 = { ...over, sidecar: { ...over.sidecar, cards: { ...over.sidecar.cards, c03: { clip: "other.mp4", clipPosterAt: 1 } } }, videoStill: big("still"), clips: { c02: { ...over.clips.c02, poster: big("one") }, c03: { bytes: Buffer.concat([CLIP, Buffer.from("other")]), secs: 3.2, w: 180, h: 320, poster: big("two") } } };
   const twice = [page[0], page[1], card({}, el("div", { class: "wv-slot" }, el("img", { src: "p/other.jpg", alt: "Another" })), el("button", { "data-act": "clip" }, "Play"))];
-  assert.throws(() => build(twice, with2), (e) => /stills .*too (big|long)/.test(e.message));
+  // Said plainly: how much they are, how much fits, and which is how big.
+  assert.throws(() => build(twice, with2), (e) => /the stills .*too big for the pack's row: leave one of them out/.test(e.message));
   with2.clips.c03.poster = wide("a small one");
   assert.ok(build(twice, with2).pack.cards[2].clip.poster, "with one of them small it fits");
 });
@@ -624,4 +625,64 @@ test("pack.json's videoStill: a time in the video and a focus point; the still t
   assert.equal(made({ at: 0 }).videoStill.focus, "50% 50%");
   for (const bad of [null, 3, {}, { at: -1 }, { at: "secretword" }, { at: 1, focus: "secretword" }, { at: 1, more: 1 }]) assert.throws(() => made(bad), (e) => /pack\.json: videoStill/.test(e.message) && !/secretword/.test(e.message), JSON.stringify(bad));
   assert.throws(() => made({ at: 1 }, {}), /videoStill/);
+});
+
+// ---------- the whole video more ("extra") ----------
+
+const more = (over = {}) => ({ ...film("an earlier cut"), secs: 80, still: { w: 9, h: 16, bytes: pic("its still") }, ...over });
+const besides = (extra, video = more()) => build(two(), { sidecar: { extra }, extra: video });
+const EXTRA = { file: "secretword.mp4", name: "First try", still: { at: 2, focus: "50% 20%" }, viewer: true };
+
+test("pack.json's extra: a whole video on no card, with its name, still and who gets it; without it the pack is as it was", () => {
+  const { pack, assets } = besides(EXTRA);
+  assert.deepEqual(pack.extra, { id: assetId(more().bytes), bytes: more().bytes.length, secs: 80, w: 180, h: 320, viewer: true, name: "First try", still: { w: 9, h: 16, data: pic("its still").toString("base64"), focus: "50% 20%" } });
+  assert.ok(assets.get(pack.extra.id).equals(more().bytes));
+  assert.ok(privateWordsOf({ pack, assets }).list.includes("First try"), "the scan knows its name");
+  const bare = besides({ file: "a.mp4", name: "First try" }, more({ still: null })).pack.extra;
+  assert.deepEqual([bare.viewer, "still" in bare], [false, false]);
+  assert.equal("extra" in build(two()).pack, false);
+  const refuse = (extra, words, video) => assert.throws(() => besides(extra, video), (e) => words.test(e.message) && !/secretword/.test(e.message), JSON.stringify(extra));
+  for (const bad of [null, "secretword", {}, { ...EXTRA, file: "" }, { ...EXTRA, file: 7 }, { ...EXTRA, name: undefined }, { ...EXTRA, name: "" }, { ...EXTRA, name: "secretword".repeat(5) }, { ...EXTRA, viewer: "yes" }, { ...EXTRA, clip: 1 }, { ...EXTRA, still: null }, { ...EXTRA, still: { at: -1 } }, { ...EXTRA, still: { at: 1, focus: "secretword" } }, { ...EXTRA, still: { at: 1, more: 1 } }]) refuse(bad, /pack\.json: extra: /);
+  refuse(EXTRA, /its video is not there/, null);
+  refuse(EXTRA, /its still is not there/, more({ still: null }));
+  refuse(EXTRA, /its still: it is not a JPEG/, more({ still: { w: 1, h: 1, bytes: Buffer.from("secretword") } }));
+  refuse(EXTRA, /in the pack already/, more({ bytes: Buffer.alloc(5000, 1) }));
+  assert.throws(() => build(withClip(), { ...named(), sidecar: { ...named().sidecar, extra: EXTRA }, extra: { ...film(), still: more().still } }), /pack\.json: extra: its video is in the pack already/);
+});
+
+test("the extra video's file: read from the page's folder, up to 15 MB and what encode makes; its still is cut only when asked for", () => {
+  const good = { bytes: CLIP.length, secs: 80, w: 720, h: 1280, transfer: "bt709", tags: [] };
+  assert.equal(extraFault({ ...good, bytes: 15000000 }), "");
+  assert.match(extraFault({ ...good, bytes: 15400000 }), /20 pieces; at most 19 fit\. Run encode on it first\.$/);
+  assert.match(extraFault({ ...good, transfer: "arib-std-b67" }), /colour/);
+  const dir = mkdtempSync(join(tmpdir(), "wrapped-"));
+  writeFileSync(join(dir, "secretword.mp4"), CLIP);
+  const cuts = [];
+  const cut = (file, at, what) => { cuts.push([at, what]); return wide("own still"); };
+  const got = extraOf(dir, { extra: EXTRA }, () => good, undefined, cut);
+  assert.ok(got.bytes.equals(CLIP));
+  assert.deepEqual([got.secs, got.w, got.h, got.still.w, cuts], [80, 720, 1280, 540, [[2, "extra: still"]]]);
+  assert.equal(extraOf(dir, { extra: { file: "secretword.mp4", name: "x" } }, () => good, undefined, cut).still, null);
+  assert.deepEqual([extraOf(dir, {}, () => good), extraOf(dir, { extra: null }, () => good), cuts.length], [null, null, 1]);
+  assert.throws(() => extraOf(dir, { extra: { ...EXTRA, file: "secretword2.mp4" } }, () => good), (e) => /pack\.json: extra: its video is not there/.test(e.message) && !/secretword/.test(e.message));
+  assert.throws(() => extraOf(dir, { extra: EXTRA }, () => ({ ...good, transfer: "" })), (e) => /pack\.json: extra: .*Run encode/.test(e.message) && !/secretword/.test(e.message));
+});
+
+test("check: the extra video, how big and for whom; it is no part of what every phone asks for", () => {
+  const plain = packSummary(build(two()).pack);
+  const big = more({ bytes: Buffer.concat([CLIP, Buffer.alloc(1700000, 3)]) });
+  const s = packSummary(besides(EXTRA, big).pack);
+  assert.deepEqual([s.requests, s.pictures, s.pieces], [plain.requests, plain.pictures, plain.pieces + 3]);
+  assert.deepEqual(s.extra, { bytes: big.bytes.length, secs: 80, pieces: 3, viewer: true });
+  const said = checkLines(besides(EXTRA, big)).join("\n");
+  assert.match(said, /the extra video: 1\.\d MB, 3 pieces; look-only links get it too/);
+  assert.match(said, new RegExp("about " + s.requests + " requests a phone, and 3 more for who taps the extra video"));
+  assert.match(checkLines(besides({ ...EXTRA, viewer: false })).join("\n"), /look-only links do not get it/);
+  assert.equal(/First try|secretword/.test(said), false);
+  assert.equal(/extra/.test(checkLines(build(two())).join("\n")), false);
+});
+
+test("a pack with an extra video goes up only to a backend that takes it", () => {
+  const isNew = ({ pack, assets }) => needsNew(pack, treesOf(pack, assets));
+  assert.deepEqual([isNew(build(two())), isNew(besides(EXTRA))], [false, true]);
 });

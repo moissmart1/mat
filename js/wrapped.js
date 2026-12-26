@@ -21,8 +21,10 @@
 //   word()         the word of the last load, or null.
 //   seen(), markSeen()  once per phone (mat.wrappedSeen).
 //   start(what, { alone })  begin fetching: "whole" (the default), or one of
-//                  its videos by itself: "video", the first one, or a card's id,
-//                  that card's own; or "list": only what there is, with the
+//                  its videos by itself: "video", the first one, a card's id,
+//                  that card's own, or "extra", the whole one more a pack may
+//                  have, which is no part of the whole and is fetched for nothing
+//                  else; or "list": only what there is, with the
 //                  stills. Under way already: what is not wanted yet
 //                  comes after the rest. alone: nothing else is asked for any
 //                  more. With no what, one under way carries on as it was, its
@@ -33,9 +35,9 @@
 //                  "page": for the page with its three buttons (the cover, as
 //                  much of the video as lets it begin, the look, the pictures,
 //                  the rest of the video, the cards' videos); or a card's id:
-//                  that card's own video first, then as for the page.
+//                  that card's own video first, then as for the page; "extra" the same.
 //   standing(what) { ready, got, total, why: ""|"offline"|"failed", none } of the
-//                  same three. ready: it may open now and nothing in it has to
+//                  whole or one of its videos. ready: it may open now and nothing in it has to
 //                  wait. got, of total: bytes. none: there is no such thing, or
 //                  no more of it will come. Fetches nothing; true of what is
 //                  still in memory from the last opening too.
@@ -43,7 +45,7 @@
 //                  "lost": a card's own video would not come (retry() asks for it once more). One that came and is not
 //                  what its name says will never be right, and one that would not come twice is done without: neither holds
 //                  anything up. Then nothing of it can have to wait.
-//   file(what)     the Blob of "video" (after whole()) or of a card's own, or null.
+//   file(what)     the Blob of "video" (after whole()), of a card's own or of "extra", or null.
 //   holds(blob)    whether that Blob is still in hand: in use, or kept for later in the visit.
 //   streams()      the video is played while it arrives: piece(n) gives each
 //                  piece's bytes (null: not here), and only their lengths are
@@ -64,11 +66,11 @@
 //                  over: nothing more will come (switched off, or taken off
 //                  this phone).
 //   about(what)    { title, poster, video: { secs, w, h } } once known, or null.
-//                  For a card's id: its own video's; poster null where it has none.
+//                  For a card's id or "extra": that video's; poster null where it has none.
 //   parts()        for a way in: { v, title, poster, cards: how many, cover: { id,
 //                  focus, pic: its Blob once here } or null (a picture for the
 //                  whole), videos: [{ what, name, secs, poster, focus }] }: the
-//                  first video and every card's own, what as in start(), name "" and poster null where the pack has none.
+//                  first video, every card's own and the extra one, what as in start(), name "" and poster null where the pack has none.
 //                  One that its card plays in parts (data-part: the answers to its questions) is never among them. Its
 //                  card says so; from the list alone, one with a name or on a card with no steps is not, and for any
 //                  other "list" fetches the card too, and it is left out until that is here.
@@ -185,13 +187,17 @@ function listFrom(raw) {
     taken.add(own.id);
     cards[i].clip = { ...own, secs: clip.secs, w: clip.w, h: clip.h, name: nameOf(clip.name), poster: stillOf(clip.poster) };
   });
+  const { extra: more } = raw;
+  const film = asset(more);
+  const extra = film && !taken.has(film.id) && [more.secs, more.w, more.h].every((x) => Number.isFinite(x) && x > 0)
+    ? { ...film, secs: more.secs, w: more.w, h: more.h, name: nameOf(more.name), poster: stillOf(more.still), focus: isObject(more.still) ? focusOf(more.still) : MIDDLE } : null;
   // The cover is a picture of the cards' own; with none named, the first there is.
   const pics = cards.flatMap((c) => c.pics);
   const named = isObject(raw.cover) && pics.find((p) => p.id === raw.cover.id);
   const cover = named ? { id: named.id, focus: focusOf(raw.cover) } : pics.length ? { id: pics[0].id, focus: MIDDLE } : null;
   const own = stillOf(raw.videoStill);
   const videoStill = own ? { poster: own, focus: focusOf(raw.videoStill) } : { poster: stillOf(raw.poster), focus: MIDDLE };
-  return { v: raw.v, piece: raw.piece, title, cover, videoStill, poster: stillOf(raw.poster), video: { ...video, secs, w, h, name: nameOf(raw.videoName) }, css, fonts, cards };
+  return { v: raw.v, piece: raw.piece, title, cover, videoStill, poster: stillOf(raw.poster), video: { ...video, secs, w, h, name: nameOf(raw.videoName) }, css, fonts, cards, extra };
 }
 
 // How bytes are cut: the base64 characters of each piece.
@@ -310,6 +316,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // state: "part" | "checking" | "ok" | "broken", checking (a promise), wrong, gone (a card's own: how often it would
   // not come), data }.
 
+  const OWN = ["clip", "extra"]; // the kinds fetched by themselves, whole and checked: nothing else fails with them
   const live = (r) => r === run && !r.dead && !r.over;
   const settled = (a) => a.state === "ok" || a.state === "broken";
   const ofKind = (r, ...kinds) => [...r.assets.values()].filter((a) => kinds.includes(a.kind));
@@ -442,6 +449,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     add("video")(list.video);
     list.cards.forEach((c) => c.pics.forEach(add("pic")));
     list.cards.forEach((c) => c.clip && add("clip")(c.clip));
+    if (list.extra) add("extra")(list.extra);
     r.list = list;
     r.was = null;
     r.assets = assets;
@@ -471,7 +479,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     a.parts.clear();
     if (hash === null || String(hash).startsWith(a.id)) {
       a.state = "ok";
-      a.data = a.kind === "video" || a.kind === "clip" ? new Blob([whole], { type: "video/mp4" }) : a.kind === "pic" ? new Blob([whole], { type: "image/jpeg" }) : whole;
+      a.data = ["video", ...OWN].includes(a.kind) ? new Blob([whole], { type: "video/mp4" }) : a.kind === "pic" ? new Blob([whole], { type: "image/jpeg" }) : whole;
     } else a.state = ++a.wrong > 1 ? "broken" : "part";
   }
   const again = (assets, wrong = true) => {
@@ -482,20 +490,24 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     }
   };
 
-  // One of its videos by itself: "video", or a card's id.
+  // Where one of its videos is in the list: "video", a card's id, or "extra".
+  function refOf(list, what) {
+    const card = list.cards.find((c) => c.id === what);
+    return what === "video" || what === "extra" ? list[what] : card ? card.clip : null;
+  }
   function videoOf(r, what) {
-    const card = what === "video" ? null : r.list.cards.find((c) => c.id === what);
-    const ref = what === "video" ? r.list.video : card && card.clip;
+    const ref = refOf(r.list, what);
     return (ref && r.assets.get(ref.id)) || null;
   }
   // What is wanted, in order. The whole: the video, the look, the pictures, the cards' own videos (first()).
   const LOOK = ["css", "font", "tree"];
   const ORDERS = { video: [["video"], LOOK, ["pic"], ["clip"]], cards: [LOOK, ["pic"], ["clip"], ["video"]], ready: [LOOK, ["pic"], ["video"], ["clip"]], page: [["video"], LOOK, ["pic"], ["clip"]] };
-  // For the page the cover is first of all. One of the cards' videos may be first instead: that one, then as for the page.
+  // For the page the cover is first of all, and what says which videos it may offer. Another video may be first instead:
+  // that one, then as for the page. The extra one is in the whole only then: when it was asked for.
   const inOrder = (r) => {
     const own = ORDERS[order] ? null : videoOf(r, order);
     const { cover } = r.list;
-    return [own || [], own || order === "page" ? (cover && r.assets.get(cover.id)) || [] : [], (ORDERS[order] || ORDERS.page).flatMap((k) => ofKind(r, ...k))].flat();
+    return [own || [], own || order === "page" ? [(cover && r.assets.get(cover.id)) || [], unsure(r)] : [], (ORDERS[order] || ORDERS.page).flatMap((k) => ofKind(r, ...k))].flat(2);
   };
   const wanted = (r) => new Set(r.wants.flatMap((what) => (what === "whole" ? inOrder(r) : what === "list" ? unsure(r) : videoOf(r, what) || [])));
 
@@ -517,8 +529,10 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
   const unsure = (r) => r.list.cards.filter((c) => c.clip && byItself(r, c) === null).map((c) => r.assets.get(c.tree.id));
   function want(r, what, alone) {
-    if (alone || what === "whole") r.wants = r.wants.length === 1 && r.wants[0] === what ? r.wants : [what];
-    else if (!r.wants.includes("whole") && !r.wants.includes(what)) r.wants = [...r.wants, what];
+    const more = (x) => x === "extra"; // no part of the whole
+    const has = r.wants.includes(what) || (r.wants.includes("whole") && !more(what));
+    const next = alone ? [what] : what === "whole" ? [what, ...r.wants.filter(more)] : has ? r.wants : [...r.wants, what];
+    if (next.join() !== r.wants.join()) r.wants = next;
   }
 
   const paged = (r) => !inOne && r.wants.includes("whole") && !["video", "cards", "ready"].includes(order);
@@ -531,17 +545,17 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const rest = [];
     for (const a of wanted(r)) {
       if (a.state !== "part") continue;
-      if (a.kind === "clip" && a !== videoOf(r, order)) out.push(...rest.splice(0));
+      if (OWN.includes(a.kind) && a !== videoOf(r, order)) out.push(...rest.splice(0));
       const begins = split && a.kind === "video" ? toBegin(a.chars.map((_, n) => pieceBytes(r, a, n)), r.list.video.secs, r.rate) : 0;
       let sum = 0;
       a.chars.forEach((chars, n) => {
         const later = begins > 0 && sum >= begins;
         sum += pieceBytes(r, a, n);
-        if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) (later ? rest : out).push({ id: a.id, n, chars, clip: a.kind === "clip" });
+        if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) (later ? rest : out).push({ id: a.id, n, chars, own: OWN.includes(a.kind) ? a.kind : "" });
       });
     }
     out.push(...rest);
-    return out.filter((x) => x.clip === out[0].clip); // a card's own video is asked for by itself
+    return out.filter((x) => x.own === out[0].own); // a card's own video is asked for by itself, and the extra one
   }
 
   function pump(r) {
@@ -569,8 +583,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     tell();
   }
 
-  // A card's own video that will not come is no reason to stop the rest. What is here of it is kept.
-  function clipsGone(assets, want) {
+  // A card's own video, or the extra one, that will not come is no reason to stop the rest. What is here of it is kept.
+  function ownGone(assets, want) {
     for (const [id] of want) {
       const a = assets.get(id);
       if (a.state !== "part") continue;
@@ -600,7 +614,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       }
       if (!parts.length) throw unusable();
       return parts;
-    }, assets.get(want[0][0]).kind === "clip" ? () => clipsGone(assets, want) : undefined);
+    }, OWN.includes(assets.get(want[0][0]).kind) ? () => ownGone(assets, want) : undefined);
     if (Array.isArray(got)) {
       const whole = new Set();
       for (const [a, n, buffer] of got) {
@@ -669,11 +683,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   function parts() {
     const r = run || kept();
     if (!r || !r.list || r.who !== String(who() || "")) return null;
-    const { v, title, cards, poster, cover, video, videoStill } = r.list;
+    const { v, title, cards, poster, cover, video, videoStill, extra } = r.list;
     const one = (what, { name, secs }, still) => ({ what, name, secs, ...still });
     return {
       v, title, poster, cards: cards.length, cover: cover && { ...cover, pic: r.assets.get(cover.id).data },
-      videos: [one("video", video, videoStill), ...cards.filter((c) => c.clip && byItself(r, c)).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE }))],
+      videos: [one("video", video, videoStill), ...cards.filter((c) => c.clip && byItself(r, c)).map((c) => one(c.id, c.clip, { poster: c.clip.poster, focus: MIDDLE })), ...(extra ? [one("extra", extra, { poster: extra.poster, focus: extra.focus })] : [])],
     };
   }
 
@@ -820,12 +834,12 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     },
     start,
     first(what) {
-      order = Object.prototype.hasOwnProperty.call(ORDERS, what) || CARD.test(what) ? what : "video";
+      order = Object.prototype.hasOwnProperty.call(ORDERS, what) || what === "extra" || CARD.test(what) ? what : "video";
     },
     retry({ wrong = true } = {}) {
       const r = run;
       const stalled = !!r && r.phase === "stalled";
-      if (r) again(stalled ? r.assets : new Map(ofKind(r, "clip", "video").map((a) => [a.id, a])), wrong);
+      if (r) again(stalled ? r.assets : new Map(ofKind(r, "video", ...OWN).map((a) => [a.id, a])), wrong);
       start();
       if (!r || stalled || !live(r)) return;
       r.phase = "loading";
@@ -837,10 +851,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     parts,
     about(what = "video") {
       if (!run || !run.list) return null;
-      const { title, poster, cards } = run.list;
-      const own = what === "video" ? null : cards.find((c) => c.id === what);
-      const video = what === "video" ? run.list.video : own && own.clip;
-      return video && { title, poster: own ? own.clip.poster : poster, video: { secs: video.secs, w: video.w, h: video.h } };
+      const { title, poster } = run.list;
+      const video = refOf(run.list, what);
+      return video && { title, poster: what === "video" ? poster : video.poster, video: { secs: video.secs, w: video.w, h: video.h } };
     },
     file(what) {
       const a = run && run.list && videoOf(run, what);

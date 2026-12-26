@@ -6,7 +6,7 @@
 
 const assert = require("node:assert/strict");
 const { NOON12, WITH_PLAN, makeBackend, open, until, atRest } = require("./helpers.cjs");
-const { desk, load, withClip } = require("../fixtures/wrapped/fixture.cjs");
+const { desk, load, withClip, withExtra } = require("../fixtures/wrapped/fixture.cjs");
 const { withPlay } = require("../fixtures/wrapped/play.cjs");
 
 const DEC21 = Date.parse("2037-12-21T10:00:00+09:00"); // the day after the last day
@@ -18,6 +18,9 @@ const NAMED = (more = () => {}) => load({ change: (s) => {
   withClip({ pad: 1000000, name: "Kite film", still: "red.jpg", viewer: true })(s);
   more(s);
 } });
+
+// With a whole video more, on no card.
+const TRY = (more) => NAMED(withExtra(more));
 
 async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer = null, fixture = NAMED(), gate = null, seen = true, storage = {}, seed = {}, ...opts } = {}) {
   const backend = opts.backend || makeBackend({ ...WITH_PLAN, ...seed, wrapped: {} }, { now: nowMs });
@@ -509,6 +512,141 @@ module.exports = [
       assert.deepEqual((await ways(look, "#wrappedSlip")).map((x) => x.what), ["whole", "video"]);
     },
   },
+  {
+    name: "a whole video more: its own button under the two, across the line; nothing of it is fetched before a tap, then it says Getting ready, opens by itself, and is in hand",
+    timeout: 50000, // videos in real time
+    async run({ page }) {
+      const fixture = TRY({ pad: 2500000 });
+      const { id } = fixture.pack.extra;
+      const h = hold(wants(id, 1));
+      const { w } = await phone(page, { fixture, gate: h.gate });
+      const asked = () => w.log.filter(wants(id)).length;
+      await toPage(page);
+      await canPlay(page, "whole");
+      await until(async () => { await pass(page, 100); return page.evaluate(() => globalThis.__matTest.wrappedWay.standing("c02").ready); }, "all the rest is here");
+      await pass(page, 5000);
+      assert.equal(asked(), 0, "never by itself");
+      const names = (await ways(page)).map((x) => [x.what, x.name]);
+      assert.deepEqual(names[3], ["extra", "First try video, 3 seconds. Watch"]);
+      assert.deepEqual(names.map(([what]) => what), ["video", "whole", "c02", "extra"]);
+      const pic = await page.evaluate(() => { const i = document.querySelector('#vWrapped [data-what="extra"] img'); return [i.hidden, i.getAttribute("src"), i.style.objectPosition]; });
+      assert.deepEqual(pic, [false, "data:image/jpeg;base64," + fixture.pack.extra.still.data, "50% 20%"]);
+      await page.click(way("extra"));
+      await wayIs(page, "extra", "Getting ready");
+      await until(async () => { await pass(page, 100); return page.evaluate(() => Number.parseFloat(document.querySelector('#vWrapped [data-what="extra"] .ww-fill i').style.width) > 10); }, "and how far it is");
+      // The same button ends the wait: then no more of it is asked for.
+      await page.click(way("extra"));
+      await wayIs(page, "extra", "0:03");
+      h.open();
+      w.gate = null;
+      await pass(page, 3000);
+      const before = asked();
+      await pass(page, 5000);
+      assert.equal(asked(), before);
+      assert.equal(await page.evaluate(() => globalThis.__matTest.wrappedWay.standing("extra").ready), false);
+      await page.click(way("extra"));
+      await opened(page);
+      await plays(page);
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll("#wrapped .wt-key")].some((b) => b.textContent === "Done")), true, "by itself: no cards after it");
+      await out(page);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "extra");
+      const all = w.log.flatMap((r) => (r.args.want || []).filter(([x]) => x === id).map(String));
+      assert.equal(new Set(all).size, all.length, "no piece of it twice");
+      await page.click(way("extra"));
+      assert.equal(await shown(page), true, "in hand: at once");
+      await plays(page);
+    },
+  },
+  {
+    name: "a tap on another button while the whole video more is on its way lets go of it; one that will not come says so and a tap tries again",
+    timeout: 50000, // videos in real time
+    async run({ page }) {
+      const fixture = TRY({ pad: 900000 });
+      const its = wants(fixture.pack.extra.id);
+      const { w } = await phone(page, { fixture, gate: (r) => (its(r) ? "server" : undefined) });
+      await toPage(page);
+      await canPlay(page, "whole");
+      await page.click(way("extra"));
+      await until(async () => { await pass(page, 1000); return (await ways(page))[3].words.includes("Couldn’t load. Try again"); }, "it says so", 15000);
+      w.gate = null;
+      const h = hold(its);
+      w.gate = h.gate;
+      await page.click(way("extra"));
+      await wayIs(page, "extra", "Getting ready");
+      const before = w.log.filter(its).length;
+      await page.click(way("video"));
+      await opened(page);
+      await plays(page);
+      h.open();
+      await pass(page, 3000);
+      await out(page);
+      await pass(page, 3000);
+      assert.equal(w.log.filter(its).length, before, "no more of it");
+      assert.equal((await ways(page))[3].busy, null);
+    },
+  },
+  {
+    name: "the slip offers the whole video more only on a look-only link that may have it: then four in its line, each in its box, and only that is fetched for a tap",
+    timeout: 50000, // two phones
+    viewport: { width: 360, height: 640 },
+    async run({ page, newPhone }) {
+      const slip = "#wrappedSlip";
+      const four = () => /cards/.test((document.querySelector("#wrappedSlip small") || {}).textContent);
+      const fixture = TRY({ viewer: false });
+      const { w: none } = await phone(page, { viewer: "Nana", to: "all", fixture });
+      await soon(page, four, "the slip, with what the list says");
+      assert.deepEqual((await ways(page, slip)).map((x) => x.what), ["whole", "video", "c02"]);
+      assert.equal(none.log.some(wants(fixture.pack.extra.id)), false);
+      const look = await newPhone();
+      const { w } = await phone(look, { viewer: "Nana", to: "all", fixture: TRY() });
+      const { id } = w.live.pack.extra;
+      await soon(look, four, "the slip, with what the list says");
+      assert.deepEqual((await ways(look, slip)).map((x) => x.what), ["whole", "video", "c02", "extra"]);
+      const wrong = () => look.evaluate(() => {
+        const s = document.getElementById("wrappedSlip");
+        const all = [...s.querySelectorAll(".ww-b")].map((b) => b.getBoundingClientRect());
+        const out = [...s.querySelectorAll("small")].filter((n) => !n.hidden).filter((n) => { const [r, b] = [n.getBoundingClientRect(), n.closest(".ww-b").getBoundingClientRect()]; return n.scrollWidth > n.clientWidth + 1 || r.right > b.right || r.bottom > b.bottom; }).map((n) => n.textContent);
+        return [out, all.every((r) => Math.abs(r.top - all[0].top) < 1), s.scrollWidth > s.clientWidth, s.getBoundingClientRect().height];
+      });
+      assert.deepEqual(await wrong(), [[], true, false, 62]);
+      const h = hold(({ action }) => action === "wrappedPieces");
+      w.gate = h.gate;
+      for (const what of ["whole", "extra"]) {
+        await look.click(way(what, slip));
+        await wayIs(look, what, "Getting ready", slip);
+        assert.deepEqual(await wrong(), [[], true, false, 62], what);
+        if (what === "whole") await look.click(way(what, slip));
+      }
+      const from = w.log.length;
+      h.open();
+      await opened(look);
+      await plays(look);
+      assert.ok(w.log.slice(from).every(wants(id)), "only that one, once it was tapped");
+    },
+  },
+  ...[[360, 640], [390, 844], [320, 568]].map(([width, height]) => ({
+    name: "layout with the whole video more, at " + width + " by " + height + ": the third small button as high as the two and as wide as the line",
+    viewport: { width, height },
+    async run({ page }) {
+      await phone(page, { fixture: TRY() });
+      await toPage(page);
+      await canPlay(page, "whole");
+      const at = await page.evaluate(() => {
+        const v = document.getElementById("vWrapped");
+        const [lead, whole, clip, more] = [...v.querySelectorAll(".ww-b")].map((b) => b.getBoundingClientRect());
+        const pics = [...v.querySelectorAll(".ww-two .ww-ph")].map((n) => n.getBoundingClientRect().height);
+        const nav = document.getElementById("nav").getBoundingClientRect();
+        return {
+          high: [whole, clip, more].map((r) => Math.round(r.height)), pics: new Set(pics).size, wide: Math.abs(more.width - lead.width) < 1 && Math.abs(more.left - lead.left) < 1, side: Math.abs(whole.top - clip.top) < 1,
+          under: more.top > whole.bottom, sideways: v.scrollWidth > v.clientWidth, by: Math.round(v.scrollHeight - v.clientHeight), clear: more.bottom - (v.scrollHeight - v.clientHeight - v.scrollTop) <= nav.top,
+        };
+      });
+      assert.equal(new Set(at.high).size, 1);
+      assert.deepEqual([at.pics, at.wide, at.side, at.under, at.sideways, at.clear], [1, true, true, true, false, true]);
+      const by = { 360: 280, 390: 176, 320: 338 }[width];
+      assert.ok(Math.abs(at.by - by) <= 12, "it scrolls by " + at.by + ", not " + by);
+    },
+  })),
   ...[[360, 640], [390, 844], [320, 568]].map(([width, height]) => ({
     name: "layout at " + width + " by " + height + ": everything in its box, also while it waits",
     viewport: { width, height },

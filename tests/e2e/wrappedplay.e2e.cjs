@@ -481,14 +481,26 @@ module.exports = [
         for (const [tap, step] of [[".rd.cur [data-act=part]", 0], ["[data-pick=crane]", 1]]) {
           await page.evaluate(() => { globalThis.__stuck = true; });
           await press(page, tap);
-          await pass(page, 4000);
-          assert.deepEqual([(await is(page)).keys, (await is(page)).step], [["Pause"], step], "it is given a while");
-          await pass(page, 3000);
+          await pass(page, 11000);
+          assert.deepEqual([(await is(page)).keys, (await is(page)).step], [["Pause"], step], "before it has moved at all it is given a while");
+          await pass(page, 2000);
           const s = await is(page);
           assert.deepEqual([s.keys, s.step, s.snd, s.video], [["Play"], step, "ended", null], "then its still, and Play");
           await page.evaluate(() => { globalThis.__stuck = false; });
           await press(page, ".rd.cur [data-act=part]");
           await waitFor(page, (x) => x.video && x.video.at > 1.3 && x.video.seen === (step === 1), "it plays now");
+          // Once it has moved, less: from here on it says it plays and stands where it is.
+          await cards(page, (root) => {
+            const v = root.querySelector("video");
+            const at = v.currentTime;
+            Object.defineProperty(v, "currentTime", { configurable: true, get: () => at, set() {} });
+          });
+          await pass(page, 5000);
+          assert.deepEqual((await is(page)).keys, ["Pause"]);
+          await pass(page, 2000);
+          assert.deepEqual([(await is(page)).keys, (await is(page)).video], [["Play"], null]);
+          await press(page, ".rd.cur [data-act=part]");
+          await waitFor(page, (x) => x.video && x.video.at > 1.3, "and once more");
         }
       });
     },

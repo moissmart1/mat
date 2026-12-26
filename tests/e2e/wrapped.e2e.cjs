@@ -1108,6 +1108,48 @@ module.exports = [
     },
   },
   {
+    name: "a card's own video that says it plays and stands still: after a while its still and Play are back; held for as long, it stays held",
+    timeout: 50000, // videos in real time
+    async run({ page }) {
+      await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        globalThis.__stuck = false;
+        HTMLMediaElement.prototype.play = function () {
+          return globalThis.__stuck ? new Promise(() => {}) : play.call(this);
+        };
+      });
+      await toCards(page, { fixture: CLIP({ long: true }) });
+      await go(page, 2);
+      await clipIs(page, "before");
+      await page.evaluate(() => { globalThis.__stuck = true; });
+      await tapClip(page);
+      await page.clock.runFor(11000);
+      assert.deepEqual([(await clip(page)).state, (await clip(page)).videos], ["playing", 1], "before it has moved at all it is given a while");
+      await page.clock.runFor(2000);
+      const back = await clip(page);
+      assert.deepEqual([back.state, back.videos, back.words, back.time, back.at, back.step], ["before", 0, "Play", "0:03, with sound", 2, 0]);
+      await page.evaluate(() => { globalThis.__stuck = false; });
+      await tapClip(page);
+      await clipRuns(page);
+      await tapClip(page);
+      await until(async () => (await clip(page)).state === "paused", "held");
+      await page.clock.runFor(20000);
+      assert.deepEqual([(await clip(page)).state, (await clip(page)).videos], ["paused", 1], "held before a frame of the page went by: nothing is wrong with one that is held");
+      const { now } = await clip(page);
+      await tapClip(page);
+      await clipRuns(page, now);
+      await cards(page, (root) => {
+        const v = root.querySelector("video");
+        const at = v.currentTime;
+        Object.defineProperty(v, "currentTime", { configurable: true, get: () => at, set() {} });
+      });
+      await page.clock.runFor(5000);
+      assert.equal((await clip(page)).state, "playing");
+      await page.clock.runFor(2000);
+      assert.deepEqual([(await clip(page)).state, (await clip(page)).videos], ["before", 0]);
+    },
+  },
+  {
     name: "a look-only link has a card's own video only when it is marked for it: else its still, no button, and no request names it",
     async run({ page, newPhone }) {
       for (const [p, viewer] of [[page, false], [await newPhone(), true]]) {

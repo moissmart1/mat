@@ -575,11 +575,11 @@ function start() {
     front: () => document.visibilityState !== "hidden",
   });
   // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
-  // only: one of its videos by itself ("video", or a card's id).
+  // only: one of its videos by itself ("video", "extra", or a card's id).
   const openWrapped = (from, only = "") => {
     takeover.byHand();
     if (!only) wrapped.first("video");
-    wrapped.start(only || "whole", { alone: !!only });
+    wrapped.start(only || "whole", { alone: true });
     wrappedView.open({ auto: false, from, only });
   };
   const openWay = (what, from = null) => openWrapped(from, what === "whole" ? "" : what);

@@ -183,7 +183,7 @@ export function pictureFault(buf, max = L.pictureBytes) {
 
 // ---- the cards ----
 
-const SIDE_KEYS = ["label", "title", "video", "videoName", "posterAt", "videoStill", "cover", "people", "cards"];
+const SIDE_KEYS = ["label", "title", "video", "videoName", "posterAt", "videoStill", "cover", "extra", "people", "cards"];
 const NAME = "a name of 1 to " + L.label + " characters, on one line";
 const isName = (s) => P.wrappedLine_(s, 1, L.label);
 
@@ -197,6 +197,13 @@ function sidecarFault(side, count) {
   if (side.cover !== undefined) {
     const { pic, focus = "50% 50%", ...more } = side.cover || {};
     if (typeof pic !== "string" || !/^[A-Za-z0-9_-]+$/.test(pic) || !P.WRAPPED_FOCUS_RE_.test(focus) || Object.keys(more).length) return "cover: pic (the name of a picture of a card) and focus (as 50% 40%), no more";
+  }
+  if (side.extra !== undefined) {
+    const { file, name, still, viewer = false, ...more } = side.extra || {};
+    if (typeof file !== "string" || !file || typeof viewer !== "boolean" || Object.keys(more).length) return "extra: file (the path of a video), name, and if you like still and viewer (true or false), no more";
+    if (!isName(name)) return "extra: name is " + NAME;
+    const { at, focus = "50% 50%", ...rest } = still === undefined ? { at: 0 } : still || {};
+    if (!(Number.isFinite(at) && at >= 0) || !P.WRAPPED_FOCUS_RE_.test(focus) || Object.keys(rest).length) return "extra: still: at (a time in seconds) and focus (as 50% 40%), no more";
   }
   for (const [id, c] of Object.entries(side.cards || {})) {
     if (!/^c\d{2}$/.test(id) || Number(id.slice(1)) < 1 || Number(id.slice(1)) > count) return "cards: one of them is not a card of the page (c01 to c" + String(count).padStart(2, "0") + ")";
@@ -258,10 +265,11 @@ export function packFault(cards, trees) {
   return kept ? "card " + out.id + ": look-only links would get its video, which is played in parts, and not the video of " + kept.id + " (clipViewer in pack.json)" : "";
 }
 
-// Whether any card has something to do that a backend and an app from before there was any would refuse.
-export const needsNew = (trees) => {
+// Whether a pack has anything that a backend and an app from before it would refuse: something to do on a card, or the
+// extra video.
+export const needsNew = (pack, trees) => {
   const uses = (o) => typeof o === "object" && (Object.keys(o.a || {}).some((k) => k in P.WRAPPED_DATA_FORM_) || (o.k || []).some(uses));
-  return trees.some(uses);
+  return !!pack.extra || trees.some(uses);
 };
 
 // The pack of a page: { pack, assets: Map(id -> Buffer), notes }.
@@ -272,7 +280,8 @@ export const needsNew = (trees) => {
 //   clips: { c02: { bytes, secs, w, h, poster } }, the video of each card pack.json names one for, and its
 //     still { w, h, bytes } when clipPosterAt asks for one
 //   videoStill: { w, h, bytes }, when pack.json's videoStill asks for one
-export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, videoStill = null, clips = {}, piece = L.pieceChars }) {
+//   extra: { bytes, secs, w, h, still }, the video pack.json's extra names, its still as the others
+export function packPage({ cards, css, sidecar, readPicture, readFont, video, poster, videoStill = null, clips = {}, extra: more = null, piece = L.pieceChars }) {
   if (!cards.length || cards.length > L.cards) stop("the page has " + cards.length + " cards (1 to " + L.cards + ")");
   const wrong = sidecarFault(sidecar, cards.length);
   if (wrong) stop("pack.json: " + wrong);
@@ -436,6 +445,19 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     if (!own) stop("pack.json: cover: that picture is on no card");
     pack.cover = { ...own, focus: sidecar.cover.focus || "50% 50%" };
   }
+  if (sidecar.extra) {
+    const { name, viewer = false, still: cut } = sidecar.extra;
+    if (!more) stop("pack.json: extra: its video is not there");
+    const own = assetId(more.bytes);
+    if (assets.has(own)) stop("pack.json: extra: its video is in the pack already");
+    pack.extra = { ...keep(more.bytes), secs: more.secs, w: more.w, h: more.h, viewer, name };
+    if (cut) {
+      if (!more.still) stop("pack.json: extra: its still is not there");
+      const bad = pictureFault(more.still.bytes);
+      if (bad) stop("pack.json: extra: its still: " + bad);
+      pack.extra.still = { w: more.still.w, h: more.still.h, data: more.still.bytes.toString("base64"), focus: cut.focus || "50% 50%" };
+    }
+  }
   pack.v = packVersion(pack);
   const said = P.validateWrappedPack(pack);
   if (!said.ok) stop("the pack is not right: " + said.message);
@@ -448,7 +470,7 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
 // its pieces are (here the last book and row there can be) it has to fit one row.
 export function rowFault(pack) {
   const at = Object.fromEntries(P.wrappedAssets(pack).map((a) => [a.id, P.wrappedPartChars(a.bytes, pack.piece).map((chars) => [L.books, L.bookRows + 1, chars])]));
-  return P.wrappedPackRow(pack, at, "") ? "" : "the stills (videoStill, and each clipPosterAt) are together too big for the pack's row: leave one of them out, or cut it at a plainer moment";
+  return P.wrappedPackRow(pack, at, "") ? "" : "the stills (videoStill, each clipPosterAt, and the extra video's) are together too big for the pack's row: leave one of them out, or cut it at a plainer moment";
 }
 
 // v: the first 12 hex characters of the SHA-256 of the pack's JSON without v.
@@ -563,9 +585,10 @@ export function packSummary(pack) {
   const trees = pack.cards.map((c) => c.tree.id);
   const small = all.filter((a) => a.id === pack.css.id || trees.includes(a.id) || pack.fonts.some((f) => f.id === a.id));
   const film = all.filter((a) => a.id === pack.video.id);
+  const more = all.filter((a) => pack.extra && a.id === pack.extra.id);
   const clips = pack.cards.filter((c) => c.clip).map((c) => ({ id: c.id, bytes: c.clip.bytes, pieces: P.wrappedPartChars(c.clip.bytes, pack.piece).length, viewer: c.clip.viewer, shown: c.viewer }));
   const theirs = all.filter((a) => pack.cards.some((c) => c.clip && c.clip.id === a.id));
-  const pics = all.filter((a) => !small.includes(a) && !film.includes(a) && !theirs.includes(a));
+  const pics = all.filter((a) => !small.includes(a) && !film.includes(a) && !theirs.includes(a) && !more.includes(a));
   const shown = new Set(pack.cards.filter((c) => c.viewer).flatMap((c) => c.pics.map((p) => p.id)));
   const hidden = new Set(pack.cards.filter((c) => !c.viewer).flatMap((c) => c.pics.map((p) => p.id)));
   // In empty books; then a second pack that differs in its video alone, one as long.
@@ -579,6 +602,8 @@ export function packSummary(pack) {
     clips, pictures: pics.length, fonts: pack.fonts.length, bytes: all.reduce((n, a) => n + a.bytes, 0),
     pieces: all.reduce((n, a) => n + P.wrappedPartChars(a.bytes, pack.piece).length, 0),
     chars, full, room: L.books * L.bookChars, fits, second: fits && placeAll(film, use, pack.piece),
+    // Fetched only by who taps it, so it is no part of a phone's requests.
+    extra: pack.extra ? { bytes: pack.extra.bytes, secs: pack.extra.secs, pieces: requestsFor(more, pack.piece).length, viewer: pack.extra.viewer } : null,
     requests: 1 + [small, film, pics, theirs].reduce((n, list) => n + requestsFor(list, pack.piece).length, 0),
   };
 }
@@ -607,7 +632,7 @@ export function privateWordsOf({ pack, assets, people = {} }, isPublic = () => f
     (o.k || []).forEach(walk);
   };
   treesOf(pack, assets).forEach(walk);
-  for (const s of [pack.label, ...Object.values(pack.title), pack.videoName, ...pack.cards.map((c) => c.clip && c.clip.name), ...Object.values(people)].filter(Boolean)) if (tidy(s)) out.add(tidy(s));
+  for (const s of [pack.label, ...Object.values(pack.title), pack.videoName, ...pack.cards.map((c) => c.clip && c.clip.name), pack.extra && pack.extra.name, ...Object.values(people)].filter(Boolean)) if (tidy(s)) out.add(tidy(s));
   const list = [...out].filter((w) => !isPublic(w));
   return { list, left: out.size - list.length };
 }
