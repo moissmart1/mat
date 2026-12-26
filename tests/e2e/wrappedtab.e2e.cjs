@@ -57,6 +57,11 @@ const way = (what, root = "#vWrapped") => root + ' .ww-b[data-what="' + what + '
 const canPlay = (page, what) => soon(page, (what) => globalThis.__matTest.wrappedWay.standing(what).ready, what + " can play", what);
 const shown = (page) => page.evaluate(() => !document.getElementById("wrapped").hidden);
 const opened = (page, message = "it opens") => soon(page, () => !document.getElementById("wrapped").hidden, message);
+// The cards are up, one of them on; the video's page is not.
+const onCards = (page) => soon(page, () => {
+  const host = document.getElementById("wrapCards");
+  return !!host && !document.getElementById("wrapped").hidden && !host.hidden && !!host.shadowRoot.querySelector(".card.on") && document.getElementById("wrapTake").hidden;
+}, "the first card");
 const film = (page) => page.evaluate(() => { const v = document.querySelector("#wrapFrame video"); return v && { muted: v.muted, paused: v.paused, at: v.currentTime }; });
 const plays = (page) => until(async () => {
   await page.clock.runFor(40);
@@ -86,6 +91,7 @@ const hide = (page, yes) => page.evaluate((yes) => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (yes ? "hidden" : "visible") });
   document.dispatchEvent(new Event("visibilitychange"));
 }, yes);
+const either = (...tests) => (r) => tests.some((test) => test(r));
 const wants = (id, from = 0) => ({ args }) => (args.want || []).some(([x, n]) => x === id && n >= from);
 
 // ---- from the start: what was kept of the last load ----
@@ -667,9 +673,9 @@ module.exports = [
       const n = w.live.pack.cards.length;
       const { label } = w.live.pack;
       assert.deepEqual((await ways(page)).map((x) => [x.what, x.name, x.busy]), [
-        ["video", "Paper film, 4 seconds. Watch", null], ["whole", label + ", video then " + n + " cards. Watch", null], ["c02", "Kite film video, 3 seconds. Watch", null],
+        ["video", "Paper film, 4 seconds. Watch", null], ["whole", label + ", " + n + " cards. Open", null], ["c02", "Kite film video, 3 seconds. Watch", null],
       ]);
-      assert.deepEqual((await ways(page)).map((x) => x.words), [["Paper film", "0:04", "Watch"], [label, "Video, then " + n + " cards"], ["Kite film", "0:03"]]);
+      assert.deepEqual((await ways(page)).map((x) => x.words), [["Paper film", "0:04", "Watch"], [label, n + " cards"], ["Kite film", "0:03"]]);
       await page.focus(way("video"));
       const order = [];
       for (let i = 0; i < 3; i++) {
@@ -687,7 +693,7 @@ module.exports = [
       }
       await page.click(way("whole"));
       await opened(page);
-      await soon(page, () => document.querySelector("#wrapTake").dataset.mode === "first", "the opening screen");
+      await onCards(page);
       await out(page);
       assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "whole");
       const asked = w.asked();
@@ -714,7 +720,7 @@ module.exports = [
       const { src, ...before } = await cut();
       assert.deepEqual({ ...before, wide: before.wide > 0.8 }, { edge: true, outline: true, masked: true, solid: "none", wide: true, in: true, words: w.live.pack.title.word });
       assert.equal(src, null);
-      assert.deepEqual((await ways(page)).map((x) => x.name), ["Video. Watch", w.live.pack.label + ", video then cards. Watch"]);
+      assert.deepEqual((await ways(page)).map((x) => x.name), ["Video. Watch", w.live.pack.label + ", cards. Open"]);
       h.open();
       await canPlay(page, "video");
       const after = await cut();
@@ -732,7 +738,7 @@ module.exports = [
     async run({ page }) {
       const fixture = NAMED();
       const { pack } = fixture;
-      const h = hold(wants(pack.video.id));
+      const h = hold(either(wants(pack.video.id), wants(pack.css.id)));
       const { w } = await phone(page, { fixture, gate: h.gate });
       await toPage(page);
       await wayIs(page, "video", "0:04|Watch");
@@ -745,7 +751,7 @@ module.exports = [
       await wayIs(page, "whole", "Getting ready");
       await wayIs(page, "video", "0:04|Watch");
       await page.click(way("whole"));
-      await wayIs(page, "whole", "Video, then " + pack.cards.length + " cards");
+      await wayIs(page, "whole", pack.cards.length + " cards");
       assert.equal((await ways(page)).some((x) => x.busy), false);
       await page.click(way("video"));
       await pass(page, 1000);
@@ -783,25 +789,47 @@ module.exports = [
       if (await shown(page)) return; // all here already
       h2.open();
       await opened(page);
-      assert.equal(await page.evaluate(() => document.querySelector("#wrapTake").dataset.mode), "first", "no bar, no figures");
+      await onCards(page);
     },
   },
   {
-    name: "the whole opens as soon as its video can play, with not one card here yet; they come while it plays, and follow it",
+    name: "the whole opens on its first card, drawn, with nothing of its video here, and is never the video; after the last card Watch again leads to it",
     async run({ page }) {
-      const fixture = NAMED();
+      const fixture = NAMED((s) => { s.video.pad = 3000000; });
       const { pack } = fixture;
-      const h = hold(({ args }) => (args.want || []).some(([id]) => id === pack.css.id || pack.cards.some((c) => c.pics.some((p) => p.id === id))));
+      const h = hold(wants(pack.video.id));
       const { w } = await phone(page, { fixture, gate: h.gate, plain: false });
       await toPage(page);
-      await canPlay(page, "whole");
+      // Every look of the page while it is open: is the video's own page ever in sight?
+      await page.evaluate(() => {
+        const at = document.getElementById("wrapped");
+        globalThis.__seen = [];
+        const look = () => {
+          const take = document.getElementById("wrapTake");
+          if (!at.hidden) globalThis.__seen.push(!!take && !take.hidden);
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
       await page.click(way("whole"));
       await opened(page);
-      await soon(page, () => document.querySelector("#wrapTake").dataset.mode === "first", "it can be played, once its player is made");
-      await page.click("#wrapPlay");
-      await plays(page);
+      await onCards(page);
+      await pass(page, 500);
+      const seen = await page.evaluate(() => globalThis.__seen);
+      assert.ok(seen.length > 3 && !seen.includes(true), JSON.stringify(seen));
+      const v = await page.evaluate(() => document.querySelector("#wrapFrame video").paused);
+      assert.equal(v, true, "nothing plays under them");
+      assert.equal(await page.evaluate(() => globalThis.__matTest.wrappedWay.standing("video").ready), false, "its video is still on its way");
+      await out(page);
       h.open();
-      await soon(page, () => !document.getElementById("wrapCards").hidden && !!document.getElementById("wrapCards").shadowRoot.querySelector(".card.on"), "the cards, at its end");
+      await canPlay(page, "video");
+      await page.click(way("whole"));
+      await onCards(page);
+      for (let i = 1; i < pack.cards.length; i++) await page.keyboard.press("ArrowRight");
+      const again = () => document.getElementById("wrapCards").shadowRoot.querySelector(".card.on [data-act=again]");
+      await soon(page, again, "the last card");
+      await page.evaluate("(" + again + ")().click()");
+      await plays(page);
       const flat = w.log.flatMap((r) => (r.args.want || []).map(String));
       assert.equal(new Set(flat).size, flat.length, "nothing twice");
     },
@@ -1072,7 +1100,7 @@ module.exports = [
       const bare = await newPhone();
       await phone(bare, { fixture: load() });
       const { label, poster } = w.live.pack;
-      for (const [p, names] of [[page, ["Video, 4 seconds. Watch", label + ", video then 5 cards. Watch", "Video, 3 seconds. Watch"]], [bare, ["Video, 4 seconds. Watch", label + ", video then 5 cards. Watch"]]]) {
+      for (const [p, names] of [[page, ["Video, 4 seconds. Watch", label + ", 5 cards. Open", "Video, 3 seconds. Watch"]], [bare, ["Video, 4 seconds. Watch", label + ", 5 cards. Open"]]]) {
         await toPage(p);
         await canPlay(p, "whole");
         assert.deepEqual((await ways(p)).map((x) => x.name), names);
@@ -1240,7 +1268,7 @@ module.exports = [
     viewport: { width, height },
     async run({ page }) {
       const fixture = NAMED();
-      const h = hold(wants(fixture.pack.video.id, 1));
+      const h = hold(either(wants(fixture.pack.video.id, 1), wants(fixture.pack.css.id)));
       await phone(page, { fixture, gate: h.gate });
       await toPage(page);
       await wayIs(page, "c02", "0:03");
@@ -1337,7 +1365,7 @@ module.exports = [
       assert.equal(w.asked(), before);
       assert.deepEqual((await ways(page, slip)).map((x) => x.busy), [null, null, null]);
       w.gate = null;
-      assert.deepEqual(n, [["whole", w.live.pack.label + ", video then " + cards + " cards. Watch"], ["video", "Paper film, 4 seconds. Play"], ["c02", "Kite film video, 3 seconds. Play"]]);
+      assert.deepEqual(n, [["whole", w.live.pack.label + ", " + cards + " cards. Open"], ["video", "Paper film, 4 seconds. Play"], ["c02", "Kite film video, 3 seconds. Play"]]);
       const at = await page.evaluate(() => {
         const s = document.getElementById("wrappedSlip").getBoundingClientRect();
         const line = document.getElementById("vwLine").getBoundingClientRect();

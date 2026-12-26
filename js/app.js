@@ -594,14 +594,15 @@ function start() {
     front: () => document.visibilityState !== "hidden",
   });
   // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
-  // only: one of its videos by itself ("video", "extra", or a card's id).
-  const openWrapped = (from, only = "") => {
+  // only: one of its videos by itself ("video", "extra", or a card's id). cards: the whole, at its first card.
+  const openWrapped = (from, { only = "", cards = false } = {}) => {
     takeover.byHand();
-    if (!only) wrapped.first("video");
+    if (!only) wrapped.first(cards ? "cards" : "video");
     wrapped.start(only || "whole", { alone: true });
-    wrappedView.open({ auto: false, from, only });
+    wrappedView.open({ auto: false, from, only, cards });
   };
-  const openWay = (what, from = null) => openWrapped(from, what === "whole" ? "" : what);
+  // On the page and the slip the video has a button beside it: the whole is its cards.
+  const openWay = (what, from = null) => openWrapped(from, what === "whole" ? { cards: true } : { only: what });
   // After every load that answered. A fault in it is its own: the load's other work goes on.
   function wrappedWord() {
     try {

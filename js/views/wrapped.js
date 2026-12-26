@@ -6,8 +6,9 @@
 // a card (drag, guess, pick, mark) is js/views/wrappedplay.js.
 //
 // mountWrapped(body, { wrapped, phone, reduce, closed }) -> the view:
-//   open({ auto, from, only })  auto: it opens by itself (a fault then closes it and
+//   open({ auto, from, only, cards })  auto: it opens by itself (a fault then closes it and
 //                    says nothing). from: the control focus goes back to.
+//                    cards: at the first card, without the video before it.
 //                    only: "video", "extra", or a card's id: just that video, full screen,
 //                    with no cards. Here already, it plays at once with sound (call
 //                    it inside the tap); else its page says how far it is. At its end
@@ -15,14 +16,16 @@
 //                    Call wrapped.start() before it, with the same video.
 //                    Refused sound by the browser it stands paused on its first
 //                    picture with a large Play; it is never played silently.
-//   prepare({ only }) makes the whole of it out of sight, once it is all here: the
+//   prepare({ only, cards }) makes the whole of it out of sight, once it is all here: the
 //                    opening screen, the video in its player, the cards. Nothing
 //                    is on the screen, plays, or holds the app. Again: made anew
 //                    only for another version. False: it cannot be made.
 //                    only: that video, still to come. Called inside the tap that
 //                    asks for it, so that open() may start it with sound later.
+//                    cards, then: for open({ cards: true }); then() once they are drawn.
 //   unprepare()      what is only prepared goes; the fetching is left as it is.
 //   ready()          made, and complete the moment it opens. open() then shows it.
+//   drawn()          made, and its cards are: open({ cards: true }) shows the first at once.
 //   close()          takes it down, and says nothing of having been seen. What was
 //                    only prepared goes too.
 //   isOpen()         on the screen: not what is only prepared.
@@ -155,8 +158,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
   // ---- opening and closing ----
 
   // Everything of it, out of sight. Null when it cannot be made.
-  function make({ auto, only }) {
-    const c = { auto, only, on: false, gone: true, from: null, undo: [], turn: 0, v: wrapped.state().v, made: false, typed: false };
+  function make({ auto, only, cards }) {
+    const c = { auto, only, wanted: cards, on: false, gone: true, from: null, undo: [], turn: 0, v: wrapped.state().v, made: false, typed: false };
     cur = c;
     try {
       c.calm = !!reduce();
@@ -171,12 +174,16 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     return cur === c ? c : null;
   }
 
-  function prepare({ only = "" } = {}) {
+  function prepare({ only = "", cards = false, then = null } = {}) {
     if (cur && !cur.on && (cur.v !== wrapped.state().v || cur.only !== only)) unmake(cur);
-    if (cur) return true;
+    if (cur) {
+      if (!cur.on) Object.assign(cur, { wanted: cards, then });
+      return true;
+    }
     if (!wrapped.word()) return false;
-    const c = make({ auto: !only, only });
+    const c = make({ auto: !only, only, cards });
     if (!c) return false;
+    c.then = then;
     if (only) {
       c.take.touched();
       return true;
@@ -194,12 +201,14 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
   };
   // The cards are waited for when they are here to be drawn; ones still on their way come while the video plays.
   const ready = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && (cur.made || !wrapped.state().cards.ready) && cur.typed && (cur.film === "none" || cur.take.ready());
+  const drawn = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && cur.made;
 
-  function open({ auto = false, from = null, only = "" } = {}) {
+  function open({ auto = false, from = null, only = "", cards = false } = {}) {
     if ((cur && cur.on) || !wrapped.word()) return;
     if (cur && (cur.only !== only || cur.v !== wrapped.state().v)) unmake(cur);
-    const c = cur || make({ auto, only });
+    const c = cur || make({ auto, only, cards });
     if (!c) return;
+    c.wanted = cards;
     if (only) update(c); // what has only just come reaches its player before it is asked to play
     if (cur !== c) return;
     const active = doc.activeElement;
@@ -233,7 +242,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       onTop();
       host.focus({ preventScroll: true });
       c.take.layout();
-      if (c.film === "none") wantCards(c);
+      if (cards || c.film === "none") wantCards(c);
       else if (only && c.film) c.take.replay(); // inside the tap, so that it may have sound
       update(c);
     } catch {
@@ -387,11 +396,12 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       c.deck.then((deck) => {
         c.made = true;
         if (!deck && !c.on && c.film === "none" && cur === c) close(); // nothing of it can be shown
+        if (c.then && !c.on && cur === c) c.then();
       });
     }
     c.take.feed();
     if (c.shown) c.shown.told();
-    else if (c.wanted && c.deck) showCards(c);
+    else if (c.on && c.wanted && c.deck) showCards(c);
   }
   // A video that will not open: the cards, nothing said (not on the screen yet: once it is).
   function noFilm(c) {
@@ -1390,7 +1400,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     // most. A stop asked for here ends the doubt.
     let restarted = 0;
     function toldLate() {
-      if (!restarted || gone || !isMode("play")) return false;
+      if (!restarted || gone || !(isMode("play") || moving)) return false;
       restarted--;
       fromStart();
       return true;
@@ -1510,7 +1520,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       pauseWords();
     });
     listen(c, v, "pause", () => {
-      if (v.paused && toldLate()) return;
+      if (v.paused) toldLate();
       pauseWords();
     });
     listen(c, v, "ended", () => {
@@ -1550,7 +1560,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       // Out of sight it stops where it is. Back: the player waits for Play, the silent one goes on.
       away(yes) {
         gone = yes;
-        if (yes) v.pause();
+        if (yes) {
+          restarted = 0;
+          v.pause();
+        }
         else if (isMode("first") && !moving) preview();
       },
       known(about) {
@@ -1573,5 +1586,5 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
   };
   // A browser that plays no video while it arrives gets the whole file: known before anything is fetched.
   if (!win.MediaSource && !win.ManagedMediaSource) wrapped.whole();
-  return { open, prepare, unprepare, ready, close, isOpen: () => cur !== null && cur.on, test };
+  return { open, prepare, unprepare, ready, drawn, close, isOpen: () => cur !== null && cur.on, test };
 }

@@ -43,7 +43,7 @@
 //                  video last; "page": the cover before all; or a card's id:
 //                  that card's own video first, then as for the page; "extra" the same.
 //   standing(what) { ready, got, total, why: ""|"offline"|"failed", none } of the
-//                  whole or one of its videos. ready: it may open now and its video plays
+//                  whole, of "cards" (all but the videos) or of one of its videos. ready: it may open now and its video plays
 //                  through; the cards come meanwhile. got, of total: bytes. none: there is no such thing, or
 //                  no more of it will come. Fetches nothing; true of what is
 //                  still in memory from the last opening too.
@@ -920,6 +920,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       // The cards come while it plays; ones that will not come are said before it, not after.
       const ready = plays(r, r.assets.get(r.list.video.id), v) && (cardsReady(r) || !(r.over || why));
       return { ready, got: v.got, total: v.total, why: ready ? "" : why, none: !ready && r.over };
+    }
+    if (what === "cards") {
+      const all = ofKind(r, ...LOOK, "pic");
+      const ready = cardsReady(r);
+      return { ready, got: all.reduce((n, a) => n + here(a), 0), total: all.reduce((n, a) => n + a.bytes, 0), why: ready ? "" : why, none: !ready && r.over };
     }
     const a = videoOf(r, what);
     if (!a) return { ...none, none: true };

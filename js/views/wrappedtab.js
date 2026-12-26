@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
 // The ways in to the optional section once it is there to be found: the page of
 // the Wrapped tab (#vWrapped), and on a look-only link, which has no tabs, a
-// slip above its foot line. Both are the same buttons: the whole, its first
+// slip above its foot line. Both are the same buttons: the whole (its cards), its first
 // video, a card's own and the extra one, each opened by a tap. What they say comes from
 // js/wrapped.js parts(); the styles are css/wrapped.css.
 //
@@ -280,9 +280,9 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     const n = list ? list.cards : 0;
     const cards = n + (n === 1 ? " card" : " cards");
     set(whole.name, word.label);
-    set(whole.line, page ? (n ? "Video, then " + cards : "Video, then cards") : n ? cards : "Video and cards");
-    whole.base = word.label + ", video then " + (n ? cards : "cards");
-    whole.act = "Watch";
+    set(whole.line, n ? cards : "Cards");
+    whole.base = word.label + ", " + (n ? cards : "cards");
+    whole.act = "Open";
     // The slip has fetched no picture of the cards: the video's still stands in.
     const cover = list && list.cover;
     const src = addressOf(cover);
@@ -309,7 +309,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
 
   function state(part) {
     const mine = waiting === part.what;
-    const at = mine ? wrapped.standing(part.what) : null;
+    const at = mine ? standing(part.what) : null;
     const why = at ? at.why : "";
     const words = mine ? WORDS[why] : "";
     part.b.classList.toggle("is-wait", mine);
@@ -326,22 +326,24 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
 
   // ---- tapped ----
 
+  // The whole opens at its cards: its video has a button of its own, and follows by Watch again.
+  const standing = (what) => wrapped.standing(what === WHOLE ? "cards" : what);
   // What is to be fetched, and first.
   function ask(what) {
-    wrapped.first(what === "video" || what === WHOLE ? "page" : what);
-    if (wrapped.state().why === "failed" || wrapped.standing(what).why === "failed") wrapped.retry();
+    wrapped.first(what === "video" ? "page" : what === WHOLE ? "cards" : what);
+    if (wrapped.state().why === "failed" || standing(what).why === "failed") wrapped.retry();
     wrapped.start(page ? WHOLE : what, { alone: true });
     if (page && what === EXTRA) wrapped.start(EXTRA);
   }
   function tap(what) {
     byHand();
-    if (wrapped.standing(what).ready) {
+    if (standing(what).ready && (what !== WHOLE || view.drawn())) {
       settle();
       open(what, parts.get(what).b);
       return;
     }
     if (waiting === what) {
-      if (wrapped.standing(what).why === "failed") wrapped.retry();
+      if (standing(what).why === "failed") wrapped.retry();
       else drop();
       draw();
       return;
@@ -369,24 +371,24 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     view.unprepare();
     if (leaving) return;
     if (!page) wrapped.start("list", { alone: true });
-    else if (was === EXTRA) {
+    else if (was === EXTRA || was === WHOLE) {
       wrapped.first("page");
-      wrapped.start(WHOLE, { alone: true });
+      if (was === EXTRA) wrapped.start(WHOLE, { alone: true });
     }
   }
   // Whether the one that waits can play now.
   function look() {
     if (!waiting) return;
     const what = waiting;
-    if (!wrapped.word() || !here() || !parts.has(what) || wrapped.standing(what).none) {
+    if (!wrapped.word() || !here() || !parts.has(what) || standing(what).none) {
       drop();
       draw();
       return;
     }
-    if (!wrapped.standing(what).ready) return;
-    // The whole opens with its video ready to begin, as it does by itself.
-    const made = what !== WHOLE || view.prepare();
-    if (made && what === WHOLE && !view.ready()) return;
+    if (!standing(what).ready) return;
+    // The whole opens on its first card, drawn.
+    const made = what !== WHOLE || view.prepare({ cards: true, then: look });
+    if (made && what === WHOLE && !view.drawn()) return;
     if (!made || !clear()) {
       drop();
       draw();
