@@ -22,6 +22,8 @@
 //   plain       true: as a backend from before an answer held several pieces, or the list the first of the video:
 //               one piece a request, so that which is held is easy to say.
 //   answered    null, or (action, data) -> data: changes an answer on its way.
+//   lock({ base, on }) locks the pack that is up (js/wrappedlock.js), as the owner's tool would, and turns that on ->
+//               { keys, base, files }: what its host then gives (a Map name -> Buffer). turn(to): "on", "off" or "gone".
 //   log, asked(action?)  the requests that came from phones, refused ones too.
 //   The backend must have the books: a seed with `wrapped: {}`. Every request
 //   finds a new minute's budget; the budget has its own tests.
@@ -30,6 +32,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ownKey } = require("../../e2e/helpers.cjs");
 const { packPage, packVersion, piecesOf } = require("../../../scripts/wrapped-lib.mjs");
+const { drawKeys, sealPack } = require("../../../scripts/wrapped-locked-lib.mjs");
 
 const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32);
 const read = (file) => fs.readFileSync(path.join(__dirname, file));
@@ -145,6 +148,16 @@ function desk(backend, fixture, { to = "all" } = {}) {
       ready = ready.then(() => putUp(next));
       return ready;
     },
+    async lock({ base = "/paper-boat/", on = true } = {}) {
+      await ready;
+      const { pack, assets } = w.live;
+      const keys = drawKeys();
+      const { cut, files } = await sealPack({ pack, assets, keys });
+      await owner("wrappedLockPut", { v: pack.v, a: keys.a.toString("base64"), p: keys.p.toString("base64"), base, cut });
+      if (on) await w.turn("on");
+      return { keys, base, files };
+    },
+    turn: (to) => owner("wrappedLockTurn", { v: w.live.pack.v, to }),
     asked: (action) => w.log.filter((r) => !action || r.action === action).length,
   };
   backend.handle = async (body) => {

@@ -111,6 +111,8 @@
 // key here changes nothing; the store's own next load deals with it. Nothing
 // here throws, and nothing is logged.
 
+import { lockFrom } from "./wrappedlock.js";
+
 export const SEEN_KEY = "mat.wrappedSeen";
 export const TAB_KEY = "mat.wrappedTab";
 export const TAB_SEEN_KEY = "mat.wrappedTabSeen";
@@ -139,6 +141,14 @@ export const QUIET_MS = 12000;
 export const STEADY = 1.25; // the rest of the video has to come this much faster than it plays
 const SPARE = 1.1; // and what is here has to play this much longer than an answer takes
 const LEAST = 2; // pieces, whatever the speed
+// With a lock a Sheets piece is held in thirds, its parts: each is one locked file of the host's (js/wrappedkeep.js).
+export const PER = 3;
+export const OPEN = 4; // parts: a video's opening, about 1 MB
+export const HOST_AT_ONCE = 6; // files on their way at once; LEAST until the first has arrived
+const HOST_S = 10; // and no more than come in so many seconds at the speed so far: each is given up after 20
+const HOLD_S = 1; // beside the start's own load, which shares the line
+const RUNS_OUT_S = 20; // less than this ahead of a video that plays: its parts go before everything else
+export const HOST_KEY = "mat.wrappedHost"; // a flag: the last answer brought a lock ("1"), and nothing more
 export const YIELD_MS = 250; // the app's own requests are on their way: how often it looks whether they are done
 export const AGAIN_MS = 60000; // on its way to opening by itself, and it has stopped: how long until it tries again
 export const LOOK_MS = 500; // on its way to opening by itself: how often it looks whether it may
@@ -198,13 +208,15 @@ export function markTabSeen(storage) {
     // nowhere to keep it: tabUnseen says no there
   }
 }
-// The phone is wiped, or another link holds it: both of the tab's flags go.
+// The phone is wiped, or another link holds it: both of the tab's flags go, and the one of the lock.
 export function forgetTab(storage) {
   keepTab(storage, false);
-  try {
-    storage.removeItem(TAB_SEEN_KEY);
-  } catch {
-    // nothing more can be done
+  for (const key of [TAB_SEEN_KEY, HOST_KEY]) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // nothing more can be done
+    }
   }
 }
 // Whether the key wears its hint. tab: the key is in the bar; active: its page is the tab.
@@ -403,7 +415,7 @@ async function sha256(buffer) {
   return [...new Uint8Array(await subtle.digest("SHA-256", buffer))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function createWrapped({ api, storage, online, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms), digest = sha256, chance = Math.random, who = () => "", shown = () => false, busy = () => false, loading = () => false, indexedDB = globalThis.indexedDB }) {
+export function createWrapped({ api, storage, online, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms), digest = sha256, chance = Math.random, who = () => "", shown = () => false, busy = () => false, loading = () => false, indexedDB = globalThis.indexedDB, keep = null }) {
   let known = null;
   let seenHere = false; // seen, on a phone that would not keep it
   let swept = false; // what an earlier try may have left has been cleared
@@ -411,7 +423,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   let pace = null; // the speed last measured in this visit, for the next opening's start
   let inOne = false; // this browser can't play the video while it arrives
   let run = null; // the one opening: from start() to stop()
-  let held = null; // { who, list, assets } of the last one in this visit, for the next
+  let held = null; // { who, list, assets, lock } of the last one in this visit, for the next
   const subs = new Set();
   const tell = () => {
     for (const fn of [...subs]) {
@@ -426,11 +438,14 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // ---- one opening ----
   // run: { who, quiet, soon (begun by soon(): heard, else null), bare (the list is asked for alone), wants: what start() was asked for, list, assets, out: Set("id:n") (asked for), running,
   // flying (the bytes on their way), phase, why, over, dead, yielding (it waits for the app's own requests), speed (being
-  // measured), rate, one (ms the last answer took), begun (the video that may begin), lasts (and will not run out of
+  // measured), rate, one (ms the last answer took), begun (the videos that may begin), lasts (and will not run out of
   // requests), shared (the backend has said busy: others use its minute too), busies (how often), tight
   // (not since then has one asked later been answered), busySince (since when nothing came after one, or null), resting
-  // (how many wait after one), held (Set("id:n"): what those asked for), wary (the last request got no answer), answers (with pieces, so far), ... }. An asset, which may outlive the run: { id, bytes, kind,
-  // chars: [per piece], parts: Map(n -> its bytes, until it is whole),
+  // (how many wait after one), held (Set("id:n"): what those asked for), wary (the last request got no answer), answers (with pieces, so far), lock (the answer
+  // brought one, so all is held in thirds of a piece), taking and near (files of the host's on their way, and of the phone's own), files (Set("id:part"): both), old
+  // (Set("id:piece"): what the host would not give, so the Sheets have to), line (a file has come over the line), at ({ what, secs }: what plays, and where), ... }.
+  // An asset, which may outlive the run: { id, bytes, kind, secs (a video's),
+  // chars: [per piece], per (parts in a piece), sizes: [per part], parts: Map(n -> its bytes, until it is whole; of a card's own or the extra one with a lock, for the visit),
   // state: "part" | "checking" | "ok" | "broken", checking (a promise), wrong, gone (a card's own: how often it would
   // not come), data }.
 
@@ -438,7 +453,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   const live = (r) => r === run && !r.dead && !r.over;
   const settled = (a) => a.state === "ok" || a.state === "broken";
   const ofKind = (r, ...kinds) => [...r.assets.values()].filter((a) => kinds.includes(a.kind));
-  const pieceBytes = ({ list }, a, n) => (n < a.chars.length - 1 ? (list.piece / 4) * 3 : a.bytes - ((list.piece / 4) * 3) * n);
+  const sum = (some) => some.reduce((n, size) => n + size, 0);
+  const pieceBytes = (a, n) => sum(a.sizes.slice(n * a.per, (n + 1) * a.per));
+  const pieceOf = (a, part) => a.id + ":" + Math.floor(part / a.per);
+  // The host's files are used: there is a lock for what is up, and it has not failed too often.
+  const hosted = (r) => r.lock && keep.on() && !keep.off();
 
   function sleep(r, ms) {
     return new Promise((resolve) => {
@@ -460,6 +479,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     tell();
   }
   function end(r) {
+    forgetKept();
     r.over = true;
     r.phase = "idle";
     r.why = "";
@@ -482,6 +502,18 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!--speed.on) speed.spent += now() - speed.since;
   };
 
+  // No signal: it says so, and looks again after a while.
+  async function noSignal(r) {
+    stall(r, "offline");
+    await sleep(r, OFFLINE_LOOK_MS);
+    if (live(r) && online() && r.why === "offline") {
+      r.phase = "loading";
+      r.why = "";
+      r.speed = measure();
+      tell();
+    }
+  }
+
   const busyWait = () => BUSY_WAIT_MS * (1 + chance());
 
   // One question until it is answered; take(data, since) reads the answer to what was
@@ -493,14 +525,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     for (;;) {
       if (!live(r)) return null;
       if (!online()) {
-        stall(r, "offline");
-        await sleep(r, OFFLINE_LOOK_MS);
-        if (live(r) && online() && r.why === "offline") {
-          r.phase = "loading";
-          r.why = "";
-          r.speed = measure();
-          tell();
-        }
+        await noSignal(r);
         continue;
       }
       let code;
@@ -541,11 +566,47 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   const unusable = () => Object.assign(new Error("unusable"), { code: "server" });
 
+  // ---- the lock ----
+
+  // Whatever of it is on the phone goes, and the keys with it.
+  function forgetKept() {
+    if (!keep) return;
+    try {
+      Promise.resolve(keep.wipe()).catch(() => {});
+    } catch {
+      // nothing more can be done
+    }
+  }
+  function lockKnown() {
+    try {
+      return !!keep && storage.getItem(HOST_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  // Whether the lock an answer brought (raw) opens the host's files; with none, what was kept under one goes.
+  async function unlock(list, raw) {
+    const lock = lockFrom(raw, list.piece);
+    try {
+      if (lock) storage.setItem(HOST_KEY, "1");
+      else storage.removeItem(HOST_KEY);
+    } catch {
+      // nowhere to keep it
+    }
+    try {
+      return (await keep.use(...(lock ? [list.v, lock, list] : [null]))) === true;
+    } catch {
+      return false; // the old way
+    }
+  }
+
   // The list: the last opening's when it is the word's own, else asked for.
   async function begin(r, was) {
     try {
-      if (was && was.list.v === known.v) await use(r, was.list, was);
-      else await renew(r, was);
+      if (was && was.list.v === known.v) {
+        r.lock = !!was.lock;
+        await use(r, was.list, was);
+      } else await renew(r, was);
     } catch {
       stall(r, "failed");
     }
@@ -554,13 +615,16 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const old = was && was.list.v ? was.list : null;
     // The first of the video with the list, when it is the video that is wanted and nothing is here yet.
     const args = old ? { v: old.v } : !was && (r.wants.includes("whole") || r.wants.includes("video")) ? { lead: true } : {};
+    if (keep && keep.can()) args.lock = true;
     r.bare = !old && !args.lead;
     const speed = args.lead ? r.speed : null; // the list alone says little of the line
     let since = 0; // when it was asked
     let parts = [];
+    let lock = null;
     let word = null;
     if (speed) setOff(speed);
     const list = await ask(r, "wrapped", args, (data, at) => {
+      lock = args.lock && isObject(data) ? data.lock : null;
       if (old && isObject(data) && data.same === true && data.v === old.v) return old;
       const got = listFrom(data);
       word = got && wordFrom({ ...data, on: true });
@@ -576,9 +640,13 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     });
     const first = !known; // no load has answered yet
     if (first && word && live(r)) known = word;
+    if (keep && list && live(r)) {
+      r.lock = await unlock(list, lock);
+      if (r.lock && speed === r.speed) r.speed = measure(); // no piece came with it, so it says nothing of the line
+    }
     if (list && live(r)) await use(r, list, was, (assets) => {
       const got = piecesOf(parts, assets, (id) => id === list.video.id);
-      for (const [a, n, buffer] of got) a.parts.set(n, buffer);
+      for (const x of got) put(...x);
       if (got.length) arrived(r, speed, got.reduce((sum, [, , buffer]) => sum + buffer.byteLength, 0), since);
     });
     if (speed) landed(speed);
@@ -600,14 +668,24 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     return out;
   }
 
+  // A piece is here: the parts it holds.
+  function put(a, n, buffer) {
+    if (a.per === 1) a.parts.set(n, buffer);
+    else for (let i = n * a.per, at = 0; i < Math.min((n + 1) * a.per, a.sizes.length); at += a.sizes[i++]) {
+      if (!a.parts.has(i)) a.parts.set(i, buffer.slice(at, at + a.sizes[i]));
+    }
+  }
+
   // The list is known: what is here already, what is still to come.
   async function use(r, list, was, lead = () => {}) {
+    const per = r.lock ? PER : 1;
+    const whole = ((list.piece / 4) * 3) / per; // bytes of a part
     const sameCut = !!was && was.list.piece === list.piece; // pieces cut to another size are no use
     const assets = new Map();
     const add = (kind) => (a) => {
       if (assets.has(a.id)) return;
       const old = was && was.assets.get(a.id);
-      assets.set(a.id, old && (old.data || (sameCut && old.bytes === a.bytes)) ? old : { id: a.id, bytes: a.bytes, kind, chars: partsOf(a.bytes, list.piece), parts: new Map(), state: "part", checking: null, wrong: 0, gone: 0, data: null });
+      assets.set(a.id, old && (old.data || (sameCut && old.per === per && old.bytes === a.bytes)) ? old : { id: a.id, bytes: a.bytes, kind, secs: a.secs || 0, chars: partsOf(a.bytes, list.piece), per, sizes: Array.from({ length: Math.ceil(a.bytes / whole) }, (_, n) => Math.min(whole, a.bytes - n * whole)), parts: new Map(), state: "part", checking: null, wrong: 0, gone: 0, data: null });
     };
     add("css")(list.css);
     list.fonts.forEach(add("font"));
@@ -620,6 +698,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     r.list = list;
     r.was = null;
     r.assets = assets;
+    r.old = new Set();
     r.renewing = false;
     tell();
     await Promise.all([...assets.values()].map(check)); // one it has all of since before it was closed
@@ -630,21 +709,23 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // A video played while it arrives is not looked at as a whole.
   function check(a) {
     if (a.kind === "video" && !inOne) return null;
-    if (a.state !== "part" || a.parts.size < a.chars.length) return a.checking;
+    if (a.state !== "part" || a.parts.size < a.sizes.length) return a.checking;
     a.state = "checking";
     a.checking = weigh(a).finally(() => (a.checking = null));
     return a.checking;
   }
   async function weigh(a) {
-    const whole = joined(a.chars.map((_, n) => a.parts.get(n)));
+    const whole = joined(a.sizes.map((_, n) => a.parts.get(n)));
     let hash = null;
     try {
       hash = await digest(whole);
     } catch {
       hash = null;
     }
-    a.parts.clear();
-    if (hash === null || String(hash).startsWith(a.id)) {
+    const good = hash === null || String(hash).startsWith(a.id);
+    // One that plays piece by piece is given its parts again whenever it is opened, or the browser has dropped some.
+    if (!good || a.per === 1 || !OWN.includes(a.kind)) a.parts.clear();
+    if (good) {
       a.state = "ok";
       a.data = ["video", ...OWN].includes(a.kind) ? new Blob([whole], { type: "video/mp4" }) : a.kind === "pic" ? new Blob([whole], { type: "image/jpeg" }) : whole;
     } else a.state = ++a.wrong > 1 ? "broken" : "part";
@@ -706,24 +787,80 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
 
   const holds = () => loading() && !shown();
-  // The pieces still to ask for; not those just refused, until their rest is over.
+  const early = (r) => r.wants.every((x) => x === "ahead");
+  // With a lock, the same as rows, [{ name, a, most (of its parts), late: not beside the start's own load }]. First every
+  // video's opening, the one asked for before the others and the extra one's last; then the cards; then the rest of
+  // the videos, the extra one's only when it is asked for. Of the one asked for as much as it takes to begin counts as its opening. Somebody who has gone on to
+  // the cards waits for those.
+  function openings(r) {
+    const rows = [];
+    const { list, wants } = r;
+    const add = (name, some, most = Infinity, late = false) => some.forEach((a) => a && rows.push({ name, a, most, late }));
+    const own = ofKind(r, "clip");
+    const first = videoOf(r, "video");
+    const lead = (!ORDERS[order] && videoOf(r, order)) || first;
+    const opening = (a, waits) => add("video", [a], waits && !early(r) ? Math.max(OPEN, toStart(r, a)) : OPEN);
+    if (r.at && RUNS_OUT_S > secsAhead(r)) add("video", [videoOf(r, r.at.what)]);
+    for (const what of wants) {
+      if (what === "list") add("cards", unsure(r));
+      else if (what === "whole" || what === "ahead") {
+        const cards = () => {
+          add("cards", [list.cover && r.assets.get(list.cover.id), ...unsure(r)]);
+          add("cards", [...LOOK, "pic"].flatMap((kind) => ofKind(r, kind)), Infinity, true);
+        };
+        const last = what === "whole" && order === "cards";
+        if (last) cards();
+        for (const a of new Set([lead, first, ...own, videoOf(r, "extra")])) if (a) opening(a, a === lead && !last);
+        if (what === "ahead") continue;
+        if (!last) cards();
+        add("video", last ? [...own, first] : [first, ...own], Infinity, true);
+      } else if (videoOf(r, what)) {
+        opening(videoOf(r, what), true);
+        add("video", [videoOf(r, what)], Infinity, true);
+      }
+    }
+    return rows;
+  }
+  // How many seconds of what plays are here beyond where it is.
+  function secsAhead(r) {
+    const a = videoOf(r, r.at.what);
+    return !a || a.data ? Infinity : (inRow(a) * a.secs) / a.sizes.length - r.at.secs;
+  }
   // hold: the start's own load is on its way (loading()) and nothing of this is on the screen: of the first video no more than it takes to play, and none of
   // the cards, so that the load comes as soon as without.
+  const rows = (r, hold) => hosted(r) ? openings(r) : wanted(r).flatMap(([name, some]) => some.filter(Boolean).map((a) => ({
+    name, a, late: ["cards", "clip"].includes(name),
+    most: a.kind === "video" && (hold || early(r)) ? aheadPieces(a.sizes, toBegin(a.sizes, a.secs, r.rate, r.one)) : Infinity,
+  })));
+  // The pieces still to ask for; not those just refused, until their rest is over. Of the host's, only what it would not give.
   function pending(r, hold = holds()) {
     const out = [];
     const had = new Set();
-    const early = hold || r.wants.every((x) => x === "ahead");
-    for (const [name, some] of wanted(r)) {
-      if (hold && ["cards", "clip"].includes(name)) continue;
-      for (const a of some) {
-        if (!a || a.state !== "part" || had.has(a)) continue;
-        had.add(a);
-        const sizes = a.chars.map((_, n) => pieceBytes(r, a, n));
-        const enough = early && a.kind === "video" ? aheadPieces(sizes, toBegin(sizes, r.list.video.secs, r.rate, r.one)) : sizes.length;
-        const books = r.list.books[a.id];
-        a.chars.forEach((chars, n) => {
-          if (n < enough && !a.parts.has(n) && !r.out.has(a.id + ":" + n) && !r.held.has(a.id + ":" + n)) out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
-        });
+    const host = hosted(r);
+    for (const { name, a, most, late } of rows(r, hold)) {
+      if (a.state !== "part" || (hold && late)) continue;
+      const books = r.list.books[a.id];
+      a.chars.forEach((chars, n) => {
+        const key = a.id + ":" + n;
+        if (n * a.per >= most || had.has(key) || r.out.has(key) || r.held.has(key) || (host && !r.old.has(key))) return;
+        if (a.sizes.slice(n * a.per, (n + 1) * a.per).every((_, i) => a.parts.has(n * a.per + i))) return;
+        had.add(key);
+        out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
+      });
+    }
+    return out;
+  }
+  // The files still to take, in order: { a, n (the part), late }.
+  function files(r) {
+    const out = [];
+    const had = new Set();
+    for (const { a, most, late } of openings(r)) {
+      if (a.state !== "part") continue;
+      for (let n = 0; n < Math.min(most, a.sizes.length); n++) {
+        const key = a.id + ":" + n;
+        if (had.has(key) || a.parts.has(n) || r.files.has(key) || r.old.has(pieceOf(a, n))) continue;
+        had.add(key);
+        out.push({ a, n, late });
       }
     }
     return out;
@@ -739,32 +876,94 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!want) return null;
     return !r.running || r.flying + sizeOf(r, want) <= (room / 4) * 3 ? want : null;
   }
-  const sizeOf = (r, want) => want.reduce((sum, [id, n]) => sum + pieceBytes(r, r.assets.get(id), n), 0);
+  const sizeOf = (r, want) => want.reduce((sum, [id, n]) => sum + pieceBytes(r.assets.get(id), n), 0);
+
+  // In a while it looks again.
+  function lookAgain(r) {
+    if (r.yielding) return;
+    r.yielding = true;
+    later(() => {
+      r.yielding = false;
+      pump(r);
+    }, YIELD_MS);
+  }
+
+  // How many files may be on their way over the line at once.
+  function atOnce(r) {
+    if (!r.line) return LEAST;
+    const most = early(r) || (r.quiet && !shown()) ? AHEAD_AT_ONCE : HOST_AT_ONCE;
+    if (r.rate === null) return most;
+    const fits = (secs) => Math.floor((r.rate * secs) / (((r.list.piece / 4) * 3) / PER));
+    const some = Math.max(1, Math.min(most, fits(HOST_S)));
+    return holds() ? Math.min(some, Math.max(LEAST, fits(HOLD_S))) : some;
+  }
+  // Takes what it may of the host's files. Those the phone has kept ask nobody anything, so they wait for nothing.
+  // True: some have to wait, and nothing that is on its way will say when.
+  function takeFiles(r) {
+    const still = r.phase === "stalled";
+    let waits = false;
+    for (const { a, n, late } of files(r)) {
+      if (keep.kept(a.id, n)) {
+        if (r.near < HOST_AT_ONCE) take(r, a, n, true).catch(() => stall(r, "failed"));
+      } else if (!still) {
+        if ((late && holds()) || (!shown() && busy())) waits = true;
+        else if (r.taking < atOnce(r)) take(r, a, n, false).catch(() => stall(r, "failed"));
+      }
+    }
+    return waits;
+  }
+  // One file. near: it is on the phone, so it says nothing of the line.
+  async function take(r, a, n, near) {
+    const key = a.id + ":" + n;
+    const count = near ? "near" : "taking";
+    const { assets } = r;
+    r.files.add(key);
+    r[count]++;
+    let got;
+    for (;;) {
+      const { speed } = r;
+      const since = now();
+      if (!near) setOff(speed);
+      got = await keep.take(a.id, n);
+      if (got.ok && !near && got.net) {
+        r.line = true;
+        arrived(r, speed, got.net, since);
+      }
+      if (!near) landed(speed);
+      if (got.ok || got.why !== "offline" || !live(r)) break;
+      await noSignal(r);
+      if (!live(r)) break;
+    }
+    r.files.delete(key);
+    r[count]--;
+    if (got.ok && got.bytes.byteLength === a.sizes[n]) {
+      if (a.state === "part") a.parts.set(n, got.bytes);
+    } else if (r.assets === assets && live(r)) {
+      r.old.add(pieceOf(a, n));
+      if (keep.off() && r.line !== null) Object.assign(r, { line: null, speed: measure(), rate: null }); // the Sheets' own speed, from here on
+    }
+    pump(r);
+    if (!check(a)) return;
+    await check(a);
+    pump(r);
+  }
 
   function pump(r) {
-    if (!live(r) || !r.list || r.renewing || r.phase === "stalled") return;
+    if (!live(r) || !r.list || r.renewing) return;
+    const waits = hosted(r) && takeFiles(r);
+    if (r.phase === "stalled") return;
     for (;;) {
       const want = next(r);
       if (!want) break;
       if (!shown() && busy()) {
-        if (!r.yielding) later(() => {
-          r.yielding = false;
-          pump(r);
-        }, YIELD_MS);
-        r.yielding = true;
+        lookAgain(r);
         return;
       }
       fetchPieces(r, want).catch(() => stall(r, "failed"));
     }
-    const held = holds() && pending(r, false).length > 0;
-    if (held && !r.yielding) {
-      r.yielding = true;
-      later(() => {
-        r.yielding = false;
-        pump(r);
-      }, YIELD_MS);
-    }
-    if (!held && !r.running && !r.resting && ![...r.assets.values()].some((a) => a.state === "checking")) {
+    const held = waits || (holds() && pending(r, false).length > 0);
+    if (held) lookAgain(r);
+    if (!held && !r.running && !r.resting && !r.taking && !r.near && ![...r.assets.values()].some((a) => a.state === "checking")) {
       r.phase = "idle";
       if (ofKind(r, "css").some((a) => a.state === "broken")) {
         stall(r, "failed"); // no cards without their styles
@@ -786,7 +985,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   // Told "busy": this one rests a while, the others go on with the rest.
   function refused(r, want, giveUp) {
-    Object.assign(r, { lasts: "", shared: true, tight: true, busies: r.busies + 1 });
+    Object.assign(r, { lasts: new Set(), shared: true, tight: true, busies: r.busies + 1 });
     if (r.busySince === null) r.busySince = now();
     if (now() - r.busySince >= BUSY_MAX_MS) {
       r.busySince = null;
@@ -805,7 +1004,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   async function fetchPieces(r, want) {
     const { list, assets, speed, busies } = r;
-    const own = { list, assets }; // another version may be known by the time it ends
+    const own = { assets }; // another version may be known by the time it ends
     const release = (some) => {
       r.flying -= sizeOf(own, some);
       for (const [id, n] of some) r.out.delete(id + ":" + n);
@@ -836,7 +1035,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const whole = new Set();
     if (got && got.parts) {
       for (const [a, n, buffer] of got.parts) {
-        a.parts.set(n, buffer);
+        put(a, n, buffer);
         whole.add(a);
       }
       arrived(r, speed, got.parts.reduce((sum, [, , buffer]) => sum + buffer.byteLength, 0), got.since);
@@ -865,17 +1064,39 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   // ---- what the page asks ----
 
-  function videoState(r, a) {
-    const sizes = a.chars.map((_, n) => pieceBytes(r, a, n));
-    const pieces = sizes.length;
-    const sum = (some) => some.reduce((n, size) => n + size, 0);
+  // How many of its parts are here in a row from the start.
+  function inRow(a) {
     let have = 0;
-    while (have < pieces && (a.data || a.parts.has(have))) have++;
+    while (have < a.sizes.length && (a.data || a.parts.has(have))) have++;
+    return have;
+  }
+  // All that is not here is kept on the phone: nothing has to be waited for.
+  const near = (r, a) => hosted(r) && a.sizes.every((_, n) => a.parts.has(n) || keep.kept(a.id, n));
+  // How many bytes of a video have to be here before it begins. From the host: its opening, until the speed is known.
+  function toHave(r, a) {
+    const { sizes, secs } = a;
+    if (near(r, a)) return sum(sizes.slice(0, LEAST));
+    return hosted(r) && r.rate === null ? sum(sizes.slice(0, OPEN)) : toBegin(sizes, secs, r.rate, r.one);
+  }
+  // The same in parts.
+  function toStart(r, a) {
+    const bytes = toHave(r, a);
+    let n = 0;
+    for (let got = 0; got < bytes; n++) got += a.sizes[n];
+    return n;
+  }
+  // Whether it is played while it arrives: the first video, and with a lock every one. Not one whose parts are not here any more, only the whole.
+  const streamed = (r, a) => !inOne && (a.kind === "video" || (r.lock && !(a.data && !a.parts.size)));
+
+  function videoState(r, a) {
+    const { sizes } = a;
+    const pieces = sizes.length;
+    const have = inRow(a);
     if (inOne) return { id: a.id, got: settled(a) ? a.bytes : sum(sizes.filter((_, n) => a.parts.has(n))), total: a.bytes, ready: settled(a), have, pieces };
     const got = sum(sizes.slice(0, have));
-    const total = toBegin(sizes, r.list.video.secs, r.rate, r.one);
-    if (got >= total) r.begun = a.id;
-    return { id: a.id, got, total, ready: r.begun === a.id, have, pieces };
+    const total = toHave(r, a);
+    if (got >= total) r.begun.add(a.id);
+    return { id: a.id, got, total, ready: r.begun.has(a.id), have, pieces };
   }
 
   // How many bytes of something are here.
@@ -885,10 +1106,10 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // The video may begin (videoState), and a minute whose requests are used up will not leave it standing.
   function plays(r, a, v) {
     // One that has begun, and whose rest does not come, has to wait.
-    if (!v.ready || ((r.over || r.phase === "stalled") && v.have < v.pieces)) return false;
-    if (r.lasts === a.id) return true;
-    if (r.tight && !outlasts({ have: v.have, pieces: v.pieces, secs: r.list.video.secs, at: now() % 60000, one: r.one })) return false;
-    if (!r.shared) r.lasts = a.id; // not kept once others use the minute too
+    if (!v.ready || ((r.over || r.phase === "stalled") && v.have < v.pieces && !near(r, a))) return false;
+    if (r.lasts.has(a.id)) return true;
+    if (r.tight && !outlasts({ have: v.have, pieces: v.pieces, secs: a.secs, at: now() % 60000, one: r.one })) return false;
+    if (!r.shared) r.lasts.add(a.id); // not kept once others use the minute too
     return true;
   }
 
@@ -909,7 +1130,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   function standing(what = "whole") {
     const name = String(who() || "");
     // Closed, and still in memory: as if it were just begun.
-    const left = kept() && { ...held, wants: [], out: new Set(), phase: "idle", why: "", over: false, rate: pace, one: 0, begun: "", lasts: "", tight: false };
+    const left = kept() && { ...held, wants: [], out: new Set(), phase: "idle", why: "", over: false, rate: pace, one: 0, begun: new Set(), lasts: new Set(), tight: false };
     const r = run || left;
     const none = { ready: false, got: 0, total: 0, why: "", none: !!r && r.over };
     if (!r || r.who !== name) return none;
@@ -923,10 +1144,12 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     }
     const a = videoOf(r, what);
     if (!a) return { ...none, none: true };
-    if (a.state === "broken") return { ...none, total: a.bytes, why: "failed" };
-    const v = what === "video" ? videoState(r, a) : { got: here(a), total: a.bytes, ready: a.state === "ok", have: 0, pieces: 0 };
-    const ready = what === "video" ? plays(r, a, v) : v.ready;
-    return { ready, got: v.got, total: v.total, why: ready ? "" : why, none: !ready && r.over };
+    const early = what === "video" || streamed(r, a);
+    const v = early ? videoState(r, a) : { got: here(a), total: a.bytes, ready: a.state === "ok" };
+    const more = r.lock && early ? { id: v.id, have: v.have, pieces: v.pieces } : {};
+    if (a.state === "broken") return { ...none, ...more, total: a.bytes, why: "failed" };
+    const ready = early ? plays(r, a, v) : v.ready;
+    return { ready, got: v.got, total: v.total, why: ready ? "" : why, none: !ready && r.over, ...more };
   }
 
   function complete() {
@@ -935,7 +1158,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const video = r.assets.get(r.list.video.id);
     const clips = ofKind(r, "clip").filter((a) => a.state !== "ok" && a.wrong < 2 && a.gone < 2);
     if (clips.some((a) => a.state === "broken")) return "lost";
-    return cardsReady(r) && !clips.length && (settled(video) || video.parts.size === video.chars.length) ? "yes" : "no";
+    return cardsReady(r) && !clips.length && (settled(video) || video.parts.size === video.sizes.length) ? "yes" : "no";
   }
 
   function state() {
@@ -965,7 +1188,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       const louder = !!what && !quiet && r.quiet;
       if (louder) {
         r.quiet = false;
-        if (r.bare && !r.list && !r.soon && what !== "list") {
+        if (r.bare && !r.list && !r.soon && what !== "list" && !lockKnown()) {
           // Only the list is on its way, asked for alone: anew, with the first of the video. That saves a round trip.
           const was = order;
           letGo();
@@ -1006,7 +1229,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
   const unwanted = () => !!run && !run.over && !run.wants.length;
   function launch(name, wants, { quiet = false, was = null, heard = null }) {
-    run = { who: name, quiet, soon: heard, bare: false, wants, was, list: null, assets: new Map(), out: new Set(), running: 0, flying: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), rate: pace, one: 0, begun: "", lasts: "", shared: false, busySince: null, busies: 0, tight: false, resting: 0, answers: 0, held: new Set(), wary: false, sleepers: new Set() };
+    run = { who: name, quiet, soon: heard, bare: false, wants, was, list: null, assets: new Map(), out: new Set(), running: 0, flying: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), rate: pace, one: 0, begun: new Set(), lasts: new Set(), lock: false, taking: 0, near: 0, files: new Set(), old: new Set(), line: pace !== null, at: null, shared: false, busySince: null, busies: 0, tight: false, resting: 0, answers: 0, held: new Set(), wary: false, sleepers: new Set() };
     if (!was || was.list.v !== known.v) tell(); // else begin() has the list in hand at once, and says so
     begin(run, was);
   }
@@ -1027,7 +1250,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!r) return;
     r.dead = true;
     run = null;
-    held = !known || r.over ? null : r.list ? { who: r.who, list: r.list, assets: r.assets } : r.was;
+    held = !known || r.over ? null : r.list ? { who: r.who, list: r.list, assets: r.assets, lock: r.lock } : r.was;
     order = "video";
     wake(r);
     tell();
@@ -1048,6 +1271,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       known = wordFrom(raw);
       sweep();
       if (!known) {
+        forgetKept();
         held = null;
         if (run && !run.over) end(run);
         if (!shown()) letGo(); // on again, it can be begun again
@@ -1108,10 +1332,24 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       return (a && a.data) || null;
     },
     holds: (blob) => [run, run && run.was, held].some((r) => r && r.assets && [...r.assets.values()].some((a) => a.data === blob)),
-    streams: () => !inOne,
-    piece(n) {
-      return (run && run.list && run.assets.get(run.list.video.id).parts.get(n)) || null;
+    streams(what = "video") {
+      const r = run || kept();
+      if (what === "video" || !r || !r.list) return !inOne && what === "video";
+      const a = videoOf(r, what);
+      return !!a && streamed(r, a);
     },
+    piece(n, what = "video") {
+      const a = run && run.list && videoOf(run, what);
+      return (a && a.parts.get(n)) || null;
+    },
+    locked() {
+      const r = run || kept();
+      return !!r && !!r.lock;
+    },
+    playing(what, secs = 0) {
+      if (run) run.at = what ? { what, secs } : null;
+    },
+    forgetKept,
     whole() {
       if (inOne) return;
       inOne = true;
@@ -1158,6 +1396,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     stop,
     wipe() {
       known = null;
+      forgetKept();
       letGo();
       held = null;
       tell();

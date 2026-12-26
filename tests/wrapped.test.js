@@ -9,13 +9,17 @@ import { fileURLToPath } from "node:url";
 import { fakePhotoIDB } from "./photo-idb.mjs";
 import * as WRAPPED from "../js/wrapped.js";
 import { TIMES, codeOf, makePack, run } from "./wrapped-clock.mjs";
-import { AHEAD_MS, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS, QUIET_MS, RETRIES, SEEN_KEY, STEADY, STILL_MS, YIELD_MS, AHEAD_AT_ONCE, AHEAD_LEAST, AHEAD_MOST, aheadPieces, createHeadStart, createTakeover, createWrapped, handheld, outlasts, partsOf, planRequests, stillness, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
+import { AHEAD_MS, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS, QUIET_MS, RETRIES, SEEN_KEY, STEADY, STILL_MS, YIELD_MS, AHEAD_AT_ONCE, AHEAD_LEAST, AHEAD_MOST, HOST_AT_ONCE, OPEN, aheadPieces, createHeadStart, createTakeover, createWrapped, forgetTab, handheld, outlasts, partsOf, planRequests, stillness, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
 
 const require = createRequire(import.meta.url);
 const { desk, load, sha, withClip, withExtra } = require("./fixtures/wrapped/fixture.cjs");
 const { withPlay, withStay } = require("./fixtures/wrapped/play.cjs");
 const { makeBackend, ownKey, viewerKey } = require("./e2e/helpers.cjs");
 const SEED = require("./fixtures/seed.json");
+
+const LIB = await import("../js/wrappedlock.js");
+const { createKeep } = await import("../js/wrappedkeep.js");
+const { standCaches, standHost } = await import("./wrapped-host.mjs");
 
 const wordOf = ({ pack }) => ({ on: true, v: pack.v, label: pack.label, title: pack.title });
 // Hashing is the one thing here done off the main thread: counted, so settle waits for it.
@@ -28,6 +32,15 @@ const hashOf = async (buffer) => {
     hashing--;
   }
 };
+const counted = (fn) => async (...args) => {
+  hashing++;
+  try {
+    return await fn(...args);
+  } finally {
+    hashing--;
+  }
+};
+const LOCKS = { ...LIB, baseKeys: counted(LIB.baseKeys), chunkName: counted(LIB.chunkName), open: counted(LIB.open) };
 // 60 turns in a row with nothing being hashed.
 const settle = async () => {
   for (let i = 0; i < 60; i = hashing ? 0 : i + 1) await new Promise((r) => setImmediate(r));
@@ -36,12 +49,12 @@ const settle = async () => {
 // One phone: its storage, a clock moved by hand, and the backend. whole: its browser cannot play the video while it
 // arrives, so it waits for all of it, checked. plain: a backend from before an answer held several pieces, or the
 // list the first of the video: one piece a request, and which is asked for when is easy to see.
-function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", digest = hashOf, storage, whole = true, viewer = false, plain = true } = {}) {
+function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", digest = hashOf, storage, whole = true, viewer = false, plain = true, keep = null } = {}) {
   const be = makeBackend({ ...SEED, wrapped: {} });
   const w = desk(be, fixture, { to: "all" });
-  const p = { w, indexedDB, who, online: true, shown: true, busy: false, t: 0, timers: [], waits: [], options: [], most: 0 };
+  const p = { w, backend: be, indexedDB, who, online: true, shown: true, busy: false, t: 0, timers: [], waits: [], options: [], most: 0 };
   const store = new Map();
-  p.storage = storage || { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
+  p.storage = storage || { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
   let out = 0;
   const api = async (action, args, opts) => {
     p.options.push(opts);
@@ -68,7 +81,7 @@ function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", dig
     for (const x of due) x.fn();
     await settle();
   };
-  p.wrapped = createWrapped({ api, storage: p.storage, online: () => p.online, now: () => p.t, later, who: () => p.who, shown: () => p.shown, busy: () => p.busy, loading: () => !!p.loading, digest, chance: () => p.chance || 0, indexedDB });
+  p.wrapped = createWrapped({ api, storage: p.storage, online: () => p.online, now: () => p.t, later, who: () => p.who, shown: () => p.shown, busy: () => p.busy, loading: () => !!p.loading, digest, chance: () => p.chance || 0, indexedDB, keep: keep && keep(p, later) });
   if (whole) p.wrapped.whole();
   p.said = () => p.wrapped.state();
   p.wants = () => w.log.filter((r) => r.action === "wrappedPieces").map((r) => r.args.want);
@@ -2437,4 +2450,421 @@ test("on a clock of its own: Play tapped 10 s after the app opened waits a few s
   assert.ok((await after(10, false)) <= 3);
   assert.ok((await after(5, false)) <= 7);
   for (const full of [false, true]) assert.equal((await run(code, made, TIMES.even, { tap: 20, full })).stood, 0, "and plays through while the rest comes");
+});
+
+// ---- with a lock: its files from their host, whatever it will not give the old way ----
+
+const FILMS = (more = () => {}) => load({ change: (s) => {
+  withClip({ pad: 3000000, viewer: true, name: "Kite film" })(s);
+  withExtra({ pad: 3000000 })(s);
+  more(s);
+} });
+// A phone whose backend has the pack locked, with the host's files up (standHost) and a cache (standCaches). lock: false:
+// none is up. locked: from another phone on the same backend and host.
+async function lockedPhone({ fixture = FILMS(), lock = true, caches = standCaches(), whole = false, start = true, ...opts } = {}) {
+  let host = null;
+  let keep = null;
+  const p = phone({ fixture, whole, plain: false, ...opts, keep: (p, later) => (keep = createKeep({
+    caches, origin: "https://app.test", online: () => p.online, lib: LOCKS, later, cancel: (x) => { p.timers = p.timers.filter((t) => t !== x); },
+    fetch: (...a) => host.fetch(...a),
+  })) });
+  p.locked = lock ? await p.w.lock() : { files: new Map(), base: "/paper-boat/" };
+  host = p.host = standHost(p.locked);
+  Object.assign(p, { keep, caches, did: [] });
+  for (const name of ["wipe", "drop", "use"]) {
+    const real = keep[name];
+    keep[name] = (...a) => {
+      p.did.push(name + (name === "use" && !a[0] ? " none" : ""));
+      return real(...a);
+    };
+  }
+  // What each file is: [asset, part] of a video, or ["A", n] of what is joined.
+  const { pack } = p.w.live;
+  p.names = new Map();
+  if (lock) {
+    const bases = await LIB.baseKeys(p.locked.keys);
+    const { streams } = LIB.layout(P.wrappedFor(pack, "owner", "", null), new Set(P.wrappedHidden(pack)), pack.piece / 4);
+    for (const s of streams.values()) for (let n = 0; n < s.chunks; n++) p.names.set(await LIB.chunkName(bases[s.cls], pack.v, s.name, n), [s.name, n]);
+  }
+  p.taken = () => host.asked.map((url) => p.names.get(url.slice(-32)));
+  if (start) {
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await settle();
+  }
+  return p;
+}
+const P = require("../backend/Pure.js");
+const bytesFrom = (p, what, n) => Buffer.concat(Array.from({ length: n }, (_, i) => Buffer.from(p.wrapped.piece(i, what))));
+
+test("with a lock and its host up: all of it comes from there, and not one piece is asked of the Sheets", async () => {
+  const p = await lockedPhone();
+  const { pack, assets } = p.w.live;
+  assert.deepEqual([p.said().phase, p.said().why, p.wrapped.complete(), p.w.asked("wrapped"), p.w.asked("wrappedPieces")], ["idle", "", "yes", 1, 0]);
+  assert.equal(p.w.log[0].args.lock, true);
+  assert.equal(p.wrapped.locked(), true);
+  assert.equal(sha(bytesFrom(p, "video", p.said().video.pieces)), pack.video.id);
+  assert.equal(new Set(p.host.asked).size, p.host.asked.length, "nothing twice");
+  const { css, cards } = await p.wrapped.cards();
+  assert.equal(css, assets[pack.css.id].toString());
+  assert.deepEqual(cards.map((c) => c.id), ["c01", "c04", "c02", "c03", "c05"]);
+  for (const c of cards) for (const [id, blob] of Object.entries(c.pics)) assert.equal(sha(await text(blob)), id);
+  assert.equal(p.storage.getItem("mat.wrappedHost"), "1");
+});
+
+test("no lock in the answer: the same requests as a phone that knows of none, and the flag is not set", async () => {
+  const p = await lockedPhone({ lock: false });
+  const q = phone({ fixture: FILMS(), whole: false, plain: false });
+  q.wrapped.loaded(wordOf(q.w.live));
+  q.wrapped.start();
+  await settle();
+  const plain = (log) => log.map((r) => ({ ...r, args: { ...r.args, lock: undefined } }));
+  assert.deepEqual(plain(p.w.log), plain(q.w.log));
+  assert.deepEqual([p.host.asked, p.did, p.wrapped.locked(), p.wrapped.streams("c02"), p.storage.getItem("mat.wrappedHost"), p.said()], [[], ["use none"], false, false, null, q.said()]);
+});
+
+test("a file the host has not, or one that was changed there: that piece comes from the Sheets, the video is whole, and nothing is said", async () => {
+  for (const said of [() => 404, (name, p) => { const b = Buffer.from(p.locked.files.get(name)); b[9] ^= 1; return b; }]) {
+    const p = await lockedPhone({ start: false });
+    const { video } = p.w.live.pack;
+    const gone = [...p.names].find(([, [id, n]]) => id === video.id && n === 4)[0];
+    p.host.answer = (name) => (name === gone ? said(name, p) : undefined);
+    const whys = new Set();
+    p.wrapped.subscribe((s) => whys.add(s.why));
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await settle();
+    assert.deepEqual(p.wants(), [[[video.id, 1]]], "the piece that part is in");
+    assert.deepEqual([[...whys], p.wrapped.complete(), p.keep.off(), sha(bytesFrom(p, "video", p.said().video.pieces))], [[""], "yes", false, video.id]);
+  }
+});
+
+test("the host gives nothing: after three files it is left alone, and everything comes the old way", async () => {
+  const p = await lockedPhone({ start: false });
+  p.host.answer = () => "network";
+  const whys = new Set();
+  p.wrapped.subscribe((s) => whys.add(s.why));
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  for (let i = 0; i < 4; i++) await p.pass(1000);
+  assert.equal(p.keep.off(), true);
+  assert.ok(p.host.asked.length <= 8, "asked " + p.host.asked.length + " times");
+  assert.deepEqual([[...whys], p.said().phase, p.wrapped.standing("whole").ready, p.wrapped.complete()], [[""], "idle", true, "yes"]);
+  assert.equal(sha(bytesFrom(p, "video", p.said().video.pieces)), p.w.live.pack.video.id);
+  const flat = p.wants().flat().map(String);
+  assert.equal(new Set(flat).size, flat.length, "no piece twice");
+});
+
+test("the order: every video's opening, the extra one's last; the cards, the cover first; then the rest of the videos, never the extra one's unless it is asked for", async () => {
+  const p = await lockedPhone({ start: false });
+  const { video, cards, extra } = p.w.live.pack;
+  const clip = cards.find((c) => c.clip).clip;
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start();
+  await settle();
+  const names = { [video.id]: "video", [clip.id]: "clip", [extra.id]: "extra", A: "cards", P: "cards" };
+  const order = p.taken().map(([id, n]) => names[id] + (id.length > 1 ? (n < OPEN ? " opening" : " rest") : ""));
+  assert.deepEqual(order.filter((x, i) => x !== order[i - 1]), ["video opening", "clip opening", "extra opening", "cards", "video rest", "clip rest"]);
+  assert.equal(order.filter((x) => x === "extra opening").length, OPEN);
+  assert.deepEqual([p.wrapped.standing("extra").ready, p.wrapped.standing("extra").have, p.said().phase], [true, OPEN, "idle"]);
+  // Asked for: its rest too.
+  p.wrapped.start("extra", { alone: true });
+  await settle();
+  assert.equal(p.wrapped.standing("extra").have, p.wrapped.standing("extra").pieces);
+  // Another one asked for first: its opening before the others'.
+  const q = await lockedPhone({ start: false });
+  q.wrapped.loaded(wordOf(q.w.live));
+  q.wrapped.first("extra");
+  q.wrapped.start();
+  await settle();
+  assert.ok(q.taken().slice(0, OPEN).every(([id]) => id === q.w.live.pack.extra.id));
+  // Gone on to the cards: those are what somebody waits for.
+  const r = await lockedPhone({ start: false });
+  r.wrapped.loaded(wordOf(r.w.live));
+  r.wrapped.start("whole");
+  r.wrapped.first("cards");
+  await settle();
+  assert.ok("AP".includes(r.taken()[0][0]));
+});
+
+test("two files at once until the first has come, then six at most", async () => {
+  const p = await lockedPhone({ start: false });
+  const waiting = [];
+  p.host.answer = () => new Promise((r) => waiting.push(() => r(undefined)));
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  assert.equal(waiting.length, 2);
+  p.t += 50;
+  waiting.shift()();
+  await settle();
+  assert.equal(waiting.length, HOST_AT_ONCE);
+  for (let i = 0; i < 5; i++) {
+    p.t += 50;
+    waiting.shift()();
+    await settle();
+    assert.equal(waiting.length, HOST_AT_ONCE);
+  }
+});
+
+test("a line that is weak: fewer files at once, so that none runs out of its 20 s", async () => {
+  const p = await lockedPhone({ start: false });
+  const waiting = [];
+  p.host.answer = () => new Promise((r) => waiting.push(() => r(undefined)));
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  p.t += 10000; // 13 kB a second
+  waiting.shift()();
+  await settle();
+  assert.equal(waiting.length, 1);
+  assert.equal(p.said().video.ready, false, "and it does not begin with what would run out");
+});
+
+test("while a video plays with little of it ahead, its parts go before everything else", async () => {
+  const p = await lockedPhone({ start: false, fixture: FILMS((s) => { s.video.secs = 60; }) });
+  const waiting = [];
+  p.host.answer = (name) => new Promise((r) => waiting.push([p.names.get(name), () => r(undefined)]));
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  const { video } = p.w.live.pack;
+  const step = async () => {
+    p.t += 100;
+    waiting.shift()[1]();
+    await settle();
+  };
+  while (p.said().video.have < OPEN) await step();
+  const before = waiting.length;
+  p.wrapped.playing("video", 15);
+  await step();
+  await step();
+  assert.deepEqual(waiting.slice(before - 2).map(([[id]]) => id), [video.id, video.id]);
+});
+
+test("a card's own video and the extra one: each may begin with its opening here and is given piece by piece; once whole it is a file too, checked", async () => {
+  const p = await lockedPhone({ start: false });
+  const { cards, extra } = p.w.live.pack;
+  const clip = cards.find((c) => c.clip).clip;
+  let go;
+  const more = new Promise((r) => (go = r));
+  p.host.answer = (name) => (p.names.get(name)[1] === OPEN ? more.then(() => undefined) : undefined); // the fifth of each never comes
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start("extra");
+  p.wrapped.start("c02");
+  await settle();
+  for (const [what, a] of [["c02", clip], ["extra", extra]]) {
+    const at = p.wrapped.standing(what);
+    assert.deepEqual([at.ready, at.id, at.have, p.wrapped.streams(what), p.wrapped.file(what)], [true, a.id, OPEN, true, null], what);
+    assert.equal(p.wrapped.piece(0, what).byteLength, p.w.live.pack.piece / 4);
+    assert.equal(p.wrapped.piece(OPEN, what), null);
+  }
+  go();
+  p.wrapped.start("whole");
+  await settle();
+  for (const [what, a] of [["c02", clip], ["extra", extra]]) {
+    assert.equal(sha(await text(p.wrapped.file(what))), a.id, what);
+    assert.equal(sha(bytesFrom(p, what, p.wrapped.standing(what).pieces)), a.id, "and its parts are still given");
+    assert.deepEqual([p.wrapped.streams(what), p.wrapped.standing(what).ready], [true, true]);
+  }
+  assert.equal(await text(p.wrapped.clip(clip.id)).then(sha), clip.id);
+  // Closed and opened again in the visit: all of it is here.
+  const n = p.host.asked.length;
+  p.wrapped.stop();
+  assert.deepEqual([p.wrapped.piece(0, "extra"), p.wrapped.standing("extra").ready, p.wrapped.locked()], [null, true, true]);
+  p.wrapped.start();
+  await settle();
+  assert.deepEqual([p.host.asked.length, p.wrapped.standing("extra").have > OPEN, p.w.asked("wrapped")], [n, true, 1]);
+});
+
+test("a later visit with all of it kept: it may begin after two parts, with no speed known, and nothing is asked of the host, with no signal either", async () => {
+  const p = await lockedPhone();
+  p.keep.drop();
+  let first = null;
+  const host = p.host.asked.length;
+  const again = await lockedVisit(p, (q) => q.wrapped.subscribe((s) => {
+    if (s.video.ready && !first) first = s.video;
+    if (s.v) q.online = false; // the signal goes once the key is here
+  }));
+  assert.ok(first.have >= 2 && first.got <= first.total + p.w.live.pack.piece, "with " + first.have + " parts here");
+  assert.equal(first.total, (2 * p.w.live.pack.piece) / 4);
+  assert.deepEqual([p.host.asked.length, again.wrapped.complete(), again.said().why], [host, "yes", ""]);
+  for (const what of ["whole", "video", "c02", "extra"]) assert.equal(again.wrapped.standing(what).ready, true, what);
+});
+// Another start of the app on phone p: its cache and its host, the same backend.
+async function lockedVisit(p, before = () => {}) {
+  const q = { w: p.w, online: true, t: 0, timers: [] };
+  const later = (fn, ms) => q.timers.push({ at: q.t + ms, fn });
+  q.keep = createKeep({ caches: p.caches, origin: "https://app.test", online: () => q.online, lib: LOCKS, later, cancel: () => {}, fetch: p.host.fetch });
+  const api = async (action, args) => ({ data: (await p.backend.handle({ key: ownKey(p.backend, "Mika"), action, args })).data });
+  q.wrapped = createWrapped({ api, storage: p.storage, online: () => q.online, now: () => q.t, later, who: () => "Mika", shown: () => q.shown !== false, busy: () => !!q.busy, digest: hashOf, chance: () => 0, indexedDB: fakePhotoIDB(), keep: q.keep });
+  q.said = () => q.wrapped.state();
+  before(q);
+  q.wrapped.loaded(wordOf(p.w.live));
+  q.wrapped.start();
+  await settle();
+  return q;
+}
+
+test("the signal goes with some of it kept: what is on the phone still comes, the rest waits with a word, and carries on when it is back", async () => {
+  const p = await lockedPhone({ start: false });
+  const { video } = p.w.live.pack;
+  p.host.answer = (name) => {
+    const [id, n] = p.names.get(name);
+    return id === video.id && n === 6 ? new Promise(() => {}) : undefined;
+  };
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  p.host.answer = null;
+  let gone = false;
+  const q = await lockedVisit(p, (q) => q.wrapped.subscribe((s) => {
+    if (s.v && !gone) q.online = !(gone = true); // once
+  }));
+  assert.deepEqual([q.said().phase, q.said().why, q.said().video.have, q.said().cards.ready], ["stalled", "offline", 6, true]);
+  assert.deepEqual([q.wrapped.standing("video").ready, q.wrapped.standing("c02").ready], [false, true], "a video whose rest is not here would run out");
+  q.online = true;
+  q.wrapped.start();
+  await settle();
+  assert.deepEqual([q.said().phase, q.wrapped.standing("video").ready, q.wrapped.complete()], ["idle", true, "yes"]);
+});
+
+test("what is kept goes with a wipe, a load without the word, an answer that it is switched off, and another link; not when it is closed", async () => {
+  const cases = {
+    wipe: (p) => p.wrapped.wipe(), "no word": (p) => p.wrapped.loaded(null), "another link": (p) => p.wrapped.forgetKept(),
+    "switched off": async (p) => {
+      p.w.to = "off";
+      p.wrapped.loaded({ ...wordOf(p.w.live), v: "0123456789ab" });
+      p.wrapped.start();
+      await settle();
+    },
+  };
+  for (const [name, go] of Object.entries(cases)) {
+    const p = await lockedPhone();
+    assert.equal(p.caches.names.size, 1, name);
+    p.shown = false;
+    p.did.length = 0;
+    p.wrapped.stop();
+    p.wrapped.loaded(wordOf(p.w.live));
+    assert.deepEqual([p.did, p.caches.names.size], [[], 1], name);
+    await go(p);
+    await settle();
+    assert.ok(p.did.includes("wipe"), name);
+    assert.deepEqual([p.caches.names.size, p.keep.on()], [0, false], name);
+  }
+  // The lock turned off: the next answer says so.
+  const p = await lockedPhone();
+  await p.w.turn("off");
+  const q = await lockedVisit(p);
+  assert.deepEqual([p.caches.names.size, q.wrapped.locked(), q.wrapped.complete(), p.storage.getItem("mat.wrappedHost")], [0, false, "yes", null]);
+});
+
+test("a look-only link's slip, a phone that is to save data, and the app's own requests on their way: no file is taken", async () => {
+  const p = await lockedPhone({ viewer: true, start: false });
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start("list");
+  await settle();
+  assert.deepEqual([p.wrapped.locked(), p.host.asked.length], [true, 0]);
+  p.wrapped.start("video", { alone: true });
+  await settle();
+  assert.ok(p.taken().every(([id]) => id === p.w.live.pack.video.id));
+  assert.ok(p.host.asked.length > 0);
+  const q = await lockedPhone({ start: false });
+  q.shown = false;
+  q.wrapped.loaded(wordOf(q.w.live));
+  const head = createHeadStart({ wrapped: q.wrapped, due: () => true, calm: () => true, saving: () => q.saving, later: (fn, ms) => q.timers.push({ at: q.t + ms, fn }) });
+  q.saving = true;
+  head.loaded();
+  await settle();
+  assert.equal(q.w.log.length, 0);
+  q.saving = false;
+  q.busy = true;
+  head.loaded();
+  await settle();
+  await q.pass(1000);
+  assert.deepEqual([q.w.asked("wrapped"), q.host.asked.length, q.said().phase], [1, 0, "loading"]);
+  q.busy = false;
+  await q.pass(1000);
+  // The openings, and nothing else.
+  assert.deepEqual([q.taken().length, q.taken().every(([, n]) => n < OPEN), q.taken().some(([id]) => "AP".includes(id)), q.said().phase], [3 * OPEN, true, false, "idle"]);
+});
+
+test("beside the start's own load: the openings, and no more until it has answered", async () => {
+  const p = await lockedPhone({ start: false });
+  p.shown = false;
+  p.loading = true;
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.first("page");
+  p.wrapped.start();
+  await settle();
+  const films = p.taken().filter(([id]) => !"AP".includes(id));
+  assert.deepEqual([films.length, films.every(([, n]) => n < OPEN), p.said().phase], [3 * OPEN, true, "loading"]);
+  p.loading = false;
+  await p.pass(YIELD_MS);
+  assert.equal(p.wrapped.complete(), "yes");
+});
+
+test("the list on its way alone when somebody taps: with the flag of the last answer's lock it is not asked for anew", async () => {
+  const p = await lockedPhone({ start: false });
+  let go;
+  p.w.gate = () => new Promise((r) => (go = () => r(undefined)));
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.storage.setItem("mat.wrappedHost", "1");
+  p.wrapped.start("ahead", { quiet: true });
+  await settle();
+  p.wrapped.start("whole");
+  await settle();
+  p.w.gate = null;
+  go();
+  await settle();
+  assert.deepEqual([p.w.asked("wrapped"), p.wrapped.complete()], [1, "yes"]);
+  const kept = new Map([["mat.wrappedHost", "1"]]);
+  forgetTab({ setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) });
+  assert.equal(kept.size, 0);
+});
+
+test("another pack goes up locked while this one's files are gone from the host: it is fetched for the new one, from its own files", async () => {
+  const p = await lockedPhone({ start: false });
+  let go;
+  const wait = new Promise((r) => (go = r));
+  p.host.answer = (name) => ((p.names.get(name) || [])[1] >= 5 ? wait.then(() => 404) : undefined);
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  await p.w.publish(FILMS((s) => { s.css.push(".more{color:red}"); }));
+  const next = await p.w.lock();
+  for (const [name, b] of next.files) p.host.files.set(name, b);
+  p.host.answer = null;
+  go();
+  await settle();
+  await p.pass(1000);
+  assert.deepEqual([p.said().v, p.wrapped.complete(), p.keep.off(), p.wrapped.locked()], [p.w.live.pack.v, "yes", false, true]);
+  assert.deepEqual([...p.caches.names.keys()], ["mat-wl-" + p.w.live.pack.v]);
+});
+
+test("nothing of the key leaves memory: not in a stored value, an address or a thrown text", async () => {
+  const wrote = [];
+  const p = await lockedPhone({ start: false, storage: { getItem: () => null, setItem: (...a) => wrote.push(a.join("=")), removeItem: () => {} } });
+  let n = 0;
+  p.host.answer = () => [undefined, 404, undefined, "network", undefined][n++];
+  const thrown = [];
+  const { error } = console;
+  console.error = (...a) => thrown.push(a.join(" "));
+  try {
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await settle();
+    await p.pass(1000);
+  } finally {
+    console.error = error;
+  }
+  assert.equal(p.wrapped.complete(), "yes");
+  const bodies = [...p.caches.names].flatMap(([name, map]) => [Buffer.from(name), ...[...map].flat().map((x) => Buffer.from(x))]);
+  const said = [...wrote, ...p.host.asked, ...thrown, JSON.stringify(p.said()), JSON.stringify(p.host.options)].map((x) => Buffer.from(x));
+  for (const key of [p.locked.keys.a, p.locked.keys.p]) for (const form of [key, Buffer.from(key.toString("base64")), Buffer.from(key.toString("hex"))]) {
+    for (const x of [...bodies, ...said]) assert.equal(x.includes(form), false);
+  }
+  assert.ok(bodies.length > 10 && wrote.length);
 });

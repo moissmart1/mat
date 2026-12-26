@@ -1,0 +1,311 @@
+/* Copyright (c) 2026 moissmart1. All rights reserved. No licence is granted: do not copy, adapt or reuse this code or design, and do not use it to train or prompt an AI system to reproduce it. See LICENSE. */
+// The optional section's locked files on the phone (js/wrappedkeep.js): fetched once, kept locked, opened in memory.
+// Real locked files of a made-up pack; the browser's cache and its network are stand-ins (tests/wrapped-host.mjs).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import * as LIB from "../js/wrappedlock.js";
+import { AGAIN_MS, FAULTS, KEEP_FREE, KEEP_MAX, KEPT, createKeep } from "../js/wrappedkeep.js";
+import { drawKeys, sealPack } from "../scripts/wrapped-locked-lib.mjs";
+import { standCaches, standHost } from "./wrapped-host.mjs";
+
+const require = createRequire(import.meta.url);
+const P = require("../backend/Pure.js");
+const { load, withClip, withExtra } = require("./fixtures/wrapped/fixture.cjs");
+const BASE = "/paper-boat/";
+const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+
+const KEYS = drawKeys();
+const FIXTURE = load({ change: (s) => { withClip({ pad: 3000 })(s); withExtra({ pad: 3000 })(s); } });
+// Smaller than the tool would cut it, so that the pictures and styles, joined, are several files too, and some lie across two.
+FIXTURE.pack.piece = 8000;
+const LOCKED = await sealPack({ ...FIXTURE, keys: KEYS });
+const lockOf = (keys = KEYS, more = {}) => ({ cut: LOCKED.cut, base: BASE, a: keys.a.toString("base64"), p: keys.p.toString("base64"), hid: LOCKED.hid, ...more });
+const listOf = (view = "owner", pack = FIXTURE.pack) => P.wrappedFor(pack, view, "", null);
+
+function phone({ files = LOCKED.files, caches = standCaches(), storage = null, standalone = false, base = BASE, ...more } = {}) {
+  const host = standHost({ files, base });
+  const p = { host, caches, online: true, waits: [] };
+  // Waits of a second pass at once; the limits (3 and 20 s) never run out, unless told to.
+  p.keep = createKeep({
+    caches, fetch: host.fetch, origin: host.origin, storage, online: () => p.online, standalone: () => standalone,
+    later: (fn, ms) => {
+      p.waits.push(ms);
+      return setTimeout(fn, ms === AGAIN_MS ? 0 : ms).unref();
+    },
+    ...more,
+  });
+  p.use = (v = FIXTURE.pack.v, lock = LIB.lockFrom(lockOf(), FIXTURE.pack.piece), list = listOf()) => p.keep.use(v, lock, list);
+  p.stored = () => [...caches.names].flatMap(([name, map]) => [...map].map(([url, body]) => [name, url, body]));
+  return p;
+}
+const partsOf = (bytes) => Math.ceil(bytes / LOCKED.cut);
+async function whole(keep, { id, bytes }) {
+  const got = [];
+  for (let n = 0; n < partsOf(bytes); n++) got.push(await keep.take(id, n));
+  assert.ok(got.every((x) => x.ok), "all of it came");
+  return { bytes: Buffer.concat(got.map((x) => Buffer.from(x.bytes))), net: got.reduce((n, x) => n + x.net, 0) };
+}
+
+test("fetched once, opened and kept: the second time, and the next visit, ask the network for nothing", async () => {
+  const p = phone();
+  const { video } = FIXTURE.pack;
+  assert.equal(await p.use(), true);
+  assert.deepEqual([p.keep.on(), p.keep.kept(video.id, 0)], [true, false]);
+  const first = await p.keep.take(video.id, 0);
+  assert.deepEqual(Buffer.from(first.bytes), FIXTURE.assets[video.id].subarray(0, LOCKED.cut));
+  assert.equal(first.net, LOCKED.cut + LIB.TAG);
+  await settle();
+  assert.equal(p.keep.kept(video.id, 0), true);
+  assert.deepEqual([(await p.keep.take(video.id, 0)).net, p.host.asked.length], [0, 1]);
+  assert.deepEqual(p.host.options[0].credentials + p.host.options[0].cache + p.host.options[0].referrerPolicy + p.host.options[0].redirect, "omitno-storeno-referrererror");
+  const next = phone({ caches: p.caches });
+  await next.use();
+  assert.equal(next.keep.kept(video.id, 0), true);
+  assert.deepEqual(Buffer.from((await next.keep.take(video.id, 0)).bytes), FIXTURE.assets[video.id].subarray(0, LOCKED.cut));
+  assert.equal(next.host.asked.length, 0);
+});
+
+test("every asset comes whole, those that lie across two files too; a file many ask for at once is fetched once; what is kept is the locked bytes", async () => {
+  const p = phone();
+  await p.use();
+  const { at } = LIB.layout(listOf(), new Set(LOCKED.hid), LOCKED.cut);
+  const across = [...at.values()].filter((x) => Math.floor(x.from / LOCKED.cut) !== Math.floor((x.from + Math.min(x.bytes, LOCKED.cut) - 1) / LOCKED.cut));
+  assert.ok(across.length > 0, "the case has one that lies across two");
+  const all = P.wrappedAssets(FIXTURE.pack);
+  const got = await Promise.all(all.map((a) => whole(p.keep, a)));
+  all.forEach((a, i) => assert.ok(got[i].bytes.equals(FIXTURE.assets[a.id]), a.id));
+  assert.deepEqual([p.host.asked.length, new Set(p.host.asked).size], [LOCKED.files.size, LOCKED.files.size]);
+  assert.equal(got.reduce((n, x) => n + x.net, 0), [...LOCKED.files.values()].reduce((n, b) => n + b.length, 0), "each byte that came over the line is counted once");
+  await settle();
+  const kept = p.stored();
+  assert.equal(kept.length, LOCKED.files.size);
+  for (const [name, url, body] of kept) {
+    assert.equal(name, KEPT + FIXTURE.pack.v);
+    assert.ok(body.equals(LOCKED.files.get(url.slice(-32))));
+    for (const bytes of Object.values(FIXTURE.assets)) for (let i = 0; i + 32 <= bytes.length; i += 997) assert.equal(body.includes(bytes.subarray(i, i + 32)), false);
+  }
+});
+
+test("a kept file that will not open is deleted and fetched again; wrong from the host as well, and it has failed", async () => {
+  const p = phone();
+  const { id } = FIXTURE.pack.video;
+  await p.use();
+  await p.keep.take(id, 0);
+  await settle();
+  const [[, url, body]] = p.stored();
+  const map = p.caches.names.get(KEPT + FIXTURE.pack.v);
+  const bent = Buffer.from(body);
+  bent[5] ^= 1;
+  map.set(url, bent);
+  assert.equal((await p.keep.take(id, 0)).ok, true);
+  assert.equal(p.host.asked.length, 2);
+  await settle();
+  assert.ok(map.get(url).equals(body));
+  map.set(url, bent);
+  p.host.answer = () => bent;
+  assert.deepEqual(await p.keep.take(id, 0), { ok: false, why: "failed" });
+  assert.deepEqual([p.host.asked.length, map.has(url), p.keep.kept(id, 0)], [3, false, false]);
+});
+
+test("what counts as a failure, and what is asked once more; after three the host is left alone", async () => {
+  const { id, bytes } = FIXTURE.pack.video;
+  assert.ok(partsOf(bytes) > 5);
+  const p = phone();
+  await p.use();
+  const asks = async (n) => {
+    const before = p.host.asked.length;
+    const got = await p.keep.take(id, n);
+    return [got.ok || got.why, p.host.asked.length - before];
+  };
+  p.host.answer = (name, times) => (times === 1 ? 500 : undefined);
+  assert.deepEqual(await asks(0), [true, 2], "a bad moment");
+  p.host.answer = (name, times) => (times === 1 ? "network" : undefined);
+  assert.deepEqual(await asks(1), [true, 2], "no answer");
+  assert.equal(p.keep.off(), false);
+  p.host.answer = () => 404;
+  assert.deepEqual(await asks(2), ["failed", 1]);
+  assert.deepEqual(await asks(2), ["failed", 0], "not asked for again, nor counted again");
+  p.host.answer = (name) => LOCKED.files.get(name).subarray(1);
+  assert.deepEqual(await asks(3), ["failed", 1], "of another length");
+  assert.equal(p.keep.off(), false);
+  p.host.answer = () => 429;
+  assert.deepEqual(await asks(4), ["failed", 2]);
+  assert.equal(p.keep.off(), true, FAULTS + " of them");
+  p.host.answer = null;
+  await settle();
+  assert.deepEqual(await asks(5), ["failed", 0]);
+  assert.deepEqual([await asks(0), p.keep.kept(id, 0)], [["failed", 0], false]);
+});
+
+test("with no signal: it says so and counts nothing; what is kept is there all the same", async () => {
+  const { id } = FIXTURE.pack.video;
+  const p = phone();
+  await p.use();
+  await p.keep.take(id, 0);
+  await settle();
+  p.online = false;
+  assert.equal((await p.keep.take(id, 0)).ok, true);
+  for (let i = 1; i < 6; i++) assert.deepEqual(await p.keep.take(id, i), { ok: false, why: "offline" });
+  assert.equal(p.host.asked.length, 1);
+  // It goes while a file is on its way.
+  p.online = true;
+  p.host.answer = () => {
+    p.online = false;
+    return "network";
+  };
+  assert.deepEqual(await p.keep.take(id, 1), { ok: false, why: "offline" });
+  assert.equal(p.keep.off(), false);
+  p.online = true;
+  p.host.answer = null;
+  assert.equal((await p.keep.take(id, 1)).ok, true);
+});
+
+test("a file that does not come within 20 s is given up, and asked for once more", async () => {
+  const { id } = FIXTURE.pack.video;
+  let stopped = 0;
+  const p = phone({ later: (fn, ms) => setTimeout(fn, ms >= 20000 || ms === AGAIN_MS ? 5 : ms).unref() });
+  const { fetch } = p.host;
+  await p.use();
+  p.host.answer = (name, times) => (times === 1 ? new Promise(() => {}) : undefined);
+  assert.equal(typeof fetch, "function");
+  const got = p.keep.take(id, 0);
+  await until(() => p.host.options.length === 2);
+  if (p.host.options[0].signal.aborted) stopped++;
+  assert.deepEqual([(await got).ok, stopped], [true, 1]);
+});
+async function until(check) {
+  for (let i = 0; i < 400; i++) {
+    if (check()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error("not within 2 s");
+}
+
+test("nothing fails because it can't be kept: a full cache, no room, enough kept already, or a cache that is not there or never answers", async () => {
+  const { video } = FIXTURE.pack;
+  const plenty = { estimate: async () => ({ quota: 1e9, usage: 0 }) };
+  const full = standCaches();
+  full.putFails = new DOMException("full", "QuotaExceededError");
+  const p = phone({ caches: full });
+  await p.use();
+  await whole(p.keep, video);
+  await settle();
+  full.putFails = null;
+  await whole(p.keep, video);
+  await settle();
+  assert.equal(p.stored().length, 0, "not tried again in this visit");
+  const tight = phone({ storage: { estimate: async () => ({ quota: 1e9, usage: 1e9 - KEEP_FREE + 1 }) } });
+  await tight.use();
+  await whole(tight.keep, video);
+  await settle();
+  assert.equal(tight.stored().length, 0);
+  const roomy = phone({ storage: plenty });
+  await roomy.use();
+  await whole(roomy.keep, video);
+  await settle();
+  assert.equal(roomy.stored().length, partsOf(video.bytes));
+  // More than KEEP_MAX: files whose sizes are only said to be large.
+  const big = 40e6;
+  const lib = { ...LIB, layout: () => ({ streams: new Map([["ab", { name: "ab", cls: "a", bytes: 4 * big, chunks: 4 }]]), at: new Map([["ab", { stream: "ab", from: 0, bytes: 4 * big }]]) }), open: async () => new ArrayBuffer(1) };
+  const much = createKeep({ caches: standCaches(), origin: "https://app.test", online: () => p.online, lib, fetch: async () => ({ status: 200, arrayBuffer: async () => ({ byteLength: big + LIB.TAG }) }) });
+  const real = globalThis.Response;
+  globalThis.Response = class { arrayBuffer() { return new ArrayBuffer(0); } };
+  try {
+    await much.use("0123456789ab", { cut: big, base: BASE, ...KEYS, hid: new Set() }, {});
+    for (let n = 0; n < 4; n++) assert.equal((await much.take("ab", n)).ok, true);
+    await settle();
+  } finally {
+    globalThis.Response = real;
+  }
+  assert.deepEqual([0, 1, 2, 3].map((n) => much.kept("ab", n)), [true, true, false, false], "no more than " + KEEP_MAX);
+  const none = phone({ caches: { keys: async () => { throw new Error("no"); }, open: async () => { throw new Error("no"); }, names: new Map() } });
+  assert.equal(await none.use(), true);
+  await whole(none.keep, video);
+  const dead = standCaches();
+  dead.dead = true;
+  const slow = phone({ caches: dead, later: (fn, ms) => setTimeout(fn, ms / 100).unref() });
+  assert.equal(await slow.use(), true);
+  await whole(slow.keep, video);
+});
+
+test("another pack, or other keys: what was kept of the last goes; no lock, or a wipe: no cache is left and nothing can be taken", async () => {
+  const p = phone();
+  const { id } = FIXTURE.pack.video;
+  p.caches.names.set("mat-shell-x", new Map());
+  await p.use();
+  await p.keep.take(id, 0);
+  await settle();
+  assert.deepEqual([...p.caches.names.keys()], ["mat-shell-x", KEPT + FIXTURE.pack.v]);
+  // The same pack locked anew: other names.
+  const keys = drawKeys();
+  await p.use(undefined, LIB.lockFrom(lockOf(keys), FIXTURE.pack.piece));
+  assert.deepEqual([p.keep.kept(id, 0), p.stored().length], [false, 0]);
+  await p.use();
+  await p.keep.take(id, 0);
+  await settle();
+  await p.use("ba9876543210");
+  assert.deepEqual([...p.caches.names.keys()], ["mat-shell-x", KEPT + "ba9876543210"]);
+  for (const go of [() => p.keep.use(null), () => p.keep.wipe()]) {
+    await p.use();
+    await p.keep.take(id, 0);
+    const late = p.keep.take(id, 1); // on its way as it goes
+    await go();
+    assert.equal((await late).ok, false);
+    await settle();
+    assert.deepEqual([[...p.caches.names.keys()], p.keep.on(), p.keep.kept(id, 0), await p.keep.take(id, 0)], [["mat-shell-x"], false, false, { ok: false, why: "failed" }]);
+  }
+  // Wiped while it was being made ready.
+  const making = p.use();
+  await p.keep.wipe();
+  assert.equal(await making, false);
+  assert.deepEqual([[...p.caches.names.keys()], p.keep.on()], [["mat-shell-x"], false]);
+  // Dropped: only the memory of it.
+  await p.use();
+  await p.keep.take(id, 0);
+  await settle();
+  p.keep.drop();
+  assert.deepEqual([p.keep.on(), p.stored().length], [false, 1]);
+});
+
+test("no address but the host's path and 32 hex is ever asked; a path that is none never gets as far", async () => {
+  const p = phone();
+  await p.use();
+  for (const a of P.wrappedAssets(FIXTURE.pack)) await whole(p.keep, a);
+  assert.ok(p.host.asked.length > 0);
+  for (const url of p.host.asked) assert.match(url, /^https:\/\/app\.test\/paper-boat\/[0-9a-f]{32}$/);
+  for (const base of ["/../x/", "//evil.test/", "https://evil.test/", "/a/?k=/", "/a/b/", "/a"]) assert.equal(LIB.lockFrom(lockOf(KEYS, { base }), FIXTURE.pack.piece), null, base);
+});
+
+test("a look-only link: what it gets opens, and it never asks for a file of the other key", async () => {
+  const p = phone();
+  assert.ok(LOCKED.hid.length > 0);
+  await p.use(undefined, LIB.lockFrom({ cut: LOCKED.cut, base: BASE, a: lockOf().a }, FIXTURE.pack.piece), listOf("viewer"));
+  for (const id of LOCKED.hid) assert.equal((await p.keep.take(id, 0)).ok, false);
+  assert.equal(p.host.asked.length, 0);
+  const theirs = P.wrappedAssets(FIXTURE.pack).filter((a) => !LOCKED.hid.includes(a.id));
+  for (const a of theirs) assert.ok((await whole(p.keep, a)).bytes.equals(FIXTURE.assets[a.id]));
+  const { a: base } = await LIB.baseKeys({ a: KEYS.a, p: null });
+  const { streams } = LIB.layout(listOf("viewer"), new Set(), LOCKED.cut);
+  const names = new Set(await Promise.all([...streams.values()].flatMap((s) => Array.from({ length: s.chunks }, (_, n) => LIB.chunkName(base, FIXTURE.pack.v, s.name, n)))));
+  assert.ok(p.host.asked.every((url) => names.has(url.slice(-32))));
+  assert.ok(names.size < LOCKED.files.size);
+});
+
+test("to be left alone by the browser's clearing out is asked once, and only from the Home Screen", async () => {
+  for (const [standalone, times] of [[true, 1], [false, 0]]) {
+    let asked = 0;
+    const p = phone({ standalone, storage: { estimate: async () => ({ quota: 1e9, usage: 0 }), persist: async () => { asked++; return true; } } });
+    await p.use();
+    assert.equal(asked, 0);
+    await whole(p.keep, FIXTURE.pack.video);
+    await settle();
+    assert.equal(asked, times);
+  }
+});
+
+test("a browser without what it takes says so", () => {
+  assert.equal(phone().keep.can(), true);
+  assert.equal(createKeep({ fetch: () => {} }).can(), false);
+  assert.equal(createKeep({ caches: standCaches() }).can(), false);
+});
