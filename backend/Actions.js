@@ -649,18 +649,35 @@ function slowTables_() {
 }
 
 // Whether a load may still use the Sheets API this minute (LOAD_SHEETS_MINUTE,
-// Pure.js), counted in the script cache. Loads side by side may count as one:
-// Google then refuses what is too much, and that load reads tab by tab.
+// Pure.js; two requests a load). Each load takes a place of its own in the
+// script cache, as the optional section's requests do (sheetsSlotsTake_,
+// Photos.js): loads side by side would all read one number and write the same
+// next one. It puts a mark of its own there and looks whether that is still
+// there: of loads that took the same place the last has it, the others take
+// another or read tab by tab. It looks twice, as with so few places one that
+// writes after another has looked slips through more easily; no lock, so that
+// can still happen, and what the minute leaves free is for that.
 function tablesRoom_() {
   try {
-    var key = "load_m_" + Math.floor(clockMs_() / 60000);
-    var used = Number(cacheGet_(key)) || 0;
-    if (used + 2 > LOAD_SHEETS_MINUTE) return false;
-    cachePut_(key, String(used + 2), 120);
+    var minute = Math.floor(clockMs_() / 60000);
+    var places = [];
+    for (var i = 0; i < Math.floor(LOAD_SHEETS_MINUTE / 2); i++) places.push("load_m_" + minute + "_" + i);
+    for (var tries = 0; tries < places.length; tries++) {
+      var mine = sheetsSlots(places, cacheGetAll_(places), 1, Math.random())[0];
+      if (mine === undefined) return false;
+      var put = {};
+      put[mine] = newPersonKey_();
+      cachePutAll_(put, 120);
+      var kept = function () {
+        var now = cacheGetAll_([mine])[mine];
+        return now === undefined || now === put[mine];
+      };
+      if (kept() && kept()) return true;
+    }
+    return false;
   } catch (e) {
-    // no cache, no count: Google says when it is too much
+    return true; // no cache, no count: Google says when it is too much
   }
-  return true;
 }
 
 // tables (here and below): what tablesFor_ gave, in a load; else the tab is read now.

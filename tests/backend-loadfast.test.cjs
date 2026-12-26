@@ -374,6 +374,65 @@ test("load takes at most 8 of the minute's Sheets requests; over that it reads b
   assert.equal((await asks()).ok, true);
 });
 
+// Phones whose loads ask for room side by side, as Apps Script has them: their
+// calls to the cache come in the order next() says (the next phone's, of n
+// still at it). Each load is run again from its start with the answers it had, one call
+// further each time. -> how many Sheets requests they were let make.
+function phonesSideBySide(phones, loads, next) {
+  const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => NOW });
+  const { world } = fake;
+  world.clockMs_ = () => Date.parse(NOW);
+  const all = Array.from({ length: phones }, () => ({ left: loads, log: [], chances: [], marks: [] }));
+  let one = null;
+  let at = 0;
+  let went = false;
+  let inside = false;
+  let requests = 0;
+  let seed = 7;
+  world.__chance = () => { const k = one.c++; if (one.chances[k] === undefined) one.chances[k] = (seed = (seed * 16807) % 2147483647) / 2147483647; return one.chances[k]; };
+  vm.runInContext("Math.random = function () { return __chance(); }", world);
+  let marks = 0;
+  world.newPersonKey_ = () => { const k = one.m++; return (one.marks[k] = one.marks[k] || "mark" + marks++); };
+  for (const name of ["cacheGet_", "cachePut_", "cacheGetAll_", "cachePutAll_"]) {
+    const real = world[name];
+    world[name] = (...a) => {
+      if (inside) return real(...a); // the fake's own
+      const n = at++;
+      if (went) return {}; // one real call a turn; the rest of this run is thrown away
+      if (n === one.log.length) {
+        inside = true;
+        one.log.push(real(...a));
+        inside = false;
+        went = true;
+      }
+      return one.log[n];
+    };
+  }
+  for (let still = all; still.length; still = all.filter((x) => x.left)) {
+    one = still[next(still.length)];
+    [at, went, one.c, one.m] = [0, false, 0, 0];
+    const said = world.tablesRoom_();
+    if (went) continue;
+    if (said) requests += 2;
+    Object.assign(one, { left: one.left - 1, log: [], chances: [], marks: [] });
+  }
+  return requests;
+}
+
+test("four phones loading side by side, ten times each in one minute: a place for each load, and the minute's 8 hold", () => {
+  assert.equal(phonesSideBySide(1, 10, () => 0), P.LOAD_SHEETS_MINUTE, "one phone alone");
+  // In step: all four look, then all four write, and so on.
+  let turn = 0;
+  assert.equal(phonesSideBySide(4, 10, (n) => turn++ % n), P.LOAD_SHEETS_MINUTE, "in step");
+  // In any order: a load that looked before and writes after another has
+  // checked its place may still slip through; never more than what is left free.
+  let seed = 5;
+  const chance = (n) => Math.floor(((seed = (seed * 16807) % 2147483647) / 2147483647) * n);
+  const made = Array.from({ length: 300 }, () => phonesSideBySide(4, 10, chance));
+  assert.ok(Math.min(...made) >= P.LOAD_SHEETS_MINUTE, "no place is left unused");
+  assert.ok(Math.max(...made) + P.SHEETS_MINUTE.all < 60, "at most " + Math.max(...made));
+});
+
 // ---------- the pure half ----------
 
 test("gridTable, numberSpans, sameNumbers", () => {
