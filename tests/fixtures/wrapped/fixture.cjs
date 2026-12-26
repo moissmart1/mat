@@ -19,6 +19,8 @@
 //   publish(f)  puts another one up.
 //   gate        null, or async ({ action, args, n }) -> undefined to answer as
 //               usual, "network" to fail as with no signal, or a refusal's code.
+//   plain       true: as a backend from before an answer held several pieces, or the list the first of the video:
+//               one piece a request, so that which is held is easy to say.
 //   answered    null, or (action, data) -> data: changes an answer on its way.
 //   log, asked(action?)  the requests that came from phones, refused ones too.
 //   The backend must have the books: a seed with `wrapped: {}`. Every request
@@ -135,7 +137,7 @@ function desk(backend, fixture, { to = "all" } = {}) {
   };
   let ready = Promise.resolve();
   const w = {
-    live: null, gate: null, answered: null, log: [],
+    live: null, gate: null, plain: false, answered: null, log: [],
     get to() { return fake.props.WRAPPED; },
     set to(v) { fake.props.WRAPPED = v; },
     publish(next) {
@@ -155,7 +157,8 @@ function desk(backend, fixture, { to = "all" } = {}) {
     if (said) return { ok: false, error: said, message: "test" };
     await ready;
     newMinute();
-    const env = await handle(body);
+    const env = await handle(w.plain ? { ...body, args: { ...args, lead: undefined } } : body);
+    if (w.plain && env.ok) for (const k of ["most", "books"]) delete env.data[k];
     return env.ok && w.answered ? { ...env, data: w.answered(body.action, JSON.parse(JSON.stringify(env.data))) || env.data } : env;
   };
   w.to = to;

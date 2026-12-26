@@ -344,11 +344,13 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     timer = 0;
     set(says, "");
   }
-  function drop() {
+  // leaving: all of it stops anyway.
+  function drop(leaving = false) {
     if (!waiting) return;
     const was = waiting;
     settle();
     view.unprepare();
+    if (leaving) return;
     if (!page) wrapped.start("list", { alone: true });
     else if (was === EXTRA) {
       wrapped.first("page");
@@ -365,7 +367,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
       return;
     }
     if (!wrapped.standing(what).ready) return;
-    // The whole opens complete, as it does by itself.
+    // The whole opens with its video ready to begin, as it does by itself.
     const made = what !== WHOLE || view.prepare();
     if (made && what === WHOLE && !view.ready()) return;
     if (!made || !clear()) {
@@ -397,8 +399,9 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     hide() {
       if (!on) return;
       on = false;
-      drop();
-      if (!stays() && !view.isOpen()) wrapped.stop();
+      const leaving = !stays() && !view.isOpen();
+      drop(leaving);
+      if (leaving) wrapped.stop();
       draw();
     },
     update() {

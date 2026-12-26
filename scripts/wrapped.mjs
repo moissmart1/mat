@@ -452,9 +452,27 @@ async function verify([dir], ctx) {
   if (first.error) stop("The section is not open to this key. Publish first, then switch owner, then this.");
   if (first.data.v !== made.v) stop("This pack is not the one that is up (" + first.data.v + ").");
   if (first.data.cards.length !== made.cards.length) stop("The backend sent " + first.data.cards.length + " cards of " + made.cards.length + ".");
-  const times = [first.ms];
   const got = new Map();
-  for (const request of requestsFor(P.wrappedAssets(made), made.piece)) {
+  const isExtra = (a) => !!made.extra && a.id === made.extra.id;
+  const all = P.wrappedAssets(made);
+  const times = [first.ms, ...await fetchAll(ctx, made, all.filter((a) => !isExtra(a)), got)];
+  const more = made.extra ? await fetchAll(ctx, made, all.filter(isExtra), got) : null; // no part of what a phone fetches by itself
+  for (const [id, buf] of assets) {
+    const text = piecesOf(id, buf, made.piece).map((p) => got.get(id + ":" + p.n)).join("");
+    if (assetId(Buffer.from(text, "base64")) !== id) stop("asset " + id + " came back different.");
+  }
+  ctx.log("verified " + made.v + ": all " + assets.size + " assets came back whole");
+  ctx.log("  " + timesLine(times));
+  if (more) ctx.log("  the extra video apart: " + timesLine(more));
+}
+function timesLine(times) {
+  times.sort((a, b) => a - b);
+  return times.length + " requests, median " + times[Math.floor(times.length / 2)] + " ms, slowest " + times[times.length - 1] + " ms";
+}
+// Some of its assets, piece by piece into got; what each request took (ms).
+async function fetchAll(ctx, made, some, got) {
+  const times = [];
+  for (const request of requestsFor(some, made.piece)) {
     for (let want = request; want.length;) {
       const { data, ms } = await must(ctx, "wrappedPieces", { v: made.v, want });
       if (data.stale) stop("Another pack was put up meanwhile.");
@@ -464,13 +482,7 @@ async function verify([dir], ctx) {
       want = want.filter(([id, n]) => !got.has(id + ":" + n));
     }
   }
-  for (const [id, buf] of assets) {
-    const text = piecesOf(id, buf, made.piece).map((p) => got.get(id + ":" + p.n)).join("");
-    if (assetId(Buffer.from(text, "base64")) !== id) stop("asset " + id + " came back different.");
-  }
-  times.sort((a, b) => a - b);
-  ctx.log("verified " + made.v + ": all " + assets.size + " assets came back whole");
-  ctx.log("  " + times.length + " requests, median " + times[Math.floor(times.length / 2)] + " ms, slowest " + times[times.length - 1] + " ms");
+  return times;
 }
 
 async function turn([to], ctx) {

@@ -22,10 +22,11 @@ const NAMED = (more = () => {}) => load({ change: (s) => {
 // With a whole video more, on no card.
 const TRY = (more) => NAMED(withExtra(more));
 
-async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer = null, fixture = NAMED(), gate = null, seen = true, storage = {}, seed = {}, ...opts } = {}) {
+async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer = null, fixture = NAMED(), gate = null, plain = !!gate, seen = true, storage = {}, seed = {}, ...opts } = {}) {
   const backend = opts.backend || makeBackend({ ...WITH_PLAN, ...seed, wrapped: {} }, { now: nowMs });
   const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
   if (gate) w.gate = gate;
+  if (plain) w.plain = true; // one piece a request (fixture.cjs)
   await open(page, { tab: "days", ...opts, nowMs, backend, own: viewer ? null : own, viewer, storage: { ...(seen ? SEEN : {}), ...storage } });
   await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
   await page.evaluate(() => globalThis.__matTest.store.idle());
@@ -272,10 +273,30 @@ module.exports = [
     },
   },
   {
+    name: "the whole opens as soon as its video can play, with not one card here yet; they come while it plays, and follow it",
+    async run({ page }) {
+      const fixture = NAMED();
+      const { pack } = fixture;
+      const h = hold(({ args }) => (args.want || []).some(([id]) => id === pack.css.id || pack.cards.some((c) => c.pics.some((p) => p.id === id))));
+      const { w } = await phone(page, { fixture, gate: h.gate, plain: false });
+      await toPage(page);
+      await canPlay(page, "whole");
+      await page.click(way("whole"));
+      await opened(page);
+      await soon(page, () => document.querySelector("#wrapTake").dataset.mode === "first", "it can be played, once its player is made");
+      await page.click("#wrapPlay");
+      await plays(page);
+      h.open();
+      await soon(page, () => !document.getElementById("wrapCards").hidden && !!document.getElementById("wrapCards").shadowRoot.querySelector(".card.on"), "the cards, at its end");
+      const flat = w.log.flatMap((r) => (r.args.want || []).map(String));
+      assert.equal(new Set(flat).size, flat.length, "nothing twice");
+    },
+  },
+  {
     name: "the wait is dropped without a word: the page left, something else opened, or the app not in front when it is ready",
     async run({ page }) {
       const fixture = NAMED();
-      const { w } = await phone(page, { fixture });
+      const { w } = await phone(page, { fixture, plain: true });
       const again = async () => {
         const h = hold(({ action }) => action === "wrappedPieces");
         w.gate = h.gate;

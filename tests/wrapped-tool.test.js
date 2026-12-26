@@ -314,6 +314,7 @@ test("upload, publish, switch owner, verify: every piece up once, at a pace the 
   await w.run("switch", "owner");
   said = await w.run("verify", a.dir);
   assert.match(said, new RegExp("all " + count + " assets.*\\n?.*median", "s"));
+  assert.equal(/extra/.test(said), false, "there is none");
   assert.match(await w.run("status"), new RegExp("switch owner.*live " + a.pack.v, "s"));
   // Nothing printed, in any of it, is of the content or the key.
   for (const word of ["Ferry", "FERRY", "cranes", "Aron", "kite", w.env.MAT_OWNER_KEY]) assert.equal(said.includes(word), false);

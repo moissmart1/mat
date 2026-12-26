@@ -192,7 +192,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
   const unprepare = () => {
     if (cur && !cur.on) unmake(cur);
   };
-  const ready = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && cur.made && cur.typed && (cur.film === "none" || cur.take.ready());
+  // The cards are waited for when they are here to be drawn; ones still on their way come while the video plays.
+  const ready = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && (cur.made || !wrapped.state().cards.ready) && cur.typed && (cur.film === "none" || cur.take.ready());
 
   function open({ auto = false, from = null, only = "" } = {}) {
     if ((cur && cur.on) || !wrapped.word()) return;

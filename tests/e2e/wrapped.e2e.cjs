@@ -15,11 +15,12 @@ const { desk, load, withClip } = require("../fixtures/wrapped/fixture.cjs");
 
 const TAKE = "#wrapTake";
 
-// A phone on its own link, the section on at `to`. gate: the desk's (fixture.cjs).
-async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture = load(), gate = null, answered = null, ...opts } = {}) {
+// A phone on its own link, the section on at `to`. gate: the desk's (fixture.cjs), which then answers one piece a request.
+async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture = load(), gate = null, plain = !!gate, answered = null, ...opts } = {}) {
   const backend = opts.backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: NOON12 });
   const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
   if (gate) w.gate = gate;
+  if (plain) w.plain = true;
   if (answered) w.answered = answered;
   // What the player did, and where it stood: it was once read at 0 with the cards on (GitHub, 2026-12-24: a piece
   // given to the browser twice), so a failure says all of it.
@@ -724,7 +725,7 @@ module.exports = [
     name: "Skip before the pictures are in: they come first, and the cards open by themselves",
     async run({ page }) {
       const h = hold(2);
-      const { w } = await byHand(page, { gate: h.gate });
+      const { w } = await byHand(page, { fixture: eight(), gate: h.gate });
       await until(async () => (await words(page)).num !== "", "it has begun");
       await page.click("#wrapSkip");
       const said = await words(page);
@@ -1031,7 +1032,7 @@ module.exports = [
     name: "another version goes up while a card's own video plays: it plays on to its end; it is not in the new one, so then the card is a plain one",
     async run({ page }) {
       // Long: the new one has to be known before it ends, on a busy machine too.
-      const make = (tail) => load({ change: (s) => { withClip({ pad: 1000000, tail, long: true })(s); Object.assign(s.video, { pad: 3000000, tail }); } });
+      const make = (tail) => load({ change: (s) => { withClip({ pad: 1000000, tail, long: true })(s); Object.assign(s.video, { pad: 4000000, tail }); } });
       const fixture = make("first cut");
       const { id } = fixture.pack.video;
       // The first video's later pieces wait for Skip; those after that, asked for behind the cards, for the new version.
@@ -1406,7 +1407,7 @@ module.exports = [
     name: "no signal on the way, opened by hand: it says so and carries on when it is back",
     async run({ page, context }) {
       const h = hold(2);
-      await byHand(page, { gate: h.gate });
+      await byHand(page, { fixture: eight(), gate: h.gate });
       await until(async () => (await words(page)).num !== "", "it has begun");
       await context.setOffline(true);
       h.open();
@@ -1470,7 +1471,7 @@ module.exports = [
       const { w } = await phone(page);
       const pieces = () => w.log.filter((r) => r.action === "wrappedPieces").flatMap((r) => r.args.want).length;
       const { piece } = w.live.pack;
-      const all = Object.values(w.live.assets).reduce((sum, b) => sum + Math.ceil((Math.ceil(b.length / 3) * 4) / piece), 0);
+      const all = Object.values(w.live.assets).reduce((sum, b) => sum + Math.ceil((Math.ceil(b.length / 3) * 4) / piece), 0) - 3; // the video's first come with the list
       await mode(page, "first");
       await until(() => pieces() === all, "all of it has been asked for, each piece once");
       await page.click("#wrapX");
@@ -1960,7 +1961,7 @@ module.exports = [
     name: "the signal goes on the way: nothing is said and it is not seen; back, it carries on and opens",
     async run({ page, context }) {
       const h = hold(3);
-      const { w } = await phone(page, { gate: h.gate });
+      const { w } = await phone(page, { fixture: eight(), gate: h.gate });
       await settled(page);
       await fetching(page, w);
       await context.setOffline(true);
@@ -2171,7 +2172,7 @@ module.exports = [
     name: "the app's own requests go first: while one is on its way nothing more of it is asked for",
     async run({ page }) {
       const d = drip(3);
-      const { backend, w } = await phone(page, { gate: d.gate });
+      const { backend, w } = await phone(page, { fixture: eight(), gate: d.gate });
       await settled(page);
       await fetching(page, w);
       let go;

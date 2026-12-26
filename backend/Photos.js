@@ -91,18 +91,57 @@ function photoCall_(ctx, fn, seen) {
 // (Wrapped.js): true when who may make n more requests (and counts them).
 // Kept in the script cache by the minute, each one's own part apart, so that
 // neither wipes out what the other counts at the same moment; what may be
-// made goes by both (sheetsRoom).
+// made goes by both (sheetsRoom). The section's phones ask for several things
+// side by side, and runs that read one number at once would all write the same
+// next one: so each of its requests has an entry of its own (sheetsSlots),
+// with a mark of its own in it, and looks whether that is still there: of runs
+// that took the same one the last has it, the others take another or are
+// refused. No lock: the script lock is for saving, the other is the planner's
+// (Env.js), and neither may wait for this. Two may still both be let through
+// when one reads before and writes after the other has looked; this minute's
+// 45 leave 15 of the account's 60 for that and the planner.
 function sheetsTake_(who, n) {
-  var minute = Math.floor(clockMs_() / 60000);
-  var keys = { photos: "photo_m_" + minute, wrapped: "wrap_m_" + minute };
-  var used = { photos: Number(cacheGet_(keys.photos)) || 0, wrapped: Number(cacheGet_(keys.wrapped)) || 0 };
-  if (!sheetsRoom(used, who, n)) return false;
+  if (who !== "photos") return sheetsSlotsTake_(n);
+  var had = sheetsHad_();
+  if (!sheetsRoom(had.used, "photos", n)) return false;
   try {
-    cachePut_(keys[who], String(used[who] + n), 120);
+    cachePut_(had.photos, String(had.used.photos + n), 120);
   } catch (e) {
     // a cache that will not keep it: the request goes ahead
   }
   return true;
+}
+function sheetsSlotsTake_(n) {
+  for (var tries = 0; n > 0 && tries < 4; tries++) {
+    var had = sheetsHad_();
+    if (!sheetsRoom(had.used, "wrapped", n)) return false;
+    try {
+      var put = {};
+      sheetsSlots(had.slots, had.taken, n, Math.random()).forEach(function (k) { put[k] = newPersonKey_(); });
+      cachePutAll_(put, 120);
+      var now = cacheGetAll_(Object.keys(put));
+      n -= Object.keys(put).filter(function (k) { return now[k] === undefined || now[k] === put[k]; }).length;
+    } catch (e) {
+      return true; // as above
+    }
+  }
+  return n <= 0;
+}
+// This minute's count: the names of its entries, what is taken, and how many each has used.
+function sheetsHad_() {
+  var minute = Math.floor(clockMs_() / 60000);
+  var photos = "photo_m_" + minute;
+  var slots = [];
+  for (var i = 0; i < SHEETS_MINUTE.all - SHEETS_MINUTE.photos; i++) slots.push("wrap_m_" + minute + "_" + i);
+  var had = {};
+  try {
+    had = cacheGetAll_(slots.concat([photos]));
+  } catch (e) {
+    // no cache, no count: Sheets itself says when it is too much
+  }
+  return { photos: photos, slots: slots, taken: had, used: {
+    photos: Number(had[photos]) || 0, wrapped: slots.filter(function (k) { return Object.prototype.hasOwnProperty.call(had, k); }).length,
+  } };
 }
 
 // The frames, the index rows (columns A to K), the stars and picks and the
