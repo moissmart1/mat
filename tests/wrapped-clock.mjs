@@ -69,11 +69,15 @@ async function settle() {
 // tap: the section has been seen before; Play is tapped so many seconds after the app opened, which first makes a load
 // of its own (LOAD_S) and then rests for a moment (STILL_S) before it may be called calm. play is then from the tap on.
 // quiet: with nothing on the screen, on its way to opening by itself.
+// load: the start's own load takes so many seconds in the backend and brings LOAD_BYTES on the same line; the tab was kept
+// from the last start, so its page is tapped after `tap` s (null: never, Days stays), before the load has answered.
+// filled is then when the page has its list, play when the video may begin, loaded when the load is here (all from the start).
 // -> { play, all: [each phone's s], sheets: requests to Sheets, minute: the most in one, runs: scripts at once at most,
 //      longest: the longest one (s), busy: how often the backend said so, entries: in the cache, twice: pieces that came
 //      to a phone again, late: requests given up at 60 s }
 const [LOAD_S, STILL_S] = [3, 1.5];
-export async function run({ P, createFakeBackend, phone: { createWrapped, createHeadStart }, plan }, made, T, { tap = null, quiet = false, phones = 1, gap = 0, into = 0, full = false, first = "page", photos = 0 } = {}) {
+export const LOAD_BYTES = 286000; // measured, and as if the line packed none of it
+export async function run({ P, createFakeBackend, phone: { createWrapped, createHeadStart }, plan }, made, T, { load = null, tap = null, quiet = false, phones = 1, gap = 0, into = 0, full = false, first = "page", photos = 0 } = {}) {
   const events = [];
   let t = 1e12 - (1e12 % 600000) + into * 1000;
   let order = 0;
@@ -148,7 +152,9 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
   };
   const phoneReady = (x) => x.phone.standing("video").ready;
   const word = { on: true, v: made.pack.v, label: made.pack.label, title: made.pack.title };
-  const all = Array.from({ length: phones }, (_, i) => {
+  const all = [];
+  for (let i = 0; i < phones; i++) all.push((() => {
+    let coming = 0; // answers on their way down
     let free = 0; // when this phone's line has brought in what came before
     const came = new Set();
     const api = (action, args, { timeoutMs = Infinity } = {}) => new Promise((resolve, reject) => {
@@ -179,7 +185,9 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
           const from = Math.max(free, t);
           const there = brought(from, bytes * 8);
           free = Math.max(from, Math.min(there, asked + timeoutMs));
+          coming++;
           at(there, () => {
+            coming--;
             if (!open) return;
             open = false;
             for (const [id, n] of (r.data && r.data.parts) || []) came.has(id + n) ? twice++ : came.add(id + n);
@@ -190,14 +198,41 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
     });
     const phone = createWrapped({
       api, storage: { getItem: () => null, setItem() {} }, online: () => true, now: () => t, later: (fn, ms) => at(t + ms, fn),
-      digest: async () => null, chance, who: () => "phone " + i, shown: () => tap === null && !quiet, indexedDB: { deleteDatabase() {} },
+      digest: async () => null, chance, who: () => "phone " + i, shown: () => tap === null && !quiet && load === null, loading: () => load !== null && all[i] && all[i].loaded === null, indexedDB: { deleteDatabase() {} },
     });
     const from = t + i * gap * 1000;
     const open = () => {
       phone.first(first);
       phone.start("whole", { quiet });
     };
-    if (tap === null) at(from, () => {
+    const x = { phone, from: from + (load === null ? tap || 0 : 0) * 1000, play: null, stood: 0, all: null, filled: null, loaded: null };
+    if (load !== null) {
+      const head = createHeadStart({ wrapped: phone, due: () => !!phone.word(), calm: () => tap === null && x.loaded !== null && t >= from + STILL_S * 1000, saving: () => false, later: (fn, ms) => at(t + ms, fn) });
+      let page = false;
+      const show = () => {
+        page = true;
+        phone.first("page");
+        phone.start("whole");
+      };
+      at(from, () => {
+        if (phone.soon) phone.soon("", () => {
+          if (page) show();
+          head.loaded();
+        });
+      });
+      if (tap !== null) at(from + tap * 1000, show);
+      at(from + load * 1000, () => {
+        // Answers that come together share the line: at worst it waits for as much of each other one as it is itself.
+        const there = Math.min(brought(Math.max(free, t), LOAD_BYTES * 8), brought(t, LOAD_BYTES * 8 * (coming + 1)));
+        free = brought(Math.max(free, t), LOAD_BYTES * 8);
+        at(there, () => {
+          x.loaded = t;
+          phone.loaded(word);
+          if (page) show();
+          head.loaded();
+        });
+      });
+    } else if (tap === null) at(from, () => {
       phone.loaded(word);
       open();
     });
@@ -208,10 +243,11 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
       });
       at(from + tap * 1000, open);
     }
-    return { phone, from: from + (tap || 0) * 1000, play: null, stood: 0, all: null };
-  });
+    return x;
+  })());
   const end = t + 60 * 60000;
-  while (all.some((x) => x.all === null || x.play === null)) {
+  const done = (x) => (load !== null ? x.loaded !== null && x.play !== null : x.all !== null && x.play !== null);
+  while (!all.every(done)) {
     events.sort((a, b) => a.ms - b.ms || a.n - b.n);
     const e = events.shift();
     if (!e || e.ms > end) throw new Error("not done in an hour");
@@ -222,7 +258,8 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
       if (t < x.from) continue;
       const { video } = x.phone.state();
       const secs = made.pack.video.secs;
-      if (x.play === null && (tap === null ? video.ready : phoneReady(x))) x.play = t;
+      if (x.filled === null && x.phone.state().v) x.filled = t;
+      if (x.play === null && (tap === null || load !== null ? video.ready : phoneReady(x))) x.play = t;
       // How long the video, played from the moment it may, has had to stand still for more of it.
       if (x.play !== null && x.had !== undefined && video.have > x.had) x.stood = Math.max(x.stood, (t - x.play) / 1000 - (x.had / video.pieces) * secs);
       x.had = video.have;
@@ -231,7 +268,7 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
   }
   const of = (k) => all.map((x) => Math.round((x[k] - x.from) / 100) / 10);
   return {
-    play: of("play"), all: of("all"), stood: Math.max(0, ...all.map((x) => x.stood)), sheets: Object.values(minutes).reduce((a, b) => a + b, 0), minute: Math.max(0, ...Object.values(minutes)),
+    play: of("play"), all: of("all"), filled: of("filled"), loaded: of("loaded"), stood: Math.max(0, ...all.map((x) => x.stood)), sheets: Object.values(minutes).reduce((a, b) => a + b, 0), minute: Math.max(0, ...Object.values(minutes)),
     runs, longest, busy, twice, late, entries: Object.keys(fake.cache).filter((k) => /^wrap_[pl]_/.test(k)).length,
   };
 }
