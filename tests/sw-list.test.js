@@ -86,5 +86,21 @@ test("only the worker's fills open the shell cache; the page never opens a cache
   assert.equal(opens.length, 2, "caches.open(SHELL_CACHE) only in install and the mat-keep-shell fill");
   const pageFiles = filesUnder("js").filter((f) => f.endsWith(".js"));
   const opening = pageFiles.filter((f) => /caches\s*\.open\(/.test(code(fs.readFileSync(path.join(ROOT, f), "utf8"))));
-  assert.deepEqual(opening, [], "the page looks with caches.match({ cacheName }), never caches.open");
+  // One exception. The optional section's files are fetched and kept by the page itself, in a cache of their own: a
+  // cache is the only place for so much, and it can't be filled without being opened. What is in there is locked: never
+  // the key, nor anything that can be read without it. It is told apart from the shell's by its name.
+  const KEEPER = "js/wrappedkeep.js";
+  assert.deepEqual(opening, [KEEPER], "every other page file looks with caches.match({ cacheName }), never caches.open");
+  const keeper = code(fs.readFileSync(path.join(ROOT, KEEPER), "utf8"));
+  const found = (re) => (keeper.match(re) || []).map((x) => x.replace(/\s+/g, " "));
+  assert.deepEqual(found(/\bKEPT\s*=[^;]*;/g), ['KEPT = "mat-wl-";']);
+  assert.deepEqual(found(/\bcaches\s*\.open\([^)]*\)/g), ["caches.open(name)"], "exactly one");
+  assert.deepEqual(found(/\bconst name = [^;]*;(?=[^{}]*caches\s*\.open\(name\))/g), ["const name = KEPT + v;"], "its name is built from its own prefix");
+  assert.equal(/mat-shell|mat-fonts|SHELL_CACHE/.test(keeper), false, "it never names the worker's caches");
+  assert.deepEqual(found(/\bcaches\s*\.delete\([^)]*\)/g), ["caches.delete(name)"]);
+  assert.match(keeper, /names\.filter\(\(name\) => name\.startsWith\(KEPT\) && [^)]*\)\.map\(\(name\) => within\(\(\) => caches\.delete\(name\)\)\)/, "and deletes only its own");
+  // Nor does the worker touch those: a new version deletes old shells only, and it answers from its two caches alone.
+  assert.match(code(SRC), /names\.filter\(\(n\) => n\.startsWith\("mat-shell-"\) && n !== SHELL_CACHE\)/);
+  assert.deepEqual((code(SRC).match(/caches\s*\.delete\([^)]*\)/g) || []).sort(), ["caches.delete(SHELL_CACHE)", "caches.delete(n)"]);
+  assert.equal(code(SRC).match(/caches\s*\.match\(/g).length, code(SRC).match(/caches\s*\.match\([^)]*, only\)/g).length);
 });
