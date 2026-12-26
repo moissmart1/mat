@@ -449,6 +449,8 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       delete scriptCache[key];
       delete cacheEnds[key];
     },
+    // Same as Env.js: here every cell is in the Sheet as soon as it is written.
+    flush_() {},
     clockMs_: () => Date.now() + lockWaited,
     getRate_: () => rate.rate,
     rateProps_: () => [], // the rate is not kept in properties here

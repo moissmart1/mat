@@ -85,6 +85,12 @@ function withLock_(fn, waitMs, propsOnly) {
   }
 }
 
+// Puts every cell written so far into the Sheet now (Sheets keeps writes back
+// until then). With none waiting it has nothing to do.
+function flush_() {
+  SpreadsheetApp.flush();
+}
+
 // Runs fn under the planner lock, a different lock from withLock_'s (the
 // script lock): the document lock of the Sheet this script is bound to (the
 // user lock if it has none; the web app always runs as its deployer, so that

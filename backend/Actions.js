@@ -3,7 +3,7 @@
 // elsewhere (Sheets.js, Env.js, Rate.js on Apps Script; in memory in
 // tests/fake-backend.cjs):
 //   readTable_, appendObj_, updateById_, updateWhere_, ensureColumns_, hasColumn_,
-//   getProp_, setProp_, delProp_, withLock_, getRate_, getRateInfo_, tripKey_, nowIso_, sheetUrl_,
+//   getProp_, setProp_, delProp_, withLock_, flush_, getRate_, getRateInfo_, tripKey_, nowIso_, sheetUrl_,
 //   claudeToken_, ensureClaudeToken_, claudeSeed_, ensureClaudeSeed_, hmacHex_, newId_,
 //   plannerId_, plannerRows_, holderOf_, claudeTokenFor_, claudeHolderOf_ (Keys.js),
 //   hasTab_, plannerTab_, plannerSetCell_, plannerAppendRow_, torontoNow_, dayIn_, withPlannerLock_,
@@ -471,9 +471,19 @@ function maxLogId_() {
   return max;
 }
 
+// The next revision. What this request wrote is put into the Sheet first
+// (flush_), so nobody who reads the new revision reads the cells from before
+// it. When Sheets fails there, the revision moves all the same (what did land
+// must reach the phones) and the save fails, as it does when withLock_'s own
+// flush fails.
 function bumpRev_() {
-  var n = rev_() + 1;
-  setProp_("REV", String(n));
+  var n;
+  try {
+    flush_();
+  } finally {
+    n = rev_() + 1;
+    setProp_("REV", String(n));
+  }
   return n;
 }
 

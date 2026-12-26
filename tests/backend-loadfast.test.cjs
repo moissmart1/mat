@@ -422,6 +422,65 @@ test("a load never flushes: what it notes is a property, not a cell", () => {
   assert.equal(/flush\(/.test(src), false);
 });
 
+// The real bumpRev_ and withLock_, over stand-ins that write down the order.
+function order({ flushFails = false } = {}) {
+  const log = [];
+  let rev = "7";
+  const ctx = vm.createContext({
+    LockService: { getScriptLock: () => ({ tryLock: () => { log.push("lock"); return true; }, releaseLock: () => log.push("unlock") }) },
+    SpreadsheetApp: { flush() { log.push("flush"); if (flushFails) throw new Error("no"); } },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => rev, setProperty(k, v) { log.push(k + " " + v); rev = v; } }) },
+  });
+  for (const f of ["Pure.js", "Env.js", "Actions.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "backend", f), "utf8"), ctx, { filename: f });
+  return { ctx, log };
+}
+
+test("a save's cells are in the Sheet before its revision is said: one flush more a revision", () => {
+  const o = order();
+  assert.equal(o.ctx.withLock_(() => { o.log.push("cells"); return o.ctx.bumpRev_(); }), 8);
+  assert.deepEqual(o.log, ["lock", "cells", "flush", "REV 8", "flush", "unlock"]);
+  // Sheets fails to write: the revision moves all the same (what did land is
+  // fetched by the phones) and the save fails, as when the last flush fails.
+  const bad = order({ flushFails: true });
+  assert.throws(() => bad.ctx.withLock_(() => bad.ctx.bumpRev_()), /no/);
+  assert.deepEqual(bad.log, ["lock", "flush", "REV 8", "flush", "unlock"]);
+});
+
+test("every kind of save: one flush for its one revision, after its last cell and before the revision", async () => {
+  const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => NOW });
+  const key = fake.personKey("Mika");
+  const seen = [];
+  const cells = () => JSON.stringify(fake.tables);
+  fake.world.flush_ = () => { seen.push({ rev: Number(fake.props.REV), cells: cells(), held: fake.lockHeld() }); };
+  const save = async (action, args) => {
+    seen.length = 0;
+    const rev = Number(fake.props.REV);
+    const r = await fake({ key, actor: "Mika", action, args });
+    assert.equal(r.ok, true, action + ": " + JSON.stringify(r).slice(0, 200));
+    assert.equal(r.rev, rev + 1, action);
+    assert.equal(seen.length, 1, action + ": one more");
+    assert.equal(seen[0].rev, rev, action + ": the revision was still the old one");
+    assert.equal(seen[0].held, true, action);
+    assert.ok(seen[0].cells === cells(), action + ": no cell written after it");
+    return r.data;
+  };
+  await save("addStop", { stop: { id: "madeupstop01", date: "2037-12-11", title: "Made-up stop" } });
+  const { logId } = await save("updateStop", { id: "madeupstop01", patch: { title: "Another" } });
+  await save("undo", { logId });
+  await save("deleteStop", { id: "madeupstop01" });
+  await save("saveStay", { stay: { id: "madeupstay01", name: "Made-up inn", firstNight: "2037-12-16", lastNight: "2037-12-17" } });
+  await save("deleteStay", { id: "madeupstay01" });
+  await save("setDay", { date: "2037-12-11", patch: { title: "Made up" } });
+  await save("addExpense", { expense: { id: "madeupexp01", day: "2037-12-11", title: "Made-up soba", amount: 1200, currency: "JPY", paidBy: "Mika", split: ["Mika", "Aron"], splitMode: "equal", splitVals: null, note: "", kind: "" } });
+  await save("updateExpense", { id: "madeupexp01", patch: { title: "Made-up udon" } });
+  await save("deleteExpense", { id: "madeupexp01" });
+  await save("setPerson", { name: "Mika", patch: { etransfer: "mika@example.test" } });
+  // Reading moves nothing, so it flushes nothing.
+  seen.length = 0;
+  for (const action of ["load", "rev", "history"]) await fake({ key, actor: "Mika", action, args: {} });
+  assert.equal(seen.length, 0);
+});
+
 function looker(opts = {}) {
   const at = { ms: Date.parse(NOW) };
   const fake = createFakeBackend({ ...SEED, ...PLAN }, { clock: () => new Date(at.ms).toISOString(), ...opts });
