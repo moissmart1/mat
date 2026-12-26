@@ -14,6 +14,8 @@
 //   here()           it is on the screen, with nothing over the app
 //   clear()          the app is in front and nothing else is open
 //   seal             the page's Settings button (js/views/seal.js)
+//   early()          while there is no word: what the page says in its place (its
+//                    tab is up before the load has answered), or "" for nothing
 // The way in:
 //   show()           it is on the screen (again): its fetching begins. The page
 //                    fetches everything, in the order that lets the first video
@@ -22,7 +24,7 @@
 //   hide()           it is not (left, or the app is not in front): whoever
 //                    waited, waits no more, and its fetching stops. What has
 //                    come is kept; show() goes on from there.
-//   update()         the load's word may have changed.
+//   update()         the load's word, or what early() says, may have changed.
 //
 // A tap on what can play opens it at once. Tapped early, a button waits: it says
 // "Getting ready" and how far it is, and opens the moment it can play, if the page
@@ -61,7 +63,7 @@ export function spokenTime(secs) {
   return m + (m === 1 ? " minute" : " minutes") + (rest ? " " + rest : "");
 }
 
-export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays = () => false, kind = "page", here, clear, seal = null }) {
+export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays = () => false, kind = "page", here, clear, seal = null, early = () => "" }) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   const page = kind === "page";
@@ -72,6 +74,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
   let on = false; // from show() to hide()
   let version = ""; // of what is drawn
   let inked = 0; // how far down the letters are: never back
+  let blank = null; // the line of early(), while the page has only that
 
   function el(tag, props = {}, ...kids) {
     const n = doc.createElement(tag);
@@ -222,7 +225,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     const word = wrapped.word();
     if (!word) {
       version = "";
-      clean();
+      waitFor(early());
       return;
     }
     if (version !== word.v) {
@@ -237,6 +240,20 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     }
     drawAs(word);
   }
+  // No word of it: nothing, or, before the load has answered, the head with one line where the dates will stand.
+  function waitFor(text) {
+    if (!text) {
+      clean();
+      return;
+    }
+    if (!blank || !blank.isConnected) {
+      clean();
+      blank = el("span", { role: "status" });
+      root.replaceChildren(el("h1", { class: "ww-sr" }, "Wrapped"), el("div", { class: "ww-head" }, el("div", { class: "ww-when" }, blank), ...(seal ? [seal] : [])));
+    }
+    set(blank, text);
+  }
+
   function drawAs(word) {
     const all = wrapped.parts();
     const list = all && all.v === word.v ? all : null;
