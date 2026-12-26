@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import * as LIB from "../js/wrappedlock.js";
-import { AGAIN_MS, FAULTS, KEEP_FREE, KEEP_MAX, KEPT, createKeep } from "../js/wrappedkeep.js";
+import { AGAIN_MS, FAULTS, FILE_MS, KEEP_FREE, KEEP_MAX, KEPT, SILENT_MS, createKeep } from "../js/wrappedkeep.js";
 import { drawKeys, sealPack } from "../scripts/wrapped-locked-lib.mjs";
 import { standCaches, standHost } from "./wrapped-host.mjs";
 
@@ -161,13 +161,13 @@ test("with no signal: it says so and counts nothing; what is kept is there all t
   assert.equal((await p.keep.take(id, 1)).ok, true);
 });
 
-test("a file that does not come within 20 s is given up, and asked for once more", async () => {
+test("a file that began to come and is not here within 20 s is given up, and asked for once more", async () => {
   const { id } = FIXTURE.pack.video;
   let stopped = 0;
   const p = phone({ later: (fn, ms) => setTimeout(fn, ms >= 20000 || ms === AGAIN_MS ? 5 : ms).unref() });
   const { fetch } = p.host;
   await p.use();
-  p.host.answer = (name, times) => (times === 1 ? new Promise(() => {}) : undefined);
+  p.host.answer = (name, times) => (times === 1 ? new Response(new ReadableStream({})) : undefined);
   assert.equal(typeof fetch, "function");
   const got = p.keep.take(id, 0);
   await until(() => p.host.options.length === 2);
@@ -181,6 +181,147 @@ async function until(check) {
   }
   throw new Error("not within 2 s");
 }
+
+// A phone whose clock moves only by pass(ms); sleep(ms) is a phone that slept: every timer that came due meanwhile runs
+// once as it wakes, and what those set counts from then.
+function clocked() {
+  let [t, timers] = [0, []];
+  const p = phone({
+    later: (fn, ms) => {
+      const timer = { at: t + ms, fn };
+      timers.push(timer);
+      return timer;
+    },
+    cancel: (timer) => (timers = timers.filter((x) => x !== timer)),
+  });
+  p.pass = async (ms) => {
+    const end = t + ms;
+    for (;;) {
+      await settle();
+      const [first] = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at);
+      if (!first) break;
+      t = Math.max(t, first.at);
+      timers = timers.filter((x) => x !== first);
+      first.fn();
+    }
+    t = end;
+  };
+  p.sleep = async (ms) => {
+    t += ms;
+    const due = timers.filter((x) => x.at <= t);
+    timers = timers.filter((x) => x.at > t);
+    due.forEach((x) => x.fn());
+    await settle();
+  };
+  p.ask = (n) => {
+    const x = { got: null };
+    p.keep.take(FIXTURE.pack.video.id, n).then((got) => (x.got = got.ok || got.why));
+    return x;
+  };
+  p.left = () => timers.length;
+  return p;
+}
+const never = () => new Promise(() => {});
+
+test("a host that takes the question and sends nothing: the file has failed after SILENT_MS, is not asked for again, and two of them leave the host alone", async () => {
+  assert.ok(SILENT_MS <= 5000 && SILENT_MS < FILE_MS);
+  const p = clocked();
+  await p.use();
+  p.host.answer = never;
+  const two = [p.ask(0), p.ask(1)];
+  await p.pass(SILENT_MS - 1);
+  assert.deepEqual(two.map((x) => x.got), [null, null]);
+  await p.pass(1);
+  assert.deepEqual([two.map((x) => x.got), p.host.asked.length, p.keep.off()], [["failed", "failed"], 2, true]);
+  assert.ok(p.host.options.every((o) => o.signal.aborted), "nobody listens any more");
+  const third = p.ask(2);
+  await p.pass(0);
+  assert.deepEqual([third.got, p.host.asked.length], ["failed", 2], "at once, and nobody is asked");
+  // One alone does not: the next may come.
+  const q = clocked();
+  await q.use();
+  q.host.answer = () => (q.host.asked.length === 1 ? never() : undefined);
+  const one = q.ask(0);
+  await q.pass(SILENT_MS);
+  const next = q.ask(1);
+  await q.pass(0);
+  assert.deepEqual([one.got, next.got, q.keep.off()], ["failed", true, false]);
+});
+
+test("silent with no signal: that is what it says, and nothing is counted", async () => {
+  const p = clocked();
+  await p.use();
+  p.host.answer = never;
+  const some = [0, 1, 2, 3].map(p.ask);
+  await p.pass(1000);
+  p.online = false;
+  await p.pass(SILENT_MS);
+  assert.deepEqual([some.map((x) => x.got), p.keep.off()], [["offline", "offline", "offline", "offline"], false]);
+});
+
+test("slow is not silent: an answer that begins late has its 20 s, and one that waits behind another file's bytes is waited for, though never over 20 s", async () => {
+  const p = clocked();
+  await p.use();
+  const { cut } = LOCKED;
+  let line = null;
+  let [first, second] = [null, null];
+  p.host.answer = (name) => {
+    const body = LOCKED.files.get(name);
+    if (!first) return new Promise((resolve) => (first = () => resolve(new Response(new ReadableStream({ start(c) { line = { c, body }; } })))));
+    return new Promise((resolve) => (second = () => resolve(new Response(body))));
+  };
+  const [a, b] = [p.ask(0), p.ask(1)];
+  await p.pass(SILENT_MS - 500);
+  first();
+  // Bytes of the first every 2 s, for 14 s; the second's answer has not begun.
+  const step = Math.ceil((cut + LIB.TAG) / 7);
+  for (let i = 0; i < 7; i++) {
+    await p.pass(2000);
+    assert.deepEqual([a.got, b.got], [null, null]);
+    line.c.enqueue(new Uint8Array(line.body.subarray(i * step, (i + 1) * step)));
+  }
+  line.c.close();
+  second();
+  await p.pass(0);
+  assert.deepEqual([a.got, b.got, p.host.asked.length, p.left()], [true, true, 2, 0]);
+  // The third never begins while a fourth goes on and on.
+  let more = null;
+  p.host.answer = (name) => (more ? never() : new Response(new ReadableStream({ start(c) { more = c; } })));
+  p.ask(2);
+  await p.pass(0);
+  const stuck = p.ask(3);
+  for (let i = 0; i < 9; i++) {
+    more.enqueue(new Uint8Array(1));
+    await p.pass(2000);
+  }
+  assert.equal(stuck.got, null);
+  await p.pass(FILE_MS - 18000);
+  assert.deepEqual([stuck.got, p.host.asked.filter((url) => url === p.host.asked[3]).length], ["failed", 1], "and not asked for again");
+});
+
+test("a phone that slept with files on their way: waking is no silence", async () => {
+  const p = clocked();
+  await p.use();
+  const go = [];
+  p.host.answer = (name) => new Promise((resolve) => go.push(() => resolve(new Response(LOCKED.files.get(name)))));
+  const some = [0, 1, 2].map(p.ask);
+  await p.pass(1000);
+  await p.sleep(15000);
+  assert.deepEqual(some.map((x) => x.got), [null, null, null]);
+  go.splice(0).forEach((x) => x());
+  await p.pass(0);
+  assert.deepEqual([some.map((x) => x.got), p.keep.off()], [[true, true, true], false]);
+  // Longer than a file may take: asked for once more, as ever.
+  const more = [3, 4].map(p.ask);
+  await p.pass(1000);
+  go.length = 0;
+  await p.sleep(2 * FILE_MS);
+  await p.pass(AGAIN_MS);
+  assert.deepEqual([more.map((x) => x.got), go.length], [[null, null], 2]);
+  go.forEach((x) => x());
+  await p.pass(0);
+  assert.deepEqual([more.map((x) => x.got), p.keep.off()], [[true, true], false]);
+});
 
 test("nothing fails because it can't be kept: a full cache, no room, enough kept already, or a cache that is not there or never answers", async () => {
   const { video } = FIXTURE.pack;

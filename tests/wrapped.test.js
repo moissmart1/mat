@@ -2905,6 +2905,25 @@ test("on a clock of its own, with its files on their host: it may begin seconds 
   assert.ok(down.play[0] <= 9 && down.all[0] <= 35 && down.stood === 0 && down.host <= 10, say("the host down", down));
 });
 
+test("on a clock of its own, the host takes the questions and never answers: the first video begins from the Sheets within 8 s of when it would have without a host, and the host is left alone after three files at most", async () => {
+  const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
+  const made = makePack(code.P);
+  for (const times of ["even", "weak line"]) {
+    const [without, silent] = [await run(code, made, TIMES[times], { load: 6, tap: 0, watch: true }), await run(code, made, TIMES[times], { lock: true, host: "silent", load: 6, tap: 0, watch: true })];
+    assert.ok(silent.play[0] <= without.play[0] + 8 && silent.stood === 0 && silent.host <= 3, JSON.stringify([times, without.play, silent]));
+  }
+});
+
+// A file is 270,000 bytes: 2.2 s at 1 Mbit/s, and one asked for beside others begins behind them.
+test("on a clock of its own, a slow line that works, its first byte after 0.2 s or 1.5 s: every file comes from the host, none from the Sheets", async () => {
+  const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
+  const made = makePack(code.P);
+  for (const line of [1, 4]) for (const ttfb of [TIMES.even.host.ttfb, [1.5]]) {
+    const r = await run(code, made, { ...TIMES.even, line, host: { ...TIMES.even.host, ttfb } }, { lock: true, load: 6, tap: 0, watch: true });
+    assert.ok(r.pieces === 0 && r.twice === 0 && r.host === 120, JSON.stringify([line, ttfb, r]));
+  }
+});
+
 test("on a clock of its own: from 4 Mbit/s up the start's own load comes as soon with the host's files on their way as without; a line that turns weak, or a host that is down on a weak one, leaves nobody standing", async () => {
   const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
   const made = makePack(code.P);
