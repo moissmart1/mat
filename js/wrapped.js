@@ -156,7 +156,10 @@ export const PER = 3;
 export const OPEN = 4; // parts: a video's opening, about 1 MB
 export const HOST_AT_ONCE = 6; // files on their way at once; LEAST until the first has arrived
 const HOST_S = 10; // and no more than come in so many seconds at the speed so far: each is given up after 20
-const HOLD_S = 0.3; // beside the start's own load, which shares the line
+// Beside the start's own load, which shares the line, no more than comes in so many seconds. That load still comes later
+// on a slow line (tests/wrapped-clock.mjs, a load of 6 s): at 2 Mbit/s by 1 s while a video plays, which needs what it
+// asks for, and at 1 Mbit/s by 1.5 s either way, the first two files being asked for before the speed is known.
+const HOLD_S = 0.3;
 const RUNS_OUT_S = 20; // less than this ahead of a video that plays: its parts go before everything else
 export const HOST_KEY = "mat.wrappedHost"; // a flag: the last answer brought a lock ("1"), and nothing more
 export const YIELD_MS = 250; // the app's own requests are on their way: how often it looks whether they are done
@@ -838,7 +841,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     return !a || a.data ? Infinity : (inRow(a) * a.secs) / a.sizes.length - r.at.secs;
   }
   // hold: the start's own load is on its way (loading()) and nothing of this is on the screen: of the first video no more than it takes to play, and none of
-  // the cards, so that the load comes as soon as without.
+  // the cards, so that the load comes as soon as without (from the Sheets; for the host's files see HOLD_S).
   const rows = (r, hold) => hosted(r) ? openings(r) : wanted(r).flatMap(([name, some]) => some.filter(Boolean).map((a) => ({
     name, a, late: ["cards", "clip"].includes(name),
     most: a.kind === "video" && (hold || early(r)) ? aheadPieces(a.sizes, toBegin(a.sizes, a.secs, r.rate, r.one)) : Infinity,
@@ -908,7 +911,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (r.rate === null) return most;
     const fits = (secs) => Math.floor((r.rate * secs) / (((r.list.piece / 4) * 3) / PER));
     const some = Math.max(1, Math.min(most, fits(HOST_S)));
-    return loading() ? Math.min(some, fits(HOLD_S) < 1 ? 1 : Math.max(LEAST, fits(HOLD_S))) : some; // the start's own load has to get through
+    return loading() ? Math.min(some, fits(HOLD_S) < 1 ? 1 : Math.max(LEAST, fits(HOLD_S))) : some; // the start's own load shares the line
   }
   // Takes what it may of the host's files. Those the phone has kept ask nobody anything, so they wait for nothing.
   // True: some have to wait, and nothing that is on its way will say when.
@@ -1091,11 +1094,15 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
   // All that is not here is kept on the phone: nothing has to be waited for.
   const near = (r, a) => hosted(r) && a.sizes.every((_, n) => a.parts.has(n) || keep.kept(a.id, n));
-  // How many bytes of a video have to be here before it begins. From the host: its opening, until the speed is known.
+  // How many bytes of a video have to be here before it begins. Until the speed of the host is known: its opening, and a
+  // part more than is here, since what was kept says nothing of the line, and on a slow one the rest would not keep up.
+  // The extra one, whose rest waits for a tap, begins with its opening when nothing else is left to tell the speed.
   function toHave(r, a) {
     const { sizes, secs } = a;
     if (near(r, a)) return sum(sizes.slice(0, LEAST));
-    return hosted(r) && r.rate === null ? sum(sizes.slice(0, OPEN)) : toBegin(sizes, secs, r.rate, r.one);
+    if (!hosted(r) || r.rate !== null) return toBegin(sizes, secs, r.rate, r.one);
+    const alone = a.kind === "extra" && [...r.assets.values()].every((x) => x === a || settled(x) || near(r, x));
+    return sum(sizes.slice(0, alone ? OPEN : Math.max(OPEN, inRow(a)) + 1));
   }
   // The same in parts.
   function toStart(r, a) {

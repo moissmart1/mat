@@ -308,6 +308,32 @@ module.exports = [
     },
   })),
   {
+    name: "files a cut-short clean-up left are gone at a start with no link, and when a link is taken on: from the address, or pasted",
+    async run({ page }) {
+      const { backend } = await phone(page, { own: "Aron" });
+      backend.wrapped.gate = () => new Promise(() => {}); // the section's own answer does not clean up here
+      const leave = () => page.evaluate(async () => { await (await caches.open("mat-wl-0123456789ab")).put("/paper-boat/" + "0".repeat(32), new Response("x")); });
+      const gone = (message) => until(async () => { await page.clock.runFor(100); return (await cachesLeft(page)).length === 0; }, message, 6000);
+      await page.evaluate(() => localStorage.clear());
+      await leave();
+      await page.reload();
+      await until(() => page.evaluate(() => !!document.getElementById("keyPaste")?.getClientRects().length), "it asks for a link");
+      await gone("gone at a start with no link");
+      await leave();
+      const link = "#k=" + ownKey(backend, "Tess");
+      await page.fill("#keyPaste", "https://app.test/" + link);
+      await page.keyboard.press("Enter");
+      await started(page);
+      await gone("gone when a link is pasted");
+      await page.evaluate(() => localStorage.clear());
+      await leave();
+      await page.evaluate((link) => history.replaceState(null, "", link), link);
+      await page.reload();
+      await started(page);
+      await gone("gone at a start from a link");
+    },
+  },
+  {
     name: "the key is nowhere on the phone: not in its storages, its databases, its caches, its page or an address; and what is kept cannot be read",
     async run({ page }) {
       const { host, w } = await phone(page);

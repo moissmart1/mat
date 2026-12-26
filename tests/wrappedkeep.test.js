@@ -229,6 +229,53 @@ test("nothing fails because it can't be kept: a full cache, no room, enough kept
   await whole(slow.keep, video);
 });
 
+test("a file longer than it should be is not read to its end, and fails; one that comes in many small pieces opens", async () => {
+  const { id } = FIXTURE.pack.video;
+  const p = phone();
+  await p.use();
+  const size = LOCKED.cut + LIB.TAG;
+  let [sent, stopped] = [0, false];
+  p.host.answer = () => new Response(new ReadableStream({
+    pull(c) {
+      sent += 1000;
+      if (sent > 100 * size) c.close(); // as good as without end
+      else c.enqueue(new Uint8Array(1000));
+    },
+    cancel() { stopped = true; },
+  }));
+  assert.deepEqual(await p.keep.take(id, 0), { ok: false, why: "failed" });
+  assert.ok(sent <= size + 3000, sent + " bytes were read of a file of " + size);
+  assert.deepEqual([stopped, p.host.options[0].signal.aborted, p.host.asked.length], [true, true, 1]);
+  p.host.answer = (name) => {
+    const all = LOCKED.files.get(name);
+    let at = 0;
+    return new Response(new ReadableStream({ pull(c) { if (at >= all.length) c.close(); else c.enqueue(new Uint8Array(all.subarray(at, (at += 700)))); } }));
+  };
+  const got = await p.keep.take(id, 1);
+  assert.deepEqual(Buffer.from(got.bytes), FIXTURE.assets[id].subarray(LOCKED.cut, 2 * LOCKED.cut));
+});
+
+test("a cache that takes a file and never answers counts as a full one: nothing more is given to it in this visit", async () => {
+  const { video } = FIXTURE.pack;
+  const caches = standCaches();
+  const p = phone({ caches, later: (fn, ms) => setTimeout(fn, ms === 3000 ? 20 : ms).unref() });
+  await p.use();
+  caches.putStuck = true;
+  await whole(p.keep, video);
+  await new Promise((r) => setTimeout(r, 60));
+  caches.putStuck = false;
+  await p.use(); // as after the next load: still the same visit
+  await whole(p.keep, video);
+  await settle();
+  assert.deepEqual([caches.puts, p.stored().length, p.keep.kept(video.id, 0)], [1, 0, false]);
+  // The next visit tries again.
+  const next = phone({ caches });
+  await next.use();
+  await whole(next.keep, video);
+  await settle();
+  assert.equal(next.stored().length, partsOf(video.bytes));
+});
+
 test("another pack, or other keys: what was kept of the last goes; no lock, or a wipe: no cache is left and nothing can be taken", async () => {
   const p = phone();
   const { id } = FIXTURE.pack.video;

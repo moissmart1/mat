@@ -2905,7 +2905,7 @@ test("on a clock of its own, with its files on their host: it may begin seconds 
   assert.ok(down.play[0] <= 9 && down.all[0] <= 35 && down.stood === 0 && down.host <= 10, say("the host down", down));
 });
 
-test("on a clock of its own: the start's own load comes as soon with the host's files on their way as without; a line that turns weak, or a host that is down on a weak one, leaves nobody standing", async () => {
+test("on a clock of its own: from 4 Mbit/s up the start's own load comes as soon with the host's files on their way as without; a line that turns weak, or a host that is down on a weak one, leaves nobody standing", async () => {
   const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
   const made = makePack(code.P);
   for (const times of ["even", "uneven"]) for (const load of [6, 10]) {
@@ -2920,6 +2920,11 @@ test("on a clock of its own: the start's own load comes as soon with the host's 
   for (const opts of [{ times: "line that turns weak" }, { times: "weak line", host: "down" }, { times: "weak line", kept: "openings" }]) {
     const r = await run(code, made, TIMES[opts.times], { lock: true, load: 6, tap: 0, watch: true, ...opts });
     assert.equal(r.stood, 0, JSON.stringify([opts, r]));
+  }
+  // Only the openings kept: they say nothing of the line, so it begins once a file has. At once on a good one.
+  for (const [line, kept] of [[25, 0], [2, 0], [1, 4]]) {
+    const r = await run(code, made, { ...TIMES.even, line }, { lock: true, load: 6, tap: 0, watch: true, kept: "openings" });
+    assert.ok(r.stood <= kept && (line < 25 || r.play[0] <= 3.5), JSON.stringify([line, r]));
   }
   // Three at once, and nobody's host: the Sheets give all of them what they give today.
   const three = await run(code, made, TIMES.even, { lock: true, host: "down", phones: 3 });

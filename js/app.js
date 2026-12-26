@@ -323,6 +323,12 @@ export function openCompass() {
 
 function start() {
   const { storage: raw, durableStorage } = phoneStorage();
+  let hadKey = false; // before this start: no link at all, or its own is the phone's first
+  try {
+    hadKey = raw.getItem("mat.key") !== null;
+  } catch {
+    // none that is kept
+  }
   const taken = takeKey(raw);
   let keyHere = taken.key;
   const storage = withKey(raw, () => keyHere);
@@ -565,6 +571,8 @@ function start() {
       standalone: () => !!(globalThis.matchMedia && globalThis.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true,
     }),
   });
+  // Locked files left behind: the page was closed, or the cache did not answer, while the last link's were deleted.
+  if (!hadKey) wrapped.forgetKept();
   wrappedView = mountWrapped(document.body, {
     wrapped,
     phone: document.getElementById("phone"),
@@ -2197,6 +2205,7 @@ function start() {
       // nowhere to keep it: it works for this visit only
     }
     keep.restart();
+    wrapped.forgetKept(); // as at a start: what the last link left, if deleting it was cut short
     // Forget this phone unregistered the worker and deleted the offline copy:
     // the trip is back without a reload, so the worker is registered again
     // here, and the line asks again whether the app can open with no signal (fix round C1).

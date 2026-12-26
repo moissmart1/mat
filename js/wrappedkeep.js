@@ -25,7 +25,10 @@
 // lib: js/wrappedlock.js. keys(lock) gives its two base keys.
 //
 // Nothing fails because it could not be kept: with no cache, no room or a
-// full one, the bytes are used from memory.
+// full one, or one that does not answer, the bytes are used from memory.
+// A clean-up can be cut short (the page closed, a cache that does not answer):
+// js/app.js wipes again at a start without a link and when one is taken on,
+// and use() deletes whatever is not its own.
 
 import * as LIB from "./wrappedlock.js";
 
@@ -236,10 +239,31 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
     const got = await within(async () => {
       const res = await fetch(f.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: stop.signal });
       if (res.status !== 200) return { again: res.status >= 500 || res.status === 429 };
-      const sealed = await res.arrayBuffer();
-      return sealed.byteLength === f.size ? { sealed } : { again: false };
+      const sealed = await inFull(res, f.size, stop);
+      return sealed ? { sealed } : { again: false };
     }, FILE_MS, () => stop.abort());
     return got || { again: true };
+  }
+  // Its bytes when there are just so many. Longer than that: not read on.
+  async function inFull(res, size, stop) {
+    if (!res.body || !res.body.getReader) {
+      const all = await res.arrayBuffer();
+      return all.byteLength === size ? all : null;
+    }
+    const reader = res.body.getReader();
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return at === size ? out.buffer : null;
+      if (at + value.byteLength > size) {
+        stop.abort();
+        reader.cancel().catch(() => {});
+        return null;
+      }
+      out.set(value, at);
+      at += value.byteLength;
+    }
   }
   async function stored(c, f) {
     const res = await within(() => c.cache.match(f.url));
@@ -254,9 +278,12 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
       if (Number.isFinite(quota) && quota - (usage || 0) < KEEP_FREE) return;
       if (c !== cur) return;
     }
-    try {
+    // One that does not answer would hold up those after it for good.
+    const done = await within(async () => {
       await c.cache.put(f.url, new Response(sealed));
-    } catch {
+      return true;
+    });
+    if (!done) {
       if (c === cur) full = true;
       return;
     }
