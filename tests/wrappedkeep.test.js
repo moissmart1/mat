@@ -337,6 +337,28 @@ test("a phone that slept after 4.5 s of silence: the 5 s begin again as it wakes
   }
 });
 
+test("a phone that slept just before the last look at a file that has not begun while another comes: asked for once more, not given up", async () => {
+  const p = clocked();
+  await p.use();
+  let line = null;
+  p.host.answer = (name, times) => {
+    if (times > 1) return undefined;
+    return line ? never() : new Response(new ReadableStream({ start(c) { line = c; } }));
+  };
+  const two = [p.ask(0)];
+  await p.pass(0);
+  two.push(p.ask(1));
+  // 17.5 s, a byte of the first in each look: the next look is the last.
+  for (let i = 0; i < 14; i++) {
+    line.enqueue(new Uint8Array(1));
+    await p.pass(SILENT_MS / 4);
+  }
+  assert.deepEqual([two.map((x) => x.got), p.host.asked.length], [[null, null], 2]);
+  await p.sleep(10000);
+  await p.pass(AGAIN_MS);
+  assert.deepEqual([two.map((x) => x.got), p.host.asked.length, p.keep.off()], [[true, true], 4, false]);
+});
+
 test("a phone that slept with files on their way: waking is no silence", async () => {
   const p = clocked();
   await p.use();
