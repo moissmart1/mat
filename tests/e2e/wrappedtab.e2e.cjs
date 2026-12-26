@@ -175,6 +175,72 @@ module.exports = [
     },
   },
   {
+    name: "the hint: the storage is asked once at most on a phone, and never on a look-only link or a computer",
+    timeout: 50000, // two phones
+    async run({ page, newPhone }) {
+      // Every write that is about the hint's flag, the trial one too.
+      const count = (p) => p.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        globalThis.__asked = 0;
+        Storage.prototype.setItem = function (k, v) {
+          if (String(k).startsWith("mat.wrappedTabSeen")) globalThis.__asked++;
+          return real.call(this, k, v);
+        };
+      });
+      const looks = async (p) => {
+        for (let i = 0; i < 3; i++) await p.evaluate(() => globalThis.__matTest.store.refresh());
+        await pass(p, 5000);
+        return p.evaluate(() => globalThis.__asked);
+      };
+      await count(page);
+      await phone(page);
+      await tabKey(page);
+      assert.equal(await looks(page), 1);
+      const look = await newPhone();
+      await count(look);
+      await phone(look, { viewer: "Nana", to: "all" });
+      assert.equal(await looks(look), 0);
+    },
+  },
+  {
+    name: "the hint: a computer's storage is never asked",
+    mobile: false,
+    async run({ page }) {
+      await page.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        globalThis.__asked = 0;
+        Storage.prototype.setItem = function (k, v) {
+          if (String(k).startsWith("mat.wrappedTabSeen")) globalThis.__asked++;
+          return real.call(this, k, v);
+        };
+      });
+      await phone(page, { storage: KEPT });
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await pass(page, 3000);
+      assert.equal(await page.evaluate(() => globalThis.__asked), 0);
+    },
+  },
+  {
+    name: "the hint: storage full as its page is opened: it does not come back once there is room",
+    async run({ page }) {
+      await phone(page);
+      await tabKey(page);
+      assert.deepEqual(await hint(page), ON);
+      await page.evaluate(() => {
+        globalThis.__real = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {
+          throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        };
+      });
+      await page.click("#wrappedBtn");
+      assert.deepEqual(await hint(page), OFF);
+      await page.evaluate(() => (Storage.prototype.setItem = globalThis.__real));
+      await page.click('#nav button[data-tab="days"]');
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      assert.deepEqual([await hint(page), await tabSeen(page)], [OFF, null]);
+    },
+  },
+  {
     name: "the hint: another link takes the phone and it is back",
     async run({ page }) {
       const { backend } = await phone(page, { own: "Aron", to: "all" });
@@ -292,9 +358,11 @@ module.exports = [
       assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.status), "boot");
       const before = await bar();
       assert.deepEqual(before.map(([key]) => key), ["days", "wrapped", "ring", "money", "youBtn"]);
+      assert.deepEqual(await hint(page), ON, "the hint is there with the key");
       await page.evaluate(() => globalThis.__openPlan());
       await started(page);
       assert.deepEqual(await bar(), before);
+      assert.deepEqual(await hint(page), ON);
       assert.deepEqual(await keys(page), [false, true]);
       assert.equal(await page.evaluate(() => globalThis.__keys.gone), false, "never taken away");
     },

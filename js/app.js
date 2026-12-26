@@ -333,6 +333,7 @@ function start() {
   let wrappedView;
   let wrappedRaw = null; // its word as the last load gave it: never in the trip, which is saved on the phone
   let wrappedAnswered = false; // a load has answered since this start
+  let unseen = null; // whether the tab's page was never the tab: asked of the storage once (asking tries a write)
   const withoutWord = (answer, args) => {
     const { wrapped: word, ...trip } = (answer && answer.data && answer.data.trip) || {};
     if (!(args && args.peek)) wrappedRaw = word || null; // a peek may be at another link's trip
@@ -498,6 +499,7 @@ function start() {
       wrappedView?.close();
       wrappedRaw = null;
       if (!(opts && opts.memoryOnly)) forgetTab(raw);
+      unseen = null;
       wrapped?.wipe();
       keyHere = null;
       resetWhere();
@@ -1324,7 +1326,10 @@ function start() {
   newTag.setAttribute("aria-hidden", "true"); // the key's own name says it
   newTag.textContent = "New";
   function paintHint() {
-    const on = hintDue({ tab: wrappedTab(), active: tabs.tab() === "wrapped", viewer: viewer(), handheld: handheld(window), unseen: tabUnseen(raw) });
+    const bar = { tab: wrappedTab(), active: tabs.tab() === "wrapped", viewer: viewer(), handheld: handheld(window) };
+    // Asked only where the key could wear it.
+    if (hintDue({ ...bar, unseen: true })) unseen ??= tabUnseen(raw);
+    const on = hintDue({ ...bar, unseen });
     if (on === wrappedBtn.classList.contains("fresh")) return;
     wrappedBtn.classList.toggle("fresh", on);
     if (on) {
@@ -1336,7 +1341,10 @@ function start() {
     }
   }
   tabs.onShown((t) => {
-    if (t === "wrapped") markTabSeen(raw);
+    if (t === "wrapped") {
+      markTabSeen(raw);
+      unseen = false; // for this visit, kept or not
+    }
     paintHint();
   });
   let tabWas = false; // as the bar was last laid
@@ -1495,7 +1503,10 @@ function start() {
     // Another link holds this phone now: what was kept was the last one's.
     const key = storage.getItem("mat.key");
     if (key !== keptFor) {
-      if (keptFor) forgetTab(raw);
+      if (keptFor) {
+        forgetTab(raw);
+        unseen = null;
+      }
       keptFor = key;
     }
     if (wrappedTab() !== tabWas) layBar();
