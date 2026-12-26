@@ -2269,8 +2269,8 @@ module.exports = [
       await works(page);
     },
   })),
-  {
-    name: "one video by itself, Watch again: an end told late, before it has moved, does not stop it on the first picture; its own end does",
+  ...["ended", "pause"].map((told) => ({
+    name: "one video by itself, Watch again: " + (told === "ended" ? "an end" : "only a stop") + " told late, before it has moved, does not leave it on the first picture; its own end does, and so does Pause",
     viewport: { width: 320, height: 568 },
     async run({ page }) {
       await phone(page, { ...SEEN, fixture: CLIP() });
@@ -2288,8 +2288,8 @@ module.exports = [
       const label = () => page.evaluate(() => document.querySelector("#wrapBar button").textContent);
       await runs(page, (f) => f.ended, "its end");
       await until(async () => (await label()) === "Watch again", "Watch again");
-      // The next play is told of an end at once, as Safari's engine does now and then.
-      await page.evaluate(() => {
+      // The next play is told of the end (or the stop) at once, as Safari's engine does now and then.
+      await page.evaluate((told) => {
         const v = document.querySelector("#wrapFrame video");
         const { play } = v;
         globalThis.__late = 0;
@@ -2297,11 +2297,11 @@ module.exports = [
           const p = play.call(v);
           if (globalThis.__late++ === 0) {
             v.pause();
-            v.dispatchEvent(new Event("ended"));
+            if (told === "ended") v.dispatchEvent(new Event("ended"));
           }
           return p;
         };
-      });
+      }, told);
       await press(page, 1);
       await runs(page, (f) => f.at > 0.2 && f.at < 2 && !f.paused, "again from the start");
       assert.equal(await label(), "Pause");
@@ -2309,8 +2309,17 @@ module.exports = [
       await runs(page, (f) => f.ended, "its own end");
       await until(async () => (await label()) === "Watch again", "Watch again at its own end");
       assert.equal(await page.evaluate(() => globalThis.__late), 2);
+      // Pause right after Watch again stays a pause.
+      await page.evaluate(() => {
+        const key = () => document.querySelector("#wrapBar button");
+        key().click();
+        key().click();
+      });
+      await until(async () => (await label()) === "Play", "paused at once");
+      await page.clock.runFor(1500);
+      assert.deepEqual([(await film(page)).paused, await label(), await page.evaluate(() => globalThis.__late)], [true, "Play", 3]);
     },
-  },
+  })),
   {
     name: "one video by itself, asked for before it is here: its page says so, Try again works, then Play; it is not having seen the whole",
     async run({ page, newPhone }) {

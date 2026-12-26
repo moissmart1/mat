@@ -1382,12 +1382,19 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       v.loop = false;
       v.muted = false;
       muteWords();
-      restarted = v.ended;
+      restarted = v.ended || (v.currentTime > 0 && v.currentTime > lengthOf() - 0.3) ? 2 : 0;
       fromStart();
     }
-    // Played to its end and begun again, and not seen to move since: Safari's engine can still tell of the end it
-    // was at, and then stands on the first picture. That end is not this one's: from the start once more (once).
-    let restarted = false;
+    // Begun again from its end, and not seen to move since: Safari's engine can still tell of the end (or the stop)
+    // it was at, and then stands on the first picture. That is not this one's: from the start once more, twice at
+    // most. A stop asked for here ends the doubt.
+    let restarted = 0;
+    function toldLate() {
+      if (!restarted || gone || !isMode("play")) return false;
+      restarted--;
+      fromStart();
+      return true;
+    }
     function fromStart() {
       try {
         if (v.currentTime > 0.1) v.currentTime = 0;
@@ -1414,6 +1421,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     function rest() {
       big.hidden = true;
       c.turn++;
+      restarted = 0;
       v.pause();
       if (tube) tube.short = 0;
       moving = false;
@@ -1453,7 +1461,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       else if (v.paused) {
         start(pauseWords);
         wakeBar();
-      } else v.pause();
+      } else {
+        restarted = 0;
+        v.pause();
+      }
     }
     function toggleMute() {
       v.muted = !v.muted;
@@ -1482,7 +1493,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       v.style.opacity = 1;
     });
     listen(c, v, "timeupdate", () => {
-      if (restarted && !v.seeking && v.currentTime > 0.05 && v.currentTime < lengthOf() - 0.3) restarted = false;
+      if (restarted && !v.seeking && v.currentTime > 0.05 && v.currentTime < lengthOf() - 0.3) restarted = 0;
       tick();
       feed();
     });
@@ -1498,13 +1509,12 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       if (gone || c.shown) v.pause(); // from the lock screen, or from a headset's key under the cards
       pauseWords();
     });
-    listen(c, v, "pause", pauseWords);
+    listen(c, v, "pause", () => {
+      if (v.paused && toldLate()) return;
+      pauseWords();
+    });
     listen(c, v, "ended", () => {
-      if (restarted && !gone && isMode("play")) {
-        restarted = false;
-        fromStart();
-        return;
-      }
+      if (toldLate()) return;
       tick();
       if (c.only) pauseWords();
       else if (isMode("play")) wantCards(c);
