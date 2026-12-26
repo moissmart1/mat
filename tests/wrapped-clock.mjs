@@ -211,7 +211,7 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
     return { phone, from: from + (tap || 0) * 1000, play: null, stood: 0, all: null };
   });
   const end = t + 60 * 60000;
-  while (all.some((x) => (tap === null ? x.all : x.play) === null)) {
+  while (all.some((x) => x.all === null || x.play === null)) {
     events.sort((a, b) => a.ms - b.ms || a.n - b.n);
     const e = events.shift();
     if (!e || e.ms > end) throw new Error("not done in an hour");

@@ -297,7 +297,7 @@ module.exports = [
     },
   },
   {
-    name: "seen before: the first video is fetched quietly once the app is at rest, and nothing else of it; the tab then has it, and its button plays it at once",
+    name: "seen before: the start of the first video is fetched quietly once the app is at rest, 4 MB at most, and nothing else of it; its button then plays it at once, and the rest comes",
     async run({ page }) {
       const fixture = NAMED((s) => { s.video.pad = 6000000; });
       const { pack } = fixture;
@@ -306,6 +306,8 @@ module.exports = [
       await pass(page, 10000);
       const asked = w.log.flatMap((r) => (r.args.want || []).map(([id]) => id));
       assert.deepEqual([w.log[0].action, w.asked("wrapped"), [...new Set(asked)]], ["wrapped", 1, [pack.video.id]]);
+      const bytes = (asked.length * pack.piece * 3) / 4;
+      assert.ok(bytes >= 3e6 && bytes <= 4e6 && bytes < pack.video.bytes, String(bytes));
       assert.equal(await shown(page), false, "nothing opens");
       assert.deepEqual(await barOf(page).then((x) => x.includes("wrapped")), true);
       await toPage(page);

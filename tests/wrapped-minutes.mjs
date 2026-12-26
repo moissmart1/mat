@@ -38,8 +38,9 @@ for (const [name, T] of Object.entries(TIMES).filter(([k]) => k !== "line that t
       const cells = [];
       for (const tap of [5, 10, 20, 40]) {
         const got = [];
-        for (const into of STARTS) got.push(...(await run(code, packs.get(code), T, { tap, full, into })).play);
-        cells.push(tap + " s: " + Math.max(...got).toFixed(1));
+        for (const into of STARTS) got.push(await run(code, packs.get(code), T, { tap, full, into }));
+        const most = (k) => Math.max(...got.flatMap((r) => r[k])).toFixed(1);
+        cells.push(tap + " s: " + most("play") + " (all " + most("all") + ", stood " + most("stood") + ")");
       }
       console.log(["cache " + (full ? "full" : "empty"), way.padEnd(5), ...cells].join(" | "));
     }
