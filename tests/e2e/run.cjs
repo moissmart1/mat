@@ -305,6 +305,17 @@ async function runCase(browser, fileBase, c) {
       }
     }
   }
+  // Pictures the case itself compared (error.pictures: name -> PNG): those above were taken after it, and may look the same.
+  for (const [name, png] of Object.entries((error && error.pictures) || {})) {
+    const file = path.join(SHOTS, (fileBase + "-" + name).replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 120) + ".png");
+    try {
+      fs.mkdirSync(SHOTS, { recursive: true });
+      fs.writeFileSync(file, png);
+      error.message += "\n      compared: " + file;
+    } catch {
+      // the message says what differed
+    }
+  }
   // A page left mid-reload or with its clock paused can refuse to close, and
   // waiting on it held a whole run for an hour (2026-11-17). Give each close a
   // few seconds; if one will not go, say so and the run starts a fresh browser.
