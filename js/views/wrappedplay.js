@@ -9,11 +9,14 @@
 //
 // The card's steps stay the single truth: each of these is a second way to a step
 // that a plain tap reaches too, so doing nothing is fine and nobody can get stuck.
+// But a question with a Reveal button (data-act="reveal") that shows: its answer
+// comes by picking or by that button, and a tap on only makes it flash.
 // What was picked, guessed and marked is in memory until the section closes.
 //
-// mountPlay({ win, stage, cards, listen, guard, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) ->
+// mountPlay({ win, stage, cards, listen, guard, later, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) ->
 //   cards           [{ card, clip: { id, secs } or null }]
 //   listen(target, type, fn, capture), guard(fn)  both let a throw close the section
+//   later(ms, fn)   fn after ms, unless the section has closed
 //   player(), files { up(blob) -> url, down(url) }  a video of the section's own kind, and its address
 //   gone()          the app is not in front
 //   at(), step(), busy()  the card that is on (or null), its step, whether nothing may be done now
@@ -22,6 +25,7 @@
 //   steps(card)     how many it has now
 //   land(card)      it is on the screen, before its first step is set
 //   stepped(card, n, fresh)  its step was set
+//   held(card, n)   whether a tap on from step n is held: it would show the answer. The card's Reveal then flashes
 //   told()          the fetching has brought more
 //   leave()         the card goes: its video is taken out
 //   drop()          whatever is being dragged is let go of, with nothing done
@@ -41,6 +45,7 @@ const KEY_UNITS = 5; // of a guess, for each press of an arrow
 const STUCK_MS = 6000; // a video that says it plays and does not move for so long: its still again, and Play
 const FIRST_MS = 12000; // the same before it has moved at all: a phone may take a while to begin
 const GAP_MS = 1000; // between two frames: the page itself stood still, and nothing is said of the video
+const NUDGE_MS = 480; // Reveal's flash
 const HIDDEN = "wr-snd"; // a video that is heard and not seen (OWN_CSS in js/views/wrapped.js)
 
 export function stander(from) {
@@ -52,7 +57,7 @@ export function stander(from) {
   };
 }
 
-export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) {
+export function mountPlay({ win, stage, cards, listen, guard, later, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) {
   const all = (q) => cards.flatMap(({ card }) => within(card, q));
   const num = (node, k) => Number(node.dataset[k]);
   const steps = (card) => Number(card.dataset.steps || 0) - ("lastIfMarked" in card.dataset && !card.querySelector(".marked") ? 1 : 0);
@@ -188,6 +193,9 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
   const picks = new Map(); // the question -> the key that was picked
   const answerAt = (ask) => ("told" in ask.dataset ? num(ask, "told") : num(ask, "ask") + 1);
 
+  const reveals = new Map(cards.filter(({ card }) => card.querySelector("[data-ask]")).map(({ card }) => [card, within(card, "button[data-act=reveal]")]));
+  const revealsOf = (card) => reveals.get(card) || [];
+
   // The question of this step, or its answer. Between two of them there is none.
   function question(card, n, fresh) {
     const asks = within(card, "[data-ask]");
@@ -196,6 +204,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     const k = asks.findIndex((ask) => n >= num(ask, "ask") && n <= answerAt(ask));
     const ask = asks[k];
     const answered = !!ask && n === answerAt(ask);
+    for (const b of revealsOf(card)) b.classList.remove("nudge");
     asks.forEach((x) => x.classList.toggle("cur", x === ask));
     card.classList.toggle("asked", !!ask && !answered);
     card.classList.toggle("told", answered);
@@ -223,6 +232,28 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
         setStep(card, answerAt(ask));
       });
     }
+  }
+  // Not a pick: nothing is marked as picked or counted for it.
+  for (const b of [...reveals.values()].flat()) {
+    listen(b, "click", (e) => {
+      e.stopPropagation();
+      const card = at();
+      if (busy() || !card || !card.contains(b) || !card.classList.contains("asked")) return;
+      setStep(card, answerAt(card.querySelector("[data-ask].cur")));
+    });
+  }
+  let flash = 0; // which one is the last
+  function held(card, n) {
+    const shown = revealsOf(card).filter((b) => b.getClientRects().length); // where the styles hide it, a tap goes on
+    if (!shown.length || !card.classList.contains("asked") || n + 1 < answerAt(card.querySelector("[data-ask].cur"))) return false;
+    const mine = ++flash;
+    for (const b of shown) b.classList.remove("nudge");
+    card.getBoundingClientRect(); // so that it begins anew
+    for (const b of shown) b.classList.add("nudge");
+    later(NUDGE_MS, () => {
+      if (mine === flash) for (const b of shown) b.classList.remove("nudge");
+    });
+    return true;
   }
   // How many were right, of those that were picked; nothing of it while there is none.
   for (const node of all("[data-tally]")) node.hidden = true;
@@ -409,7 +440,8 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
   return {
     takes: (node) => node instanceof win.Element && node.matches("[data-guess]") && zoneOf(node) === node,
     steps,
-    buttons,
+    held,
+    buttons: [...buttons, ...[...reveals.values()].flat()],
     drop,
     leave: takeOut,
     land(card) {

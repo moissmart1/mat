@@ -11,6 +11,7 @@ const { ORIGIN } = require("./helpers.cjs");
 const { packFolder, walkCards } = require("../../scripts/wrapped.mjs");
 const { packPage } = require("../../scripts/wrapped-lib.mjs");
 const { compareStates, openCards } = require("../../scripts/wrapped-compare.mjs");
+const { asking } = require("../fixtures/wrapped/page/more.cjs");
 
 const DIR = path.join(__dirname, "..", "fixtures", "wrapped");
 const PAGE = path.join(DIR, "page");
@@ -58,4 +59,30 @@ module.exports = [
     assert.deepEqual(await compareStates(alone, page), { total: 10, differ: [] });
     assert.deepEqual(await page.evaluate(() => { globalThis.__matTest.wrapped.go(3); return globalThis.__matTest.wrapped.clip(); }), { state: "before", video: false });
   },
+}, {
+  name: "the same with a question that has a Reveal button, open and answered",
+  async run({ page, newPhone }) {
+    const alone = await newPhone();
+    await openBoth(page, alone, asking);
+    assert.deepEqual(await compareStates(alone, page), { total: 10, differ: [] });
+    const shown = await page.evaluate(() => [0, 1].map((step) => {
+      globalThis.__matTest.wrapped.go(4, step);
+      const card = document.getElementById("wrapCards").shadowRoot.querySelector(".card.on");
+      const all = [...card.querySelectorAll("[data-act=reveal]")];
+      return [all.length, all.filter((b) => b.getClientRects().length).length, card.querySelectorAll(".nudge").length];
+    }));
+    assert.deepEqual(shown, [[1, 1, 0], [1, 0, 0]], "it is in the card, there while it asks, and never flashes on the way to a step");
+  },
 });
+
+// The fixture page with more on it (tests/fixtures/wrapped/page/more.cjs), alone and packed in the app -> the pack.
+async function openBoth(page, alone, more) {
+  const html = more(fs.readFileSync(path.join(PAGE, "index.html"), "utf8"));
+  const made = packFolder(PAGE, await alone.evaluate(walkCards, html), media);
+  for (const p of [page, alone]) await p.emulateMedia({ reducedMotion: "reduce" });
+  const address = ORIGIN + "/tests/fixtures/wrapped/page/index.html";
+  await alone.route(address, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+  await alone.goto(address);
+  await openCards(page, made);
+  return made;
+}

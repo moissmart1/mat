@@ -11,6 +11,9 @@
 // withPlay({ clip, viewer }): clip false: "lines" has no video; viewer: look-only
 // links get it. withStay(): fixture.cjs's own cards with one more after the
 // first of the people's, which stays there whoever's card comes first.
+// withReveal(): withPlay(), and the questions of "faces" and "lines" have a
+// Reveal button. The styles hide the one of the last question of "lines", and
+// the part of its first is 8 s, for what has to happen while it plays.
 
 const img = (pic, more = {}) => ({ t: "img", pic, alt: "A " + pic + " sheet of paper", ...more });
 const choice = (key, pic) => ({ t: "button", c: "face", a: { pick: key }, k: [img(pic), key] });
@@ -69,4 +72,20 @@ const withStay = () => (src) => {
   src.cards.forEach((c, i) => (c.id = "c0" + (i + 1)));
 };
 
-module.exports = { withPlay, withStay };
+const REVEAL_CSS = [
+  ".rv{width:120px;border:2px solid var(--ink);background:none}", ".card:not(.asked) .rv,.card .rv.away{display:none}", ".rv.nudge{background:var(--mark)}",
+];
+const reveal = (more = "") => ({ t: "button", c: "rv" + more, a: { act: "reveal" }, k: ["Reveal"] });
+function withReveal(opts) {
+  return (src) => {
+    withPlay(opts)(src);
+    src.css.push(...REVEAL_CSS);
+    const asked = (i) => src.cards[i].tree.k.filter((n) => n.a && n.a.ask !== undefined);
+    const [faces, lines] = [asked(5), asked(6)];
+    faces.forEach((n) => n.k.push(reveal()));
+    lines.forEach((n, i) => n.k.push(reveal(i === 1 ? " away" : "")));
+    lines[0].a.part = "1,9";
+  };
+}
+
+module.exports = { withPlay, withReveal, withStay };

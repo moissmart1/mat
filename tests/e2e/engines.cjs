@@ -34,6 +34,7 @@ const WEBKIT_FILES = [
   "wrappedplay", // what there is to do on its cards
   "wrappedlocked", // its videos from locked files: kept, opened and played from the phone
   "wrappedlockedhost", // and how long it waits for their host
+  "wrappedreveal", // Reveal on its questions
   "wrappedpage", // and its cards against the page they came from
   "wrappedtab", // and the ways back to it: its tab, and the slip on a look-only link
   "you", // the You 設定 sheet (Settings)

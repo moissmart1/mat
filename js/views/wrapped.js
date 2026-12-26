@@ -903,7 +903,10 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       }
     }
     function next() {
-      if (busy || at < 0) return;
+      if (busy || at < 0 || play.held(all[at], step)) return;
+      advance();
+    }
+    function advance() {
       play.drop();
       halt();
       const card = all[at];
@@ -926,6 +929,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       win, stage, cards: list, wrapped, player, put, fmt, paint, within, next,
       listen: (...args) => listen(c, ...args),
       guard: (fn) => guard(c, fn),
+      later: (ms, fn) => wait(c, ms, fn),
       files: { up: fileUrl, down: fileDown },
       gone: () => c.gone,
       at: () => all[at] || null,
@@ -1001,7 +1005,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         const was = calm;
         calm = true;
         show(i, 1);
-        for (let k = 0; k < n; k++) next();
+        for (let k = 0; k < n; k++) advance(); // past every question
         calm = was;
       },
     };

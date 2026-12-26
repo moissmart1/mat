@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { desk, load, sha } = require("./fixtures/wrapped/fixture.cjs");
 const { makeBackend, ownKey, viewerKey } = require("./e2e/helpers.cjs");
+const { withReveal } = require("./fixtures/wrapped/play.cjs");
 const SEED = require("./fixtures/seed.json");
 
 const walk = (node, fn) => {
@@ -64,4 +65,14 @@ test("the desk: what is put up comes back from the real actions, for whom the sw
   w.publish(next);
   assert.equal((await ask(ownKey(be, "Mika"), "wrapped")).data.v, next.pack.v);
   assert.equal(w.asked("wrapped"), 3);
+});
+
+test("withReveal: every question of its two cards has one Reveal button, packed by the tool as it is written", () => {
+  const asked = treesOf(load({ change: withReveal() })).map((t) => {
+    const out = [];
+    walk(t, (n) => n.a && n.a.ask !== undefined && out.push(n.k.filter((k) => k.a && k.a.act === "reveal").map((k) => [k.t, k.k.join("")])));
+    return out;
+  });
+  const one = [["button", "Reveal"]];
+  assert.deepEqual(asked, [[], [], [], [], [], [one, one], [one, one], [], []]);
 });
