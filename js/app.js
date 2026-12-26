@@ -352,14 +352,18 @@ function start() {
   // work, counted apart (hotfix, Dec 12): they never hold a photo for ever.
   let storeCalls = 0;
   let backgroundCalls = 0;
+  let startLoad = null; // the start's own load: null until it is sent, then whether it is on its way
   const storeApi = (...args) => {
     const bg = PHOTO_BACKGROUND_ACTIONS.has(args[0]);
+    const first = args[0] === "load" && startLoad === null && !(args[1] && args[1].peek);
+    if (first) startLoad = true;
     if (bg) backgroundCalls++;
     else storeCalls++;
     const p = args[0] === "load" ? api(...args).then((answer) => withoutWord(answer, args[1])) : api(...args);
     p.catch(() => {}).finally(() => {
       if (bg) backgroundCalls--;
       else storeCalls--;
+      if (first) startLoad = false;
       if (photoDesk) photoDesk.nudge();
     });
     return p;
@@ -540,13 +544,16 @@ function start() {
   // this visit: the saved trip says nothing of it, so one that was switched off stays shut. It is fetched with
   // nothing on the screen first, and opens complete. Its requests go through the plain api, never the store's,
   // and wait while the store has any on their way.
+  // The start's own load takes seconds in the backend: beside it what the page needs comes (loading), and no more.
+  const wrappedYields = () => storeCalls - (startLoad ? 1 : 0) > 0 || backgroundCalls > 0;
   wrapped = createWrapped({
     api,
     storage: raw,
     online: phoneOnline,
     who: () => (viewer() ? "look-only" : store.state.me || ""),
     shown: () => !!wrappedView && wrappedView.isOpen(),
-    busy: () => storeCalls > 0 || backgroundCalls > 0,
+    busy: () => wrappedYields(),
+    loading: () => startLoad === true,
   });
   wrappedView = mountWrapped(document.body, {
     wrapped,
@@ -574,7 +581,7 @@ function start() {
   const takeover = createTakeover({
     wrapped,
     view: wrappedView,
-    due: () => takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy: false, demo: clock.demoDay() }),
+    due: () => wrappedAnswered && takeoverDue({ word: wrapped.word(), seen: wrapped.seen(), status: store.state.status, busy: false, demo: clock.demoDay() }),
     calm: wrappedCalm,
     front: () => document.visibilityState !== "hidden",
   });
@@ -582,7 +589,8 @@ function start() {
   const headStart = createHeadStart({
     wrapped,
     due: () => !viewer() && !!wrapped.word() && wrapped.seen() && !clock.demoDay(),
-    calm: () => !(storeCalls > 0 || backgroundCalls > 0) && wrappedCalm(),
+    // Nobody has opened it: its film waits for the start's own load, answered or failed (the list does not).
+    calm: () => !startLoad && !wrappedYields() && wrappedCalm(),
     front: () => document.visibilityState !== "hidden",
   });
   // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
@@ -608,6 +616,32 @@ function start() {
     } catch {
       // the app as it is
     }
+  }
+  // Before the first load has answered, on a phone that has its tab from the last one: the list is asked for beside
+  // the load, and its answer gives the word, or says that there is none. On another tab only the list, and not where the
+  // phone is asked to save data. A key refused here changes nothing: the load says so too.
+  let soonAsked = false;
+  function wrappedSoon() {
+    const s = store.state;
+    const here = tabs.tab() === "wrapped";
+    if (!connected || taken.candidate || wrappedAnswered || wrapped.word() || s.status !== "ready" || s.personal !== true || !wrappedTab() || clock.demoDay() || !phoneOnline() || document.visibilityState === "hidden") return;
+    if (!here && (soonAsked || navigator.connection?.saveData)) return;
+    soonAsked = true;
+    if (here) wrapped.first("page");
+    wrapped.soon(here ? "whole" : "", () => {
+      try {
+        if (wrapped.word()) {
+          if (tabs.tab() === "wrapped") wrappedShown();
+          headStart.loaded();
+        } else {
+          wrappedAnswered = true;
+          keepTab(raw, false);
+          lookBar();
+        }
+      } catch {
+        // the load says it
+      }
+    });
   }
   // The signal, or the app itself, is back: what was on its way carries on.
   function wrappedBack() {
@@ -886,7 +920,14 @@ function start() {
     // The tab is up before the load has answered: the page's waiting word, or that nothing can come.
     early: () => (!wrappedTab() ? "" : !store.state.hasNetwork || store.state.online === false ? offWord(store.state) : "Getting ready"),
   });
-  tabs.onShown((t) => (t === "wrapped" ? wrappedPage.show() : wrappedPage.hide()));
+  tabs.onShown((t) => {
+    if (t !== "wrapped") {
+      wrappedPage.hide();
+      return;
+    }
+    wrappedSoon();
+    wrappedPage.show();
+  });
 
   // The stamp that comes up on open: stamp zero (the roll call) until it is pressed, each trip
   // day's stamp until pressed or dismissed (js/views/stamppop.js). Never over anything else: while a sheet,
@@ -1517,6 +1558,7 @@ function start() {
   store.subscribe(lookBar);
   wrapped.subscribe(lookBar);
   clock.subscribe(lookBar);
+  store.subscribe(() => !wrappedAnswered && !soonAsked && queueMicrotask(wrappedSoon)); // the load is sent first
   // The Photos key follows the load's word and the desk (made, let go, switched off, frames known or not).
   photoView.subscribe(() => layBar());
   let keyWas = photosKeyOn();

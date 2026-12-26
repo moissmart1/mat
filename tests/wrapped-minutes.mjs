@@ -55,3 +55,16 @@ for (const [name, T] of Object.entries(TIMES)) {
     console.log([name, way, ...cells].join(" | "));
   }
 }
+
+// The app opened after the trip, its tab kept from the last start: the load's own seconds are not waited for any more.
+for (const [name, T] of Object.entries(TIMES).filter(([k]) => k !== "line that turns weak")) {
+  console.log("\n" + name + ": the load takes so long; from the start until the page is filled / the video may play / the load is here, s");
+  for (const load of [6, 10]) for (const full of [false, true]) for (const [way, code] of ways) {
+    const cells = [];
+    for (const tap of [0.5, 3, null]) {
+      const r = await run(code, packs.get(code), T, { load, tap, full });
+      cells.push((tap === null ? "on Days" : "tapped at " + tap) + ": " + [r.filled, r.play, r.loaded].map((x) => x[0]).join(" / "));
+    }
+    console.log(["load " + load, "cache " + (full ? "full " : "empty"), way.padEnd(5), ...cells].join(" | "));
+  }
+}

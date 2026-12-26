@@ -68,7 +68,7 @@ function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", dig
     for (const x of due) x.fn();
     await settle();
   };
-  p.wrapped = createWrapped({ api, storage: p.storage, online: () => p.online, now: () => p.t, later, who: () => p.who, shown: () => p.shown, busy: () => p.busy, digest, chance: () => p.chance || 0, indexedDB });
+  p.wrapped = createWrapped({ api, storage: p.storage, online: () => p.online, now: () => p.t, later, who: () => p.who, shown: () => p.shown, busy: () => p.busy, loading: () => !!p.loading, digest, chance: () => p.chance || 0, indexedDB });
   if (whole) p.wrapped.whole();
   p.said = () => p.wrapped.state();
   p.wants = () => w.log.filter((r) => r.action === "wrappedPieces").map((r) => r.args.want);
@@ -2258,6 +2258,175 @@ test("while nobody waits for it less of the line is taken: what comes in 12 s, n
   p.wrapped.start("whole");
   await settle();
   assert.ok(flying() > 5, String(flying()));
+});
+
+// ---- before any load has answered ----
+
+// Its list asked for beside the start's load: held until go().
+const soon = async (what = "", opts = {}) => {
+  const p = phone({ whole: false, plain: false, fixture: load({ change: (s) => { s.video.pad = 6000000; } }), ...opts });
+  Object.assign(p, { shown: false, loading: true, heard: 0 });
+  let go;
+  p.w.gate = ({ n }) => (n === 1 ? new Promise((r) => (go = r)) : undefined);
+  p.go = async (as) => {
+    go(as);
+    await settle();
+  };
+  p.answer = async (word = wordOf(p.w.live)) => {
+    p.loading = false;
+    p.wrapped.loaded(word);
+    await p.pass(YIELD_MS);
+  };
+  p.wrapped.soon(what, () => p.heard++);
+  await settle();
+  return p;
+};
+
+test("the list asked for before the load has answered: its answer gives the word, the list alone is fetched; the load's word, the same, asks nothing again", async () => {
+  const p = await soon();
+  assert.deepEqual([p.w.log.map((r) => [r.action, r.args]), p.wrapped.word(), p.wrapped.unwanted()], [[["wrapped", {}]], null, true]);
+  p.wrapped.soon("", () => assert.fail("one at a time"));
+  await p.go();
+  assert.deepEqual([p.wrapped.word(), p.heard, p.w.log.length, p.said().phase], [wordOf(p.w.live), 1, 1, "idle"]);
+  assert.equal(p.wrapped.parts().v, p.w.live.pack.v);
+  await p.answer();
+  p.wrapped.start("whole");
+  await settle();
+  assert.deepEqual([p.wrapped.complete(), p.w.asked("wrapped"), p.heard], ["yes", 1, 1]);
+  const flat = p.wants().flat().map(String);
+  assert.equal(new Set(flat).size, flat.length);
+});
+
+test("the page opened before the load has answered: it fills, and its video may play; beside the load no more than that, two requests at once; the rest after it", async () => {
+  const p = await soon("whole", { fixture: LONG(12 * 405000) });
+  p.wrapped.first("page");
+  await p.go();
+  assert.deepEqual([p.said().v, p.wrapped.standing("video").ready, p.most], [p.w.live.pack.v, true, 2]);
+  const { got } = p.said().video;
+  assert.ok(got >= AHEAD_LEAST && got <= AHEAD_MOST, String(got));
+  const { id } = p.w.live.pack.video;
+  assert.ok(p.wrapped.parts().cover.pic, "the cover is here");
+  // Beside the video the cover, and the card whose own video has no name: it says whether the page may offer it.
+  assert.deepEqual([...new Set(idsOf(p))].sort(), [id, p.wrapped.parts().cover.id, p.w.live.pack.cards[1].tree.id].sort(), "none of the other cards, nor the look");
+  assert.equal(p.said().phase, "loading", "more is to come");
+  await p.answer();
+  assert.deepEqual([p.wrapped.complete(), p.w.asked("wrapped")], ["yes", 1]);
+  // The load hangs, and somebody plays it: the rest comes.
+  const q = await soon("whole", { fixture: LONG(12 * 405000) });
+  await q.go();
+  q.shown = true;
+  await q.pass(YIELD_MS);
+  assert.equal(q.wrapped.complete(), "yes");
+});
+
+test("the load is first, the list's answer after it: that one is used, with nothing asked twice", async () => {
+  for (const what of ["", "whole"]) {
+    const p = await soon(what);
+    await p.answer();
+    assert.deepEqual([p.wrapped.word(), p.heard], [wordOf(p.w.live), 0]);
+    p.wrapped.start("whole");
+    await p.go();
+    assert.deepEqual([p.wrapped.complete(), p.w.asked("wrapped"), p.wrapped.word()], ["yes", 1, wordOf(p.w.live)], what);
+  }
+  // It had to wait to ask again: at once now.
+  const p = await soon();
+  await p.go("network");
+  await p.answer();
+  assert.deepEqual([p.w.asked("wrapped"), p.said().v], [2, p.w.live.pack.v]);
+});
+
+test("not for this phone, said before the load has answered: no word, nothing more is asked, and it is told; the load has the last word", async () => {
+  for (const what of ["", "whole"]) {
+    const p = await soon(what);
+    await p.go("bad_input");
+    await p.pass(60000);
+    assert.deepEqual([p.wrapped.word(), p.heard, p.w.log.length, p.said().over, p.wrapped.parts()], [null, 1, 1, true, null]);
+    await p.answer(null);
+    assert.deepEqual([p.wrapped.word(), p.w.log.length], [null, 1]);
+    await p.answer();
+    p.wrapped.start("whole");
+    await settle();
+    assert.equal(p.wrapped.complete(), "yes", "on after all");
+  }
+  // A refused key, or no such answer: nothing is said, nothing kept, and no asking on.
+  for (const as of ["bad_key", "server"]) {
+    const p = await soon("");
+    await p.go(as);
+    await p.pass(60000);
+    assert.deepEqual([p.wrapped.word(), p.heard, p.w.log.length], [null, 0, 1], as);
+  }
+  // The load says off after the list has come: it is all dropped.
+  const p = await soon("");
+  await p.go();
+  await p.answer(null);
+  assert.deepEqual([p.wrapped.word(), p.wrapped.parts()], [null, null]);
+  // And before it: what comes is not used.
+  const q = await soon("");
+  await q.answer(null);
+  await q.go();
+  assert.deepEqual([q.wrapped.word(), q.heard, q.wrapped.parts()], [null, 0, null]);
+});
+
+test("the load names another version than the list that was here first: it is fetched for that one", async () => {
+  const p = await soon("whole");
+  await p.go();
+  await p.w.publish(load({ change: (s) => { s.video.tail = "second cut"; } }));
+  await p.answer();
+  await settle();
+  assert.deepEqual([p.said().v, p.wrapped.word().v, p.wrapped.complete()], [p.w.live.pack.v, p.w.live.pack.v, "yes"]);
+  assert.equal(p.w.asked("wrapped"), 2);
+});
+
+test("left and come back while the list is on its way: it is not asked for again; the phone wiped: its answer is not used", async () => {
+  const p = await soon("whole");
+  p.wrapped.stop();
+  assert.equal(p.wrapped.unwanted(), true);
+  await p.go();
+  assert.deepEqual([p.w.log.length, p.said().phase], [1, "idle"]);
+  p.wrapped.start("whole");
+  await p.answer();
+  assert.deepEqual([p.wrapped.complete(), p.w.asked("wrapped")], ["yes", 1]);
+  const q = await soon("whole");
+  q.wrapped.wipe();
+  await q.go();
+  assert.deepEqual([q.wrapped.word(), q.wrapped.parts(), q.heard, q.w.log.length], [null, null, 0, 1]);
+});
+
+test("the head start beside the start's load: the list alone; its film once the load has answered, or failed, 4 MB at most; not again after, whichever is first", async () => {
+  for (const loadFirst of [false, true, null]) {
+    const p = await soon("");
+    const head = createHeadStart({ wrapped: p.wrapped, due: () => !!p.wrapped.word(), calm: () => !p.loading, saving: () => false, later: (fn, ms) => p.timers.push({ at: p.t + ms, fn }) });
+    if (loadFirst) {
+      await p.answer();
+      head.loaded();
+    }
+    p.most = 0;
+    await p.go();
+    head.loaded(); // as the app does when it has heard
+    await settle();
+    if (!loadFirst) {
+      await p.pass(20000);
+      assert.equal(p.w.log.length, 1, "nothing beside the load");
+      if (loadFirst === null) p.loading = false; // it failed: no word of it
+      else await p.answer();
+      await p.pass(LOOK_MS);
+    }
+    const n = p.w.log.length;
+    assert.deepEqual([p.wrapped.standing("video").ready, p.most, p.w.asked("wrapped")], [true, 2, 1], String(loadFirst));
+    assert.ok(p.said().video.got <= AHEAD_MOST);
+    head.loaded();
+    await p.pass(60000);
+    assert.equal(p.w.log.length, n, "no second one");
+  }
+});
+
+test("on a clock of its own, with a load of 6 and of 10 s: the page is filled within 5 s and its video may play within 10, however long the load takes, which comes as soon as without; on Days the film waits for it", async () => {
+  const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
+  const made = makePack(code.P);
+  for (const load of [6, 10]) for (const tap of [0.5, 3, null]) for (const full of [false, true]) {
+    const r = await run(code, made, TIMES.uneven, { load, tap, full });
+    assert.ok(r.filled[0] <= 5 && (tap === null ? r.play[0] > r.loaded[0] : r.play[0] <= 10) && r.loaded[0] <= load + 0.2 && r.twice === 0, JSON.stringify([load, tap, full, r]));
+  }
 });
 
 test("on a clock of its own: Play tapped 10 s after the app opened waits a few seconds, with it in the cache none; a tap at 20 s plays at once either way", async () => {

@@ -167,7 +167,7 @@ test("a run for another commit, a pull_request run, another branch or an older r
   // The gate keeps waiting while only other runs are there, and then gives up saying so.
   const r = await wait(fakeGithub({ runs }), clock(), { before: [5] });
   assert.equal(r.ok, false);
-  assert.match(r.why, /started no check run for a1b2c3d on ci\/release-a1b2c3d within 40 minutes/);
+  assert.match(r.why, /started no check run for a1b2c3d on ci\/release-a1b2c3d within 65 minutes/);
   assert.match(r.fix, /--local/);
 });
 
@@ -271,10 +271,10 @@ test("a run that does not finish in time fails with a clear message", async () =
   const api = fakeGithub({ runs: [running], states: [running] });
   const r = await wait(api);
   assert.equal(r.ok, false);
-  assert.match(r.why, /No result from GitHub after 40 minutes \(last: in_progress, attempt 1\)/);
+  assert.match(r.why, /No result from GitHub after 65 minutes \(last: in_progress, attempt 1\)/);
   assert.match(r.fix, /actions\/runs\/500/);
   assert.match(r.fix, /--local/);
-  assert.ok(api.calls.run + api.calls.runs <= 42, "about one ask a minute");
+  assert.ok(api.calls.run + api.calls.runs <= 67, "about one ask a minute");
 });
 
 test("GitHub that stops answering fails the gate rather than waiting quietly", async () => {
