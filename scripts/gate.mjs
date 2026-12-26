@@ -208,7 +208,7 @@ if (local) {
   step("browser tests: pushing " + head.slice(0, 7) + " to " + branch + " for the check run on GitHub");
   const push = spawnSync("git", ["push", "-q", "origin", head + ":refs/heads/" + branch], { cwd: ROOT, stdio: "inherit" });
   if (push.status !== 0) stop("The push to " + branch + " was refused.", "Read the message above. Nothing else was pushed.");
-  step("browser tests: waiting for GitHub (" + slices + " slices and WebKit, about 15 minutes; asked once a minute, up to 40)");
+  step("browser tests: waiting for GitHub (" + slices + " slices and WebKit, about 15 minutes; asked once a minute, up to 65)");
   const ci = await waitForCheck({ head, branch, slices, expected, webkit, api: gh, before, log: (s) => step(s) });
   // What was read of the slices' logs is kept here, pass or fail (GitHub's expire).
   writeFileSync(join(dir, "e2e.log"), Object.entries(ci.logs || {}).map(([k, v]) => "=== " + k + "\n" + v).join("\n"));

@@ -10,7 +10,7 @@
 
 import { spawnSync } from "node:child_process";
 
-export const WAIT_MS = 40 * 60 * 1000; // the whole run: four slices take about 12 minutes
+export const WAIT_MS = 65 * 60 * 1000; // the whole run: four slices take about 12 minutes
 export const RERUN_WAIT_MS = 30 * 60 * 1000; // a slice GitHub lost, run again once
 export const POLL_MS = 60 * 1000; // never asks GitHub more often than this
 export const MAX_API_MISSES = 5; // asks in a row that GitHub does not answer
@@ -46,7 +46,7 @@ export function sliceCount(checkYml) {
 }
 
 // Whether a push of a ci/ branch starts check.yml at all (else the gate would
-// wait 40 minutes for a run that never comes).
+// wait 65 minutes for a run that never comes).
 export function startsOnCi(checkYml) {
   const m = String(checkYml).match(/^\s*push:\s*\n\s*branches:\s*\[([^\]]*)\]/m);
   return !!m && /["']?ci\/\*\*["']?/.test(m[1]);
