@@ -229,6 +229,21 @@ test("nothing fails because it can't be kept: a full cache, no room, enough kept
   await whole(slow.keep, video);
 });
 
+test("a cache that is still there by name and has lost what was in it (WebKit, a private tab loaded again): fetched and kept anew, each file once", async () => {
+  const { video } = FIXTURE.pack;
+  const p = phone();
+  await p.use();
+  await whole(p.keep, video);
+  await settle();
+  p.caches.names.get(KEPT + FIXTURE.pack.v).clear();
+  const next = phone({ caches: p.caches });
+  await next.use();
+  assert.equal(next.keep.kept(video.id, 0), false);
+  await whole(next.keep, video);
+  await settle();
+  assert.deepEqual([next.host.asked.length, next.stored().length], [partsOf(video.bytes), partsOf(video.bytes)]);
+});
+
 test("a file longer than it should be is not read to its end, and fails; one that comes in many small pieces opens", async () => {
   const { id } = FIXTURE.pack.video;
   const p = phone();

@@ -10,7 +10,8 @@
 // smaller phone; mobile: false for a computer, a mouse and no touch; timezoneId: open the case's pages in that zone instead of Asia/Tokyo;
 // serviceWorkers: "allow" lets the app's service worker register, which every
 // other case blocks; timeout: the case's own limit in ms in place of 30 s, only for a case that
-// runs several whole flows and says, with the times measured, why 30 s is too tight), or one async
+// runs several whole flows and says, with the times measured, why 30 s is too tight; keeps: true for a case that
+// needs what its page put in the browser's cache to be there after a reload, see contextOf), or one async
 // function (a single case named after the file). ctx = { page, context,
 // browser, newPhone() }; newPhone() opens a second page in a context of its
 // own (another phone: its own storage), watched the same way.
@@ -70,6 +71,24 @@ const CONTEXT = {
 };
 // WebKit refuses the clipboard permissions outright (it has none to grant), so its phones go without.
 const contextFor = () => (ENGINE === "webkit" ? { ...CONTEXT, permissions: [] } : CONTEXT);
+
+// A phone's own browser context. Playwright's are private ones, and in a private one WebKit empties the page's Cache
+// Storage when the page is reloaded: the cache's name is still there, keys() gives none and match() nothing (measured
+// 2026-12-26; an iPhone's private tab; Chrome's keeps it). A case that `keeps` gets a WebKit with a folder of its own
+// instead, as the app from the Home Screen has; the folder goes with it.
+async function contextOf(browser, options, keeps) {
+  if (!keeps || ENGINE !== "webkit") return browser.newContext(options);
+  const folder = fs.mkdtempSync(path.join(require("os").tmpdir(), "mat-e2e-webkit-"));
+  const gone = () => fs.rmSync(folder, { recursive: true, force: true });
+  try {
+    const context = await webkit.launchPersistentContext(folder, { headless: true, ...options });
+    context.on("close", gone);
+    return context;
+  } catch (e) {
+    gone();
+    throw e;
+  }
+}
 
 async function hermetic(context, log = null) {
   // Let the driver pass same-origin assets through without a callback into
@@ -195,7 +214,7 @@ async function runCase(browser, fileBase, c) {
   const newPage = async () => {
     const log = steps.begin("phone " + (logs.length + 1));
     logs.push(log);
-    const context = await steps.step(log, "newContext", () => browser.newContext({
+    const context = await steps.step(log, "newContext", () => contextOf(browser, {
       ...contextFor(),
       viewport: c.viewport || CONTEXT.viewport,
       // mobile: false is a computer: a mouse and a keyboard, no touch.
@@ -203,7 +222,7 @@ async function runCase(browser, fileBase, c) {
       ...(c.screen ? { screen: c.screen } : {}),
       timezoneId: c.timezoneId || CONTEXT.timezoneId,
       serviceWorkers: c.serviceWorkers || CONTEXT.serviceWorkers,
-    }), steps.OPEN_MS);
+    }, c.keeps), steps.OPEN_MS);
     contexts.push(context);
     await steps.step(log, "routes", () => hermetic(context, log), steps.OPEN_MS);
     const page = await steps.step(log, "newPage", () => context.newPage(), steps.OPEN_MS);

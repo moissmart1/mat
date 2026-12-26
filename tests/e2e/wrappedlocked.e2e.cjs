@@ -119,6 +119,13 @@ const kept = (page) => page.evaluate(async () => {
 // Only their names: kept() opens each, and one that is deleted just before it does would be made anew, empty, by the test.
 const cachesLeft = (page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("mat-wl-")));
 const wholeKept = (page, host) => until(async () => { await page.clock.runFor(100); return (await kept(page))[0] === host.files.size; }, "every file is on the phone", 15000);
+// What was asked for is on the phone, and nothing more is asked. Before a page is left: WebKit tells of an error in a
+// page that goes while its cache is storing a file, whatever the page does about it.
+const atEase = (page, host) => until(async () => {
+  const was = host.log.length;
+  await page.clock.runFor(1000);
+  return (await kept(page))[0] === was && host.log.length === was;
+}, "all that was asked for is on the phone", 15000);
 // The page fetched everything, the extra video too.
 const getAll = async (page, host) => {
   await toPage(page);
@@ -168,6 +175,7 @@ module.exports = [
   },
   {
     name: "a later visit with the host silent: only the key is asked for, and everything plays from the phone",
+    keeps: true,
     async run({ page }) {
       const { w, host } = await phone(page);
       await getAll(page, host);
@@ -221,11 +229,13 @@ module.exports = [
       let key;
       const files = new Promise((r) => (go = r));
       const answer = new Promise((r) => (key = r));
-      const { w, host } = await phone(page, { answer: () => files.then(() => undefined) });
-      w.gate = async ({ action }) => { if (action === "wrapped") await answer; };
+      // The gate is there before the page is: WebKit may have the list by the time phone() is through.
+      const { host } = await phone(page, { answer: () => files.then(() => undefined), gate: async ({ action }) => { if (action === "wrapped") await answer; } });
       await toPage(page);
       await page.clock.runFor(1000);
-      assert.deepEqual([host.log.length, await page.evaluate(() => document.querySelectorAll("video").length), await page.$(way("c02"))], [0, 0, null]);
+      // Counted in the page: an assertion that fails on an element of Playwright's writes out all of Playwright for its message
+      // (4 GB in 10 s, until the Mac kills the run).
+      assert.deepEqual([host.log.length, await page.evaluate((c02) => [document.querySelectorAll("video").length, document.querySelectorAll(c02).length], way("c02"))], [0, [0, 0]]);
       key();
       await soon(page, () => /Paper film/.test(document.querySelector('#vWrapped .ww-b[data-what="video"]')?.getAttribute("aria-label")), "its list is here");
       await page.click(way("video"));
@@ -280,7 +290,8 @@ module.exports = [
       await page.dispatchEvent("#setForget", "click");
       await until(() => page.evaluate(() => !document.getElementById("gate").hidden), "the phone is signed out");
     }],
-    ["another link takes the phone", async (page, { backend }) => {
+    ["another link takes the phone", async (page, { backend, host }) => {
+      await atEase(page, host);
       await page.evaluate((key) => history.replaceState(null, "", "#k=" + key), ownKey(backend, "Tess"));
       backend.wrapped.gate = () => new Promise(() => {}); // before anything has answered
       await page.reload();
@@ -289,7 +300,8 @@ module.exports = [
       w.to = "off";
       await page.evaluate(() => globalThis.__matTest.store.refresh());
     }],
-    ["the lock is turned off", async (page, { w }) => {
+    ["the lock is turned off", async (page, { w, host }) => {
+      await atEase(page, host);
       await w.turn("off");
       await page.reload();
       await started(page);
@@ -297,6 +309,7 @@ module.exports = [
     }],
   ].map(([how, does]) => ({
     name: how + ": none of its files is left on the phone",
+    keeps: true,
     async run({ page }) {
       const got = await phone(page, { own: how.startsWith("another") ? "Aron" : "Mika" }); // the owner's phone stays the owner's
       await toPage(page);
@@ -309,6 +322,7 @@ module.exports = [
   })),
   {
     name: "files a cut-short clean-up left are gone at a start with no link, and when a link is taken on: from the address, or pasted",
+    keeps: true,
     async run({ page }) {
       const { backend } = await phone(page, { own: "Aron" });
       backend.wrapped.gate = () => new Promise(() => {}); // the section's own answer does not clean up here
