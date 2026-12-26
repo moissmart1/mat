@@ -29,7 +29,9 @@
 // "50% 40%" } is the still on the video's large button (else the one at
 // posterAt), and "cover": { "pic": "name", "focus": "50% 40%" } the picture on
 // the small button of the whole, one that is on a card (else the first card's);
-// focus is where each is held when its box cuts it. All of these may be left out.
+// focus is where each is held when its box cuts it. "extra": { "file": a path,
+// "name": what it is called, "still": { "at", "focus" }, "viewer": true } is one
+// whole video more, on no card: an earlier cut, say. All of these may be left out.
 // What there is to do on a card is said by data attributes (README, "Things to do
 // on a card"); pack and check stop on a card whose attributes do not go together.
 //
@@ -65,10 +67,13 @@ const VF = "scale=720:1280:flags=lanczos,format=yuv420p,setparams=color_primarie
 
 // The two ffmpeg passes. setparams: a clip that has been through the look to
 // plain colour can keep its HDR tags. -map_metadata -1: no place, no device.
+// -bf 0: no frame that is shown before one that comes after it in the file.
+// With them the picture starts at 0.08 s and the sound at 0, and a file in
+// fragments does not say so (no edit list): voices would come before lips.
 // small: 540 wide and under half the size, for a card's own video.
 export function encodeArgs(input, output, tmp, small = false) {
   const [vf, rate, max, buffer, sound] = small ? [VF.replace("720:1280", "540:960"), "620k", "930k", "1860k", "96k"] : [VF, "1300k", "1950k", "3900k", "128k"];
-  const same = ["-y", "-i", input, "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-g", "48", "-b:v", rate, "-maxrate", max, "-bufsize", buffer];
+  const same = ["-y", "-i", input, "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-bf", "0", "-g", "48", "-b:v", rate, "-maxrate", max, "-bufsize", buffer];
   const log = join(tmp, "wr");
   return [
     [...same, "-pass", "1", "-passlogfile", log, "-an", "-f", "null", "/dev/null"],
@@ -77,10 +82,12 @@ export function encodeArgs(input, output, tmp, small = false) {
 }
 
 // Why the phone's copy can't be used, or "".
-export function videoFault({ bytes, transfer }, piece = L.pieceChars, full = L.videoPieces) {
+const APART = 0.03; // s
+export function videoFault({ bytes, transfer, starts = [] }, piece = L.pieceChars, full = L.videoPieces) {
   const pieces = P.wrappedPartChars(bytes, piece).length;
   const most = full * L.pieceChars / piece;
   if (pieces > most) return "The video is " + mb(bytes) + ", " + pieces + " pieces; at most " + most + " fit.";
+  if (starts.length && Math.max(...starts) - Math.min(...starts) > APART) return "The video's picture and sound do not start together (" + (Math.max(...starts) - Math.min(...starts)).toFixed(3) + " s apart).";
   if (transfer !== "bt709") return "The video's colour is not plain (bt709): a phone would show it wrong.";
   return "";
 }
@@ -92,9 +99,9 @@ function tool(name, args) {
 }
 
 function probe(file) {
-  const got = JSON.parse(tool("ffprobe", ["-v", "error", "-show_entries", "format=duration,size:format_tags:stream=codec_type,width,height,color_transfer", "-of", "json", file]));
+  const got = JSON.parse(tool("ffprobe", ["-v", "error", "-show_entries", "format=duration,size:format_tags:stream=codec_type,width,height,color_transfer,start_time", "-of", "json", file]));
   const v = (got.streams || []).find((s) => s.codec_type === "video") || stop("There is no picture in that video.");
-  return { bytes: Number(got.format.size), secs: Math.round(Number(got.format.duration) * 10) / 10, w: v.width, h: v.height, transfer: v.color_transfer || "", tags: Object.keys(got.format.tags || {}) };
+  return { bytes: Number(got.format.size), secs: Math.round(Number(got.format.duration) * 10) / 10, w: v.width, h: v.height, transfer: v.color_transfer || "", starts: got.streams.map((s) => Number(s.start_time)).filter(Number.isFinite), tags: Object.keys(got.format.tags || {}) };
 }
 
 export function smallArg(args) {
@@ -213,6 +220,21 @@ export function packVideoFault(is, piece, full) {
 // The same for a card's own video, which is shorter.
 export const clipFault = (is, piece) => packVideoFault(is, piece, L.clipPieces);
 
+// And for the whole one beside the first.
+export const extraFault = (is, piece) => packVideoFault(is, piece, L.extraPieces);
+
+// The video pack.json's extra names: { bytes, secs, w, h, still }, or null. What is wrong with the entry itself packPage says.
+export function extraOf(pageDir, side, look = probe, piece, cut = posterOf) {
+  const { file: name, still } = side.extra || {};
+  if (typeof name !== "string" || !name) return null;
+  const file = isAbsolute(name) ? name : join(pageDir, name);
+  if (!existsSync(file)) stop("pack.json: extra: its video is not there.");
+  const is = look(file);
+  const fault = extraFault(is, piece);
+  if (fault) stop("pack.json: extra: " + fault);
+  return { bytes: readFileSync(file), secs: is.secs, w: is.w, h: is.h, still: still && Number.isFinite(still.at) && still.at >= 0 ? cut(file, still.at, "extra: still") : null };
+}
+
 // The videos pack.json names for cards: { c02: { bytes, secs, w, h, poster } }. What is
 // wrong with an entry itself packPage says.
 export function clipsOf(pageDir, side, look = probe, piece, cut = posterOf) {
@@ -241,7 +263,7 @@ function mediaOf(pageDir, piece) {
   const { secs, w, h } = is;
   const own = side.videoStill;
   const videoStill = own && Number.isFinite(own.at) && own.at >= 0 ? posterOf(file, own.at, "videoStill") : null;
-  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), videoStill, clips: clipsOf(pageDir, side, probe, piece) };
+  return { video: { bytes: readFileSync(file), secs, w, h }, poster: posterOf(file, side.posterAt), videoStill, clips: clipsOf(pageDir, side, probe, piece), extra: extraOf(pageDir, side, probe, piece) };
 }
 
 // `--piece 540000`: half pieces, when full ones prove slow on the live web app.
@@ -315,7 +337,8 @@ function check([dir], { log }) {
   const trees = treesOf(made, assets);
   const todo = made.cards.map((c, i) => [c.id, kindsOf(trees[i])]).filter(([, kinds]) => kinds.length);
   if (todo.length) log("  things to do: " + todo.map(([id, kinds]) => id + " (" + kinds.join(", ") + ")").join(" "));
-  if (needsNew(trees)) log("  the app and the backend that take them have to be live before this is uploaded");
+  if (s.extra) log("  the extra video: " + mb(s.extra.bytes) + ", " + plural(s.extra.pieces, "piece") + "; look-only links " + (s.extra.viewer ? "get it too" : "do not get it"));
+  if (needsNew(made, trees)) log("  the app and the backend that take them have to be live before this is uploaded");
   const parted = made.cards.filter((c, i) => c.clip && hasParts(trees[i])).map((c) => c.id);
   if (parted.length) log("  played in parts, and never offered by itself: the video of " + parted.join(" and "));
   const tell = stylesTell(made, assets);
@@ -325,7 +348,7 @@ function check([dir], { log }) {
     log("  " + s.pieces + " pieces" + (made.piece === L.pieceChars ? "" : " of " + made.piece.toLocaleString("en-US") + " characters") + ", " + s.full + " the books hold (" + Math.round(100 * s.chars / s.room) + "%)");
     log("  a second pack that changes only the video " + (s.second ? "fits beside it" : "does not fit beside it"));
   }
-  log("  about " + s.requests + " requests a phone");
+  log("  about " + s.requests + " requests a phone" + (s.extra ? ", and " + s.extra.pieces + " more for who taps the extra video" : ""));
 }
 
 // Whether the published code has these words already (then they are no
@@ -391,12 +414,12 @@ async function must(ctx, action, args) {
   return r;
 }
 
-// A pack with things to do goes up only to a backend that takes them: this checkout's own (Stamp.js). One from before
+// A pack with things to do, or with the extra video, goes up only to a backend that takes them: this checkout's own (Stamp.js). One from before
 // refuses it, at the very end; and a phone still on the app from before leaves those cards out.
 async function takesIt(ctx, made, assets) {
-  if (!needsNew(treesOf(made, assets))) return;
+  if (!needsNew(made, treesOf(made, assets))) return;
   const [live, own] = [await ctx.liveStamp(ctx.apiUrl), writtenBackendStamp()];
-  if (!live || live !== own) stop("The live backend (" + (live || "no answer") + ") is not the one of this checkout (" + own + "), which takes the things to do on these cards. Release first, then this. Nothing was sent.");
+  if (!live || live !== own) stop("The live backend (" + (live || "no answer") + ") is not the one of this checkout (" + own + "), which takes what is new in this pack. Release first, then this. Nothing was sent.");
 }
 
 async function upload([dir], ctx) {
@@ -434,9 +457,27 @@ async function verify([dir], ctx) {
   if (first.error) stop("The section is not open to this key. Publish first, then switch owner, then this.");
   if (first.data.v !== made.v) stop("This pack is not the one that is up (" + first.data.v + ").");
   if (first.data.cards.length !== made.cards.length) stop("The backend sent " + first.data.cards.length + " cards of " + made.cards.length + ".");
-  const times = [first.ms];
   const got = new Map();
-  for (const request of requestsFor(P.wrappedAssets(made), made.piece)) {
+  const isExtra = (a) => !!made.extra && a.id === made.extra.id;
+  const all = P.wrappedAssets(made);
+  const times = [first.ms, ...await fetchAll(ctx, made, all.filter((a) => !isExtra(a)), got)];
+  const more = made.extra ? await fetchAll(ctx, made, all.filter(isExtra), got) : null; // no part of what a phone fetches by itself
+  for (const [id, buf] of assets) {
+    const text = piecesOf(id, buf, made.piece).map((p) => got.get(id + ":" + p.n)).join("");
+    if (assetId(Buffer.from(text, "base64")) !== id) stop("asset " + id + " came back different.");
+  }
+  ctx.log("verified " + made.v + ": all " + assets.size + " assets came back whole");
+  ctx.log("  " + timesLine(times));
+  if (more) ctx.log("  the extra video apart: " + timesLine(more));
+}
+function timesLine(times) {
+  times.sort((a, b) => a - b);
+  return times.length + " requests, median " + times[Math.floor(times.length / 2)] + " ms, slowest " + times[times.length - 1] + " ms";
+}
+// Some of its assets, piece by piece into got; what each request took (ms).
+async function fetchAll(ctx, made, some, got) {
+  const times = [];
+  for (const request of requestsFor(some, made.piece)) {
     for (let want = request; want.length;) {
       const { data, ms } = await must(ctx, "wrappedPieces", { v: made.v, want });
       if (data.stale) stop("Another pack was put up meanwhile.");
@@ -446,13 +487,7 @@ async function verify([dir], ctx) {
       want = want.filter(([id, n]) => !got.has(id + ":" + n));
     }
   }
-  for (const [id, buf] of assets) {
-    const text = piecesOf(id, buf, made.piece).map((p) => got.get(id + ":" + p.n)).join("");
-    if (assetId(Buffer.from(text, "base64")) !== id) stop("asset " + id + " came back different.");
-  }
-  times.sort((a, b) => a - b);
-  ctx.log("verified " + made.v + ": all " + assets.size + " assets came back whole");
-  ctx.log("  " + times.length + " requests, median " + times[Math.floor(times.length / 2)] + " ms, slowest " + times[times.length - 1] + " ms");
+  return times;
 }
 
 async function turn([to], ctx) {

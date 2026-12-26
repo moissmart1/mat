@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const P = require("../backend/Pure.js");
 const { createFakeBackend } = require("./fake-backend.cjs");
 const PLAN = require("./fixtures/plan.json");
@@ -535,18 +536,20 @@ test("load: the switch and the pack come in its one read of the properties; a br
 // ---------- wrapped and wrappedPieces ----------
 
 const treeOf = (w, id) => w.pack.cards.find((c) => c.id === id).tree.id;
+// The answer without what says how to ask for the pieces.
+const listOnly = ({ most, books, ...list }) => list;
 const bytesOf = (parts) => Object.fromEntries(parts.map(([id, n, data]) => [id + ":" + n, Buffer.from(data, "base64")]));
 
-test("wrapped: each link its own cards in its own order; one Sheets read; the same v again, none", async () => {
+test("wrapped: each link its own cards in its own order; one Sheets read for all of them; the same v again, none", async () => {
   const w = world("all");
   const cards = async (who) => (await w.as(who, "wrapped", {})).data.cards.map((c) => c.id).join(" ");
   assert.equal(await cards("Mika"), "c01 c02 c03 c04 c05");
   assert.equal(await cards("Aron"), "c01 c03 c02 c04 c05");
   assert.equal(await cards("Tess"), "c01 c04 c02 c03 c05");
   assert.equal(await cards("viewer"), "c01 c02 c03", "the bars will show three");
-  assert.deepEqual(w.fake.sheets.calls.map((c) => c.op), Array(4).fill("batchGet"));
+  assert.deepEqual(w.fake.sheets.calls.map((c) => c.op), ["batchGet"]);
   const r = await w.as("viewer", "wrapped", { v: "0".repeat(12) });
-  assert.deepEqual(r.data, clone(P.wrappedFor(w.pack, "viewer", "")));
+  assert.deepEqual(listOnly(r.data), clone(P.wrappedFor(w.pack, "viewer", "")));
   assert.equal(/"who"|"viewer"/.test(JSON.stringify(r)), false);
   for (const id of [treeOf(w, "c04"), treeOf(w, "c05"), w.only.id]) assert.equal(JSON.stringify(r).includes(id), false, "a hidden card leaves no trace");
   w.fake.sheets.calls.length = 0;
@@ -554,21 +557,23 @@ test("wrapped: each link its own cards in its own order; one Sheets read; the sa
   assert.equal(w.fake.sheets.calls.length, 0);
 });
 
-test("wrappedPieces: the bytes of what was asked, in order, up to one piece's worth a request", async () => {
-  const w = world("all", { pack: makePack({ videoBytes: 1620100 }) });
+test("wrappedPieces: the bytes of what was asked, in order, up to four full pieces' worth a request", async () => {
+  const w = world("all", { pack: makePack({ videoBytes: 4 * 810000 + 100 }) });
   const vid = w.pack.video.id;
   const css = w.pack.css.id;
-  const r = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [w.pack.fonts[0].id, 0], [treeOf(w, "c01"), 0], [vid, 2], [css, 0]] });
+  const r = await w.as("viewer", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [w.pack.fonts[0].id, 0], [treeOf(w, "c01"), 0], [vid, 4], [css, 0]] });
   assert.deepEqual(r.data.parts.map((p) => p[0]), [css, w.pack.fonts[0].id, treeOf(w, "c01"), vid]);
   const got = bytesOf(r.data.parts);
   assert.ok(got[css + ":0"].equals(w.assets[css]));
-  assert.equal(got[vid + ":2"].length, 100);
-  // A full piece alone; what comes after it waits for the next request, a small one too.
-  const full = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0], [vid, 1], [css, 0]] });
-  assert.deepEqual(full.data.parts.map((p) => [p[0], p[1], p[2].length]), [[vid, 0, L.pieceChars]]);
-  const next = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [vid, 1]] });
-  assert.deepEqual(next.data.parts.map((p) => p[0]), [css]);
-  const whole = Buffer.concat([0, 1, 2].map((n) => Buffer.from(w.fake.sheets.books[w.fake.wrappedBooks()[1]].tabs.Data.find((row) => row[0] === vid + ":" + n).slice(1).join(""), "base64")));
+  assert.equal(got[vid + ":4"].length, 100);
+  // Four full pieces; what comes after them waits for the next request, a small one too. One is enough for a phone that asks for one.
+  const full = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0], [vid, 1], [vid, 2], [vid, 3], [css, 0]] });
+  assert.deepEqual(full.data, { v: w.pack.v, parts: full.data.parts });
+  assert.deepEqual(full.data.parts.map((p) => [p[0], p[1], p[2].length]), [0, 1, 2, 3].map((n) => [vid, n, L.pieceChars]));
+  assert.equal(4 * L.pieceChars, L.answerChars);
+  const next = await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[css, 0], [vid, 0], [vid, 1], [vid, 2], [vid, 3]] });
+  assert.deepEqual(next.data.parts.map((p) => p[0]), [css, vid, vid, vid]);
+  const whole = Buffer.concat([0, 1, 2, 3, 4].map((n) => Buffer.from(w.fake.sheets.books[w.fake.wrappedBooks()[1]].tabs.Data.find((row) => row[0] === vid + ":" + n).slice(1).join(""), "base64")));
   assert.equal(sha(whole).slice(0, 32), vid);
 });
 
@@ -600,7 +605,7 @@ test("wrappedPieces: an old v is stale and gets nothing; a want that is no list,
 
 test("the pack's index is read once and then kept, whoever asks; a kept one from another row is not used", async () => {
   const w = world("all");
-  w.fake.world.cacheGetAll_ = () => ({}); // the pieces themselves are never kept here
+  noPieces(w);
   const ask = (who) => w.as(who, "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] });
   await ask("Aron");
   assert.deepEqual(w.fake.sheets.calls.map((c) => c.range.split("!")[0]), ["Packs", "Data"]);
@@ -622,6 +627,12 @@ test("the pack's index is read once and then kept, whoever asks; a kept one from
 
 // ---------- pieces kept in the script cache ----------
 
+// Nothing of a pack is ever in the cache but its index; the minute's count is.
+function noPieces(w) {
+  const get = w.fake.world.cacheGetAll_;
+  w.fake.world.cacheGetAll_ = (keys) => (keys.some((k) => /^wrap_[pl]_/.test(k)) ? {} : get(keys));
+}
+
 const keptKeys = (w, v = w.pack.v) => Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_p_" + v + "_"));
 // Every piece this holder may have, one request after another -> { answers, calls: the Sheets requests it took }.
 async function getAll(w, who) {
@@ -637,7 +648,7 @@ async function getAll(w, who) {
   return { answers, calls: w.fake.sheets.calls.length - from };
 }
 
-test("wrappedKept: a piece's entries, the version in each; at most 480 a pack, counted in its own order, and none is over what an entry takes", () => {
+test("wrappedKept: a piece's entries, the version in each; at most 400 a pack, counted in its own order, and none is over what an entry takes", () => {
   const a = "a".repeat(32);
   const b = "b".repeat(32);
   const kept = clone(P.wrappedKept({ [a]: [[1, 2, L.pieceChars], [1, 3, 8]], [b]: [[2, 2, L.keptChars + 1]] }, "0123456789ab"));
@@ -645,10 +656,10 @@ test("wrappedKept: a piece's entries, the version in each; at most 480 a pack, c
   assert.deepEqual([kept[a + ":0"].length, kept[a + ":1"].length, kept[b + ":0"].length], [11, 1, 2]);
   assert.equal(kept[a + ":0"][10], "wrap_p_0123456789ab_" + a + "_0_10");
   assert.ok(L.keptChars + 64 < 100000);
-  // A pack too long: the first 43 full pieces, then what still fits, and never more.
+  // A pack too long: the first 36 full pieces, then what still fits, and never more.
   const long = P.wrappedKept({ [a]: Array.from({ length: 60 }, (_, i) => [1, i + 2, L.pieceChars]), [b]: [[2, 2, 8]] }, "0123456789ab");
-  assert.deepEqual([Object.keys(long).length, Object.values(long).flat().length, new Set(Object.values(long).flat()).size], [44, 474, 474]);
-  assert.ok(long[a + ":42"] && !long[a + ":43"] && long[b + ":0"]);
+  assert.deepEqual([Object.keys(long).length, Object.values(long).flat().length, new Set(Object.values(long).flat()).size], [37, 397, 397]);
+  assert.ok(long[a + ":35"] && !long[a + ":36"] && long[b + ":0"]);
 });
 
 test("the second phone's pieces cost no Sheets request, and are the same to the last character", async () => {
@@ -668,15 +679,215 @@ test("the second phone's pieces cost no Sheets request, and are the same to the 
   assert.equal(w.fake.sheets.calls.length - from, 1);
 });
 
+test("the list with the video's first pieces, for a phone that asks for them: as wrappedPieces gives them; nothing is asked twice, and the list comes without them when they are not to be had", async () => {
+  const w = world("all", { pack: makePack({ videoBytes: 4 * 810000 }) });
+  const vid = w.pack.video.id;
+  const { data } = await w.as("viewer", "wrapped", { lead: true });
+  assert.deepEqual(data.parts.map((p) => [p[0], p[1]]), [0, 1].map((n) => [vid, n]));
+  assert.equal(L.lead, 2);
+  assert.deepEqual(clone(data.parts), clone((await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0], [vid, 1]] })).data.parts));
+  assert.deepEqual(w.fake.sheets.calls.map((c) => c.range.split("!")[0]), ["Packs", "Data"], "the list once, the pieces in one request");
+  const { parts, ...list } = data;
+  assert.deepEqual(clone(list), clone((await w.as("viewer", "wrapped", {})).data), "without lead the list alone, as a phone from before it gets it");
+  for (const lead of [false, 1, "true", null]) assert.equal("parts" in (await w.as("Aron", "wrapped", { lead })).data, false);
+  assert.deepEqual((await w.as("Aron", "wrapped", { v: w.pack.v, lead: true })).data, { v: w.pack.v, same: true });
+  // Closed to somebody: nothing, asked this way either.
+  const shut = world("owner");
+  for (const who of ["viewer", "Tess", "shared", "check", "claude"]) assert.equal(JSON.stringify(await shut.as(who, "wrapped", { lead: true })), JSON.stringify(await shut.as(who, "noSuchThing", { lead: true })), who);
+  // A minute with room for the list and no more.
+  const x = world("all");
+  const minute = Math.floor(x.fake.ms / 60000);
+  for (let i = 0; i < 29; i++) x.fake.world.cachePut_("wrap_m_" + minute + "_" + i, "1", 120);
+  const less = (await x.as("Aron", "wrapped", { lead: true })).data;
+  assert.deepEqual([less.cards.length, less.parts], [5, []]);
+});
+
+test("the list says how much an answer holds and which book each piece is in, of what this link may have and nothing else", async () => {
+  const w = world("all");
+  const { most, books } = (await w.as("viewer", "wrapped", {})).data;
+  assert.equal(most, L.answerChars);
+  assert.deepEqual(Object.keys(books).sort(), Object.keys(P.wrappedAllowed(w.pack, "viewer")).sort());
+  for (const id of [treeOf(w, "c04"), treeOf(w, "c05"), w.only.id]) assert.equal(id in books, false);
+  for (const [id, at] of Object.entries(books)) at.forEach((b, n) => assert.ok(w.fake.sheets.books[w.fake.wrappedBooks()[b]].tabs.Data.some((r) => r[0] === id + ":" + n), id));
+});
+
+test("some of an answer kept and the minute used up: what there is, with word that there is more; and of two books the first asked for first", async () => {
+  const w = world("all", { pack: makePack({ videoBytes: 14 * 810000 }) }); // more than one book holds
+  const vid = w.pack.video.id;
+  const { books } = (await w.as("Aron", "wrapped", {})).data;
+  const last = books[vid].length - 1;
+  assert.notEqual(books[vid][0], books[vid][last]);
+  const ask = (...want) => w.as("Aron", "wrappedPieces", { v: w.pack.v, want });
+  await ask([vid, 0]);
+  const minute = Math.floor(w.fake.ms / 60000);
+  const leave = (n) => {
+    Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_m_")).forEach((k) => delete w.fake.cache[k]);
+    for (let i = 0; i < 30 - n; i++) w.fake.world.cachePut_("wrap_m_" + minute + "_" + i, "1", 120);
+  };
+  leave(0);
+  assert.deepEqual(((d) => [d.parts.map((p) => p[1]), d.busy])((await ask([vid, 0], [vid, 1])).data), [[0], true]);
+  assert.equal((await ask([vid, 1])).error, "busy");
+  leave(1);
+  assert.deepEqual(((d) => [d.parts.map((p) => p[1]), d.busy])((await ask([vid, last], [vid, 1])).data), [[last], true]);
+});
+
+test("the minute's count: requests that read it at the same moment take a place each, not the same one", () => {
+  const names = Array.from({ length: 30 }, (_, i) => "m_" + i);
+  assert.deepEqual(P.sheetsSlots(names, {}, 2, 0), ["m_0", "m_1"]);
+  assert.deepEqual(P.sheetsSlots(names, { m_0: "1", m_2: "1" }, 2, 0), ["m_1", "m_3"]);
+  assert.deepEqual(P.sheetsSlots(names, {}, 2, 0.97), ["m_29", "m_0"]);
+  assert.deepEqual(P.sheetsSlots(names, Object.fromEntries(names.slice(1).map((k) => [k, "1"])), 1, 0.5), ["m_0"]);
+});
+
+// Several runs of sheetsTake_ side by side, as Apps Script has them: their calls to the cache come in any order between
+// one another's. Each run is done again from its start with the answers it had, one call further each time.
+function sideBySide(w, runs, chance) {
+  const { world } = w.fake;
+  const { cacheGetAll_: get, cachePutAll_: put, newPersonKey_: mark } = world;
+  const had = Array.from({ length: runs }, () => ({ log: [], marks: [], said: null, over: false }));
+  let one = null;
+  let at = 0;
+  const call = (fn) => (...a) => {
+    const n = at++;
+    if (n > one.log.length) return {};
+    if (n === one.log.length) {
+      one.log.push(clone(fn(...a) || {}));
+      one.went = true;
+    }
+    return one.log[n];
+  };
+  const random = Math.random;
+  try {
+    Object.assign(world, { cacheGetAll_: call(get), cachePutAll_: call(put) });
+    for (let left = had; left.length; left = had.filter((x) => !x.over)) {
+      one = left[Math.floor(chance() * left.length)];
+      let m = 0;
+      world.newPersonKey_ = () => (one.marks[m] = one.marks[m++] || mark());
+      let k = 0;
+      world.__chance = () => (one.marks["c" + k] = one.marks["c" + k++] ?? chance());
+      vm.runInContext("Math.random = __chance", world);
+      at = 0;
+      one.went = false;
+      one.said = world.sheetsTake_("wrapped", 1);
+      if (!one.went) one.over = true;
+    }
+  } finally {
+    Object.assign(world, { cacheGetAll_: get, cachePutAll_: put, newPersonKey_: mark, __chance: random });
+    vm.runInContext("Math.random = __chance", world);
+  }
+  return had.filter((x) => x.said).length;
+}
+
+test("the minute's count: fifteen runs side by side, with room for as many or for less: what they get past it by is well inside the fifteen left free", () => {
+  let seed = 11;
+  const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const room of [0, 1, 5, 15, 30]) {
+    const over = [];
+    for (let round = 0; round < 60; round++) {
+      const w = world("all");
+      const minute = Math.floor(w.fake.ms / 60000);
+      for (let i = 0; i < 30 - room; i++) w.fake.world.cachePut_("wrap_m_" + minute + "_" + i, "1", 120);
+      const through = sideBySide(w, 15, chance);
+      if (room >= 15) assert.equal(through, 15, "nobody is refused for want of a place");
+      const counted = Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_m_" + minute + "_")).length;
+      assert.ok(counted <= 30);
+      over.push(30 - room + through - 30);
+    }
+    assert.ok(Math.max(...over) <= 7, room + ": " + Math.max(...over));
+    if (room === 0) assert.equal(Math.max(...over), 0);
+  }
+  // One after the other: exactly what there is.
+  const w = world("all");
+  assert.deepEqual([Array.from({ length: 40 }, () => w.fake.world.sheetsTake_("wrapped", 1)).filter(Boolean).length, w.fake.world.sheetsTake_("photos", 1)], [30, true]);
+  // A cache that keeps nothing refuses nobody.
+  const x = world("all");
+  Object.assign(x.fake.world, { cacheGetAll_: () => ({}), cachePutAll_: () => {} });
+  assert.equal(x.fake.world.sheetsTake_("wrapped", 3), true);
+});
+
+test("kept for six hours: what is up, its list too; put down it makes room at once, its index gone from the cache or not", async () => {
+  assert.equal(L.keptS, 21600);
+  for (const lost of [false, true]) {
+    const w = world("all");
+    await w.as("Aron", "wrapped", {});
+    await getAll(w, "Tess");
+    w.fake.ms += 5 * 3600000;
+    const from = w.fake.sheets.calls.length;
+    assert.equal((await w.as("Tess", "wrapped", {})).ok, true);
+    const mine = () => Object.keys(w.fake.cache).filter((k) => /^wrap_[pl]_/.test(k));
+    assert.ok(mine().some((k) => k.startsWith("wrap_l_")) && mine().length > 5);
+    assert.equal(w.fake.sheets.calls.length, from, "the list is kept too");
+    if (lost) delete w.fake.cache["wrap_ix_" + w.pack.v];
+    assert.equal((await w.as("Mika", "wrappedSwitch", { to: "off" })).ok, true);
+    assert.deepEqual(mine(), []);
+  }
+  // Even two packs' at once, should the first not have been cleared away, with their lists and the minutes' counts,
+  // leave more than a hundred of the script cache's 1,000 to the rest of the app.
+  assert.ok(2 * L.keptMax + 2 * (9 + 1) + 2 * 30 < 900);
+  // The extra video is never kept.
+  const [a, x] = ["a".repeat(32), "b".repeat(32)];
+  const at = (n) => ({ [a]: Array.from({ length: 30 }, (_, i) => [1, i + 2, L.pieceChars]), [x]: Array.from({ length: n }, (_, i) => [2, i + 2, L.pieceChars]) });
+  const kept = (n) => Object.keys(P.wrappedKept(at(n), "0123456789ab", { id: x })).filter((k) => k.startsWith(x)).length;
+  assert.deepEqual([kept(1), kept(13)], [0, 0]);
+});
+
+test("another pack put up, or one before it again: what is kept of the one that was up goes, its index gone from the cache or not, in a minute whose requests that uses up", async () => {
+  const w = world("all");
+  const next = makePack({ salt: " two" });
+  await getAll(w, "Tess");
+  w.fake.ms += 60000;
+  await upload(w, next);
+  for (const [action, args, was] of [["wrappedPublish", { pack: next.pack }, w.pack.v], ["wrappedLive", { v: w.pack.v }, next.pack.v]]) {
+    w.fake.ms += 60000;
+    if (was !== w.pack.v) for (const [id, buf] of Object.entries(next.assets)) await w.as("Tess", "wrappedPieces", { v: was, want: P.wrappedPartChars(buf.length).map((_, n) => [id, n]) });
+    assert.ok(keptKeys(w, was).length > 5, action);
+    delete w.fake.cache["wrap_ix_" + was];
+    w.fake.ms += 60000;
+    // As many of the minute's requests as it takes, and one less: then it is refused, and nothing has changed.
+    const minute = Math.floor(w.fake.ms / 60000);
+    const from = w.fake.sheets.calls.length;
+    const put = { ...w.fake.cache };
+    const props = { ...w.fake.props };
+    assert.equal((await w.as("Mika", action, args)).ok, true);
+    const took = Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_m_" + minute)).length;
+    assert.ok(w.fake.sheets.calls.length - from <= took);
+    assert.deepEqual([keptKeys(w, was), Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_l_" + was))], [[], []], action);
+    if (action === "wrappedLive") {
+      Object.keys(w.fake.cache).forEach((k) => delete w.fake.cache[k]);
+      Object.assign(w.fake.cache, put);
+      Object.assign(w.fake.props, props);
+      for (let i = 0; i < 30 - took + 1; i++) w.fake.world.cachePut_("wrap_m_" + minute + "_" + i, "1", 120);
+      assert.equal((await w.as("Mika", action, args)).error, "busy");
+      assert.ok(keptKeys(w, was).length > 5);
+      delete w.fake.cache["wrap_m_" + minute + "_0"];
+      assert.equal((await w.as("Mika", action, args)).ok, true);
+      assert.deepEqual(keptKeys(w, was), []);
+    }
+  }
+});
+
 test("kept pieces: switched off, or open to the owner only, or a link that is refused, they are given to nobody it is closed to", async () => {
   const w = world("all");
   await getAll(w, "Tess");
   const want = { v: w.pack.v, want: [[w.pack.css.id, 0]] };
   const none = await w.as("Aron", "nosuchaction");
-  // The property alone, as the owner types it: every entry is still there.
+  // The property alone, as the owner types it: every entry is still there for its six hours, the list's too, and
+  // nothing is given: the switch, the version and who asks are looked at before the cache is.
+  let looked = 0;
+  const { cacheGetAll_, cacheGet_ } = w.fake.world;
+  const sees = (keys) => { looked += [].concat(keys).filter((k) => /^wrap_/.test(k)).length; };
+  w.fake.world.cacheGetAll_ = (keys) => (sees(keys), cacheGetAll_(keys));
+  w.fake.world.cacheGet_ = (key) => (sees(key), cacheGet_(key));
   for (const sw of ["off", "", "owner"]) {
     w.fake.props.WRAPPED = sw;
     for (const who of ["Aron", "viewer", "shared", "check", "claude", "none"]) {
+      looked = 0;
+      for (const args of [{}, { lead: true }, { v: w.pack.v }]) {
+        const list = await w.as(who, "wrapped", args);
+        assert.deepEqual([list.ok, "data" in list], [false, false], sw + " " + who);
+      }
+      assert.equal((await w.as(who, "wrappedPieces", want)).ok, false);
+      assert.equal(looked, 0, "the cache is not even asked");
       const r = await w.as(who, "wrappedPieces", want);
       assert.deepEqual([r.ok, "data" in r], [false, false], sw + " " + who);
       if (who === "Aron") assert.deepEqual([r.error, r.message], [none.error, none.message]);
@@ -809,7 +1020,10 @@ test("one count for the section and the Photo Desk, through the real actions: ne
   const count = (w) => w.fake.sheets.calls.length;
   // The section takes all it can: the Photo Desk still gets its 15, and not one more.
   const w = both();
-  const open = (x) => x.as("Aron", "wrapped", {});
+  const open = (x) => {
+    Object.keys(x.fake.cache).filter((k) => /^wrap_(ix|l)_/.test(k)).forEach((k) => delete x.fake.cache[k]); // so is each list
+    return x.as("Aron", "wrapped", {});
+  };
   const photos = (x) => {
     delete x.fake.cache.photo_index; // each look is a Sheets request
     return x.as("Tess", "photos");
@@ -847,6 +1061,7 @@ test("one count for the section and the Photo Desk, through the real actions: ne
 
 test("the minute's budget: the 31st Sheets read is busy and never made; the next minute it goes on; load is not held up", async () => {
   const w = world("all");
+  noPieces(w);
   for (let i = 0; i < 30; i++) assert.equal((await w.as("Aron", "wrapped", {})).ok, true, "read " + (i + 1));
   assert.equal(w.fake.sheets.calls.length, 30);
   for (const [a, args] of [["wrapped", {}], ["wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]] }]]) {
@@ -893,7 +1108,7 @@ test("a data row that is not that piece, or not whole, is left out of the answer
 
 test("a look-only link's requests for the section are counted apart: five devices finish on one link, and load and rev never pay for them", async () => {
   const w = world("all");
-  w.fake.world.cacheGetAll_ = () => ({}); // the worst there is: no piece is ever kept
+  noPieces(w); // the worst there is: no piece is ever kept
   w.fake.ms = 1e12 - (1e12 % 600000); // the start of a ten-minute window, and all of it in one
   const start = w.fake.ms;
   // Each device: 30 pieces, one after the other, busy asked again after 5 s; and the app's own rev every 20 s.
@@ -1007,7 +1222,7 @@ test("an upload, a publish and the switch: then the owner's phone gets it, whole
   assert.equal("wrapped" in (await w.as("Aron", "load")).data.trip, false);
   w.fake.ms += 60000;
   const m = (await w.as("Mika", "wrapped", {})).data;
-  assert.deepEqual(m, clone(P.wrappedFor(made.pack, "owner", "Mika")));
+  assert.deepEqual(listOnly(m), clone(P.wrappedFor(made.pack, "owner", "Mika")));
   for (const { id, bytes } of P.wrappedAssets(made.pack)) {
     const got = [];
     for (let n = 0; n < P.wrappedPartChars(bytes).length; n++) {
@@ -1110,8 +1325,8 @@ test("a pack may be cut in half pieces instead: both sizes beside each other, ea
     const got = [];
     for (let n = 0; n < P.wrappedPartChars(1620100, m.piece).length; n++) got.push((await w.as("Mika", "wrappedPieces", { v: m.v, want: [[vid, n]] })).data.parts[0][2]);
     assert.equal(idOf(Buffer.from(got.join(""), "base64")), vid);
-    // An answer is never more than one piece of this pack's size.
-    assert.equal((await w.as("Mika", "wrappedPieces", { v: m.v, want: [[vid, 0], [vid, 1]] })).data.parts.length, 1);
+    // An answer holds as much of either cut.
+    assert.deepEqual([m.most, (await w.as("Mika", "wrappedPieces", { v: m.v, want: got.map((_, n) => [vid, n]) })).data.parts.length], [L.answerChars, got.length]);
   }
   // Both are kept (live and before it): clean takes neither cut; and back again.
   w.fake.ms += 60000;
@@ -1524,7 +1739,7 @@ test("through the real answers: a look-only link asking for a clip that is not f
       }
       const said = await w.as("viewer", "wrappedPieces", { v, want });
       if (!gets) assert.equal(JSON.stringify(said), JSON.stringify(await w.as("viewer", "wrappedPieces", { v, want: unknown })), first.join(" "));
-      else assert.deepEqual(said.data.parts.map((p) => [p[0], p[1]]), [[clip.id, 0]]);
+      else assert.deepEqual(said.data.parts.map((p) => [p[0], p[1]]), want);
       const mixed = await w.as("viewer", "wrappedPieces", { v, want: [...want, [made.pack.css.id, 0]] });
       if (!gets) assert.deepEqual(mixed.data.parts.map((p) => p[0]), [made.pack.css.id]);
       for (const args of [{}, { v }, { v: "0".repeat(12) }]) assert.equal(JSON.stringify(await w.as("viewer", "wrapped", args)).includes(clip.id), gets && args.v !== v);
@@ -1558,7 +1773,7 @@ test("a pack from before there were clips stays readable beside one with a clip:
     w.fake.ms += 60000;
     assert.equal((await w.as("Mika", "wrappedLive", { v: made.pack.v })).ok, true);
     const m = (await w.as("Mika", "wrapped", {})).data;
-    assert.deepEqual(m, clone(P.wrappedFor(made.pack, "owner", "Mika")));
+    assert.deepEqual(listOnly(m), clone(P.wrappedFor(made.pack, "owner", "Mika")));
     const parts = (await w.as("Mika", "wrappedPieces", { v: m.v, want: [[clip.id, 0]] })).data.parts;
     assert.deepEqual(parts.map((p) => idOf(Buffer.from(p[2], "base64"))), made === next ? [clip.id] : [], "not by a pack that does not name it");
   }
@@ -1649,4 +1864,87 @@ test("a still of the video's own for its large button: a small JPEG with a focus
   for (const view of ["owner", "person", "viewer"]) assert.deepEqual(P.wrappedFor({ ...pack, videoStill }, view, "").videoStill, videoStill);
   assert.equal("videoStill" in P.wrappedFor(pack, "owner", ""), false);
   assert.equal("videoStill" in P.wrappedBare({ ...pack, videoStill }), false);
+});
+
+// ---------- the whole video more ("extra") ----------
+
+const FIRST_TRY = Buffer.concat([CLIP, Buffer.from("an earlier cut")]);
+const withExtra = (more = {}, bytes = FIRST_TRY) => makePack({ edit: (pack, keep) => {
+  pack.extra = { ...keep(bytes), secs: 80, w: 720, h: 1280, viewer: false, name: "First try", still: { ...STILL, focus: "50% 20%" }, ...more };
+} });
+
+test("a pack may have one whole video more, on no card: checked field by field, up to 19 pieces; a pack without one is as it was", () => {
+  const said = (edit) => {
+    const { pack } = withExtra();
+    edit(pack.extra, pack);
+    const r = P.validateWrappedPack(pack);
+    return r.ok ? "" : r.message;
+  };
+  for (const fine of [() => {}, (x) => { delete x.still; }, (x) => { x.viewer = true; }, (x) => { x.bytes = 15000000; }, (x) => { x.bytes = 15390000; }]) assert.equal(said(fine), "", String(fine));
+  assert.equal(L.extraPieces, 19);
+  assert.ok(P.wrappedPartChars(15000000).length <= L.extraPieces, "15 MB");
+  for (const bad of [
+    (x) => { delete x.name; }, (x) => { x.name = ""; }, (x) => { x.name = "x".repeat(41); }, (x) => { x.name = "two\nlines"; }, (x) => { x.more = 1; }, (x) => { delete x.viewer; }, (x) => { x.viewer = "yes"; },
+    (x) => { x.bytes = 15390001; }, (x) => { x.secs = 0; }, (x) => { x.secs = 601; }, (x) => { x.w = 0; }, (x) => { x.h = 1.5; }, (x) => { x.id = "secretword"; },
+    (x) => { x.still = null; }, (x) => { delete x.still.focus; }, (x) => { x.still.focus = "top"; }, (x) => { x.still.data = "secretword"; }, (x) => { x.poster = STILL; },
+    (x, p) => { p.extra = null; }, (x, p) => { p.extra = [x]; }, (x, p) => { p.extra = "secretword"; },
+    (x, p) => { Object.assign(x, { id: p.video.id, bytes: p.video.bytes }); }, (x, p) => { Object.assign(x, p.css); }, (x, p) => { Object.assign(x, p.cards[4].tree); }, (x, p) => { Object.assign(x, p.cards[4].pics[0]); },
+    (x, p) => { p.cards[0].clip = { id: x.id, bytes: x.bytes, secs: 3, w: 180, h: 320, viewer: true }; },
+  ]) assert.equal(said(bad), "extra", String(bad));
+  const plain = makePack().pack;
+  for (const view of ["owner", "person", "viewer"]) assert.equal("extra" in P.wrappedFor(plain, view, ""), false);
+  assert.equal("extra" in P.wrappedBare(plain), false);
+});
+
+test("who is told of the extra video, and may ask for it: a look-only link only when it is marked for it, and it is told nothing else", async () => {
+  for (const viewer of [false, true]) {
+    const made = withExtra({ viewer }, Buffer.concat([FIRST_TRY, Buffer.alloc(900000, 7)])); // two pieces
+    const { extra, v } = made.pack;
+    assert.equal(P.wrappedAssets(made.pack).pop().id, extra.id, "last of all");
+    assert.equal(P.wrappedBare(made.pack).extra.still, undefined, "its still is not in the cache's copy");
+    for (const view of ["owner", "person", "viewer"]) {
+      const gets = view !== "viewer" || viewer;
+      const { viewer: own, ...shown } = extra;
+      assert.deepEqual(P.wrappedFor(made.pack, view, "").extra, gets ? shown : undefined, view);
+      assert.equal(P.wrappedAllowed(made.pack, view)[extra.id], gets ? true : undefined, view);
+    }
+    const w = world("all", { pack: made });
+    const want = [[extra.id, 0], [extra.id, 1]];
+    for (const who of ["Mika", "Tess"]) {
+      const got = [];
+      for (const one of want) got.push((await w.as(who, "wrappedPieces", { v, want: [one] })).data.parts[0][2]);
+      assert.equal(idOf(Buffer.from(got.join(""), "base64")), extra.id, who);
+    }
+    const list = JSON.stringify(await w.as("viewer", "wrapped", {}));
+    for (const word of [extra.id, "First try", STILL.data, '"extra"']) assert.equal(list.includes(word), viewer, word);
+    const said = await w.as("viewer", "wrappedPieces", { v, want });
+    if (viewer) assert.deepEqual(said.data.parts.map((p) => [p[0], p[1]]), want);
+    else assert.equal(JSON.stringify(said), JSON.stringify(await w.as("viewer", "wrappedPieces", { v, want: [["f".repeat(32), 0], ["f".repeat(32), 1]] })));
+    assert.equal(JSON.stringify(await w.as("viewer", "load")).includes(extra.id), false);
+  }
+  for (const v of [1, "true", {}, null]) {
+    const loose = withExtra({ viewer: v }).pack;
+    assert.equal("extra" in P.wrappedFor(loose, "viewer", ""), false);
+    assert.equal(P.wrappedAllowed(loose, "viewer")[loose.extra.id], undefined);
+  }
+});
+
+test("a pack from before there was an extra video stays readable beside one with it: up, back, and clean spares both", async () => {
+  const w = empty();
+  const old = withClips({ c02: { viewer: true } });
+  const next = withExtra();
+  await upload(w, old);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: old.pack })).ok, true);
+  await w.as("Mika", "wrappedSwitch", { to: "owner" });
+  w.fake.ms += 60000;
+  await upload(w, next);
+  assert.equal((await w.as("Mika", "wrappedPublish", { pack: next.pack })).ok, true);
+  w.fake.ms += 60000;
+  assert.deepEqual((await w.as("Mika", "wrappedClean")).data, { cleared: 0 });
+  for (const made of [old, next]) {
+    w.fake.ms += 60000;
+    assert.equal((await w.as("Mika", "wrappedLive", { v: made.pack.v })).ok, true);
+    const m = (await w.as("Mika", "wrapped", {})).data;
+    assert.deepEqual([m.v, m.extra && m.extra.name], [made.pack.v, made === next ? "First try" : undefined]);
+  }
 });

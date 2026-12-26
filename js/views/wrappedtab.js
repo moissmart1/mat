@@ -2,12 +2,12 @@
 // The ways in to the optional section once it is there to be found: the page of
 // the Wrapped tab (#vWrapped), and on a look-only link, which has no tabs, a
 // slip above its foot line. Both are the same buttons: the whole, its first
-// video and a card's own, each opened by a tap. What they say comes from
+// video, a card's own and the extra one, each opened by a tap. What they say comes from
 // js/wrapped.js parts(); the styles are css/wrapped.css.
 //
 // mountWays(root, { wrapped, view, open, byHand, stays, kind, here, clear, seal }) -> the way in:
 //   wrapped, view    js/wrapped.js and js/views/wrapped.js
-//   open(what, from) opens "whole", "video" or a card's id, inside a tap or after one
+//   open(what, from) opens "whole", "video", a card's id or "extra", inside a tap or after one
 //   byHand()         somebody asked for one: it does not open by itself any more
 //   stays()          it is on its way to opening by itself: its fetching is not this one's to stop
 //   kind             "page" or "slip"
@@ -28,7 +28,7 @@
 // "Getting ready" and how far it is, and opens the moment it can play, if the page
 // still shows and nothing else has been opened; otherwise the wait is dropped
 // without a word. One waits at a time: a tap on another moves the wait, a tap on
-// the same one ends it.
+// the same one ends it. The extra one is fetched for a tap on it only, and no further once its wait has ended.
 //
 // Nothing from content is ever markup: words go in as text.
 
@@ -37,6 +37,7 @@ import { letGoUrls } from "../tickets.js";
 const SVG = "http://www.w3.org/2000/svg";
 const LOOK_MS = 500; // while one waits: time alone may bring it (the backend's next minute)
 const WHOLE = "whole";
+const EXTRA = "extra";
 const NO_NAME = "Video";
 const WORDS = { "": "Getting ready", offline: "No signal", failed: "Couldn’t load. Try again" };
 // The word in the paper: as wide as the sheet allows, in a drawing 358 wide.
@@ -241,8 +242,9 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     const list = all && all.v === word.v ? all : null;
     const title = (list || word).title;
     const videos = list ? list.videos : [{ what: "video", name: "", secs: 0, poster: null, focus: "" }];
-    const clips = videos.slice(1);
-    lay(page ? ["video", WHOLE, ...clips.map((x) => x.what)] : [WHOLE, "video", ...clips.slice(0, 1).map((x) => x.what)]);
+    const more = videos.slice(1).map((x) => x.what);
+    // The slip has room for one of the cards' videos, and the extra one.
+    lay(page ? ["video", WHOLE, ...more] : [WHOLE, "video", ...more.filter((what) => what !== EXTRA).slice(0, 1), ...more.filter((what) => what === EXTRA)]);
     set(side, title.side);
     set(dates, title.dates);
     if (!page) attr(root, "aria-label", word.label);
@@ -311,8 +313,8 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
   function ask(what) {
     wrapped.first(what === "video" || what === WHOLE ? "page" : what);
     if (wrapped.state().why === "failed" || wrapped.standing(what).why === "failed") wrapped.retry();
-    if (page) wrapped.start(WHOLE);
-    else wrapped.start(what, { alone: true });
+    wrapped.start(page ? WHOLE : what, { alone: true });
+    if (page && what === EXTRA) wrapped.start(EXTRA);
   }
   function tap(what) {
     byHand();
@@ -342,11 +344,18 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     timer = 0;
     set(says, "");
   }
-  function drop() {
+  // leaving: all of it stops anyway.
+  function drop(leaving = false) {
     if (!waiting) return;
+    const was = waiting;
     settle();
     view.unprepare();
+    if (leaving) return;
     if (!page) wrapped.start("list", { alone: true });
+    else if (was === EXTRA) {
+      wrapped.first("page");
+      wrapped.start(WHOLE, { alone: true });
+    }
   }
   // Whether the one that waits can play now.
   function look() {
@@ -358,7 +367,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
       return;
     }
     if (!wrapped.standing(what).ready) return;
-    // The whole opens complete, as it does by itself.
+    // The whole opens with its video ready to begin, as it does by itself.
     const made = what !== WHOLE || view.prepare();
     if (made && what === WHOLE && !view.ready()) return;
     if (!made || !clear()) {
@@ -390,8 +399,9 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     hide() {
       if (!on) return;
       on = false;
-      drop();
-      if (!stays() && !view.isOpen()) wrapped.stop();
+      const leaving = !stays() && !view.isOpen();
+      drop(leaving);
+      if (leaving) wrapped.stop();
       draw();
     },
     update() {

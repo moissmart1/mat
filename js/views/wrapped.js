@@ -8,7 +8,7 @@
 // mountWrapped(body, { wrapped, phone, reduce, closed }) -> the view:
 //   open({ auto, from, only })  auto: it opens by itself (a fault then closes it and
 //                    says nothing). from: the control focus goes back to.
-//                    only: "video", or a card's id: just that video, full screen,
+//                    only: "video", "extra", or a card's id: just that video, full screen,
 //                    with no cards. Here already, it plays at once with sound (call
 //                    it inside the tap); else its page says how far it is. At its end
 //                    Watch again or Done. It is not having seen the whole.
@@ -45,7 +45,7 @@ import { offWord } from "../format.js";
 import { letGoUrls } from "../tickets.js";
 import { videoType } from "../wrapped.js";
 import { cssFault, drawCard } from "../wrappeddraw.js";
-import { mountPlay } from "./wrappedplay.js";
+import { mountPlay, stander } from "./wrappedplay.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 // The word down the page, drawn for a page 812 high (a shorter one gets a smaller word).
@@ -192,7 +192,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
   const unprepare = () => {
     if (cur && !cur.on) unmake(cur);
   };
-  const ready = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && cur.made && cur.typed && (cur.film === "none" || cur.take.ready());
+  // The cards are waited for when they are here to be drawn; ones still on their way come while the video plays.
+  const ready = () => !!cur && !cur.on && !cur.only && cur.v === wrapped.state().v && (cur.made || !wrapped.state().cards.ready) && cur.typed && (cur.film === "none" || cur.take.ready());
 
   function open({ auto = false, from = null, only = "" } = {}) {
     if ((cur && cur.on) || !wrapped.word()) return;
@@ -662,6 +663,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       const mode = () => {
         if (v.ended) return;
         f.mode = v.paused ? "paused" : "playing";
+        if (v.paused) f.run = null; // held: nothing to watch
         say(f);
       };
       on("play", () => {
@@ -692,8 +694,21 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         p = v.play();
       } catch {
         refused();
+        return;
       }
+      // One that says it plays and stands still: its still again, and Play.
+      const mine = (f.run = {});
+      const stands = stander(v.currentTime);
+      const frame = () => guard(c, () => {
+        if (f.v !== v || f.run !== mine) return;
+        if (stands(win.performance.now(), v.currentTime)) {
+          takeOut(f);
+          say(f);
+        } else win.requestAnimationFrame(frame);
+      });
+      win.requestAnimationFrame(frame);
       if (p && p.catch) p.catch((e) => guard(c, () => {
+        if (f.run === mine) f.run = null;
         if (f.v === v && e.name !== "AbortError") refused(); // aborted: held or put away before it had begun
       }));
     }

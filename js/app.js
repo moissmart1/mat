@@ -66,7 +66,7 @@ import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
-import { createTakeover, createWrapped, handheld, stillness, takeoverDue } from "./wrapped.js";
+import { createHeadStart, createTakeover, createWrapped, handheld, stillness, takeoverDue } from "./wrapped.js";
 import { mountWrapped } from "./views/wrapped.js";
 import { mountWays } from "./views/wrappedtab.js";
 
@@ -574,12 +574,19 @@ function start() {
     calm: wrappedCalm,
     front: () => document.visibilityState !== "hidden",
   });
+  // Seen before: its first video is fetched before it is asked for. A look-only link fetches it for a tap only.
+  const headStart = createHeadStart({
+    wrapped,
+    due: () => !viewer() && !!wrapped.word() && wrapped.seen() && !clock.demoDay(),
+    calm: () => !(storeCalls > 0 || backgroundCalls > 0) && wrappedCalm(),
+    front: () => document.visibilityState !== "hidden",
+  });
   // From one of its ways back: the Settings row during the trip, the Wrapped tab after it, or a look-only link's slip.
-  // only: one of its videos by itself ("video", or a card's id).
+  // only: one of its videos by itself ("video", "extra", or a card's id).
   const openWrapped = (from, only = "") => {
     takeover.byHand();
     if (!only) wrapped.first("video");
-    wrapped.start(only || "whole", { alone: !!only });
+    wrapped.start(only || "whole", { alone: true });
     wrappedView.open({ auto: false, from, only });
   };
   const openWay = (what, from = null) => openWrapped(from, what === "whole" ? "" : what);
@@ -588,6 +595,7 @@ function start() {
     try {
       wrapped.loaded(handheld(window) ? wrappedRaw : null); // on a computer there is none
       takeover.loaded();
+      headStart.loaded();
     } catch {
       // the app as it is
     }
@@ -596,6 +604,7 @@ function start() {
   function wrappedBack() {
     try {
       takeover.again();
+      headStart.again();
       if (wrapped.state().phase !== "idle") wrapped.start();
     } catch {
       // the app as it is
@@ -710,6 +719,7 @@ function start() {
   function wrappedAway() {
     try {
       takeover.away();
+      headStart.away();
       if (wrappedView.isOpen()) return;
       wrappedPage.hide();
       slip.hide();

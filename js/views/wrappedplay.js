@@ -28,6 +28,9 @@
 //   away()          the app is not in front any more
 //   takes(node)     the arrow keys are this one's own: a guess that can be made now
 //   buttons         the buttons that are its own
+//
+// stander(from) -> (now, time) => boolean: asked once a frame with the clock's ms and where a video stands, whether one
+// that says it plays, from there, stands still.
 
 const ZONES = "[data-slide],[data-scrub],[data-guess]";
 const MOVED = 6; // px: less is a tap
@@ -35,8 +38,19 @@ const EDGE = 16; // px from the side: the browser's own way back starts there
 const AFTER_MS = 350; // the click a drag leaves behind
 const HALF = 0.5;
 const KEY_UNITS = 5; // of a guess, for each press of an arrow
-const STUCK_MS = 6000; // a part that says it plays and does not move for so long: its still again, and Play
+const STUCK_MS = 6000; // a video that says it plays and does not move for so long: its still again, and Play
+const FIRST_MS = 12000; // the same before it has moved at all: a phone may take a while to begin
+const GAP_MS = 1000; // between two frames: the page itself stood still, and nothing is said of the video
 const HIDDEN = "wr-snd"; // a video that is heard and not seen (OWN_CSS in js/views/wrapped.js)
+
+export function stander(from) {
+  let [at, since, last, moved] = [-1, 0, 0, false];
+  return (now, time) => {
+    if (time !== at || now - last > GAP_MS) since = now;
+    [at, last, moved] = [time, now, moved || time > from + 0.05];
+    return now - since > (moved ? STUCK_MS : FIRST_MS);
+  };
+}
 
 export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) {
   const all = (q) => cards.flatMap(({ card }) => within(card, q));
@@ -229,7 +243,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
   const played = new Set(); // the questions heard once
   const refused = new Set(); // the browser would not play it, or it was not here: Play
   let film = null; // { card, v, url }
-  let now = null; // what is playing: { ask, seen, from, to, on: it has begun, at, since: where it stands, and since when }
+  let now = null; // what is playing: { ask, seen, from, to, on: it has begun }
 
   const blobOf = (card) => (films.get(card) ? wrapped.clip(films.get(card)) : null);
   const inHand = (card) => (!!film && film.card === card) || !!blobOf(card);
@@ -326,7 +340,8 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
     const place = (seen && ask.querySelector(".vp")) || card;
     v.classList.add(HIDDEN);
     if (v.parentNode !== place) place.append(v);
-    const mine = { ask, seen, from, to, on: false, at: -1, since: 0 };
+    const mine = { ask, seen, from, to, on: false };
+    const stands = stander(from);
     now = mine;
     if (!seen) played.add(ask);
     v.muted = false;
@@ -355,9 +370,7 @@ export function mountPlay({ win, stage, cards, listen, guard, wrapped, player, f
       if (now !== mine) return;
       look();
       if (now !== mine) return;
-      const t = win.performance.now();
-      if (v.currentTime !== mine.at) Object.assign(mine, { at: v.currentTime, since: t });
-      else if (t - mine.since > STUCK_MS) {
+      if (stands(win.performance.now(), v.currentTime)) {
         broke();
         return;
       }
