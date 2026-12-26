@@ -434,10 +434,12 @@ module.exports = [
         await p.evaluate((kept) => (kept ? localStorage.setItem("mat.wrappedTab", "1") : localStorage.removeItem("mat.wrappedTab")), storage);
         await before(p);
         // What the page was fetching by itself (the head start) has all arrived: none of it is counted as the next page's.
-        for (let n = -1; n !== none.log.length; ) {
-          n = none.log.length;
-          await new Promise((r) => setTimeout(r, 400));
-        }
+        let [seen, still] = [-1, 0];
+        await until(() => {
+          still = seen === none.log.length ? still + 1 : 0;
+          seen = none.log.length;
+          return still >= 10;
+        }, "the page before has stopped fetching", 15000);
         const was = none.log.length;
         await again(p, b);
         await pass(p, 3000);
