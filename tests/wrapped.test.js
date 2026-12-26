@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { fakePhotoIDB } from "./photo-idb.mjs";
 import * as WRAPPED from "../js/wrapped.js";
 import { TIMES, codeOf, makePack, run } from "./wrapped-clock.mjs";
-import { AHEAD_MS, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS, QUIET_MS, RETRIES, SEEN_KEY, STEADY, STILL_MS, YIELD_MS, AHEAD_AT_ONCE, createHeadStart, createTakeover, createWrapped, handheld, outlasts, partsOf, planRequests, stillness, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
+import { AHEAD_MS, AT_ONCE, BUSY_MAX_MS, BUSY_WAIT_MS, LOOK_MS, PIECE_TIMEOUT_MS, QUIET_MS, RETRIES, SEEN_KEY, STEADY, STILL_MS, YIELD_MS, AHEAD_AT_ONCE, AHEAD_LEAST, AHEAD_MOST, aheadPieces, createHeadStart, createTakeover, createWrapped, handheld, outlasts, partsOf, planRequests, stillness, takeoverDue, toBegin, videoType, wordFrom } from "../js/wrapped.js";
 
 const require = createRequire(import.meta.url);
 const { desk, load, sha, withClip, withExtra } = require("./fixtures/wrapped/fixture.cjs");
@@ -2069,7 +2069,10 @@ test("on a clock of its own, with what a request takes on the live backend: the 
   const three = await run(code, made, TIMES.even, { phones: 3 });
   assert.ok(max(three.play) <= 8 && max(three.all) <= 90 && three.stood === 0, JSON.stringify(three));
   assert.ok(three.minute <= 30 && three.runs <= 15 && three.entries <= 400 + 9, JSON.stringify(three));
-  for (const r of [one, kept, three]) assert.deepEqual([r.twice, r.late], [0, 0]);
+  // Four, their scripts not all as quick to start: only a phone's first two requests are small, or it is 131 s and the video stands still.
+  const four = await run(code, made, TIMES.uneven, { phones: 4 });
+  assert.ok(max(four.play) <= 8 && max(four.all) <= 90 && four.stood === 0 && four.minute <= 30, JSON.stringify(four));
+  for (const r of [one, kept, three, four]) assert.deepEqual([r.twice, r.late], [0, 0]);
 });
 
 // ---- the head start ----
@@ -2086,14 +2089,17 @@ const early = (opts = {}) => {
   return p;
 };
 
-test("the head start: after a load the list and the first video, two requests at a time, and nothing else of it; once an app start", async () => {
+test("the head start: after a load the list and the start of the first video, no more than it takes to play at once and 4 MB at most, two requests at a time, and nothing else of it; once an app start", async () => {
   for (const plain of [true, false]) {
     const p = early({ plain });
     await p.load();
     const { pack } = p.w.live;
     assert.equal(p.w.log[0].action, "wrapped");
     assert.deepEqual([...new Set(idsOf(p))], [pack.video.id]);
-    assert.deepEqual([p.most, AHEAD_AT_ONCE, p.said().phase, p.wrapped.standing("video").ready, p.said().video.have === p.said().video.pieces], [2, 2, "idle", true, true]);
+    assert.deepEqual([p.most, AHEAD_AT_ONCE, p.said().phase, p.wrapped.standing("video").ready], [2, 2, "idle", true]);
+    const { got, have, pieces } = p.said().video;
+    assert.ok(got >= AHEAD_LEAST && got <= AHEAD_MOST && have < pieces, got + ": " + have + " of " + pieces);
+    assert.equal(p.wants().flat().length, have, "and no piece of the rest");
     assert.ok(p.wrapped.parts().videos[0].poster, "and the stills");
     assert.equal(p.wrapped.seen(), false, "fetched is not seen");
     const n = p.w.log.length;
@@ -2114,6 +2120,29 @@ test("the head start: after a load the list and the first video, two requests at
     assert.equal(flat.some((x) => x.startsWith(pack.extra.id)), false);
     assert.equal(p.w.asked("wrapped"), 1);
   }
+});
+
+test("how much a head start fetches: 3 MB, more where the line asks for it, never over 4; all of a short one; Play then brings the rest", async () => {
+  assert.deepEqual([AHEAD_LEAST, AHEAD_MOST], [3e6, 4e6]);
+  const sizes = Array(30).fill(405000);
+  assert.deepEqual([0, 3.5e6, 12e6].map((begin) => aheadPieces(sizes, begin)), [8, 9, 9]);
+  assert.deepEqual([aheadPieces([405000, 405000, 90000], 0), aheadPieces([], 0)], [3, 0]);
+  const p = early({ plain: false });
+  await p.load();
+  const n = p.said().video.have;
+  p.wrapped.start("video", { alone: true });
+  assert.equal(p.wrapped.standing("video").ready, true, "at once");
+  await settle();
+  assert.equal(p.said().video.have, p.said().video.pieces);
+  assert.deepEqual(p.wants().flat().map(([, k]) => k).sort((a, b) => a - b), Array.from({ length: p.said().video.pieces }, (_, k) => k), "each once");
+  assert.ok(n < p.said().video.pieces);
+  // On a line that would need more than 4 MB first, it stops there.
+  const slow = early({ plain: false });
+  slow.w.gate = ({ action }) => { if (action === "wrappedPieces") slow.t += 60000; };
+  await slow.load();
+  const { got } = slow.said().video;
+  assert.deepEqual([slow.said().phase, slow.wrapped.standing("video").ready], ["idle", false]);
+  assert.ok(got > AHEAD_MOST - 405000 && got <= AHEAD_MOST, String(got));
 });
 
 test("a tap while the head start is under way takes it over: what is here and on its way counts, nothing twice, and more goes side by side", async () => {
@@ -2238,4 +2267,5 @@ test("on a clock of its own: Play tapped 10 s after the app opened waits a few s
   assert.deepEqual([await after(20, false), await after(20, true), await after(10, true)], [0, 0, 0]);
   assert.ok((await after(10, false)) <= 3);
   assert.ok((await after(5, false)) <= 7);
+  for (const full of [false, true]) assert.equal((await run(code, made, TIMES.even, { tap: 20, full })).stood, 0, "and plays through while the rest comes");
 });

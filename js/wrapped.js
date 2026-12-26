@@ -25,9 +25,9 @@
 //                  its videos by itself: "video", the first one, a card's id,
 //                  that card's own, or "extra", the whole one more a pack may
 //                  have, which is no part of the whole and is fetched for nothing
-//                  else; "ahead": the first one too, quietly, before anybody
-//                  asks (createHeadStart): AHEAD_AT_ONCE requests on their way, until
-//                  something else is asked for; or "list": only what there is, with the
+//                  else; "ahead": of the first one what it takes to play at once
+//                  (aheadPieces), quietly, before anybody asks (createHeadStart):
+//                  AHEAD_AT_ONCE requests on their way, until something else is asked for; or "list": only what there is, with the
 //                  stills. Under way already: what is not wanted yet
 //                  comes after the rest. alone: nothing else is asked for any
 //                  more. quiet: nobody waits for it, so less of the line is taken
@@ -118,6 +118,10 @@ export const BUSY_MAX_MS = 180000;
 export const AT_ONCE = 5;
 // Of a head start: the app is in use meanwhile.
 export const AHEAD_AT_ONCE = 2;
+// And of the video's bytes this much, or more where the line asks for it, but never over AHEAD_MOST: it is fetched at
+// every app start, on phone data too, and an iPhone does not say that it is to save data.
+export const AHEAD_LEAST = 3e6;
+export const AHEAD_MOST = 4e6;
 // No more is on its way than comes in this time at the speed so far (two pieces at the least): well inside
 // PIECE_TIMEOUT_MS, so that a slow line never loses all of it at once.
 export const AHEAD_MS = 40000;
@@ -297,6 +301,15 @@ export function toBegin(sizes, secs, rate, one = 0) {
     if (i + 1 >= LEAST && sum >= need && (sum * secs * 1000) / total >= one * SPARE) return sum;
   }
   return total;
+}
+
+// How many of the video's pieces a head start fetches: as many as it takes to begin (toBegin's bytes), and to play on
+// while the rest is asked for.
+export function aheadPieces(sizes, begin) {
+  let sum = 0;
+  let n = 0;
+  while (n < sizes.length && sum < Math.max(AHEAD_LEAST, begin) && sum + sizes[n] <= AHEAD_MOST) sum += sizes[n++];
+  return n;
 }
 
 // Told "busy": whether the video plays on until the next minute of the clock, when the backend has requests to give
@@ -645,13 +658,16 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   function pending(r) {
     const out = [];
     const had = new Set();
+    const early = r.wants.every((x) => x === "ahead");
     for (const [name, some] of wanted(r)) {
       for (const a of some) {
         if (!a || a.state !== "part" || had.has(a)) continue;
         had.add(a);
+        const sizes = a.chars.map((_, n) => pieceBytes(r, a, n));
+        const enough = early ? aheadPieces(sizes, toBegin(sizes, r.list.video.secs, r.rate, r.one)) : sizes.length;
         const books = r.list.books[a.id];
         a.chars.forEach((chars, n) => {
-          if (!a.parts.has(n) && !r.out.has(a.id + ":" + n) && !r.held.has(a.id + ":" + n)) out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
+          if (n < enough && !a.parts.has(n) && !r.out.has(a.id + ":" + n) && !r.held.has(a.id + ":" + n)) out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
         });
       }
     }
@@ -663,8 +679,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const { piece, most } = r.list;
     // In characters. Before any answer nothing is known of the line: two requests of up to two pieces.
     const room = r.rate === null ? 2 * Math.min(most, LEAST * piece) : Math.max(LEAST * piece, (r.rate * (r.quiet && !shown() ? QUIET_MS : AHEAD_MS) * 4) / 3000);
-    // The first ones small: how long a large one takes is not known yet, and what is here may play already.
-    const [want] = planRequests(pending(r), Math.min(most, r.answers ? most : LEAST * piece, Math.max(piece, room / 2)), WANT_MAX);
+    // The first two small: how long a large one takes is not known yet, and what is here may play already.
+    const [want] = planRequests(pending(r), Math.min(most, r.answers || r.running >= 2 ? most : LEAST * piece, Math.max(piece, room / 2)), WANT_MAX);
     if (!want) return null;
     return !r.running || r.flying + sizeOf(r, want) <= (room / 4) * 3 ? want : null;
   }
@@ -1091,8 +1107,9 @@ export function stillness(target, now = () => performance.now()) {
   return () => !fingers && !mouse && now() - last >= STILL_MS;
 }
 
-// The head start: on a phone where the section has been seen, the list and the first video are fetched before anybody
-// asks, with nothing on the screen, so that Play plays at once. After a load that gave the word (loaded()), once the
+// The head start: on a phone where the section has been seen, the list, the stills and the start of the first
+// video (aheadPieces: 3 to 4 MB) are fetched before anybody asks, with nothing on the screen, so that Play plays at
+// once; the rest comes when it is asked for. After a load that gave the word (loaded()), once the
 // app has no request of its own on its way and the moment is calm; once an app start. It yields to the app's requests
 // as all of it does while it is not shown, and stops while the app is not in front (away(), again()). The tab, or a tap on
 // one of its buttons, takes over what is here and on its way. Not where the phone is asked to save data. Nothing opens.
@@ -1118,7 +1135,7 @@ export function createHeadStart({ wrapped, due, calm, front = () => true, saving
   }
   wrapped.subscribe((s) => {
     if (!on || left || (s.phase !== "idle" && !(s.phase === "stalled" && s.why === "failed"))) return;
-    on = false; // all of it, or as far as it came
+    on = false; // all that it fetches, or as far as it came
     if (s.phase === "stalled") wrapped.stop("ahead");
   });
   return {
