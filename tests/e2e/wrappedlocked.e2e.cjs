@@ -110,7 +110,10 @@ const threeMade = (page) => soon(page, () => {
   const all = globalThis.__matTest.wrapped.made();
   return all.length === 3 && all.every((x) => x.fed === 4 && x.video.readyState >= 1);
 }, "three players are ready, each with its opening");
-const allHere = (page) => soon(page, () => ["video", "c02", "extra"].every((what) => { const s = globalThis.__matTest.wrappedWay.standing(what); return s.have === s.pieces; }), "all of its videos are here");
+// All the parts of these videos are here. Until the list has come standing() says neither have nor pieces, and the two are
+// then the same: counted as here, the signal was cut before anything had come (GitHub, 2026-12-26, run 51927196587).
+const areHere = (page, whats, message) => soon(page, (whats) => whats.every((what) => { const s = globalThis.__matTest.wrappedWay.standing(what); return s.pieces > 0 && s.have === s.pieces; }), message, whats);
+const allHere = (page) => areHere(page, ["video", "c02", "extra"], "all of its videos are here");
 const kept = (page) => page.evaluate(async () => {
   const out = [];
   for (const name of await caches.keys()) if (name.startsWith("mat-wl-")) out.push((await (await caches.open(name)).keys()).length);
@@ -406,7 +409,7 @@ module.exports = [
       const shut = new Promise((r) => (go = r));
       host.answer = (name) => (held.has(name) ? shut.then(() => undefined) : undefined);
       await toPage(page);
-      await soon(page, () => ["video", "c02"].every((what) => { const s = globalThis.__matTest.wrappedWay.standing(what); return s.have === s.pieces; }), "these are here");
+      await areHere(page, ["video", "c02"], "these are here");
       w.gate = () => "network";
       await offline(page, true);
       await page.evaluate(() => { globalThis.__host = "cut"; dispatchEvent(new Event("cut")); });
