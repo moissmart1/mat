@@ -116,6 +116,8 @@ const kept = (page) => page.evaluate(async () => {
   for (const name of await caches.keys()) if (name.startsWith("mat-wl-")) out.push((await (await caches.open(name)).keys()).length);
   return out;
 });
+// Only their names: kept() opens each, and one that is deleted just before it does would be made anew, empty, by the test.
+const cachesLeft = (page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("mat-wl-")));
 const wholeKept = (page, host) => until(async () => { await page.clock.runFor(100); return (await kept(page))[0] === host.files.size; }, "every file is on the phone", 15000);
 // The page fetched everything, the extra video too.
 const getAll = async (page, host) => {
@@ -300,9 +302,9 @@ module.exports = [
       await toPage(page);
       await until(async () => { await page.clock.runFor(100); return (await kept(page))[0] > 4; }, "some are kept", 15000);
       await does(page, got);
-      await until(async () => { await page.clock.runFor(100); return (await kept(page)).length === 0; }, "no cache of it is left", 15000);
+      await until(async () => { await page.clock.runFor(100); return (await cachesLeft(page)).length === 0; }, "no cache of it is left", 15000);
       await page.clock.runFor(3000);
-      assert.deepEqual(await kept(page), [], "nor does one come back");
+      assert.deepEqual(await cachesLeft(page), [], "nor does one come back");
     },
   })),
   {
