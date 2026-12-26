@@ -11,14 +11,19 @@ import { join } from "node:path";
 // 2.1 and 3.7; one full piece 3.4 and 4.0 from its book, 1.9 and 3.5 from the cache; eight requests side by side no
 // slower than one. The script's own start (start, one after another) is measured; how the rest divides is worked out
 // from that; that an answer of four pieces grows by these amounts a million characters is assumed.
+// host: of the locked files' host (js/wrappedkeep.js) the first byte, one after another, as measured there; and what
+// the phone takes to read one it has kept, assumed.
+const host = { ttfb: [0.22, 0.16, 0.32, 0.13], phone: 0.004 };
 export const TIMES = {
-  even: { start: [2], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: 25 },
-  uneven: { start: [3.7, 2.1, 1.9, 2.1], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: 25 },
+  even: { start: [2], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: 25, host },
+  uneven: { start: [3.7, 2.1, 1.9, 2.1], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: 25, host },
   // line: Mbit/s. Or, of a line that changes: [from this many s on, Mbit/s], ...
-  "weak line": { start: [2], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: 4 },
-  "line that turns weak": { start: [2], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: [[0, 25], [8, 2]] },
+  "weak line": { start: [2], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: 4, host },
+  "line that turns weak": { start: [2], read: 0.8, readM: 0.3, cache: 0.05, cacheM: 0.12, line: [[0, 25], [8, 2]], host },
 };
 
+const ORIGIN = "https://app.test";
+const BASE = "/paper-boat/";
 const idOf = (b) => crypto.createHash("sha256").update(b).digest("hex").slice(0, 32);
 
 // The code of one checkout of this repository.
@@ -27,6 +32,9 @@ export async function codeOf(root) {
   return {
     P: require("../backend/Pure.js"), createFakeBackend: require("./fake-backend.cjs").createFakeBackend, plan: require("./fixtures/plan.json"),
     phone: await import(pathToFileURL(join(root, "js/wrapped.js")).href),
+    // Not in a checkout from before there were locked files.
+    keep: await import(pathToFileURL(join(root, "js/wrappedkeep.js")).href).catch(() => null),
+    lock: await import(pathToFileURL(join(root, "js/wrappedlock.js")).href).catch(() => null),
   };
 }
 
@@ -75,14 +83,19 @@ async function settle() {
 // -> { play, all: [each phone's s], sheets: requests to Sheets, minute: the most in one, runs: scripts at once at most,
 //      longest: the longest one (s), busy: how often the backend said so, entries: in the cache, twice: pieces that came
 //      to a phone again, late: requests given up at 60 s }
+// lock: the pack is locked and its files are on their host. kept: what of them this phone has from an earlier visit,
+// "none", "openings" (of every video) or "all". host: "up", or "down": every file fails after its first-byte time.
+// watch: the video is played from the moment it may, and the phone is told where it is, as the player does.
+// With it it goes on until all is here, and the result has beside the rest: host (files asked of it), pieces
+// (questions to wrappedPieces), openings (s until every video's opening is here), can ({ what: s until it may begin }).
 const [LOAD_S, STILL_S] = [3, 1.5];
 export const LOAD_BYTES = 286000; // measured, and as if the line packed none of it
-export async function run({ P, createFakeBackend, phone: { createWrapped, createHeadStart }, plan }, made, T, { load = null, tap = null, quiet = false, phones = 1, gap = 0, into = 0, full = false, first = "page", photos = 0 } = {}) {
+export async function run({ P, createFakeBackend, phone: { createWrapped, createHeadStart, OPEN }, plan, keep: keeping, lock: format }, made, T, { load = null, tap = null, quiet = false, phones = 1, gap = 0, into = 0, full = false, first = "page", photos = 0, lock = false, kept = "none", host = "up", watch = false } = {}) {
   const events = [];
   let t = 1e12 - (1e12 % 600000) + into * 1000;
   let order = 0;
   const at = (ms, fn) => events.push({ ms, fn, n: order++ });
-  const fake = createFakeBackend({ ...plan, wrapped: { switch: "all", ...made } });
+  const fake = createFakeBackend({ ...plan, wrapped: { switch: "all", ...made, ...(lock && { lock: { a: Buffer.alloc(32, 1).toString("base64"), p: Buffer.alloc(32, 2).toString("base64"), base: BASE, on: true } }) } });
   const w = fake.world;
   w.clockMs_ = () => t;
   const names = ["Mika", "Aron", "Tess"];
@@ -138,6 +151,7 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
   const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const lines = typeof T.line === "number" ? [[0, T.line]] : T.line;
   const start = t;
+  let [asked, pieces, firsts] = [0, 0, 0];
   // When a line has brought in bits, beginning at ms.
   const brought = (ms, bits) => {
     for (;;) {
@@ -157,7 +171,45 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
     let coming = 0; // answers on their way down
     let free = 0; // when this phone's line has brought in what came before
     const came = new Set();
+    // The phone's own keeping of the locked files, on this clock: the names are made up and opening takes no time.
+    const keep = lock ? (() => {
+      const bodies = new Map(); // address -> the file's length
+      const named = (v, stream, n) => idOf(Buffer.from([v, stream, n].join("|")));
+      const { streams } = format.layout(P.wrappedFor(made.pack, "owner", "", null), new Set(P.wrappedHidden(made.pack)), made.pack.piece / 4);
+      const here = new Map(); // what the phone has kept
+      for (const s of streams.values()) for (let n = 0; n < s.chunks; n++) {
+        const url = ORIGIN + BASE + named(made.pack.v, s.name, n);
+        bodies.set(url, Math.min(made.pack.piece / 4, s.bytes - (n * made.pack.piece) / 4) + format.TAG);
+        if (kept === "all" || (kept === "openings" && s.name.length > 1 && n < OPEN)) here.set(url, true);
+      }
+      const answer = (url) => ({ status: 200, arrayBuffer: async () => new ArrayBuffer(bodies.get(url)) });
+      const cache = {
+        keys: async () => [...here.keys()].map((url) => ({ url })),
+        match: (url) => new Promise((resolve) => at(t + T.host.phone * 1000, () => resolve(here.has(url) ? answer(url) : undefined))),
+        put: async (url) => { here.set(url, true); }, delete: async (url) => here.delete(url),
+      };
+      return keeping.createKeep({
+        caches: { keys: async () => [], open: async () => cache, delete: async () => true }, origin: ORIGIN, online: () => true, later: (fn, ms) => at(t + ms, fn), cancel: () => {},
+        lib: { TAG: format.TAG, layout: format.layout, baseKeys: async () => ({ a: 1, p: 2 }), chunkName: async (base, v, stream, n) => named(v, stream, n), open: async (base, v, stream, n, bytes, sealed) => sealed.slice(0, -format.TAG) },
+        fetch: (url) => new Promise((resolve, reject) => {
+          asked++;
+          at(t + T.host.ttfb[firsts++ % T.host.ttfb.length] * 1000, () => {
+            if (host === "down") {
+              reject(new TypeError("Failed to fetch"));
+              return;
+            }
+            const there = (free = brought(Math.max(free, t), bodies.get(url) * 8));
+            coming++;
+            at(there, () => {
+              coming--;
+              resolve(answer(url));
+            });
+          });
+        }),
+      });
+    })() : null;
     const api = (action, args, { timeoutMs = Infinity } = {}) => new Promise((resolve, reject) => {
+      if (action === "wrappedPieces") pieces++;
       const asked = t;
       let open = true;
       if (timeoutMs < Infinity) at(t + timeoutMs, () => {
@@ -198,14 +250,14 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
     });
     const phone = createWrapped({
       api, storage: { getItem: () => null, setItem() {} }, online: () => true, now: () => t, later: (fn, ms) => at(t + ms, fn),
-      digest: async () => null, chance, who: () => "phone " + i, shown: () => tap === null && !quiet && load === null, loading: () => load !== null && all[i] && all[i].loaded === null, indexedDB: { deleteDatabase() {} },
+      digest: async () => null, chance, who: () => "phone " + i, shown: () => (tap === null && !quiet && load === null) || (watch && !!all[i] && all[i].play !== null), loading: () => load !== null && all[i] && all[i].loaded === null, indexedDB: { deleteDatabase() {} }, keep,
     });
     const from = t + i * gap * 1000;
     const open = () => {
       phone.first(first);
       phone.start("whole", { quiet });
     };
-    const x = { phone, from: from + (load === null ? tap || 0 : 0) * 1000, play: null, stood: 0, all: null, filled: null, loaded: null };
+    const x = { phone, from: from + (load === null ? tap || 0 : 0) * 1000, play: null, stood: 0, all: null, filled: null, loaded: null, openings: null, can: {} };
     if (load !== null) {
       const head = createHeadStart({ wrapped: phone, due: () => !!phone.word(), calm: () => tap === null && x.loaded !== null && t >= from + STILL_S * 1000, saving: () => false, later: (fn, ms) => at(t + ms, fn) });
       let page = false;
@@ -246,7 +298,8 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
     return x;
   })());
   const end = t + 60 * 60000;
-  const done = (x) => (load !== null ? x.loaded !== null && x.play !== null : x.all !== null && x.play !== null);
+  const films = ["video", ...made.pack.cards.filter((c) => c.clip).map((c) => c.id), ...(made.pack.extra ? ["extra"] : [])];
+  const done = (x) => (load !== null && !lock ? x.loaded !== null && x.play !== null : x.all !== null && x.play !== null && (load === null || x.loaded !== null));
   while (!all.every(done)) {
     events.sort((a, b) => a.ms - b.ms || a.n - b.n);
     const e = events.shift();
@@ -263,12 +316,19 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
       // How long the video, played from the moment it may, has had to stand still for more of it.
       if (x.play !== null && x.had !== undefined && video.have > x.had) x.stood = Math.max(x.stood, (t - x.play) / 1000 - (x.had / video.pieces) * secs);
       x.had = video.have;
+      if (watch && x.play !== null) x.phone.playing("video", Math.min((t - x.play) / 1000, secs));
       if (x.all === null && x.phone.complete() === "yes") x.all = t;
+      if (lock) {
+        const at = films.map((what) => [what, x.phone.standing(what)]);
+        for (const [what, s] of at) if (s.ready && !(what in x.can)) x.can[what] = Math.round((t - x.from) / 100) / 10;
+        if (x.openings === null && at.every(([, s]) => s.have >= Math.min(OPEN, s.pieces || Infinity))) x.openings = t;
+      }
     }
   }
-  const of = (k) => all.map((x) => Math.round((x[k] - x.from) / 100) / 10);
+  const of = (k) => all.map((x) => x[k] === null ? null : Math.round((x[k] - x.from) / 100) / 10);
   return {
     play: of("play"), all: of("all"), filled: of("filled"), loaded: of("loaded"), stood: Math.max(0, ...all.map((x) => x.stood)), sheets: Object.values(minutes).reduce((a, b) => a + b, 0), minute: Math.max(0, ...Object.values(minutes)),
     runs, longest, busy, twice, late, entries: Object.keys(fake.cache).filter((k) => /^wrap_[pl]_/.test(k)).length,
+    ...(lock && { host: asked, pieces, openings: of("openings"), can: all.map((x) => x.can) }),
   };
 }

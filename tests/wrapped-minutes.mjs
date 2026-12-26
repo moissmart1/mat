@@ -68,3 +68,18 @@ for (const [name, T] of Object.entries(TIMES).filter(([k]) => k !== "line that t
     console.log(["load " + load, "cache " + (full ? "full " : "empty"), way.padEnd(5), ...cells].join(" | "));
   }
 }
+
+// Its files on their host, locked, beside the Sheets alone; the page is on the screen from the start, the load takes 6 s.
+for (const [name, T] of Object.entries(TIMES)) {
+  console.log("\n" + name + ": from the start until the page is filled / the first video may begin / every opening is here / all of it is / the load is; s the video stood; files asked, questions to the Sheets");
+  for (const full of [false, true]) for (const [way, code] of ways) {
+    const cases = [["Sheets", {}]];
+    if (code.keep) cases.push(["host, first visit", { lock: true }], ["host, openings kept", { lock: true, kept: "openings" }], ["host, all kept", { lock: true, kept: "all" }], ["host down", { lock: true, host: "down" }]);
+    for (const [what, opts] of cases) {
+      const r = await run(code, packs.get(code), T, { load: 6, tap: 0, watch: true, full, ...opts });
+      const s = (k) => (r[k] && Math.abs(r[k][0]) < 1e6 && r[k][0] !== null ? r[k][0].toFixed(1) : "-");
+      const waits = r.can ? ["1 s", "3 s", "10 s"].map((at) => at + ": " + Object.entries(r.can[0]).map(([k, x]) => k + " " + Math.max(0, x - parseInt(at, 10)).toFixed(1)).join(", ")).join("; ") : "";
+      console.log(["cache " + (full ? "full " : "empty"), way.padEnd(5), what.padEnd(20), ["filled", "play", "openings", "all", "loaded"].map(s).join(" / "), "stood " + r.stood.toFixed(1), (r.host || 0) + " files, " + (r.pieces === undefined ? "?" : r.pieces) + " questions", waits && "a tap waits " + waits].join(" | "));
+    }
+  }
+}

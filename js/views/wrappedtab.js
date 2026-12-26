@@ -324,6 +324,18 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     if (mine) set(says, words);
   }
 
+  // With a lock the openings are here before anybody taps: their players too, so that a tap only plays. The first
+  // video, the extra one, then the cards' own, as many as the view takes.
+  function ahead() {
+    if (!page || !on || waiting || !here() || !wrapped.locked()) return;
+    const all = wrapped.parts();
+    if (!all) return;
+    const some = all.videos.map((x) => x.what);
+    for (const what of ["video", EXTRA, ...some.filter((x) => x !== "video" && x !== EXTRA)]) {
+      if (some.includes(what)) view.prepare({ only: what, ahead: true });
+    }
+  }
+
   // ---- tapped ----
 
   // What is to be fetched, and first.
@@ -346,7 +358,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
       draw();
       return;
     }
-    if (waiting) view.unprepare();
+    if (waiting) view.unprepare(made(waiting));
     waiting = what;
     ask(what);
     // The player is made in the tap: an iPhone lets a video start with sound only where somebody asked for it.
@@ -355,6 +367,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     draw();
     look();
   }
+  const made = (what) => (what === WHOLE ? "" : what); // as js/views/wrapped.js has it
   function settle() {
     waiting = null;
     win.clearInterval(timer);
@@ -366,7 +379,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     if (!waiting) return;
     const was = waiting;
     settle();
-    view.unprepare();
+    view.unprepare(made(was));
     if (leaving) return;
     if (!page) wrapped.start("list", { alone: true });
     else if (was === EXTRA) {
@@ -401,6 +414,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     if (!here()) return;
     draw();
     look();
+    ahead();
   });
 
   return {
@@ -412,12 +426,14 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
       } else wrapped.start("list");
       draw();
       if (letters) letters.fit();
+      ahead();
     },
     hide() {
       if (!on) return;
       on = false;
       const leaving = !stays() && !view.isOpen();
       drop(leaving);
+      for (const what of parts.keys()) if (what !== WHOLE) view.unprepare(what);
       if (leaving) wrapped.stop();
       draw();
     },

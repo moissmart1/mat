@@ -2868,3 +2868,48 @@ test("nothing of the key leaves memory: not in a stored value, an address or a t
   }
   assert.ok(bodies.length > 10 && wrote.length);
 });
+
+// The plan's limits, from the app's first question to "the video may begin". The page is on the screen from the start,
+// and beside it the start's own load is on its way for 6 s.
+test("on a clock of its own, with its files on their host: it may begin seconds sooner than from the Sheets, never stands still, and a later visit waits for the key alone", async () => {
+  const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
+  const made = makePack(code.P);
+  const go = (times, opts = {}) => run(code, made, TIMES[times], { lock: true, load: 6, tap: 0, ...opts });
+  const wait = (r, what, tap) => Math.max(0, Math.round((r.can[0][what] - tap) * 10) / 10);
+  const films = ["video", "c10", "c21", "extra"];
+  const say = (...x) => JSON.stringify(x);
+
+  const good = await go("even");
+  assert.ok(good.play[0] <= 3.5 && good.openings[0] <= 6 && good.all[0] <= 25, say("first visit", good));
+  assert.deepEqual([good.pieces, good.twice, good.late], [0, 0, 0]);
+  assert.ok(wait(good, "video", 3) <= 0.6 && films.every((what) => wait(good, what, 10) === 0), say("a tap", good.can));
+
+  const weak = await go("weak line", { watch: true });
+  assert.ok(weak.play[0] <= 5 && weak.stood === 0 && weak.pieces === 0, say("first visit, 4 Mbit/s", weak));
+  assert.ok(wait(weak, "video", 3) <= 2 && wait(weak, "video", 10) === 0, say("a tap", weak.can));
+
+  const again = await go("even", { kept: "all" });
+  assert.ok(again.play[0] <= 3 && again.host === 0 && again.pieces === 0, say("later visit", again));
+  assert.ok(films.every((what) => again.can[0][what] <= 3 && wait(again, what, 3) <= 0.1 && wait(again, what, 10) === 0), say("a tap", again.can));
+  const uneven = await go("uneven", { kept: "all", full: true });
+  assert.ok(uneven.play[0] <= 4.6 && uneven.host === 0, say("later visit, a slow start of the backend", uneven));
+
+  const down = await go("even", { host: "down", watch: true });
+  assert.ok(down.play[0] <= 9 && down.all[0] <= 35 && down.stood === 0 && down.host <= 10, say("the host down", down));
+});
+
+test("on a clock of its own: the start's own load comes as soon with the host's files on their way as without; a line that turns weak, or a host that is down on a weak one, leaves nobody standing", async () => {
+  const code = await codeOf(fileURLToPath(new URL("..", import.meta.url)));
+  const made = makePack(code.P);
+  for (const times of ["even", "uneven"]) for (const load of [6, 10]) {
+    const r = await run(code, made, TIMES[times], { lock: true, load, tap: 0 });
+    assert.ok(r.loaded[0] <= load + 0.2, JSON.stringify([times, load, r]));
+  }
+  for (const opts of [{ times: "line that turns weak" }, { times: "weak line", host: "down" }, { times: "weak line", kept: "openings" }]) {
+    const r = await run(code, made, TIMES[opts.times], { lock: true, load: 6, tap: 0, watch: true, ...opts });
+    assert.equal(r.stood, 0, JSON.stringify([opts, r]));
+  }
+  // Three at once, and nobody's host: the Sheets give all of them what they give today.
+  const three = await run(code, made, TIMES.even, { lock: true, host: "down", phones: 3 });
+  assert.ok(three.stood === 0 && three.minute <= 30 && Math.max(...three.all) <= 90, JSON.stringify(three));
+});

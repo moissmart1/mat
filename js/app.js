@@ -67,6 +67,7 @@ import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
 import { createHeadStart, createTakeover, createWrapped, forgetTab, handheld, hintDue, keepTab, markTabSeen, stillness, tabDue, tabKept, tabToKeep, tabUnseen, takeoverDue } from "./wrapped.js";
+import { createKeep as createLockedKeep } from "./wrappedkeep.js";
 import { mountWrapped } from "./views/wrapped.js";
 import { mountWays } from "./views/wrappedtab.js";
 
@@ -554,6 +555,15 @@ function start() {
     shown: () => !!wrappedView && wrappedView.isOpen(),
     busy: () => wrappedYields(),
     loading: () => startLoad === true,
+    // Its files from their host, kept locked on the phone, when the backend's answer says how to open them.
+    keep: createLockedKeep({
+      caches: globalThis.caches,
+      fetch: (url, options) => fetch(url, options),
+      origin: location.origin,
+      storage: navigator.storage,
+      online: phoneOnline,
+      standalone: () => !!(globalThis.matchMedia && globalThis.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true,
+    }),
   });
   wrappedView = mountWrapped(document.body, {
     wrapped,
@@ -1546,6 +1556,7 @@ function start() {
     if (key !== keptFor) {
       if (keptFor) {
         forgetTab(raw);
+        wrapped.forgetKept();
         unseen = null;
       }
       keptFor = key;
