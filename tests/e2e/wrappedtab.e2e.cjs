@@ -131,7 +131,167 @@ async function again(page, backend, how = "held") {
 const started = (page) => until(() => page.evaluate(() => globalThis.__matTest.started === true), "the app has started");
 const waitingLine = (page) => page.evaluate(() => [...document.querySelectorAll("#vWrapped [role=status]")].map((n) => n.textContent).join("|"));
 
+const hint = (page) => page.evaluate(() => {
+  const b = document.getElementById("wrappedBtn");
+  const tag = [...b.querySelectorAll("span")].filter((n) => n.textContent === "New" && n.getClientRects().length).length;
+  return [b.classList.contains("fresh"), tag, b.getAttribute("aria-label")];
+});
+const ON = [true, 1, "Wrapped, new"];
+const OFF = [false, 0, null];
+const tabSeen = (page) => page.evaluate(() => localStorage.getItem("mat.wrappedTabSeen"));
+
 module.exports = [
+  {
+    name: "the hint: on the key from the first paint, gone once its page is opened, and for good: after a reload, and off and on again",
+    async run({ page }) {
+      // Whether the key was ever on show without its hint.
+      await page.addInitScript(() => new MutationObserver(() => {
+        const b = document.getElementById("wrappedBtn");
+        if (b && !b.hidden && !b.classList.contains("fresh")) globalThis.__plain = true;
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] }));
+      const { backend, w } = await phone(page); // the section has opened by itself: that is not the tab
+      await tabKey(page);
+      assert.deepEqual([await hint(page), await tabSeen(page)], [ON, null]);
+      const go = await again(page, backend);
+      assert.deepEqual([await hint(page), await page.evaluate(() => !!globalThis.__plain)], [ON, false], "before any answer");
+      go();
+      await started(page);
+      await page.click("#wrappedBtn");
+      assert.deepEqual([await hint(page), await tabSeen(page)], [OFF, "1"]);
+      await page.click('#nav button[data-tab="days"]');
+      assert.deepEqual(await hint(page), OFF);
+      await page.reload();
+      await started(page);
+      await tabKey(page);
+      assert.deepEqual(await hint(page), OFF);
+      const load = () => page.evaluate(() => globalThis.__matTest.store.refresh());
+      w.to = "off";
+      await load();
+      await until(() => visible(page, "ticketsBtn"), "switched off");
+      w.to = "owner";
+      await load();
+      await tabKey(page);
+      assert.deepEqual([await hint(page), await tabSeen(page)], [OFF, "1"]);
+    },
+  },
+  {
+    name: "the hint: the storage is asked once at most on a phone, and never on a look-only link or a computer",
+    timeout: 50000, // two phones
+    async run({ page, newPhone }) {
+      // Every write that is about the hint's flag, the trial one too.
+      const count = (p) => p.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        globalThis.__asked = 0;
+        Storage.prototype.setItem = function (k, v) {
+          if (String(k).startsWith("mat.wrappedTabSeen")) globalThis.__asked++;
+          return real.call(this, k, v);
+        };
+      });
+      const looks = async (p) => {
+        for (let i = 0; i < 3; i++) await p.evaluate(() => globalThis.__matTest.store.refresh());
+        await pass(p, 5000);
+        return p.evaluate(() => globalThis.__asked);
+      };
+      await count(page);
+      await phone(page);
+      await tabKey(page);
+      assert.equal(await looks(page), 1);
+      const look = await newPhone();
+      await count(look);
+      await phone(look, { viewer: "Nana", to: "all" });
+      assert.equal(await looks(look), 0);
+    },
+  },
+  {
+    name: "the hint: a computer's storage is never asked",
+    mobile: false,
+    async run({ page }) {
+      await page.addInitScript(() => {
+        const real = Storage.prototype.setItem;
+        globalThis.__asked = 0;
+        Storage.prototype.setItem = function (k, v) {
+          if (String(k).startsWith("mat.wrappedTabSeen")) globalThis.__asked++;
+          return real.call(this, k, v);
+        };
+      });
+      await phone(page, { storage: KEPT });
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      await pass(page, 3000);
+      assert.equal(await page.evaluate(() => globalThis.__asked), 0);
+    },
+  },
+  {
+    name: "the hint: storage full as its page is opened: it does not come back once there is room",
+    async run({ page }) {
+      await phone(page);
+      await tabKey(page);
+      assert.deepEqual(await hint(page), ON);
+      await page.evaluate(() => {
+        globalThis.__real = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {
+          throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        };
+      });
+      await page.click("#wrappedBtn");
+      assert.deepEqual(await hint(page), OFF);
+      await page.evaluate(() => (Storage.prototype.setItem = globalThis.__real));
+      await page.click('#nav button[data-tab="days"]');
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+      assert.deepEqual([await hint(page), await tabSeen(page)], [OFF, null]);
+    },
+  },
+  {
+    name: "the hint: another link takes the phone and it is back",
+    async run({ page }) {
+      const { backend } = await phone(page, { own: "Aron", to: "all" });
+      await tabKey(page);
+      await page.click("#wrappedBtn");
+      await page.click('#nav button[data-tab="days"]');
+      assert.equal(await tabSeen(page), "1");
+      await page.evaluate((key) => history.replaceState(null, "", "#k=" + key), ownKey(backend, "Tess"));
+      await page.reload();
+      await started(page);
+      await tabKey(page);
+      assert.deepEqual([await hint(page), await tabSeen(page)], [ON, null]);
+    },
+  },
+  {
+    name: "the hint: never on a look-only link",
+    async run({ page }) {
+      await phone(page, { viewer: "Nana", to: "all" });
+      await pass(page, 2000);
+      assert.deepEqual(await hint(page), OFF);
+    },
+  },
+  {
+    name: "the hint: never on a computer",
+    mobile: false,
+    async run({ page }) {
+      await phone(page, { storage: KEPT });
+      await pass(page, 2000);
+      assert.deepEqual(await hint(page), OFF);
+    },
+  },
+  ...[[390, 844], [360, 640], [320, 568]].map(([width, height]) => ({
+    name: "the hint: the bar and every key have the same box with it and without, at " + width + " by " + height,
+    viewport: { width, height },
+    async run({ page }) {
+      await phone(page);
+      await tabKey(page);
+      const boxes = () => page.evaluate(() => [document.getElementById("nav"), ...document.querySelectorAll("#nav button")].filter((n) => n.getClientRects().length).map((n) => {
+        const r = n.getBoundingClientRect();
+        return [n.id || n.dataset.tab, r.x, r.y, r.width, r.height];
+      }));
+      assert.deepEqual(await hint(page), ON);
+      const before = await boxes();
+      await page.evaluate(() => localStorage.setItem("mat.wrappedTabSeen", "1"));
+      await page.reload();
+      await started(page);
+      await tabKey(page);
+      assert.deepEqual(await hint(page), OFF);
+      assert.deepEqual(await boxes(), before);
+    },
+  })),
   {
     name: "opened again with the load slow: its tab is in the bar from the start and Tickets never is; its page waits, then fills by itself",
     async run({ page }) {
@@ -198,9 +358,11 @@ module.exports = [
       assert.equal(await page.evaluate(() => globalThis.__matTest.store.state.status), "boot");
       const before = await bar();
       assert.deepEqual(before.map(([key]) => key), ["days", "wrapped", "ring", "money", "youBtn"]);
+      assert.deepEqual(await hint(page), ON, "the hint is there with the key");
       await page.evaluate(() => globalThis.__openPlan());
       await started(page);
       assert.deepEqual(await bar(), before);
+      assert.deepEqual(await hint(page), ON);
       assert.deepEqual(await keys(page), [false, true]);
       assert.equal(await page.evaluate(() => globalThis.__keys.gone), false, "never taken away");
     },

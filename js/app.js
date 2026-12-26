@@ -66,7 +66,7 @@ import { mountBulkAdd } from "./views/bulkadd.js";
 import { createTakeBack } from "./takeback.js";
 import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
-import { createHeadStart, createTakeover, createWrapped, handheld, keepTab, stillness, tabDue, tabKept, tabToKeep, takeoverDue } from "./wrapped.js";
+import { createHeadStart, createTakeover, createWrapped, forgetTab, handheld, hintDue, keepTab, markTabSeen, stillness, tabDue, tabKept, tabToKeep, tabUnseen, takeoverDue } from "./wrapped.js";
 import { mountWrapped } from "./views/wrapped.js";
 import { mountWays } from "./views/wrappedtab.js";
 
@@ -333,6 +333,7 @@ function start() {
   let wrappedView;
   let wrappedRaw = null; // its word as the last load gave it: never in the trip, which is saved on the phone
   let wrappedAnswered = false; // a load has answered since this start
+  let unseen = null; // whether the tab's page was never the tab: asked of the storage once (asking tries a write)
   const withoutWord = (answer, args) => {
     const { wrapped: word, ...trip } = (answer && answer.data && answer.data.trip) || {};
     if (!(args && args.peek)) wrappedRaw = word || null; // a peek may be at another link's trip
@@ -497,7 +498,8 @@ function start() {
       compass?.close(false);
       wrappedView?.close();
       wrappedRaw = null;
-      if (!(opts && opts.memoryOnly)) keepTab(raw, false);
+      if (!(opts && opts.memoryOnly)) forgetTab(raw);
+      unseen = null;
       wrapped?.wipe();
       keyHere = null;
       resetWhere();
@@ -1318,6 +1320,33 @@ function start() {
     return tabDue({ viewer: viewer(), unread: store.state.status === "boot", over: tripOver(store.state, Date.now()), answered: wrappedAnswered, word: wrapped.word(), kept: tabKept(raw), handheld: handheld(window) });
   }
   let keptFor = storage.getItem("mat.key"); // whose link the kept flag is of
+  // The key's hint, until its page has been the tab once: the class `fresh` and a "New" tag (css/wrapped.css).
+  const newTag = document.createElement("span");
+  newTag.className = "new-tag";
+  newTag.setAttribute("aria-hidden", "true"); // the key's own name says it
+  newTag.textContent = "New";
+  function paintHint() {
+    const bar = { tab: wrappedTab(), active: tabs.tab() === "wrapped", viewer: viewer(), handheld: handheld(window) };
+    // Asked only where the key could wear it.
+    if (hintDue({ ...bar, unseen: true })) unseen ??= tabUnseen(raw);
+    const on = hintDue({ ...bar, unseen });
+    if (on === wrappedBtn.classList.contains("fresh")) return;
+    wrappedBtn.classList.toggle("fresh", on);
+    if (on) {
+      wrappedBtn.append(newTag);
+      wrappedBtn.setAttribute("aria-label", "Wrapped, new");
+    } else {
+      newTag.remove();
+      wrappedBtn.removeAttribute("aria-label");
+    }
+  }
+  tabs.onShown((t) => {
+    if (t === "wrapped") {
+      markTabSeen(raw);
+      unseen = false; // for this visit, kept or not
+    }
+    paintHint();
+  });
   let tabWas = false; // as the bar was last laid
   // Lays the bar out from both: Before (before the trip), Tickets (from its first day) or Wrapped (after it) in the second place.
   function layBar() {
@@ -1331,6 +1360,7 @@ function start() {
     beforeBtn.hidden = !showBefore;
     ticketsBtn.hidden = !tripOn || wrap;
     wrappedBtn.hidden = !wrap;
+    paintHint(); // in the same turn as the key: never the plain one first
     // The Photo Desk's key (look A, Mo 2026-12-11): in You's place while the desk can be opened
     // (css/money.css hides You then, in the phone's bar only). Off, on a look-only link, or not
     // yet started: the bar as it was, You in it.
@@ -1473,10 +1503,14 @@ function start() {
     // Another link holds this phone now: what was kept was the last one's.
     const key = storage.getItem("mat.key");
     if (key !== keptFor) {
-      if (keptFor) keepTab(raw, false);
+      if (keptFor) {
+        forgetTab(raw);
+        unseen = null;
+      }
       keptFor = key;
     }
     if (wrappedTab() !== tabWas) layBar();
+    else paintHint(); // another link may have brought it back
     // Its page with no word yet: the signal may have gone or come.
     if (tabs.tab() === "wrapped" && !wrapped.word()) wrappedPage.update();
   };

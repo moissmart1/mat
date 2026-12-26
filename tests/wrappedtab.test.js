@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clockText, spokenTime } from "../js/views/wrappedtab.js";
-import { keepTab, tabDue, tabKept, tabToKeep } from "../js/wrapped.js";
+import { forgetTab, hintDue, keepTab, markTabSeen, tabDue, tabKept, tabToKeep, tabUnseen } from "../js/wrapped.js";
 import { clearTrip } from "../js/forget.js";
 
 test("the length of a video, on its button and in its name", () => {
@@ -70,4 +70,45 @@ test("while the saved trip is not read yet, what was kept holds the tab's place;
   assert.equal(tabDue({ ...base, kept: false }), false);
   assert.equal(tabDue({ ...base, handheld: false }), false);
   assert.equal(tabDue({ ...base, unread: false }), false, "read, and not over");
+});
+
+test("the hint: until the page has been the tab once; its flag is \"1\" and apart from the section's own seen", () => {
+  const s = memory();
+  s.setItem("mat.wrappedSeen", "1"); // it opened by itself: the tab is still untouched
+  assert.equal(tabUnseen(s), true);
+  assert.deepEqual([...s.m.keys()], ["mat.wrappedSeen"], "asking leaves nothing behind");
+  markTabSeen(s);
+  assert.equal(s.getItem("mat.wrappedTabSeen"), "1");
+  assert.equal(tabUnseen(s), false);
+  keepTab(s, false); // switched off
+  assert.equal(tabUnseen(s), false, "switched off and on again: gone for good");
+});
+
+test("a wipe or another link takes both of the tab's flags", () => {
+  const s = memory();
+  keepTab(s, true);
+  markTabSeen(s);
+  forgetTab(s);
+  assert.deepEqual([...s.m], []);
+  keepTab(s, true);
+  markTabSeen(s);
+  clearTrip(s, { keepSettings: true });
+  assert.deepEqual([...s.m], [], "a refused key too");
+});
+
+test("a storage that fails: no hint, and nothing thrown", () => {
+  const no = () => {
+    throw new Error("no");
+  };
+  assert.equal(tabUnseen({ getItem: no, setItem: no, removeItem: no }), false);
+  const full = { getItem: () => null, setItem: no, removeItem: () => {} };
+  assert.equal(tabUnseen(full), false, "reads and will not write");
+  markTabSeen(full);
+  forgetTab({ getItem: no, setItem: no, removeItem: no });
+});
+
+test("the hint is on the key in the bar only: not on its own page, a look-only link or a computer", () => {
+  const base = { tab: true, active: false, viewer: false, handheld: true, unseen: true };
+  assert.equal(hintDue(base), true);
+  for (const more of [{ tab: false }, { active: true }, { viewer: true }, { handheld: false }, { unseen: false }]) assert.equal(hintDue({ ...base, ...more }), false, JSON.stringify(more));
 });
