@@ -3013,7 +3013,12 @@ test("music: it is handed out as bytes and is no font; a pack without says so, a
   assert.equal(assets[songIn(p)].length, 6113);
   const without = await loadedPhone(sheets);
   assert.deepEqual([without.said().music, without.wrapped.music()], ["none", null]);
-  const two = SONG((src) => src.css.push('@font-face{font-family:"wr-music";src:url(' + require.resolve("./fixtures/wrapped/clip.mp4") + ")}"));
+  // The tool refuses a second face of that name, so this pack is made past it: a phone has to hold all the same.
+  const two = load({ change: both(withClip({ pad: 3000000, viewer: true }), withMusic()), after: (made, set) => {
+    const more = { family: "wr-music", weight: "normal", stretch: "normal", style: "normal" };
+    set(more, readFileSync(require.resolve("./fixtures/wrapped/clip.mp4")));
+    made.fonts.push(more);
+  } });
   const q = await loadedPhone({ fixture: two, ...sheets });
   const [, first, second] = two.pack.fonts;
   assert.equal(sha(Buffer.from(q.wrapped.music())), first.id);
