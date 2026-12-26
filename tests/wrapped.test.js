@@ -3030,6 +3030,7 @@ test("music: up to the cards the same requests in the same order as without it, 
       const videos = [p.w.live.pack.video.id, p.w.live.pack.cards.find((c) => c.clip).clip.id];
       if (first === "cards" && plain) p.w.gate = (r) => (videos.some((id) => asksFor(id)(r)) ? until(() => p.said().cards.ready, "the cards") : undefined); // looked at sooner than a video comes
       p.wrapped.start();
+      await until(() => p.said().phase === "idle" && p.said().video.ready, "all of it"); // the gate looks by the clock, so no number of turns will do
       await settle();
       const say = new Map([[p.w.live.pack.css.id, "css"]]); // its numbers are in both, its face in neither
       return { p, wants: p.wants().map((want) => want.map(([id, n]) => (say.get(id) || id) + ":" + n).join()) };

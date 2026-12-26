@@ -2,7 +2,7 @@
 // it is fetched, when it sounds and when it gives way, and that nothing ever waits for it. The cards and the music are
 // invented (tests/fixtures/wrapped/): a loop from 0.3 s to 2.7 s, at half its volume, a beat of 600 ms.
 //
-// The browser's Web Audio is a stand-in on the page's own clock (helpers.cjs watchMusic); the last case has the real one.
+// The browser's Web Audio is a stand-in on the page's own clock (helpers.cjs watchMusic); the last case but two and the last have the real one.
 
 const assert = require("node:assert/strict");
 const { WITH_PLAN, NOON12, makeBackend, until, watchMusic, musicOf } = require("./helpers.cjs");
@@ -42,6 +42,66 @@ const at = async (page, name) => { // on, as by plain taps, to the card so calle
     await pass(page, 1000);
   }
   assert.equal((await is(page)).name, name);
+};
+
+// In the page: js/views/wrappedsound.js plays a steady 1 into the browser's own gain, rendered in an OfflineAudioContext, so
+// that what comes out is the gain. WebKit's can't be stopped on the way (suspend), so before each step what was asked so
+// far is rendered up to there: that is what the module reads as the gain's value. -> [{ name, from, to: where the fade is
+// to begin and end, is: five levels, evenly along it }].
+const faded = async () => {
+  const { mountSound } = await import("/js/views/wrappedsound.js");
+  const RATE = 44100;
+  const asked = []; // of the gain: [method, ...args]
+  let t = 0;
+  let value = 0;
+  const render = async (secs) => {
+    const ctx = new OfflineAudioContext(1, Math.ceil(secs * RATE) + 1, RATE);
+    const ones = ctx.createBuffer(1, RATE, RATE);
+    ones.getChannelData(0).fill(1);
+    const source = Object.assign(ctx.createBufferSource(), { buffer: ones, loop: true });
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    for (const [what, ...args] of asked) gain.gain[what](...args);
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(0);
+    return (await ctx.startRendering()).getChannelData(0);
+  };
+  const param = { get value() { return value; }, set value(v) { if (v !== 0 || asked.length) throw new Error("the gain is set, not faded"); } };
+  for (const what of ["cancelScheduledValues", "setValueAtTime", "linearRampToValueAtTime", "cancelAndHoldAtTime"]) {
+    if (AudioParam.prototype[what]) param[what] = (...args) => asked.push([what, ...args]);
+  }
+  class Context {
+    state = "running";
+    destination = {};
+    get currentTime() { return t; }
+    createGain() { return { gain: param, connect() {} }; }
+    createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {} }; }
+    decodeAudioData(file, good) { good({ duration: 3 }); }
+  }
+  const win = { AudioContext: Context, performance: { now: () => t * 1000 }, setTimeout: () => 0, clearTimeout() {} };
+  const sound = mountSound({ win, bytes: () => new ArrayBuffer(8), nums: () => ({ from: 0, to: 3, beat: 600, down: 0, vol: 0.5 }) });
+  sound.wake();
+  const STEPS = [
+    ["it begins", 0, 10, 0, 0.5, () => sound.begin()],
+    ["held, 2 s on", 2, 80, 0.5, 0, () => sound.hold(true)],
+    ["back, 2 s on", 4, 450, 0, 0.5, () => sound.hold(false)],
+    ["muted, 2 s on", 6, 200, 0.5, 0, () => sound.mute(true)],
+    ["not muted, half way there", 6.1, 200, 0.25, 0.5, () => sound.mute(false)],
+    ["off, 2 s on", 8, 250, 0.5, 0, () => sound.off()],
+  ];
+  const out = [];
+  for (const [i, [name, at, ms, from, to, act]] of STEPS.entries()) {
+    t = at;
+    act();
+    // Up to the next step only: what that one takes back would be taken back from the start.
+    const next = (STEPS[i + 1] || [0, 9])[1];
+    const all = await render(next);
+    value = all.at(-1);
+    const part = Math.min(1, ((next - at) * 1000) / ms);
+    out.push({ name, from, to: from + (to - from) * part, is: [0, 0.25, 0.5, 0.75, 1].map((x) => all[Math.round((at + (x * part * ms) / 1000) * RATE)]) });
+  }
+  return out;
 };
 
 // What may be wrong with it.
@@ -378,6 +438,50 @@ module.exports = [
       assert.deepEqual([state, loop, inLoop, more.length], ["running", true, true, 0]);
       assert.ok(secs >= 2.9 && secs <= 3.2, "it was read: " + secs + " s");
       assert.equal(await page.evaluate(() => globalThis.__matTest.wrapped.sound()), "on");
+    },
+  },
+  {
+    name: "a part that breaks off, or stands still, brings it back; one that was stopped does not",
+    async run({ page }) {
+      await watchMusic(page);
+      await toCards(page, { fixture: PLAYED() });
+      await starts(page);
+      await soon(page, () => globalThis.__matTest.wrapped.clips(), "the parts are here");
+      const heard = async () => {
+        await go(page, 0);
+        await go(page, LINES);
+        assert.equal((await last(page))[0], 0.5);
+        await press(page, ".card.on .cur [data-act=part]");
+        assert.deepEqual(await last(page), [0, 80]);
+        const { at: from } = (await is(page)).video;
+        await until(async () => { await pass(page, 40); const { video } = await is(page); return video && video.at > from + 0.1; }, "the part plays", LONG);
+      };
+      const fails = () => cards(page, (root) => root.querySelector("video").dispatchEvent(new Event("error")));
+      await heard();
+      await fails();
+      assert.deepEqual([await last(page), (await is(page)).video], [[0.5, 450], null], "broken off");
+      await heard();
+      await cards(page, (root) => {
+        const v = root.querySelector("video");
+        const at = v.currentTime;
+        Object.defineProperty(v, "currentTime", { configurable: true, get: () => at, set() {} });
+      });
+      await until(async () => { await pass(page, 500); return !(await is(page)).video; }, "it is seen to stand still", LONG);
+      assert.deepEqual(await last(page), [0.5, 450], "stood still");
+      await heard();
+      await press(page, ".card.on .cur [data-act=part]"); // Pause
+      await fails();
+      assert.deepEqual(await last(page), [0, 80], "stopped before");
+    },
+  },
+  {
+    name: "each fade, in the browser's own Web Audio: even from where it is to where it goes, however long after the one before",
+    async run({ page }) {
+      await phone(page, { fixture: SONG() });
+      for (const { name, from, to, is } of await page.evaluate(faded)) {
+        const even = is.map((_, i) => from + ((to - from) * i) / (is.length - 1));
+        assert.ok(is.every((x, i) => Math.abs(x - even[i]) < 0.02), name + ": " + is.map((x) => x.toFixed(3)) + ", not " + even.map((x) => x.toFixed(3)));
+      }
     },
   },
 ];

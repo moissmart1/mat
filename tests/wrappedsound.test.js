@@ -33,7 +33,8 @@ function world({ none = false, read = "ok", wakes = true, bytes = new ArrayBuffe
     createGain() {
       const gain = {
         value: 1,
-        cancelAndHoldAtTime: (t) => near(t, this.currentTime),
+        cancelScheduledValues: (t) => near(t, this.currentTime),
+        setValueAtTime: (v, t) => { near(t, this.currentTime); near(v, gain.value); },
         linearRampToValueAtTime: (to, t) => { gain.value = to; w.gains.push([to, Math.round((t - this.currentTime) * 1000)]); },
       };
       return { gain, connect() {} };

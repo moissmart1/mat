@@ -18,7 +18,7 @@
 //   listen(target, type, fn, capture), guard(fn)  both let a throw close the section
 //   later(ms, fn)   fn after ms, unless the section has closed
 //   muted()         whether a part is to be played without its sound
-//   sounds(yes)     a part of a card's video begins to be heard; false: it would not play after all
+//   sounds(yes)     a part of a card's video begins to be heard; false: it would not play after all, or broke off
 //   player(), files { up(blob) -> url, down(url) }  a video of the section's own kind, and its address
 //   gone()          the app is not in front
 //   at(), step(), busy()  the card that is on (or null), its step, whether nothing may be done now
@@ -325,7 +325,9 @@ export function mountPlay({ win, stage, cards, listen, guard, later, muted, soun
     const ask = now && now.ask;
     if (ask) refused.add(ask);
     takeOut();
-    if (ask) label(ask);
+    if (!ask) return;
+    label(ask);
+    sounds(false);
   }
   function takeOut() {
     if (!film) return;

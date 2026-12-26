@@ -107,12 +107,11 @@ export function mountSound({ win, bytes, nums }) {
     const g = gain.gain;
     const t = ctx.currentTime;
     try {
-      if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t);
-      else {
-        const { value } = g;
-        g.cancelScheduledValues(t);
-        g.setValueAtTime(value, t);
-      }
+      // From where it is now, said outright: cancelAndHoldAtTime sets no start once the last fade is over, and the next
+      // one would be counted from back then.
+      const { value } = g;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(value, t);
       g.linearRampToValueAtTime(to, t + ms / 1000);
     } catch {
       g.value = to;

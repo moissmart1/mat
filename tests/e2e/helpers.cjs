@@ -394,7 +394,7 @@ const watchMusic = (page, { unread = false } = {}) => page.addInitScript((unread
     suspend() { say("suspended"); return this.turn("suspended"); }
     close() { say("closed"); return this.turn("closed"); }
     createGain() {
-      const gain = { value: 1, cancelAndHoldAtTime() {}, linearRampToValueAtTime: (to, t) => { gain.value = to; say("gain", { to, ms: Math.round((t - this.currentTime) * 1000) }); } };
+      const gain = { value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime: (to, t) => { gain.value = to; say("gain", { to, ms: Math.round((t - this.currentTime) * 1000) }); } };
       return { gain, connect() {} };
     }
     createBufferSource() {
