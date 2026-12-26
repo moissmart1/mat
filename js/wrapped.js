@@ -50,7 +50,7 @@
 //                  video last; "page": the cover before all; or a card's id:
 //                  that card's own video first, then as for the page; "extra" the same.
 //   standing(what) { ready, got, total, why: ""|"offline"|"failed", none } of the
-//                  whole or one of its videos. ready: it may open now and its video plays
+//                  whole, of "cards" (all but the videos) or of one of its videos. ready: it may open now and its video plays
 //                  through; the cards come meanwhile. got, of total: bytes. none: there is no such thing, or
 //                  no more of it will come. Fetches nothing; true of what is
 //                  still in memory from the last opening too.
@@ -799,25 +799,26 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   const holds = () => loading() && !shown();
   const early = (r) => r.wants.every((x) => x === "ahead");
-  // With a lock, the same as rows, [{ name, a, most (of its parts), late: not beside the start's own load }]. First every
+  // With a lock, the same as rows, [{ name, a, most (of its parts), late: no question to the backend for it beside the
+  // start's own load, held: nor a file from the host, need: it has to come for something to begin or go on }]. First every
   // video's opening, the one asked for before the others and the extra one's last; then the cards; then the rest of
   // the videos, the extra one's only when it is asked for. Of the one asked for as much as it takes to begin counts as its opening. Somebody who has gone on to
   // the cards waits for those.
   function openings(r) {
     const rows = [];
     const { list, wants } = r;
-    const add = (name, some, most = Infinity, late = false) => some.forEach((a) => a && rows.push({ name, a, most, late }));
+    const add = (name, some, most = Infinity, late = false, held = late, need = false) => some.forEach((a) => a && rows.push({ name, a, most, late, held, need }));
     const own = ofKind(r, "clip");
     const first = videoOf(r, "video");
     const lead = (!ORDERS[order] && videoOf(r, order)) || first;
-    const opening = (a, waits) => add("video", [a], waits && !early(r) ? Math.max(OPEN, toStart(r, a)) : OPEN);
-    if (r.at && RUNS_OUT_S > secsAhead(r)) add("video", [videoOf(r, r.at.what)]);
+    const opening = (a, waits) => add("video", [a], waits && !early(r) ? Math.max(OPEN, toStart(r, a)) : OPEN, false, false, waits);
+    if (r.at && RUNS_OUT_S > secsAhead(r)) add("video", [videoOf(r, r.at.what)], Infinity, false, false, true);
     for (const what of wants) {
       if (what === "list") add("cards", unsure(r));
       else if (what === "whole" || what === "ahead") {
         const cards = () => {
-          add("cards", [list.cover && r.assets.get(list.cover.id), ...unsure(r)]);
-          add("cards", [...LOOK, "pic"].flatMap((kind) => ofKind(r, kind)), Infinity, true);
+          add("cards", [list.cover && r.assets.get(list.cover.id), ...unsure(r)], Infinity, r.quiet);
+          add("cards", [...LOOK, "pic"].flatMap((kind) => ofKind(r, kind)), Infinity, true, r.quiet); // the page's own button opens them
         };
         const last = what === "whole" && order === "cards";
         if (last) cards();
@@ -861,17 +862,17 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     }
     return out;
   }
-  // The files still to take, in order: { a, n (the part), late }.
+  // The files still to take, in order: { a, n (the part), held, need }.
   function files(r) {
     const out = [];
     const had = new Set();
-    for (const { a, most, late } of openings(r)) {
+    for (const { a, most, held, need } of openings(r)) {
       if (a.state !== "part") continue;
       for (let n = 0; n < Math.min(most, a.sizes.length); n++) {
         const key = a.id + ":" + n;
         if (had.has(key) || a.parts.has(n) || r.files.has(key) || r.old.has(pieceOf(a, n))) continue;
         had.add(key);
-        out.push({ a, n, late });
+        out.push({ a, n, held, need });
       }
     }
     return out;
@@ -908,18 +909,20 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (r.rate === null) return most;
     const fits = (secs) => Math.floor((r.rate * secs) / (((r.list.piece / 4) * 3) / PER));
     const some = Math.max(1, Math.min(most, fits(HOST_S)));
-    return loading() ? Math.min(some, Math.max(LEAST, fits(HOLD_S))) : some; // the start's own load has to get through
+    return loading() ? Math.min(some, fits(HOLD_S) < 1 ? 1 : Math.max(LEAST, fits(HOLD_S))) : some; // the start's own load has to get through
   }
   // Takes what it may of the host's files. Those the phone has kept ask nobody anything, so they wait for nothing.
   // True: some have to wait, and nothing that is on its way will say when.
   function takeFiles(r) {
     const still = r.phase === "stalled";
+    // A line that takes long over one file: the start's own load would feel each of them.
+    const slow = loading() && r.rate !== null && r.rate * HOLD_S < ((r.list.piece / 4) * 3) / PER;
     let waits = false;
-    for (const { a, n, late } of files(r)) {
+    for (const { a, n, held, need } of files(r)) {
       if (keep.kept(a.id, n)) {
         if (r.near < HOST_AT_ONCE) take(r, a, n, true).catch(() => stall(r, "failed"));
       } else if (!still) {
-        if ((late && holds()) || (!shown() && busy())) waits = true;
+        if ((held && holds()) || (!need && slow) || (!shown() && busy())) waits = true;
         else if (r.taking < atOnce(r)) take(r, a, n, false).catch(() => stall(r, "failed"));
       }
     }
@@ -1158,6 +1161,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       // The cards come while it plays; ones that will not come are said before it, not after.
       const ready = plays(r, r.assets.get(r.list.video.id), v) && (cardsReady(r) || !(r.over || why));
       return { ready, got: v.got, total: v.total, why: ready ? "" : why, none: !ready && r.over };
+    }
+    if (what === "cards") {
+      const all = ofKind(r, ...LOOK, "pic");
+      const ready = cardsReady(r);
+      return { ready, got: all.reduce((n, a) => n + here(a), 0), total: all.reduce((n, a) => n + a.bytes, 0), why: ready ? "" : why, none: !ready && r.over };
     }
     const a = videoOf(r, what);
     if (!a) return { ...none, none: true };

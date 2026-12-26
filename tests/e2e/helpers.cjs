@@ -171,7 +171,7 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     throw new Error("the app did not load within " + GOTO_MS / 1000 + " s: " + e.message.split("\n")[0]);
   }
   // Initial geometry is measured with the faces the page has requested.
-  await step("fonts.ready", () => stepLimit(page.evaluate(() => document.fonts.ready.then(() => true)), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s"), 0);
+  await step("fonts.ready", () => stepLimit(facesIn(page), FONTS_MS, "the fonts did not settle within " + FONTS_MS / 1000 + " s"), 0);
   // MAT_E2E_STEPS: the page's own times since its navigation began (first paint, the app's first draw).
   if (log && process.env.MAT_E2E_STEPS) {
     const t = await page.evaluate(() => {
@@ -184,6 +184,23 @@ async function open(page, { seed = SEED, key = "test-key", me = "Mika", how = "1
     if (t) log.steps.push({ name: "page: fcp " + t.fcp + " ms, DOM ready " + t.dcl + " ms, load " + t.load + " ms", at: Date.now() - log.t0, ms: 0, mark: true });
   }
   return be;
+}
+// The faces the page asked for are in. Chrome now and then never keeps document.fonts.ready though every face is
+// in: after 3 s, its own word for that ("loaded", twice in a row) counts too. Nothing is looked at once it is kept.
+function facesIn(page) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const end = (how) => (x) => { done = true; how(x); };
+    page.evaluate(() => document.fonts.ready.then(() => true)).then(end(resolve), end(reject));
+    (async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      for (let seen = 0; !done && !page.isClosed(); ) {
+        seen = await page.evaluate(() => document.fonts.status === "loaded").catch(() => false) ? seen + 1 : 0;
+        if (seen > 1) return end(resolve)(true);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    })();
+  });
 }
 const GOTO_MS = 15000;
 const FONTS_MS = 10000;

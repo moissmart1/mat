@@ -2791,19 +2791,26 @@ test("a look-only link's slip, a phone that is to save data, and the app's own r
   assert.deepEqual([q.taken().length, q.taken().every(([, n]) => n < OPEN), q.taken().some(([id]) => "AP".includes(id)), q.said().phase], [3 * OPEN, true, false, "idle"]);
 });
 
-test("beside the start's own load: the openings, and no more until it has answered", async () => {
-  const p = await lockedPhone({ start: false });
-  p.shown = false;
-  p.loading = true;
-  p.wrapped.loaded(wordOf(p.w.live));
-  p.wrapped.first("page");
-  p.wrapped.start();
-  await settle();
-  const films = p.taken().filter(([id]) => !"AP".includes(id));
-  assert.deepEqual([films.length, films.every(([, n]) => n < OPEN), p.said().phase], [3 * OPEN, true, "loading"]);
-  p.loading = false;
-  await p.pass(YIELD_MS);
-  assert.equal(p.wrapped.complete(), "yes");
+test("beside the start's own load: on its page the openings and the cards, from the host alone; no video's rest, and for a file the host has not got no question to the backend but for what fills the page, as ever; opening by itself, the openings only", async () => {
+  for (const [quiet, missing] of [[false, false], [false, true], [true, false]]) {
+    const p = await lockedPhone({ start: false });
+    if (missing) p.host.answer = (name) => (p.names.get(name)[0] === "A" && p.names.get(name)[1] === 0 ? 404 : undefined);
+    p.shown = false;
+    p.loading = true;
+    p.wrapped.loaded(wordOf(p.w.live));
+    if (!quiet) p.wrapped.first("page");
+    p.wrapped.start("whole", { quiet });
+    await p.pass(5 * YIELD_MS);
+    const films = p.taken().filter(([id]) => !"AP".includes(id));
+    assert.deepEqual([films.length, films.every(([, n]) => n < OPEN), p.said().phase], [3 * OPEN, true, "loading"]);
+    assert.deepEqual([p.taken().some(([id]) => "AP".includes(id)), p.wrapped.standing("cards").ready], [!quiet, !quiet && !missing]);
+    const wants = p.w.log.flatMap((r) => r.args.want || []).map(([id]) => id);
+    const { cover } = p.wrapped.parts();
+    assert.deepEqual(wants, missing ? [cover.id] : []);
+    p.loading = false;
+    await p.pass(YIELD_MS);
+    assert.deepEqual([p.wrapped.complete(), p.w.asked("wrappedPieces") > 0], ["yes", missing]);
+  }
 });
 
 test("the list on its way alone when somebody taps: with the flag of the last answer's lock it is not asked for anew", async () => {
@@ -2904,6 +2911,11 @@ test("on a clock of its own: the start's own load comes as soon with the host's 
   for (const times of ["even", "uneven"]) for (const load of [6, 10]) {
     const r = await run(code, made, TIMES[times], { lock: true, load, tap: 0 });
     assert.ok(r.loaded[0] <= load + 0.2, JSON.stringify([times, load, r]));
+  }
+  // On a weak line one file more takes half a second: there the same as with the Sheets, to a tenth.
+  for (const load of [6, 10]) {
+    const [host, sheets] = [await run(code, made, TIMES["weak line"], { lock: true, load, tap: 0 }), await run(code, made, TIMES["weak line"], { load, tap: 0 })];
+    assert.ok(host.loaded[0] <= sheets.loaded[0] + 0.1, JSON.stringify([load, host.loaded, sheets.loaded]));
   }
   for (const opts of [{ times: "line that turns weak" }, { times: "weak line", host: "down" }, { times: "weak line", kept: "openings" }]) {
     const r = await run(code, made, TIMES[opts.times], { lock: true, load: 6, tap: 0, watch: true, ...opts });

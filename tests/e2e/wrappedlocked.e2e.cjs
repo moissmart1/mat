@@ -1,0 +1,454 @@
+// The optional section from locked files on a host (js/wrappedkeep.js, js/wrappedlock.js): the same page and the same
+// cards, its videos ready before a tap, and the Sheets for whatever the host will not give. Made-up content
+// (tests/fixtures/wrapped/), locked as the owner's tool does it and served from memory under a made-up path.
+//
+// The page's clock is paused (helpers.cjs open): `soon` moves it on.
+
+const assert = require("node:assert/strict");
+const { WITH_PLAN, makeBackend, open, ownKey, until, atRest } = require("./helpers.cjs");
+const { desk, load, withClip, withExtra } = require("../fixtures/wrapped/fixture.cjs");
+
+const DEC21 = Date.parse("2037-12-21T10:00:00+09:00"); // the day after the last day
+const BASE = "/paper-boat/";
+const PIECE = 540000; // a file is a quarter of it: every video is in more of them than its opening
+const FILMS = () => load({ change: (s) => {
+  s.piece = PIECE;
+  s.videoName = "Paper film";
+  s.videoStill = { file: "violet.jpg", focus: "50% 14%" };
+  s.cover = { pic: "green", focus: "50% 45%" };
+  s.video.pad = 1500000;
+  withClip({ pad: 900000, name: "Kite film", still: "red.jpg", viewer: true })(s);
+  withExtra({ pad: 900000 })(s);
+} });
+
+// A phone after the trip that has seen the section. The host: host.answer(name) -> undefined for the file, or other
+// bytes; host.log: every address asked. What a browser would write to its console about (which fails a case) is made in
+// the page instead: __host "none": every file 404; "cut": no network, for those on their way too; __asked counts.
+async function phone(page, { backend = null, lock = true, gate = null, answer = () => undefined, none = false, own = "Mika", viewer = null, to = "all", ...opts } = {}) {
+  const be = backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: DEC21 });
+  const w = be.wrapped || (be.wrapped = desk(be, FILMS(), { to }));
+  if (lock && !be.host) {
+    const { keys, files } = await w.lock({ base: BASE });
+    be.host = { keys, files, answer, log: [] };
+  }
+  w.gate = gate;
+  const { host } = be;
+  if (host) await page.route("**" + BASE + "*", async (route) => {
+    const url = new URL(route.request().url());
+    host.log.push(url.href);
+    const name = url.pathname.slice(BASE.length);
+    const said = await host.answer(name);
+    const body = Buffer.isBuffer(said) ? said : host.files.get(name);
+    await route.fulfill({ status: 200, contentType: "application/octet-stream", body }).catch(() => {}); // the page has gone on
+  });
+  await page.addInitScript(([base, none]) => {
+    globalThis.__host = none ? "none" : "";
+    globalThis.__asked = 0;
+    const real = fetch.bind(globalThis);
+    globalThis.fetch = (url, options) => {
+      if (!String(url).includes(base)) return real(url, options);
+      globalThis.__asked++;
+      if (globalThis.__host === "none") return Promise.resolve(new Response("", { status: 404 }));
+      const cut = new Promise((_, reject) => {
+        const no = () => reject(new TypeError("Failed to fetch"));
+        if (globalThis.__host === "cut") no();
+        else addEventListener("cut", no, { once: true });
+      });
+      return Promise.race([cut, real(url, options)]);
+    };
+    // What was asked to play, in the task of a tap or not, and whether the page ever said that somebody has to wait.
+    globalThis.__plays = [];
+    let tapped = null;
+    addEventListener("click", (e) => {
+      tapped = e;
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => (tapped = null);
+      port2.postMessage(0);
+    }, true);
+    const { play } = HTMLMediaElement.prototype;
+    HTMLMediaElement.prototype.play = function () {
+      globalThis.__plays.push({ v: this, inTap: !!tapped, muted: this.muted });
+      return play.call(this);
+    };
+    globalThis.__waited = false;
+    new MutationObserver(() => {
+      if (document.querySelector('.ww-b[aria-busy="true"]')) globalThis.__waited = true;
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy"] });
+  }, [BASE, none]);
+  await open(page, { tab: "days", nowMs: DEC21, ...opts, backend: be, own: viewer ? null : own, viewer, storage: { "mat.wrappedSeen": "1" } });
+  await started(page);
+  return { backend: be, w, host };
+}
+const started = async (page) => {
+  await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
+  await page.evaluate(() => globalThis.__matTest.store.idle());
+};
+const soon = (page, check, message, arg) => until(async () => {
+  await page.clock.runFor(100);
+  return page.evaluate(check, arg);
+}, message, 15000);
+const toPage = async (page) => {
+  await soon(page, () => { const b = document.getElementById("wrappedBtn"); return !b.hidden && b.getClientRects().length > 0; }, "the Wrapped key is in the bar");
+  await page.click("#wrappedBtn");
+  await until(() => page.evaluate(() => document.getElementById("vWrapped").classList.contains("is-active")), "its page shows");
+};
+const way = (what, root = "#vWrapped") => root + ' .ww-b[data-what="' + what + '"]';
+const words = (page, what) => page.evaluate((at) => [...document.querySelectorAll(at + " :is(small,.ww-go)")].filter((n) => !n.hidden).map((n) => n.textContent).join("|"), way(what));
+const opened = (page, message = "it opens") => soon(page, () => !document.getElementById("wrapped").hidden, message);
+const plays = (page, message = "it plays, with sound") => until(async () => {
+  await page.clock.runFor(40);
+  return page.evaluate(() => { const v = document.querySelector("#wrapFrame video"); return !!v && !v.paused && !v.muted && v.currentTime > 0.2; });
+}, message, 12000);
+const ends = (page) => soon(page, () => document.querySelector("#wrapTake")?.dataset.mode === "first" || !!document.querySelector("#wrapFrame video")?.ended, "it plays to its end");
+const out = async (page) => {
+  await page.keyboard.press("Escape");
+  await until(() => page.evaluate(() => document.getElementById("wrapped").hidden), "it closes");
+  await page.clock.runFor(50);
+};
+const made = (page) => page.evaluate(() => globalThis.__matTest.wrapped.made().map(({ what, fed }) => [what, fed]));
+const threeMade = (page) => soon(page, () => {
+  const all = globalThis.__matTest.wrapped.made();
+  return all.length === 3 && all.every((x) => x.fed === 4 && x.video.readyState >= 1);
+}, "three players are ready, each with its opening");
+const allHere = (page) => soon(page, () => ["video", "c02", "extra"].every((what) => { const s = globalThis.__matTest.wrappedWay.standing(what); return s.have === s.pieces; }), "all of its videos are here");
+const kept = (page) => page.evaluate(async () => {
+  const out = [];
+  for (const name of await caches.keys()) if (name.startsWith("mat-wl-")) out.push((await (await caches.open(name)).keys()).length);
+  return out;
+});
+const wholeKept = (page, host) => until(async () => { await page.clock.runFor(100); return (await kept(page))[0] === host.files.size; }, "every file is on the phone", 15000);
+// The page fetched everything, the extra video too.
+const getAll = async (page, host) => {
+  await toPage(page);
+  await page.evaluate(() => globalThis.__matTest.wrappedWay.fetch("extra"));
+  await allHere(page);
+  await wholeKept(page, host);
+};
+const offline = (page, yes) => page.evaluate((yes) => {
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => !yes });
+  globalThis.dispatchEvent(new Event(yes ? "offline" : "online"));
+}, yes);
+// Taps a video's button, and it plays.
+const watch = async (page, what) => {
+  await page.click(way(what));
+  await opened(page, what + " opens");
+  await plays(page, what + " plays");
+};
+
+module.exports = [
+  {
+    name: "the first visit: nothing of it is asked of the Sheets, the page and a card look to the pixel as without a lock, and the first video plays into the cards",
+    timeout: 50000, // two phones, and a video in real time
+    async run({ page, newPhone }) {
+      const { w, host } = await phone(page);
+      const other = await newPhone();
+      await phone(other, { lock: false });
+      const shots = [];
+      for (const p of [page, other]) {
+        await toPage(p);
+        await soon(p, () => ["whole", "video", "c02"].every((what) => globalThis.__matTest.wrappedWay.standing(what).ready), "it can all play");
+        await p.clock.runFor(3000);
+        const page1 = await p.screenshot({ animations: "disabled" });
+        await p.click(way("whole"));
+        await opened(p);
+        await soon(p, () => !!globalThis.__matTest.wrapped.state(), "the cards");
+        await p.clock.runFor(5000);
+        shots.push([page1, await p.screenshot({ animations: "disabled" })]);
+        await out(p);
+      }
+      assert.ok(shots[0][0].equals(shots[1][0]), "its page");
+      assert.ok(shots[0][1].equals(shots[1][1]), "its first card");
+      assert.equal(w.asked("wrappedPieces"), 0);
+      assert.ok(host.log.length > 0 && host.log.length === new Set(host.log).size, "no file is fetched twice");
+      await watch(page, "video");
+      await ends(page);
+    },
+  },
+  {
+    name: "a later visit with the host silent: only the key is asked for, and everything plays from the phone",
+    async run({ page }) {
+      const { w, host } = await phone(page);
+      await getAll(page, host);
+      host.answer = () => new Promise(() => {});
+      const [files, asked] = [host.log.length, w.asked()];
+      await page.reload();
+      await started(page);
+      await toPage(page);
+      for (const what of ["video", "c02", "extra"]) {
+        await watch(page, what);
+        await out(page);
+      }
+      assert.equal(host.log.length, files, "nothing was asked of the host");
+      assert.deepEqual([w.log.slice(asked).filter((r) => r.action === "wrappedPieces").length], [0]);
+      assert.equal(await page.evaluate(() => globalThis.__waited), false);
+    },
+  },
+  {
+    name: "on its page three players are ready with their openings before any tap; a tap plays that one in its own task, with sound, and nobody was told to wait",
+    async run({ page }) {
+      await phone(page);
+      await toPage(page);
+      for (const what of ["video", "extra", "c02"]) {
+        await threeMade(page);
+        assert.deepEqual((await made(page)).map(([x]) => x).sort(), ["c02", "extra", "video"]);
+        const box = await page.evaluate(() => ({ shut: document.getElementById("wrapped").hidden, seen: [...document.querySelectorAll("video")].filter((v) => v.getClientRects().length).length }));
+        assert.deepEqual(box, { shut: true, seen: 0 }, "out of sight");
+        await page.evaluate((what) => {
+          globalThis.__plays.length = 0;
+          globalThis.__mine = globalThis.__matTest.wrapped.made().find((x) => x.what === what).video;
+        }, what);
+        await page.click(way(what));
+        const first = await page.evaluate(() => { const [p] = globalThis.__plays; return p && { mine: p.v === globalThis.__mine, inTap: p.inTap, muted: p.muted }; });
+        assert.deepEqual(first, { mine: true, inTap: true, muted: false }, what);
+        await plays(page, what + " plays");
+        assert.equal(await page.evaluate(() => document.querySelectorAll("#wrapFrame video").length && document.querySelector("#wrapFrame video") === globalThis.__mine), true, "the same player");
+        await out(page);
+      }
+      assert.equal(await page.evaluate(() => globalThis.__waited), false);
+      // Off its page none of them is left; back on it they are there again.
+      await page.click('#nav button[data-tab="days"]');
+      await soon(page, () => globalThis.__matTest.wrapped.made().length === 0 && !document.querySelector("video"), "they are gone with the page");
+      await page.click("#wrappedBtn");
+      await threeMade(page);
+    },
+  },
+  {
+    name: "tapped before its opening is here: Getting ready, and it opens by itself with sound; without the key there is no button and no player",
+    async run({ page }) {
+      let go;
+      let key;
+      const files = new Promise((r) => (go = r));
+      const answer = new Promise((r) => (key = r));
+      const { w, host } = await phone(page, { answer: () => files.then(() => undefined) });
+      w.gate = async ({ action }) => { if (action === "wrapped") await answer; };
+      await toPage(page);
+      await page.clock.runFor(1000);
+      assert.deepEqual([host.log.length, await page.evaluate(() => document.querySelectorAll("video").length), await page.$(way("c02"))], [0, 0, null]);
+      key();
+      await soon(page, () => /Paper film/.test(document.querySelector('#vWrapped .ww-b[data-what="video"]')?.getAttribute("aria-label")), "its list is here");
+      await page.click(way("video"));
+      assert.match(await words(page, "video"), /Getting ready/);
+      go();
+      await opened(page, "by itself");
+      await plays(page);
+    },
+  },
+  {
+    name: "the host has none of its files: everything comes from the Sheets and plays, and nothing says so",
+    async run({ page }) {
+      const { w, host } = await phone(page, { none: true });
+      await toPage(page);
+      await watch(page, "video");
+      await ends(page);
+      await out(page);
+      await watch(page, "c02");
+      const asked = await page.evaluate(() => globalThis.__asked);
+      assert.ok(asked >= 3 && asked <= 10 && host.log.length === 0, "it is left alone after a few: " + asked);
+      assert.ok(w.asked("wrappedPieces") > 0);
+      assert.deepEqual(await kept(page), [0]);
+    },
+  },
+  {
+    name: "one file on the host is not what it was: that part comes from the Sheets, the video plays to its end, and the changed file is not kept",
+    async run({ page }) {
+      const { w, host } = await phone(page);
+      const nameOf = await namesOf(host, w);
+      const bad = await nameOf(w.live.pack.video.id, 2);
+      host.answer = (name) => {
+        if (name !== bad) return undefined;
+        const other = Buffer.from(host.files.get(name));
+        other[1000] ^= 1;
+        return other;
+      };
+      await toPage(page);
+      await watch(page, "video");
+      await ends(page);
+      const wants = w.log.flatMap((r) => r.args.want || []);
+      assert.deepEqual(wants.map(([id]) => id).filter((id, i, all) => all.indexOf(id) === i), [w.live.pack.video.id]);
+      assert.ok(wants.length <= 2, JSON.stringify(wants));
+      assert.equal(host.log.filter((url) => url.endsWith(bad)).length, 2, "asked once more, no oftener");
+      assert.equal(await page.evaluate(async (bad) => { for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) if (r.url.endsWith(bad)) return true; return false; }, bad), false);
+    },
+  },
+  ...[
+    ["signed out", async (page) => {
+      await page.click(".view.is-active .set-seal, #youBtn");
+      await atRest(page, "#you");
+      await page.dispatchEvent("#setForget", "click");
+      await page.dispatchEvent("#setForget", "click");
+      await until(() => page.evaluate(() => !document.getElementById("gate").hidden), "the phone is signed out");
+    }],
+    ["another link takes the phone", async (page, { backend }) => {
+      await page.evaluate((key) => history.replaceState(null, "", "#k=" + key), ownKey(backend, "Tess"));
+      backend.wrapped.gate = () => new Promise(() => {}); // before anything has answered
+      await page.reload();
+    }],
+    ["switched off", async (page, { w }) => {
+      w.to = "off";
+      await page.evaluate(() => globalThis.__matTest.store.refresh());
+    }],
+    ["the lock is turned off", async (page, { w }) => {
+      await w.turn("off");
+      await page.reload();
+      await started(page);
+      await page.click("#wrappedBtn");
+    }],
+  ].map(([how, does]) => ({
+    name: how + ": none of its files is left on the phone",
+    async run({ page }) {
+      const got = await phone(page, { own: how.startsWith("another") ? "Aron" : "Mika" }); // the owner's phone stays the owner's
+      await toPage(page);
+      await until(async () => { await page.clock.runFor(100); return (await kept(page))[0] > 4; }, "some are kept", 15000);
+      await does(page, got);
+      await until(async () => { await page.clock.runFor(100); return (await kept(page)).length === 0; }, "no cache of it is left", 15000);
+      await page.clock.runFor(3000);
+      assert.deepEqual(await kept(page), [], "nor does one come back");
+    },
+  })),
+  {
+    name: "the key is nowhere on the phone: not in its storages, its databases, its caches, its page or an address; and what is kept cannot be read",
+    async run({ page }) {
+      const { host, w } = await phone(page);
+      const said = [];
+      page.on("console", (m) => said.push(m.text()));
+      await getAll(page, host);
+      const marks = Object.values(host.keys).flatMap((key) => [key.toString("base64"), key.toString("hex"), key.toString("base64url"), key.toString("latin1")]);
+      const { data } = await page.evaluate(async () => {
+        const text = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+        const out = [];
+        for (const store of [localStorage, sessionStorage]) for (let i = 0; i < store.length; i++) out.push(store.key(i) + " " + store.getItem(store.key(i)));
+        const walk = async (x) => {
+          if (x instanceof Blob) return text(new Uint8Array(await x.arrayBuffer()));
+          if (x instanceof ArrayBuffer) return text(new Uint8Array(x));
+          if (ArrayBuffer.isView(x)) return text(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
+          if (x instanceof CryptoKey) return "a key object";
+          if (x && typeof x === "object") return (await Promise.all(Object.entries(x).map(async ([k, v]) => k + " " + (await walk(v))))).join(" ");
+          return String(x);
+        };
+        for (const { name } of await indexedDB.databases()) {
+          const db = await new Promise((resolve, reject) => { const r = indexedDB.open(name); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+          for (const s of db.objectStoreNames) {
+            const all = await new Promise((resolve, reject) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+            for (const x of all) out.push(await walk(x));
+          }
+          db.close();
+        }
+        for (const name of await caches.keys()) {
+          const cache = await caches.open(name);
+          for (const request of await cache.keys()) {
+            const r = await cache.match(request);
+            out.push(name + " " + request.url + " " + JSON.stringify([...r.headers]) + " " + text(new Uint8Array(await r.arrayBuffer())));
+          }
+        }
+        out.push(document.documentElement.outerHTML, location.href, ...performance.getEntriesByType("resource").map((x) => x.name));
+        return { data: out };
+      });
+      const all = [...data, ...said, ...host.log];
+      assert.ok(data.some((x) => x.startsWith("mat-wl-")), "the kept files were looked at");
+      for (const mark of marks) assert.equal(all.findIndex((x) => x.includes(mark)), -1, "a key was found");
+      // Nor any 32 bytes in a row of what it shows.
+      for (const [id, bytes] of Object.entries(w.live.assets)) {
+        const some = bytes.subarray(Math.floor(bytes.length / 3), Math.floor(bytes.length / 3) + 32);
+        if (new Set(some).size > 8) assert.equal(data.findIndex((x) => x.startsWith("mat-wl-") && x.includes(some.toString("latin1"))), -1, id);
+      }
+    },
+  },
+  {
+    name: "the signal goes once the key is here: what is kept plays; what is not says No signal, and opens when it is back",
+    async run({ page }) {
+      const { w, host } = await phone(page);
+      const nameOf = await namesOf(host, w);
+      const { extra } = w.live.pack;
+      const held = new Set(await Promise.all([0, 1, 2, 3, 4, 5, 6].map((n) => nameOf(extra.id, n))));
+      let go;
+      const shut = new Promise((r) => (go = r));
+      host.answer = (name) => (held.has(name) ? shut.then(() => undefined) : undefined);
+      await toPage(page);
+      await soon(page, () => ["video", "c02"].every((what) => { const s = globalThis.__matTest.wrappedWay.standing(what); return s.have === s.pieces; }), "these are here");
+      w.gate = () => "network";
+      await offline(page, true);
+      await page.evaluate(() => { globalThis.__host = "cut"; dispatchEvent(new Event("cut")); });
+      await watch(page, "c02");
+      await out(page);
+      await page.click(way("extra"));
+      await soon(page, (at) => [...document.querySelectorAll(at + " :is(small,.ww-go)")].some((n) => !n.hidden && n.textContent === "No signal"), "it says so", way("extra"));
+      go();
+      w.gate = null;
+      await page.evaluate(() => (globalThis.__host = ""));
+      await offline(page, false);
+      await opened(page, "by itself");
+      await plays(page);
+      assert.equal(w.asked("wrappedPieces"), 0, "from the host still");
+    },
+  },
+  {
+    name: "a phone that will keep nothing: it plays all the same, and nothing is said",
+    async run({ page }) {
+      await page.addInitScript(() => { Cache.prototype.put = () => Promise.reject(new DOMException("full", "QuotaExceededError")); });
+      const { w } = await phone(page);
+      await toPage(page);
+      await watch(page, "video");
+      await ends(page);
+      assert.deepEqual([await kept(page), w.asked("wrappedPieces")], [[0], 0]);
+    },
+  },
+  {
+    name: "it says it plays and stands still, as from the Home Screen of iOS 26.0: built anew on the same player, once, and it plays",
+    async run({ page }) {
+      await phone(page);
+      await toPage(page);
+      await threeMade(page);
+      await page.evaluate(() => {
+        const { video } = globalThis.__matTest.wrapped.made().find((x) => x.what === "video");
+        globalThis.__mine = video;
+        globalThis.__sources = [];
+        const now = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+        const first = video.getAttribute("src");
+        // Its first source never moves.
+        Object.defineProperty(video, "currentTime", { configurable: true, get() { return this.getAttribute("src") === first ? 0 : now.get.call(this); }, set(x) { now.set.call(this, x); } });
+        new MutationObserver(() => globalThis.__sources.push(video.getAttribute("src"))).observe(video, { attributes: true, attributeFilter: ["src"] });
+      });
+      await page.click(way("video"));
+      await plays(page);
+      const is = await page.evaluate(() => ({ same: document.querySelector("#wrapFrame video") === globalThis.__mine, times: new Set(globalThis.__sources.filter(Boolean)).size }));
+      assert.deepEqual(is, { same: true, times: 1 });
+      await ends(page);
+    },
+  },
+  {
+    name: "the browser throws a player's source away before the tap, or will not open one: that player goes, a tap plays all the same",
+    async run({ page }) {
+      await phone(page);
+      await toPage(page);
+      await threeMade(page);
+      await page.evaluate(() => { const { video } = globalThis.__matTest.wrapped.made().find((x) => x.what === "video"); video.removeAttribute("src"); video.load(); });
+      await soon(page, () => !globalThis.__matTest.wrapped.made().some((x) => x.what === "video"), "it is gone");
+      assert.ok((await made(page)).length <= 2);
+      await watch(page, "video");
+      await ends(page);
+      await out(page);
+      await watch(page, "extra");
+    },
+  },
+  {
+    name: "a look-only link: nothing is asked of the host and nothing made ready before a tap; then it plays",
+    async run({ page }) {
+      const { w, host } = await phone(page, { viewer: "Nana" });
+      const slip = "#wrappedSlip";
+      await soon(page, () => document.querySelectorAll("#wrappedSlip .ww-b").length > 1 && /cards/.test(document.querySelector("#wrappedSlip small").textContent), "the slip");
+      await page.clock.runFor(5000);
+      assert.deepEqual([host.log.length, await made(page), await page.evaluate(() => document.querySelectorAll("video").length)], [0, [], 0]);
+      await page.click(way("c02", slip));
+      await opened(page);
+      await plays(page);
+      assert.equal(w.asked("wrappedPieces"), 0);
+    },
+  },
+];
+
+// The name of a video's file on the host, by its number.
+async function namesOf(host, w) {
+  const { baseKeys, chunkName } = await import("../../js/wrappedlock.js");
+  const { a } = await baseKeys({ a: new Uint8Array(host.keys.a), p: null });
+  return (id, n) => chunkName(a, w.live.pack.v, id, n);
+}
