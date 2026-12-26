@@ -92,7 +92,8 @@
 //
 // createHeadStart (below): once it has been seen, the first video is fetched before it is asked for.
 //
-// tabKept(storage), keepTab(storage, on), tabToKeep(...), tabDue(...): the one thing of the
+// tabKept(storage), keepTab(storage, on), tabToKeep(...), tabDue(...), and for its hint tabUnseen, markTabSeen,
+// hintDue, forgetTab: the one thing of the
 // section that stays on the phone, a flag that the last load gave this phone
 // the section (mat.wrappedTab, "1"), so its tab is in the bar from the start.
 //
@@ -105,6 +106,7 @@
 
 export const SEEN_KEY = "mat.wrappedSeen";
 export const TAB_KEY = "mat.wrappedTab";
+export const TAB_SEEN_KEY = "mat.wrappedTabSeen";
 export const PIECE_TIMEOUT_MS = 60000;
 export const RETRIES = [2000, 5000, 10000];
 // Told "busy", one waits this long, and up to as long again by chance, so that phones told so together don't ask
@@ -166,6 +168,41 @@ export function keepTab(storage, on) {
   } catch {
     // nowhere to keep it: the bar waits for the load
   }
+}
+
+// The tab's hint ("New"), until its page has been the active tab once on this phone. Not SEEN_KEY: the section
+// opening by itself sets that one, and nobody has touched the tab. A storage that reads and will not write: no
+// hint, rather than one that never goes.
+export function tabUnseen(storage) {
+  try {
+    if (storage.getItem(TAB_SEEN_KEY) === "1") return false;
+    const probe = TAB_SEEN_KEY + ".probe";
+    storage.setItem(probe, "1");
+    storage.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function markTabSeen(storage) {
+  try {
+    storage.setItem(TAB_SEEN_KEY, "1");
+  } catch {
+    // nowhere to keep it: tabUnseen says no there
+  }
+}
+// The phone is wiped, or another link holds it: both of the tab's flags go.
+export function forgetTab(storage) {
+  keepTab(storage, false);
+  try {
+    storage.removeItem(TAB_SEEN_KEY);
+  } catch {
+    // nothing more can be done
+  }
+}
+// Whether the key wears its hint. tab: the key is in the bar; active: its page is the tab.
+export function hintDue({ tab, active, viewer, handheld, unseen }) {
+  return !!(tab && !active && !viewer && handheld && unseen);
 }
 
 // Whether to keep the flag after a load that answered: only after the trip, so that a phone still on it never shows

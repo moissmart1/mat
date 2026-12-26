@@ -132,6 +132,19 @@
 .nav #wrappedBtn{letter-spacing:-.03em}
 .nav #wrappedBtn small{letter-spacing:0}
 .nav #wrappedBtn:not(.is-active)::before{background:#F6C619;box-shadow:0 0 6px rgba(246,198,25,.45)}
+/* Until its page has been opened once (class fresh): the key is printed on cream paper, and a tag in the
+   print blue says New in its lamp's place. Nothing here changes the key's size or place. */
+.nav #wrappedBtn.fresh:not(.is-active){background:#EFE7D3 var(--grain);color:#15120F;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -2px 0 rgba(0,0,0,.22),0 2px 3px rgba(0,0,0,.5)}
+.nav #wrappedBtn.fresh:not(.is-active):active{box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(0,0,0,.22)}
+.nav #wrappedBtn.fresh:not(.is-active) small{opacity:.72}
+.nav #wrappedBtn.fresh:not(.is-active)::before{display:none}
+.nav #wrappedBtn.fresh:not(.is-active)::after{content:"";position:absolute;inset:2px;border:1px solid rgba(21,18,15,.38);border-radius:8px;pointer-events:none}
+.nav #wrappedBtn > span{display:none}
+.nav #wrappedBtn.fresh:not(.is-active) > span{display:block;position:absolute;z-index:1;top:-5px;left:50%;transform:translateX(-50%);height:15px;padding:0 6px;border-radius:2px;
+  background:#28408F;color:#F2F3EF;font:900 11px/15px var(--f);letter-spacing:.04em;
+  box-shadow:0 0 0 1.5px #EFE7D3,0 1px 2px rgba(0,0,0,.45)}
+@media (hover:hover){ .nav #wrappedBtn.fresh:not(.is-active):hover{background:#F5EEDC var(--grain);color:#15120F} }
 
 /* What the page and the slip share: cream paper, a name, a time or a line, "Getting ready" and how far it is. */
 #vWrapped,.ww-slip{--ww-cream:#EFE7D3;--ww-print:#15120F;--ww-soft:#5A514A;--ww-none:#cfc8ba}
