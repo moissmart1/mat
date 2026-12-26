@@ -3,13 +3,14 @@
 // elsewhere (Sheets.js, Env.js, Rate.js on Apps Script; in memory in
 // tests/fake-backend.cjs):
 //   readTable_, appendObj_, updateById_, updateWhere_, ensureColumns_, hasColumn_,
-//   getProp_, setProp_, delProp_, withLock_, getRate_, getRateInfo_, tripKey_, nowIso_, sheetUrl_,
+//   getProp_, setProp_, delProp_, withLock_, flush_, getRate_, getRateInfo_, tripKey_, nowIso_, sheetUrl_,
 //   claudeToken_, ensureClaudeToken_, claudeSeed_, ensureClaudeSeed_, hmacHex_, newId_,
 //   plannerId_, plannerRows_, holderOf_, claudeTokenFor_, claudeHolderOf_ (Keys.js),
 //   hasTab_, plannerTab_, plannerSetCell_, plannerAppendRow_, torontoNow_, dayIn_, withPlannerLock_,
 //   appendObjs_, columnValues_, cellsAt_, deleteRowsAt_ (ticket pictures),
 //   deskPost_, deskReady_, cacheGet_, cachePut_ (tickets from the planner's list)
 //   planPrint_ (a print of the plan tabs, issue 155)
+//   readTables_, readTab_, clockMs_ (the tabs load reads: tablesFor_), rateProps_
 // It also uses the pure helpers from Pure.js.
 
 var MSG_ = {
@@ -223,7 +224,8 @@ function handleAs_(holder, body) {
     // The 20-second check (rev) needs only the names: it reads that one
     // column, not the pictures. load's Script Properties, REV first, are read
     // before People, as load_ alone would (its rev never newer than its data).
-    var pre = { props: null, people: null };
+    // With the switch on, every tab load needs is read there too, in one go (tablesFor_).
+    var pre = { props: null, people: null, tables: null };
     if (holder.kind === "person") {
       var names;
       // A photo action (Photos.js) needs the names only too: the one column, as rev.
@@ -231,8 +233,11 @@ function handleAs_(holder, body) {
       // order) needs the People rows, read as for any write.
       if (body.action === "rev" || (PHOTO_ACTIONS_.indexOf(body.action) !== -1 && !photoNeedsPeople_(body))) names = peopleNameColumn_();
       else {
-        if (body.action === "load") pre.props = getProps_(LOAD_PROPS_);
-        pre.people = peopleRows_();
+        if (body.action === "load") {
+          pre.props = loadProps_();
+          pre.tables = tablesFor_(LOAD_TABS_, pre.props);
+        }
+        pre.people = peopleRows_(pre.tables);
         names = namesOf_(pre.people);
       }
       // People read with no names at all (a short or failed read, 2026-12-10)
@@ -311,6 +316,8 @@ function dispatch_(body, holder, pre) {
   if (holder.kind === "claude" && CLAUDE_ACTIONS_.indexOf(action) === -1) return err_("bad_input", MSG_.badAction);
   // The optional section (Wrapped.js): the same, and it decides alone who gets what.
   if (WRAPPED_READ_ACTIONS_.indexOf(action) !== -1 || WRAPPED_ADMIN_ACTIONS_.indexOf(action) !== -1) return wrappedAction_(action, args, holder, pre);
+  // How load reads the Sheet (LoadReads.js): the owner's own key only, and it decides alone too.
+  if (LOAD_READS_ACTIONS_.indexOf(action) !== -1) return loadReadsAction_(action, args, holder, pre);
   // The Photo Desk (Photos.js): no lock, no Log, no rev moved, never the trip Sheet.
   if (PHOTO_ACTIONS_.indexOf(action) !== -1) return photoAction_(action, args, holder, pre);
   // A meal pick's photo from Google Places (Places.js): a read, no lock but its own count, no Log, no rev moved.
@@ -464,11 +471,25 @@ function maxLogId_() {
   return max;
 }
 
+// The next revision. What this request wrote is put into the Sheet first
+// (flush_), so nobody who reads the new revision reads the cells from before
+// it. When Sheets fails there, the revision moves all the same (what did land
+// must reach the phones) and the save fails, as it does when withLock_'s own
+// flush fails.
 function bumpRev_() {
-  var n = rev_() + 1;
-  setProp_("REV", String(n));
+  var n;
+  try {
+    flush_();
+  } finally {
+    n = rev_() + 1;
+    setProp_("REV", String(n));
+  }
   return n;
 }
+
+// The longest a read waits for the write lock, for the small thing it notes,
+// while the switch LOAD_READS says "fast" (LoadReads.js).
+var READ_LOCK_MS_ = 500;
 
 // Issue 155: a change written into the plan tabs (PLAN_TABS_, Pure.js) by the
 // Sheets API or a script moves no revision by itself (only the app's writes,
@@ -488,17 +509,18 @@ function bumpRev_() {
 // again here. A look that fails or finds the lock busy is skipped; it logs
 // one fixed sentence, never the error's text (which could hold the Sheet's
 // id). -> the revision to answer.
+// With the switch LOAD_READS on "fast", the print is taken without the lock: planLookApart_.
 var PLAN_LOOK_LOCK_MS_ = 1000;
 function lookAtPlan_() {
   // REV and the kept print in one read: what rev_() alone cost before.
-  // FLIGHT_ON (Flights.js) in the same read: no read of its own.
-  var props = getProps_(["REV", "PLAN_PRINT", "FLIGHT_ON"]);
+  // FLIGHT_ON (Flights.js) and LOAD_READS in the same read: no read of their own.
+  var props = getProps_(["REV", "PLAN_PRINT", "FLIGHT_ON", "LOAD_READS"]);
   var rev = revOf_(props.REV);
   try {
     var now = Date.parse(nowIso_());
     if (!planLookDue(cacheGet_("PLAN_LOOK"), now, planKeptRev(props.PLAN_PRINT) !== rev)) return rev;
     cachePut_("PLAN_LOOK", String(now), 2 * PLAN_LOOK_GAP_MS_ / 1000);
-    var got = withLock_(function () {
+    var got = props.LOAD_READS === "fast" ? planLookApart_(props, rev) : withLock_(function () {
       var at = rev_();
       var print = planPrint_(PLAN_TABS_);
       var step = planLookStep(getProp_("PLAN_PRINT"), at, print);
@@ -514,6 +536,29 @@ function lookAtPlan_() {
     if (typeof console !== "undefined" && console.warn) console.warn("lookAtPlan_: skipped");
   }
   return rev_();
+}
+
+// A look's print taken without the app's lock (nine whole tabs: a save never
+// waits for that). Only to write does it take the lock, waiting at most half
+// a second, and only when the revision and the kept print are still those it
+// started from: else a save or another look came in between, the print may be
+// of neither, and nothing is written (the revision having moved, the next
+// look is ten seconds away). A print taken in the moment between a save's new
+// revision and its last cells can be kept for that revision; the next look
+// then moves it once more than needed, which costs the phones one reload and
+// never hides a change. props: REV and PLAN_PRINT as the look read them.
+// -> null when there is nothing to write, else what withLock_ gives.
+function planLookApart_(props, rev) {
+  var print = planPrint_(PLAN_TABS_);
+  var step = planLookStep(props.PLAN_PRINT, rev, print);
+  if (step !== "bump" && step !== "keep") return null;
+  return withLock_(function () {
+    var now = getProps_(["REV", "PLAN_PRINT"]);
+    if (now.REV !== props.REV || now.PLAN_PRINT !== props.PLAN_PRINT) return { ok: true, rev: revOf_(now.REV) };
+    var at = step === "bump" ? bumpRev_() : rev;
+    setProp_("PLAN_PRINT", at + ":" + print);
+    return { ok: true, rev: at };
+  }, READ_LOCK_MS_, true);
 }
 
 // Appends one Log row and returns it as written. Called inside the write lock.
@@ -548,8 +593,96 @@ function firstLogId_(kind, ref, action) {
 
 // ---- table helpers ----
 
-function peopleRows_() {
-  return readTable_("People")
+// The tabs load reads, and those of a look-only link's.
+var LOAD_TABS_ = ["People", "StampDefs", "Stamps", "Trip", "Days", "Stops", "Stays", "Expenses", "Settlements", "Todos", "Papers", "Meals", "Bags", "Tickets"];
+var VIEWER_TABS_ = ["Trip", "Days", "Stops", "Stays"];
+
+// How one load reads `tabs`. props: its Script Properties, LOAD_READS among
+// them, the switch only the owner sets (LoadReads.js).
+// Anything but "fast", so also when it is not there: slowTables_, as version
+// 107 read them, call for call.
+// "fast": each read once, all at once where the Sheets API
+// can (readTables_); what it did not give is read when it is asked for, by the
+// built-in service (readTab_). The cells are the same either way. Kept for
+// this request only, never for another. Never for a write, which reads for
+// itself under the lock.
+//   rows(tab): as readTable_, and throws like it when the tab is missing;
+//   rowsOrNull(tab, columns): as readTableOrNull_;
+//   hasColumn(tab, column): as hasColumn_;
+//   props: the properties read already, for the rate and the flight count
+//   (null: each reads its own).
+function tablesFor_(tabs, props) {
+  if (!props || props.LOAD_READS !== "fast") return slowTables_();
+  var got = tablesRoom_() ? readTables_(tabs) : {};
+  var at = function (tab) {
+    if (!Object.prototype.hasOwnProperty.call(got, tab)) got[tab] = readTab_(tab);
+    return got[tab];
+  };
+  var there = function (tab) {
+    var t = at(tab);
+    if (!t) throw new Error("Missing tab: " + tab + ". Run setup().");
+    return t;
+  };
+  var objs = function (t) { return t.rows.map(function (row) { return rowToObj(t.headers, row); }); };
+  return {
+    rows: function (tab) { return objs(there(tab)); },
+    rowsOrNull: function (tab, columns) {
+      var t = at(tab);
+      return t && columns.every(function (c) { return t.headers.indexOf(c) !== -1; }) ? objs(t) : null;
+    },
+    hasColumn: function (tab, column) { return there(tab).headers.indexOf(column) !== -1; },
+    props: props,
+  };
+}
+
+// Each tab by itself, when it is asked for.
+function slowTables_() {
+  return {
+    rows: function (tab) { return readTable_(tab); },
+    rowsOrNull: function (tab, columns) {
+      if (columns.length) return readTableOrNull_(tab, columns);
+      return hasTab_(tab) ? readTable_(tab) : null;
+    },
+    hasColumn: function (tab, column) { return hasColumn_(tab, column); },
+    props: null,
+  };
+}
+
+// Whether a load may still use the Sheets API this minute (LOAD_SHEETS_MINUTE,
+// Pure.js; two requests a load). Each load takes a place of its own in the
+// script cache, as the optional section's requests do (sheetsSlotsTake_,
+// Photos.js): loads side by side would all read one number and write the same
+// next one. It puts a mark of its own there and looks whether that is still
+// there: of loads that took the same place the last has it, the others take
+// another or read tab by tab. It looks twice, as with so few places one that
+// writes after another has looked slips through more easily; no lock, so that
+// can still happen, and what the minute leaves free is for that.
+function tablesRoom_() {
+  try {
+    var minute = Math.floor(clockMs_() / 60000);
+    var places = [];
+    for (var i = 0; i < Math.floor(LOAD_SHEETS_MINUTE / 2); i++) places.push("load_m_" + minute + "_" + i);
+    for (var tries = 0; tries < places.length; tries++) {
+      var mine = sheetsSlots(places, cacheGetAll_(places), 1, Math.random())[0];
+      if (mine === undefined) return false;
+      var put = {};
+      put[mine] = newPersonKey_();
+      cachePutAll_(put, 120);
+      var kept = function () {
+        var now = cacheGetAll_([mine])[mine];
+        return now === undefined || now === put[mine];
+      };
+      if (kept() && kept()) return true;
+    }
+    return false;
+  } catch (e) {
+    return true; // no cache, no count: Google says when it is too much
+  }
+}
+
+// tables (here and below): what tablesFor_ gave, in a load; else the tab is read now.
+function peopleRows_(tables) {
+  return (tables ? tables.rows("People") : readTable_("People"))
     .filter(function (r) { return cellText_(r.name) !== ""; })
     .sort(function (a, b) { return Number(a.order) - Number(b.order); });
 }
@@ -596,9 +729,9 @@ function paymentEditableOf_(p) {
 // ---- reads ----
 
 // The Trip tab as { key: value }.
-function tripInfo_() {
+function tripInfo_(tables) {
   var trip = {};
-  readTable_("Trip").forEach(function (r) {
+  (tables ? tables.rows("Trip") : readTable_("Trip")).forEach(function (r) {
     var k = cellText_(r.key).trim();
     if (k) trip[k] = cellDate_(r.value);
   });
@@ -608,7 +741,14 @@ function tripInfo_() {
 // The Script Properties load reads, in one getProperties() (issue 16).
 // SEEN (issue 96, the owner's roll call) and PERSON_KEYS (only each link's
 // day, for that roll call) come in the same read: no read of their own.
-var LOAD_PROPS_ = ["REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE", "PHOTO_DESK"];
+// LOAD_READS: how load reads the tabs (tablesFor_).
+var LOAD_PROPS_ = ["LOAD_READS", "REV", "PLANNER_ID", "TODOS_PULLED_AT", "PAYMENTS_PULLED_AT", "PAYMENT_PROBLEMS", "TODO_PROBLEMS", "TICKET_DESK_URL", "TICKET_DESK_KEY", "SEEN", "PERSON_KEYS", "LINKS_PHONE", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE", "PHOTO_DESK"];
+
+// Those, and with them the day's rate (Rate.js) and the owner's flight count
+// (Flights.js): with the switch on, one read for all of a load.
+function loadProps_() {
+  return getProps_(LOAD_PROPS_.concat(rateProps_(), flightUseProps_()));
+}
 
 // Whether a person's phone shows the Photo Desk's key in its bottom bar (look
 // A, 2026-12-11): "on" only on a person's own key with the switch on, else
@@ -622,22 +762,23 @@ function deskShown_(holder, props) {
 // check key) and personal whether it is a person's own key, so a phone on
 // its own link is that person and offers no choice. Under the check key
 // the e-Transfer addresses are left out: it only checks a release.
-// pre: LOAD_PROPS_ and the People rows if handleAs_ read them (issue 16),
+// pre: LOAD_PROPS_, the tabs and the People rows if handleAs_ read them (issue 16),
 // in this order: the properties, REV among them, before anything else, so
 // the rev handed back is never newer than the data.
 // args: the request's args; only args.ready is read (issue 96: whether the
 // person's phone says it is ready for no signal, trusted only as a boolean).
 function load_(holder, pre, args) {
-  var props = pre && pre.props ? pre.props : getProps_(LOAD_PROPS_);
+  var props = pre && pre.props ? pre.props : loadProps_();
   var rev = revOf_(props.REV);
   // As plannerId_ and deskReady_ (Env.js) read them.
   var plannerLinked = !!props.PLANNER_ID;
   var deskReady = !!props.TICKET_DESK_URL && !!props.TICKET_DESK_KEY;
-  var rate = getRateInfo_();
-  var book = stampBook_();
+  var tables = pre && pre.tables ? pre.tables : tablesFor_(LOAD_TABS_, props);
+  var rate = getRateInfo_(tables.props);
+  var book = stampBook_(tables);
   var data = {
-    trip: tripInfo_(),
-    people: (pre && pre.people ? pre.people : peopleRows_()).map(personFromRow).map(function (p) {
+    trip: tripInfo_(tables),
+    people: (pre && pre.people ? pre.people : peopleRows_(tables)).map(personFromRow).map(function (p) {
       // The release check's key reads no address and no picture of a person.
       if (holder && holder.kind === "check") {
         p.etransfer = "";
@@ -647,8 +788,8 @@ function load_(holder, pre, args) {
     }),
     me: holder && holder.kind === "person" ? holder.name : "",
     personal: !!holder && holder.kind === "person",
-    days: readTable_("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow),
-    stops: readTable_("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow).map(function (st) {
+    days: tables.rows("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow),
+    stops: tables.rows("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow).map(function (st) {
       // The release check's key reads no booking reference and no name on a booking (as no address).
       if (holder && holder.kind === "check") {
         st.tkRef = "";
@@ -658,7 +799,7 @@ function load_(holder, pre, args) {
       }
       return st;
     }),
-    stays: readTable_("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).map(function (sy) {
+    stays: tables.rows("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).map(function (sy) {
       // The same for a stay's booking, and for how to get in (issue 136: a door code).
       if (holder && holder.kind === "check") {
         sy.tkRef = "";
@@ -669,7 +810,7 @@ function load_(holder, pre, args) {
       if (holder && holder.kind === "claude") delete sy.entry;
       return sy;
     }),
-    expenses: readTable_("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow).map(function (e) {
+    expenses: tables.rows("Expenses").filter(function (r) { return cellText_(r.id) !== ""; }).map(expenseFromRow).map(function (e) {
       // Issue 135: a title or note is typed by hand and may hold a booking
       // number. The release check's key needs neither (it counts days and stops).
       if (holder && holder.kind === "check") {
@@ -678,7 +819,7 @@ function load_(holder, pre, args) {
       }
       return e;
     }),
-    payments: readTable_("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
+    payments: tables.rows("Settlements").filter(function (r) { return cellText_(r.id) !== ""; }).map(paymentFromRow),
     rateToday: rate.rate,
     rateSource: rate.source,
     // US dollars per Canadian dollar (issue #144), or null: then no US$ is offered.
@@ -688,7 +829,7 @@ function load_(holder, pre, args) {
     // the connector get "", so it is on no other phone or cache.
     sheetUrl: "",
     plannerLinked: plannerLinked,
-    todos: todosShown_().map(function (t) {
+    todos: todosShown_(tables).map(function (t) {
       // The same for a Before item's note and booking link (issue 135).
       if (holder && holder.kind === "check") {
         t.note = "";
@@ -724,13 +865,13 @@ function load_(holder, pre, args) {
   // link, alone also gets the day's lookups and the problems.
   var flightsOn = props.FLIGHT_ON === "1";
   data.flights = flightsOn && holder && holder.kind !== "check" && holder.kind !== "claude" ? flightsShown_(props.FLIGHTS_STATE, props.FLIGHTS_MAP, data.stops) : [];
-  if (flightsOn && isOwner) data.flightUse = flightUse_();
+  if (flightsOn && isOwner) data.flightUse = flightUse_(tables.props);
   // Issue 92: the owner's phone may change the friends' links. Nobody else's load has this key.
   if (isOwner && props.LINKS_PHONE !== "off") data.links = true;
   // Papers for the whole trip (issue #94): the live ones, once migrate has made the tab.
   // A removed paper is not sent; its pictures are left out with it.
-  // One read, no probe: null when the tab is not there.
-  var paperRows = readTableOrNull_("Papers", ["id", "deleted_at"]);
+  // null when the tab is not there.
+  var paperRows = tables.rowsOrNull("Papers", ["id", "deleted_at"]);
   if (paperRows !== null) paperRows = paperRows.filter(function (r) { return cellText_(r.id) !== ""; }).map(paperFromRow);
   var removedPapers = {};
   if (paperRows !== null) {
@@ -743,19 +884,19 @@ function load_(holder, pre, args) {
   }
   // Meals (the meal line on each day's ticket), once migrate has made the tab:
   // only on a person's own link (the places show where the group sleeps), never
-  // the release check's key, the shared key or the connector. One read, no probe.
-  var mealRows = readTableOrNull_("Meals", ["date", "meal", "name"]);
+  // the release check's key, the shared key or the connector.
+  var mealRows = tables.rowsOrNull("Meals", ["date", "meal", "name"]);
   if (mealRows !== null && holder && holder.kind === "person") data.meals = mealsFromRows(mealRows);
   // Bags (a flight's allowance and cut-offs): the same rule as the meals.
-  var bagRows = readTableOrNull_("Bags", ["flight", "who", "cabin_kg"]);
+  var bagRows = tables.rowsOrNull("Bags", ["flight", "who", "cabin_kg"]);
   if (bagRows !== null && holder && holder.kind === "person") data.bags = bagsFromRows(bagRows);
-  var tickets = ticketsShown_(removed, removedStays, removedPapers);
+  var tickets = ticketsShown_(tables, removed, removedStays, removedPapers);
   if (tickets !== null) data.tickets = tickets;
   // Tickets from the planner's list (auto-add): only the owner's own phone
   // is told it can look, once the planner, the desk and the planner_id
   // column are there. Everyone else's load has no such key.
   if (tickets !== null && isOwner &&
-      plannerLinked && deskReady && hasColumn_("Tickets", "planner_id")) data.ticketList = true;
+      plannerLinked && deskReady && tables.hasColumn("Tickets", "planner_id")) data.ticketList = true;
   // Issue 96: a load on a person's own link notes that they have opened MAT
   // (the day, once) and what their phone says about no signal. Never the
   // check key, the shared key or the connector. The trip's first person on
@@ -772,7 +913,7 @@ function load_(holder, pre, args) {
     var ready = args ? args.ready : undefined;
     // peek (issue 92): a phone looking whose link it was given, before it takes it. Nothing is noted:
     // a friend's link opened on the owner's phone is not that friend opening it. Its next load notes.
-    var noted = args && args.peek === true ? { seen: seenFrom(props.SEEN), kept: false } : noteSeen_(holder, day, props.SEEN, ready, names);
+    var noted = args && args.peek === true ? { seen: seenFrom(props.SEEN), kept: false } : noteSeen_(holder, day, props.SEEN, ready, names, props.LOAD_READS === "fast");
     if (ready === true || ready === false) data.readyKept = noted.kept;
     if (names.length && names[0] === holder.name) {
       data.roll = rollFrom(noted.seen, names, personKeysFrom(props.PERSON_KEYS), function (at) {
@@ -789,15 +930,16 @@ function load_(holder, pre, args) {
 // Days, Stops and Stays tabs only. No lock, no property or row written, no
 // URL fetched (no rate, no planner, no desk), no SEEN.
 function viewerLoad_() {
-  var props = getProps_(["REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE"]);
+  var props = getProps_(["LOAD_READS", "REV", "FLIGHT_ON", "FLIGHTS_STATE", "FLIGHTS_MAP", "WRAPPED", "WRAPPED_LIVE"]);
   var rev = revOf_(props.REV);
-  var trip = viewerTrip(tripInfo_());
+  var tables = tablesFor_(VIEWER_TABS_, props);
+  var trip = viewerTrip(tripInfo_(tables));
   var wrapped = wrappedShown_("viewer", props);
   if (wrapped) trip.wrapped = wrapped;
-  var days = readTable_("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow);
+  var days = tables.rows("Days").filter(function (r) { return cellDate_(r.date) !== ""; }).map(dayFromRow);
   // Only what is on the plan: a removed stop or stay is not sent at all.
-  var stops = readTable_("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow).filter(function (st) { return !st.deleted; });
-  var stays = readTable_("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).filter(function (sy) { return !sy.deleted; });
+  var stops = tables.rows("Stops").filter(function (r) { return cellText_(r.id) !== ""; }).map(stopFromRow).filter(function (st) { return !st.deleted; });
+  var stays = tables.rows("Stays").filter(function (r) { return cellText_(r.id) !== ""; }).map(stayFromRow).filter(function (sy) { return !sy.deleted; });
   var none = function () { return { at: "", list: [], more: 0 }; };
   return ok_({
     viewer: true,
@@ -832,8 +974,10 @@ function viewerLoad_() {
 // once keep each other's entry). Never a rev bump, never a Log or History
 // row, nothing logged. A busy lock or a failed write leaves it for the next
 // load; the load answers as normal either way. day: "YYYY-MM-DD" (seenDay).
+// fast (the switch LOAD_READS): it waits at most half a second for the lock
+// and flushes nothing (no cell is written).
 // -> { seen: SEEN as it now stands (or would), kept: whether it is stored }
-function noteSeen_(holder, day, raw, ready, names) {
+function noteSeen_(holder, day, raw, ready, names, fast) {
   var name = holder.name;
   var next = seenAfter(seenFrom(raw), name, day, ready, names);
   if (!next.changed) return { seen: next.seen, kept: true };
@@ -846,7 +990,7 @@ function noteSeen_(holder, day, raw, ready, names) {
       var fresh = seenAfter(seenFrom(now.SEEN), name, day, ready, names);
       if (fresh.changed) setProp_("SEEN", JSON.stringify(fresh.seen));
       return { ok: true, seen: fresh.seen };
-    });
+    }, fast ? READ_LOCK_MS_ : undefined, fast === true);
     return wrote && wrote.ok === true ? { seen: wrote.seen, kept: true } : { seen: next.seen, kept: false };
   } catch (e) {
     return { seen: next.seen, kept: false };
@@ -1759,13 +1903,13 @@ function todosReady_() {
 }
 
 // The Todos rows, [] while the tab is not there (before migrate).
-function todoRows_() {
-  if (!hasTab_("Todos")) return [];
-  return readTable_("Todos").filter(function (r) { return cellText_(r.id) !== ""; });
+function todoRows_(tables) {
+  if (!tables && !hasTab_("Todos")) return [];
+  return (tables ? tables.rowsOrNull("Todos", []) || [] : readTable_("Todos")).filter(function (r) { return cellText_(r.id) !== ""; });
 }
 
-function todosShown_() {
-  return todoRows_().filter(function (r) { return cellText_(r.gone) !== "yes"; }).map(todoFromRow);
+function todosShown_(tables) {
+  return todoRows_(tables).filter(function (r) { return cellText_(r.gone) !== "yes"; }).map(todoFromRow);
 }
 
 // The text a row's tick is bound to: what it was called when ticked.
@@ -2659,14 +2803,13 @@ function stampDefs_() {
 }
 
 // What load shows of the book: the definitions, and everyone's stamps that are
-// not lifted. Both empty until migrate has made the tabs; the tabs are checked
-// and read once each.
-function stampBook_() {
-  // Each tab is found and read once, and is ready when that read's header has the columns: no separate checks.
-  // A Sheet where migrate has not been run costs one lookup.
-  var defs = readTableOrNull_("StampDefs", ["id", "date", "shape"]);
+// not lifted. Both empty until migrate has made the tabs. A tab is ready when
+// its header has the columns: no separate checks.
+function stampBook_(tables) {
+  tables = tables || slowTables_();
+  var defs = tables.rowsOrNull("StampDefs", ["id", "date", "shape"]);
   if (defs === null) return { defs: [], stamps: [] };
-  var stamps = readTableOrNull_("Stamps", ["def", "who", "at", "seed", "gone"]);
+  var stamps = tables.rowsOrNull("Stamps", ["def", "who", "at", "seed", "gone"]);
   return {
     defs: defs.filter(function (r) { return cellText_(r.id) !== ""; }).map(stampDefFromRow),
     stamps: (stamps || [])
@@ -2822,10 +2965,10 @@ function onRemoved_(r, removedStops, removedStays, removedPapers) {
   return has.call(removedStops || {}, cellText_(r.stop));
 }
 
-// What load shows: every picture not removed, or null before migrate. One lookup and one read.
+// What load shows: every picture not removed, or null before migrate.
 // The stay column is not asked for: a Sheet before migrate still shows its stops' pictures.
-function ticketsShown_(removedStops, removedStays, removedPapers) {
-  var rows = readTableOrNull_("Tickets", ["id", "stop", "chunks", "gone"]);
+function ticketsShown_(tables, removedStops, removedStays, removedPapers) {
+  var rows = tables.rowsOrNull("Tickets", ["id", "stop", "chunks", "gone"]);
   if (rows === null) return null;
   return rows.filter(function (r) {
     return cellText_(r.id) !== "" && cellText_(r.gone) !== "yes" && !onRemoved_(r, removedStops, removedStays, removedPapers);

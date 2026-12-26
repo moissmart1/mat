@@ -84,6 +84,92 @@ function rowToObj(headers, row) {
   return o;
 }
 
+// ---- a whole tab from the Sheets API (readTables_, Sheets.js) ----
+
+// An error as a cell shows it ("#N/A", "#REF!", "#NAME?"), or one still being worked out.
+var GRID_ERROR_RE_ = /^(#\S*[!?]|#N\/\S+|Loading\.*)$/;
+
+// A tab's cells as the API gives them (trailing empty cells and rows left
+// out) -> { headers, rows } as getValues() gives them: every row as wide as
+// the widest, "" for an empty cell. null when it can't be sure of being the
+// same: no header row, a header that is not text, an error in a cell, or a
+// value that is not a text, a number or a yes/no.
+function gridTable(values) {
+  if (!Array.isArray(values) || !values.length) return null;
+  var width = 0;
+  for (var i = 0; i < values.length; i++) {
+    if (!Array.isArray(values[i])) return null;
+    width = Math.max(width, values[i].length);
+  }
+  var full = [];
+  var named = false;
+  for (var r = 0; r < values.length; r++) {
+    var row = [];
+    for (var c = 0; c < width; c++) {
+      var v = c < values[r].length ? values[r][c] : "";
+      if (v === undefined || v === null) v = "";
+      if (typeof v === "string") {
+        if (GRID_ERROR_RE_.test(v)) return null;
+      } else if (r === 0 || (typeof v !== "number" && typeof v !== "boolean")) return null;
+      if (r === 0 && v !== "") named = true;
+      row.push(v);
+    }
+    full.push(row);
+  }
+  return named ? { headers: full[0], rows: full.slice(1) } : null;
+}
+
+// The columns that hold a number in any row, neighbours together: [{ from, to }], 0-based.
+function numberSpans(table) {
+  var out = [];
+  for (var c = 0; c < table.headers.length; c++) {
+    if (!table.rows.some(function (row) { return typeof row[c] === "number"; })) continue;
+    if (out.length && out[out.length - 1].to === c - 1) out[out.length - 1].to = c;
+    else out.push({ from: c, to: c });
+  }
+  return out;
+}
+
+// Whether two readings of a tab's rows (as rowToObj gives them; null: no such
+// tab) are the same in every column, kind and value. Rows with nothing in
+// them at the end of the first don't count: the API leaves them out, and
+// nothing reads them.
+function sameRows(was, now) {
+  if (was === null || now === null) return was === now;
+  var own = Object.prototype.hasOwnProperty;
+  var n = was.length;
+  while (n > now.length && Object.keys(was[n - 1]).every(function (k) { return was[n - 1][k] === ""; })) n--;
+  if (n !== now.length) return false;
+  return now.every(function (b, i) {
+    var a = was[i];
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(function (k) {
+      if (!own.call(b, k)) return false;
+      if (a[k] instanceof Date && b[k] instanceof Date) return a[k].getTime() === b[k].getTime();
+      return a[k] === b[k];
+    });
+  });
+}
+
+// The columns that hold a date, a time or an error in any row: what keeps a
+// tab from being read by the API. Only names the app itself gave (TABS).
+function slowColumns(tab, rows) {
+  return (TABS[tab] || []).filter(function (k) {
+    return (rows || []).some(function (r) { return r[k] instanceof Date || (typeof r[k] === "string" && GRID_ERROR_RE_.test(r[k])); });
+  });
+}
+
+// Whether every number in columns from..to is the same number in `again`:
+// those cells read once more with dates as words, from row 2 down.
+function sameNumbers(table, from, to, again) {
+  if (!Array.isArray(again)) return false;
+  return table.rows.every(function (row, r) {
+    for (var c = from; c <= to; c++) {
+      if (typeof row[c] === "number" && (!Array.isArray(again[r]) || again[r][c - from] !== row[c])) return false;
+    }
+    return true;
+  });
+}
+
 function objToRow(headers, obj) {
   return headers.map(function (h) {
     var v = obj[h];
@@ -3071,6 +3157,9 @@ var PHOTO_LIMITS = {
 // The Photo Desk and the optional section get this many of them together (the
 // rest is the planner's), and photos of them the section never gets.
 var SHEETS_MINUTE = { all: 45, photos: 15 };
+// Of that rest, load may take this many (two a load: tablesFor_, Actions.js); a
+// load beyond them reads by the built-in service, so the planner never goes without.
+var LOAD_SHEETS_MINUTE = 8;
 
 // Whether who ("photos" or "wrapped") may make n more requests in a minute in
 // which { photos, wrapped } have been made. The Photo Desk's most stays its own.
@@ -4058,5 +4147,5 @@ function wrappedTextOf(b64) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_DATA_FORM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, sheetsSlots, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
+  module.exports = { gridTable, numberSpans, sameNumbers, sameRows, slowColumns, LOAD_SHEETS_MINUTE, SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_DATA_FORM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, sheetsSlots, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
 }

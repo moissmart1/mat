@@ -246,14 +246,20 @@ function flightsShown_(rawState, rawMap, stops) {
   return out;
 }
 
+// The Script Properties flightUse_ reads today, for load to read with its own.
+function flightUseProps_() {
+  return ["FLIGHT_USED_" + dayIn_(nowIso_(), "Asia/Tokyo"), "FLIGHT_DAY_CAP", "FLIGHT_PROBLEMS"];
+}
+
 // The owner's line in the trip check: { used, cap, problems: [text] }.
-function flightUse_() {
-  var day = dayIn_(nowIso_(), "Asia/Tokyo");
-  var p = getProps_(["FLIGHT_DAY_CAP", "FLIGHT_USED_" + day, "FLIGHT_PROBLEMS"]);
+// props: flightUseProps_ as read already in this request; read here when the day turned in between.
+function flightUse_(props) {
+  var names = flightUseProps_();
+  var p = props && Object.prototype.hasOwnProperty.call(props, names[0]) ? props : getProps_(names);
   var cap = flightCap_(p.FLIGHT_DAY_CAP);
   var problems = flightJson_(p.FLIGHT_PROBLEMS, []);
   return {
-    used: Number(p["FLIGHT_USED_" + day]) || 0,
+    used: Number(p[names[0]]) || 0,
     cap: cap,
     problems: (Array.isArray(problems) ? problems : []).map(function (x) { return x && typeof x.text === "string" ? x.text : ""; }).filter(Boolean),
   };

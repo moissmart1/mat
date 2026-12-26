@@ -90,6 +90,22 @@ test("#144: getRateInfo_ keeps today's US dollar figure from the same fetch, fal
   assert.equal(absurd.calls.filter((c) => c.startsWith("fetch:")).length, 1);
 });
 
+test("getRateInfo_ goes by the properties load has read already: no second read, the same answer; read anew when the day has turned", () => {
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  for (const props of [{ "RATE_2037-12-10": "108", "RATE_USD_2037-12-10": "0.73" }, { RATE_LAST: "107", RATE_FAIL_AT: new Date().toISOString(), RATE_USD_FAIL_AT: new Date().toISOString(), RATE_USD_LAST: "0.7" }, {}]) {
+    const fetch = reply(200, { rates: { JPY: 108.4, USD: 0.7312 } });
+    const alone = world({ props: { ...props }, fetch });
+    const w = world({ props: { ...props }, fetch });
+    const read = w.getProps_(w.rateProps_());
+    w.calls.length = 0;
+    assert.deepEqual(plain(w.getRateInfo_(read)), plain(alone.getRateInfo_()));
+    assert.equal(w.calls.includes("props"), false);
+    assert.deepEqual(w.props, alone.props);
+  }
+  const turned = world({ props: { "RATE_2037-12-10": "108", "RATE_USD_2037-12-10": "0.73" }, fetch: () => { throw new Error("not called"); } });
+  assert.deepEqual(plain(turned.getRateInfo_({ "RATE_2037-12-09": "99" })), { rate: 108, source: "live", usd: 0.73 });
+});
+
 test("#144: a fetch made for the US dollar alone never changes today's yen rate", () => {
   const w = world({ props: { "RATE_2037-12-10": "108", RATE_LAST: "108" }, fetch: reply(200, { rates: { JPY: 109.9, USD: 0.73 } }) });
   assert.deepEqual(JSON.parse(JSON.stringify(w.getRateInfo_())), { rate: 108, source: "live", usd: 0.73 });

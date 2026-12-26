@@ -74,12 +74,20 @@ function fetchRate_(key) {
   return { error: error, usd: usd };
 }
 
+// The Script Properties getRateInfo_ reads today, for load to read with its own.
+function rateProps_() {
+  var key = rateKey_();
+  return [key, usdKey_(key), "RATE_FAIL_AT", "RATE_LAST", "RATE_USD_FAIL_AT", "RATE_USD_LAST"];
+}
+
 // { rate, source, usd }: rate and source as above; usd is today's US dollars
 // per Canadian dollar, else the last good one, else null.
-function getRateInfo_() {
+// props: rateProps_ as read already in this request; read here without them,
+// or when the day turned in between.
+function getRateInfo_(props) {
   var key = rateKey_();
   var ukey = usdKey_(key);
-  var p = getProps_([key, ukey, "RATE_FAIL_AT", "RATE_LAST", "RATE_USD_FAIL_AT", "RATE_USD_LAST"]);
+  var p = props && Object.prototype.hasOwnProperty.call(props, key) ? props : getProps_(rateProps_());
   var now = nowIso_();
   var rate = Number(p[key]) > 0 ? Number(p[key]) : null;
   var usd = Number(p[ukey]) > 0 ? Number(p[ukey]) : null;

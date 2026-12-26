@@ -54,7 +54,7 @@
 // it was sent, key included; set: TICKET_DESK_URL and TICKET_DESK_KEY present,
 // from seed.desk === true), fake.cache (the script cache: { key: value }),
 // fake.tableReads
-// (readTable_ calls per tab), fake.geocoder ({ answer(query, region) }: the
+// (whole reads per tab: readTable_, or one of load's tabs), fake.geocoder ({ answer(query, region) }: the
 // stand-in for Apps Script's geocoder; default finds nothing), fake.calls
 // (issue 16: every storage primitive the backend called, by name, and for
 // the Sheet reads and getProp_ also by tab or key, as "readTable_:People";
@@ -113,6 +113,7 @@ const PHOTOS = script("Photos.js");
 const WRAPPED = script("Wrapped.js");
 // Places (backend/Places.js)
 const PLACES = script("Places.js");
+const LOADREADS = script("LoadReads.js");
 
 const TRIP_KEY = "test-key";
 // The release check's key in tests (the real one lives outside the repo):
@@ -218,6 +219,13 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     return P.rowToObj(h, h.map((col) => cellOut(tab, col, stored[col])));
   };
 
+  // A whole tab as the real readTables_ and readTab_ hand it on, counted as read once.
+  const wholeTab = (tab) => {
+    const h = headers(tab);
+    tableReads[tab] = (tableReads[tab] || 0) + 1;
+    return { headers: h.slice(), rows: tables[tab].map((r) => h.map((col) => cellOut(tab, col, r[col]))) };
+  };
+
   const primitives = {
     readTable_(tab) {
       headers(tab);
@@ -304,6 +312,19 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       tableReads[tab] = (tableReads[tab] || 0) + 1;
       return tables[tab].map((r) => readRow(tab, r));
     },
+    // Same as Sheets.js: the tabs load reads, all at once ({ tab: { headers,
+    // rows } }, cells as Sheets hands them back). The API refuses the whole
+    // request when a tab is not there: {}, and each is then read by readTab_.
+    readTables_(tabs) {
+      if (tabs.some((t) => !P.TABS[t] || missingTabs.has(t) || !tables[t])) return {};
+      const out = {};
+      for (const tab of tabs) out[tab] = wholeTab(tab);
+      return out;
+    },
+    // Same as Sheets.js: one whole tab, null when it is not there.
+    readTab_(tab) {
+      return !P.TABS[tab] || missingTabs.has(tab) ? null : wholeTab(tab);
+    },
     getProp_(key) {
       propReads.push(key);
       return Object.prototype.hasOwnProperty.call(props, key) ? props[key] : null;
@@ -323,11 +344,11 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
     },
     // Test-only: lockFails() returning true plays a lock that never frees up
     // (same envelope as Env.js withLock_).
-    // A lock that is not freed waits its 8 seconds first (lockWaited), as
-    // tryLock(8000) does, so the connector's retry timing can be tested.
-    withLock_(fn) {
+    // A lock that is not freed waits its 8 seconds first (lockWaited; or
+    // waitMs), as tryLock does, so the connector's retry timing can be tested.
+    withLock_(fn, waitMs) {
       if (lockFails && lockFails()) {
-        lockWaited += 8000;
+        lockWaited += typeof waitMs === "number" && waitMs > 0 ? waitMs : 8000;
         return { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." };
       }
       const was = held.app;
@@ -428,8 +449,11 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
       delete scriptCache[key];
       delete cacheEnds[key];
     },
+    // Same as Env.js: here every cell is in the Sheet as soon as it is written.
+    flush_() {},
     clockMs_: () => Date.now() + lockWaited,
     getRate_: () => rate.rate,
+    rateProps_: () => [], // the rate is not kept in properties here
     getRateInfo_: () => ({ rate: rate.rate, source: rate.source, usd: rate.usd }),
     nowIso_: () => now(),
     sheetUrl_: () => SHEET_URL,
@@ -554,7 +578,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   // request to a budget of Sheet and Script Properties reads. Only calls the
   // backend makes through its global names count, not the fake's own.
   const calls = {};
-  const BY_FIRST_ARG = ["readTable_", "readTableOrNull_", "columnValues_", "cellsAt_", "hasTab_", "hasColumn_", "getProp_"];
+  const BY_FIRST_ARG = ["readTable_", "readTab_", "readTableOrNull_", "columnValues_", "cellsAt_", "hasTab_", "hasColumn_", "getProp_"];
   for (const name of Object.keys(primitives)) {
     const f = primitives[name];
     if (typeof f !== "function") continue;
@@ -590,6 +614,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   WRAPPED.runInContext(world);
   // Places (backend/Places.js)
   PLACES.runInContext(world);
+  LOADREADS.runInContext(world);
   // A request the connector hands to handle_ is recorded like one from a phone.
   const handle = world.handle_;
 
@@ -671,6 +696,7 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   fake.resetCalls = () => { for (const k of Object.keys(calls)) delete calls[k]; };
   fake.world = world; // test-only: replace a helper (e.g. make updateById_ throw)
   fake.lockWaitedMs = () => lockWaited;
+  fake.lockHeld = () => held.app; // test-only: whether the app's lock is held right now
   // Test-only: what the Plan 1 backend (0a66cbd) answered to load, for a
   // phone still holding that cache: days, stops and stays as plainRow_ made
   // them (the Sheet's columns camel-cased, a Date cell as its date, an empty
@@ -1068,4 +1094,4 @@ function seedWrapped(P, sheets, props, given, at) {
   sheets.created = 0;
 }
 
-module.exports = { createFakeBackend, CHECK_KEY, sha256 };
+module.exports = { createFakeBackend, CHECK_KEY, sha256, readCell };

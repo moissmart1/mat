@@ -63,11 +63,13 @@ function newPersonKey_() {
 }
 
 // Runs fn under the script lock. If the lock is not free within 8 seconds
-// (waitMs, when given: the plan look of issue 155 waits one), returns the
+// (waitMs, when given: a read that has a small thing to note waits half a
+// second, READ_LOCK_MS_ in Actions.js), returns the
 // busy envelope instead (handle_ adds rev). Sheet writes are
 // buffered: they are flushed before the lock is let go, so the next request
-// never reads the Sheet without them.
-function withLock_(fn, waitMs) {
+// never reads the Sheet without them. propsOnly: true when fn writes Script
+// Properties and never a cell, so there is nothing to flush.
+function withLock_(fn, waitMs, propsOnly) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(typeof waitMs === "number" && waitMs > 0 ? waitMs : 8000)) {
     return { ok: false, error: "busy", message: "Someone else is saving right now. Try again in a moment." };
@@ -76,11 +78,17 @@ function withLock_(fn, waitMs) {
     return fn();
   } finally {
     try {
-      SpreadsheetApp.flush();
+      if (propsOnly !== true) SpreadsheetApp.flush();
     } finally {
       lock.releaseLock();
     }
   }
+}
+
+// Puts every cell written so far into the Sheet now (Sheets keeps writes back
+// until then). With none waiting it has nothing to do.
+function flush_() {
+  SpreadsheetApp.flush();
 }
 
 // Runs fn under the planner lock, a different lock from withLock_'s (the
