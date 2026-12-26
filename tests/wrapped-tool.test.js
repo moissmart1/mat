@@ -4,6 +4,7 @@
 // scan, where it may write. Made-up content only.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -168,12 +169,39 @@ const FIX = join(ROOT, "tests", "fixtures", "wrapped", "page");
 test("encode runs exactly the plan's two passes; an answer over 24 pieces, or not in plain colour, is refused", () => {
   const [one, two] = encodeArgs("in.mov", "out.mp4", "/tmp/x");
   const vf = "scale=720:1280:flags=lanczos,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";
-  const same = ["-y", "-i", "in.mov", "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-g", "48", "-b:v", "1300k", "-maxrate", "1950k", "-bufsize", "3900k"];
+  const same = ["-y", "-i", "in.mov", "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-bf", "0", "-g", "48", "-b:v", "1300k", "-maxrate", "1950k", "-bufsize", "3900k"];
   assert.deepEqual(one, [...same, "-pass", "1", "-passlogfile", "/tmp/x/wr", "-an", "-f", "null", "/dev/null"]);
   assert.deepEqual(two, [...same, "-pass", "2", "-passlogfile", "/tmp/x/wr", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-map_metadata", "-1", "-map_chapters", "-1", "out.mp4"]);
   assert.equal(videoFault({ bytes: 24 * 810000, transfer: "bt709", w: 720, h: 1280, secs: 76 }), "");
   assert.match(videoFault({ bytes: 24 * 810000 + 1, transfer: "bt709" }), /25 pieces/);
   for (const transfer of ["arib-std-b67", "smpte2084", "", undefined]) assert.match(videoFault({ bytes: 9, transfer }), /colour/);
+});
+
+test("picture and sound that do not start together are refused, by encode and by pack, whichever is first", () => {
+  const is = { bytes: 900000, transfer: "bt709", tags: ["encoder"] };
+  for (const starts of [[0, 0], [0, 0.021], [0.03, 0], [0], [], undefined]) assert.equal(videoFault({ ...is, starts }) + packVideoFault({ ...is, starts }), "", String(starts));
+  for (const starts of [[0.083417, 0], [0, 0.0834], [-0.02, 0.02]]) {
+    assert.match(videoFault({ ...is, starts }), /do not start together/);
+    assert.match(packVideoFault({ ...is, starts }), /do not start together.*encode/);
+  }
+  assert.match(clipFault({ ...is, starts: [0.0834, 0] }), /do not start together/);
+  assert.match(extraFault({ ...is, starts: [0.0834, 0] }), /do not start together/);
+});
+
+test("what encode really makes, in both sizes: picture and sound start at the same moment", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "wrapped-"));
+  const ff = (name, args) => spawnSync(name, args, { encoding: "utf8" });
+  if (ff("ffmpeg", ["-version"]).error || ff("ffprobe", ["-version"]).error) return t.skip("no ffmpeg here");
+  const from = join(dir, "in.mp4");
+  assert.equal(ff("ffmpeg", ["-y", "-f", "lavfi", "-i", "testsrc=size=90x160:rate=24:duration=1", "-f", "lavfi", "-i", "sine=duration=1", "-c:v", "libx264", "-c:a", "aac", from]).status, 0);
+  for (const small of [[], ["--small"]]) {
+    const out = join(dir, "out.mp4");
+    run(["encode", from, out, ...small], { log() {} });
+    const { streams } = JSON.parse(ff("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,start_time,has_b_frames", "-of", "json", out]).stdout);
+    assert.equal(streams.length, 2);
+    assert.ok(Math.abs(streams[0].start_time - streams[1].start_time) <= 0.03, JSON.stringify(streams));
+    assert.equal(streams.find((s) => s.codec_type === "video").has_b_frames, 0);
+  }
 });
 
 // Chrome only parses the page here (a DOMParser on a blank page: nothing of it runs).

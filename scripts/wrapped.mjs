@@ -67,10 +67,13 @@ const VF = "scale=720:1280:flags=lanczos,format=yuv420p,setparams=color_primarie
 
 // The two ffmpeg passes. setparams: a clip that has been through the look to
 // plain colour can keep its HDR tags. -map_metadata -1: no place, no device.
+// -bf 0: no frame that is shown before one that comes after it in the file.
+// With them the picture starts at 0.08 s and the sound at 0, and a file in
+// fragments does not say so (no edit list): voices would come before lips.
 // small: 540 wide and under half the size, for a card's own video.
 export function encodeArgs(input, output, tmp, small = false) {
   const [vf, rate, max, buffer, sound] = small ? [VF.replace("720:1280", "540:960"), "620k", "930k", "1860k", "96k"] : [VF, "1300k", "1950k", "3900k", "128k"];
-  const same = ["-y", "-i", input, "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-g", "48", "-b:v", rate, "-maxrate", max, "-bufsize", buffer];
+  const same = ["-y", "-i", input, "-vf", vf, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-bf", "0", "-g", "48", "-b:v", rate, "-maxrate", max, "-bufsize", buffer];
   const log = join(tmp, "wr");
   return [
     [...same, "-pass", "1", "-passlogfile", log, "-an", "-f", "null", "/dev/null"],
@@ -79,10 +82,12 @@ export function encodeArgs(input, output, tmp, small = false) {
 }
 
 // Why the phone's copy can't be used, or "".
-export function videoFault({ bytes, transfer }, piece = L.pieceChars, full = L.videoPieces) {
+const APART = 0.03; // s
+export function videoFault({ bytes, transfer, starts = [] }, piece = L.pieceChars, full = L.videoPieces) {
   const pieces = P.wrappedPartChars(bytes, piece).length;
   const most = full * L.pieceChars / piece;
   if (pieces > most) return "The video is " + mb(bytes) + ", " + pieces + " pieces; at most " + most + " fit.";
+  if (starts.length && Math.max(...starts) - Math.min(...starts) > APART) return "The video's picture and sound do not start together (" + (Math.max(...starts) - Math.min(...starts)).toFixed(3) + " s apart).";
   if (transfer !== "bt709") return "The video's colour is not plain (bt709): a phone would show it wrong.";
   return "";
 }
@@ -94,9 +99,9 @@ function tool(name, args) {
 }
 
 function probe(file) {
-  const got = JSON.parse(tool("ffprobe", ["-v", "error", "-show_entries", "format=duration,size:format_tags:stream=codec_type,width,height,color_transfer", "-of", "json", file]));
+  const got = JSON.parse(tool("ffprobe", ["-v", "error", "-show_entries", "format=duration,size:format_tags:stream=codec_type,width,height,color_transfer,start_time", "-of", "json", file]));
   const v = (got.streams || []).find((s) => s.codec_type === "video") || stop("There is no picture in that video.");
-  return { bytes: Number(got.format.size), secs: Math.round(Number(got.format.duration) * 10) / 10, w: v.width, h: v.height, transfer: v.color_transfer || "", tags: Object.keys(got.format.tags || {}) };
+  return { bytes: Number(got.format.size), secs: Math.round(Number(got.format.duration) * 10) / 10, w: v.width, h: v.height, transfer: v.color_transfer || "", starts: got.streams.map((s) => Number(s.start_time)).filter(Number.isFinite), tags: Object.keys(got.format.tags || {}) };
 }
 
 export function smallArg(args) {

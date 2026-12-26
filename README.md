@@ -278,7 +278,7 @@ A video played in parts is the card's `clip` in `pack.json`, with no `clipName`,
 
 | Command | What |
 |---|---|
-| `encode <in> <out>` | Makes a phone-sized copy of a large file, with nothing in it about where or with what it was made, laid out so that a phone can begin before all of it is there. A copy made before this has to be made again. |
+| `encode <in> <out>` | Makes a phone-sized copy of a large file, with nothing in it about where or with what it was made, laid out so that a phone can begin before all of it is there. A copy made before this has to be made again. Its picture and sound start at the same moment (no B-frames); `encode` and `pack` stop on a video where they are more than 0.03 s apart. |
 | `pack <folder> [outDir]` | Makes the pack, by default in `~/.config/mat/wrapped/`. Stops on anything that is not allowed and says which rule. `--piece 540000` cuts it in half pieces, should full ones prove slow. |
 | `check <packDir>` | Checks it again. Read its lines on look-only links before going on. |
 | `private <packDir>` | Writes its words beside the scan's private list, so `npm run scan` knows them. It does not know what is said or shown in a video: one more reason such a file is never kept inside a checkout. |
