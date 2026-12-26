@@ -20,14 +20,17 @@
 //                  switched off: it is fetched for that.
 //   word()         the word of the last load, or null.
 //   seen(), markSeen()  once per phone (mat.wrappedSeen).
-//   start(what, { alone })  begin fetching: "whole" (the default), or one of
+//   start(what, { alone, quiet })  begin fetching: "whole" (the default), or one of
 //                  its videos by itself: "video", the first one, a card's id,
 //                  that card's own, or "extra", the whole one more a pack may
 //                  have, which is no part of the whole and is fetched for nothing
-//                  else; or "list": only what there is, with the
+//                  else; "ahead": the first one too, quietly, before anybody
+//                  asks (createHeadStart): AHEAD_AT_ONCE requests on their way, until
+//                  something else is asked for; or "list": only what there is, with the
 //                  stills. Under way already: what is not wanted yet
 //                  comes after the rest. alone: nothing else is asked for any
-//                  more. With no what, one under way carries on as it was, its
+//                  more. quiet: nobody waits for it, so less of the line is taken
+//                  (QUIET_MS), until somebody starts something. With no what, one under way carries on as it was, its
 //                  speed measured anew. Safe to call again.
 //   first(what)    the order of the whole: "video" (the default): the video, the
 //                  look and the pictures, the cards' videos; "cards": the
@@ -74,7 +77,7 @@
 //                  Null until the list is known; true of what is in memory too.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
 //   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
-//   subscribe(fn), stop() (it was closed), wipe() (the app forgets everything).
+//   subscribe(fn), stop() (it was closed; stop("ahead"): only while no more than that is wanted), wipe() (the app forgets everything).
 // who(): whose link this phone is on. The list was made for that person
 // (their own card first), so for another it is all asked for again.
 // shown(): it is on the screen. busy(): the app has requests of its own on
@@ -86,6 +89,7 @@
 // the line so far brings in AHEAD_MS. The backend alone counts what a minute allows, in requests to Sheets: it says
 // "busy" when they are used up. Then that one request waits, and the others go on (refused).
 //
+// createHeadStart (below): once it has been seen, the first video is fetched before it is asked for.
 // createTakeover (below): it opens by itself, once all is ready and the
 // moment is calm. stillness: whether the phone is being touched.
 //
@@ -105,10 +109,15 @@ export const BUSY_MAX_MS = 180000;
 // of the app's run as its owner: three phones at once take half of them, a fourth's 5 still leave 10 to everything else.
 // A sixth saves a second in 26 (tests/wrapped-minutes.mjs).
 export const AT_ONCE = 5;
+// Of a head start: the app is in use meanwhile.
+export const AHEAD_AT_ONCE = 2;
 // No more is on its way than comes in this time at the speed so far (two pieces at the least): well inside
 // PIECE_TIMEOUT_MS, so that a slow line never loses all of it at once.
 export const AHEAD_MS = 40000;
+// While nobody waits for it (quiet): the app may want the line.
+export const QUIET_MS = 12000;
 export const STEADY = 1.25; // the rest of the video has to come this much faster than it plays
+const SPARE = 1.1; // and what is here has to play this much longer than an answer takes
 const LEAST = 2; // pieces, whatever the speed
 export const YIELD_MS = 250; // the app's own requests are on their way: how often it looks whether they are done
 export const AGAIN_MS = 60000; // on its way to opening by itself, and it has stopped: how long until it tries again
@@ -250,7 +259,7 @@ export function toBegin(sizes, secs, rate, one = 0) {
   let sum = 0;
   for (let i = 0; i < sizes.length; i++) {
     sum += sizes[i];
-    if (i + 1 >= LEAST && sum >= need && (sum * secs * 1000) / total >= one * STEADY) return sum;
+    if (i + 1 >= LEAST && sum >= need && (sum * secs * 1000) / total >= one * SPARE) return sum;
   }
   return total;
 }
@@ -321,12 +330,12 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   };
 
   // ---- one opening ----
-  // run: { who, wants: what start() was asked for, list, assets, out: Set("id:n") (asked for), running,
+  // run: { who, quiet, bare (the list is asked for alone), wants: what start() was asked for, list, assets, out: Set("id:n") (asked for), running,
   // flying (the bytes on their way), phase, why, over, dead, yielding (it waits for the app's own requests), speed (being
   // measured), rate, one (ms the last answer took), begun (the video that may begin), lasts (and will not run out of
   // requests), shared (the backend has said busy: others use its minute too), busies (how often), tight
   // (not since then has one asked later been answered), busySince (since when nothing came after one, or null), resting
-  // (how many wait after one), held (Set("id:n"): what those asked for), wary (the last request got no answer), ... }. An asset, which may outlive the run: { id, bytes, kind,
+  // (how many wait after one), held (Set("id:n"): what those asked for), wary (the last request got no answer), answers (with pieces, so far), ... }. An asset, which may outlive the run: { id, bytes, kind,
   // chars: [per piece], parts: Map(n -> its bytes, until it is whole),
   // state: "part" | "checking" | "ok" | "broken", checking (a promise), wrong, gone (a card's own: how often it would
   // not come), data }.
@@ -335,7 +344,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   const live = (r) => r === run && !r.dead && !r.over;
   const settled = (a) => a.state === "ok" || a.state === "broken";
   const ofKind = (r, ...kinds) => [...r.assets.values()].filter((a) => kinds.includes(a.kind));
-  const pieceBytes = (r, a, n) => (n < a.chars.length - 1 ? (r.list.piece / 4) * 3 : a.bytes - ((r.list.piece / 4) * 3) * n);
+  const pieceBytes = ({ list }, a, n) => (n < a.chars.length - 1 ? (list.piece / 4) * 3 : a.bytes - ((list.piece / 4) * 3) * n);
 
   function sleep(r, ms) {
     return new Promise((resolve) => {
@@ -383,7 +392,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   // One question until it is answered; take(data, since) reads the answer to what was
   // asked at since, and throws on one it cannot use. Null: given up (giveUp; run says why), given back, or the run is over.
-  // back(code): of an answer that is none, whether it is not to be asked again from here.
+  // back(code): of an answer that is none, true: it is not to be asked again from here; "again": at once.
   async function ask(r, action, args, take, giveUp = () => stall(r, "failed"), back = () => false) {
     let tries = 0;
     let busySince = null;
@@ -414,7 +423,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         end(r); // what an unknown action gets: it has been switched off
         return null;
       }
-      if (online() && back(code)) return null;
+      const what = online() && back(code);
+      if (what === "again") continue;
+      if (what) return null;
       if (code === "busy") {
         if (busySince === null) busySince = now();
         if (now() - busySince >= BUSY_MAX_MS) {
@@ -449,10 +460,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const old = was && was.list.v ? was.list : null;
     // The first of the video with the list, when it is the video that is wanted and nothing is here yet.
     const args = old ? { v: old.v } : !was && (r.wants.includes("whole") || r.wants.includes("video")) ? { lead: true } : {};
-    const { speed } = r;
+    r.bare = !old && !args.lead;
+    const speed = args.lead ? r.speed : null; // the list alone says little of the line
     let since = 0; // when it was asked
     let parts = [];
-    setOff(speed);
+    if (speed) setOff(speed);
     const list = await ask(r, "wrapped", args, (data, at) => {
       if (old && isObject(data) && data.same === true && data.v === old.v) return old;
       const got = listFrom(data);
@@ -460,16 +472,18 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       ({ parts } = data);
       since = at;
       return got;
-    }, undefined, () => {
-      delete args.lead; // on a slow line the list alone
-      return false;
+    }, undefined, (code) => {
+      if (code === "busy" || !args.lead) return false;
+      delete args.lead; // whatever was wrong with it: once more, for the list alone
+      r.speed = measure();
+      return "again";
     });
     if (list && live(r)) await use(r, list, was, (assets) => {
       const got = piecesOf(parts, assets, (id) => id === list.video.id);
       for (const [a, n, buffer] of got) a.parts.set(n, buffer);
       if (got.length) arrived(r, speed, got.reduce((sum, [, , buffer]) => sum + buffer.byteLength, 0), since);
     });
-    landed(speed);
+    if (speed) landed(speed);
   }
   // An answer's pieces that are what was asked for: [asset, n, bytes].
   function piecesOf(parts, assets, wants) {
@@ -547,7 +561,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // Where one of its videos is in the list: "video", a card's id, or "extra".
   function refOf(list, what) {
     const card = list.cards.find((c) => c.id === what);
-    return what === "video" || what === "extra" ? list[what] : card ? card.clip : null;
+    return what === "ahead" ? list.video : what === "video" || what === "extra" ? list[what] : card ? card.clip : null;
   }
   function videoOf(r, what) {
     const ref = refOf(r.list, what);
@@ -592,10 +606,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (next.join() !== r.wants.join()) r.wants = next;
   }
 
-  // The pieces still to ask for; those just refused after the rest.
+  // The pieces still to ask for; not those just refused, until their rest is over.
   function pending(r) {
     const out = [];
-    const last = [];
     const had = new Set();
     for (const [name, some] of wanted(r)) {
       for (const a of some) {
@@ -603,18 +616,20 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         had.add(a);
         const books = r.list.books[a.id];
         a.chars.forEach((chars, n) => {
-          if (!a.parts.has(n) && !r.out.has(a.id + ":" + n)) (r.held.has(a.id + ":" + n) ? last : out).push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
+          if (!a.parts.has(n) && !r.out.has(a.id + ":" + n) && !r.held.has(a.id + ":" + n)) out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
         });
       }
     }
-    return [...out, ...last];
+    return out;
   }
   // The next request, or null when there is nothing to ask for, or enough is on its way.
   function next(r) {
-    if (r.running + r.resting >= (r.wary ? 2 : AT_ONCE)) return null;
+    if (r.running + r.resting >= (r.wary ? 2 : r.wants.every((x) => x === "ahead") ? AHEAD_AT_ONCE : AT_ONCE)) return null;
     const { piece, most } = r.list;
-    const room = Math.max(2 * piece, ((r.rate || 0) * AHEAD_MS * 4) / 3000); // in characters
-    const [want] = planRequests(pending(r), Math.min(most, Math.max(piece, room / 2)), WANT_MAX);
+    // In characters. Before any answer nothing is known of the line: two requests of up to two pieces.
+    const room = r.rate === null ? 2 * Math.min(most, LEAST * piece) : Math.max(LEAST * piece, (r.rate * (r.quiet && !shown() ? QUIET_MS : AHEAD_MS) * 4) / 3000);
+    // The first ones small: how long a large one takes is not known yet, and what is here may play already.
+    const [want] = planRequests(pending(r), Math.min(most, r.answers ? most : LEAST * piece, Math.max(piece, room / 2)), WANT_MAX);
     if (!want) return null;
     return !r.running || r.flying + sizeOf(r, want) <= (room / 4) * 3 ? want : null;
   }
@@ -655,7 +670,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     }
   }
 
-  // Told "busy": this one rests a while, the others go on, with what it asked for only when there is nothing else.
+  // Told "busy": this one rests a while, the others go on with the rest.
   function refused(r, want, giveUp) {
     Object.assign(r, { lasts: "", shared: true, tight: true, busies: r.busies + 1 });
     if (r.busySince === null) r.busySince = now();
@@ -676,8 +691,9 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   async function fetchPieces(r, want) {
     const { list, assets, speed, busies } = r;
+    const own = { list, assets }; // another version may be known by the time it ends
     const release = (some) => {
-      r.flying -= sizeOf(r, some);
+      r.flying -= sizeOf(own, some);
       for (const [id, n] of some) r.out.delete(id + ":" + n);
     };
     const giveUp = OWN.includes(assets.get(want[0][0]).kind) ? () => ownGone(assets, want) : () => stall(r, "failed");
@@ -710,7 +726,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         whole.add(a);
       }
       arrived(r, speed, got.parts.reduce((sum, [, , buffer]) => sum + buffer.byteLength, 0), got.since);
-      Object.assign(r, { wary: false, busySince: null });
+      Object.assign(r, { answers: r.answers + 1, wary: false, busySince: null });
       if (r.busies === busies) r.tight = false; // asked since then
       if (got.busy) refused(r, want, giveUp);
     }
@@ -828,10 +844,22 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     };
   }
 
-  function start(what, { alone = false } = {}) {
+  function start(what, { alone = false, quiet = false } = {}) {
     if (run) {
       const r = run;
       if (r.over) return;
+      const louder = !!what && !quiet && r.quiet;
+      if (louder) {
+        r.quiet = false;
+        if (r.bare && !r.list && what !== "list") {
+          // Only the list is on its way, asked for alone: anew, with the first of the video. That saves a round trip.
+          const was = order;
+          stop();
+          order = was;
+          start(what, { alone });
+          return;
+        }
+      }
       const before = r.wants;
       if (what) want(r, what, alone);
       else r.speed = measure();
@@ -840,10 +868,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         r.phase = "loading";
         r.why = "";
         tell();
-        if (waiting) wake(r);
-        else if (r.list) pump(r);
+        if (waiting || r.list) wake(r); // those that rest or wait to ask again: now
+        if (waiting) return;
+        if (r.list) pump(r);
         else begin(r, r.was);
-      } else if (r.wants !== before && r.list) {
+      } else if ((louder || r.wants !== before) && r.list) {
         r.phase = "loading";
         pump(r);
       }
@@ -854,14 +883,14 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const was = held && held.who === name ? held : null;
     held = null;
     if (was) again(was.assets);
-    run = { who: name, wants: [what || "whole"], was, list: null, assets: new Map(), out: new Set(), running: 0, flying: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), rate: pace, one: 0, begun: "", lasts: "", shared: false, busySince: null, busies: 0, tight: false, resting: 0, held: new Set(), wary: false, sleepers: new Set() };
+    run = { who: name, quiet, bare: false, wants: [what || "whole"], was, list: null, assets: new Map(), out: new Set(), running: 0, flying: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), rate: pace, one: 0, begun: "", lasts: "", shared: false, busySince: null, busies: 0, tight: false, resting: 0, answers: 0, held: new Set(), wary: false, sleepers: new Set() };
     if (!was || was.list.v !== known.v) tell(); // else begin() has the list in hand at once, and says so
     begin(run, was);
   }
 
-  function stop() {
+  function stop(only) {
     const r = run;
-    if (!r) return;
+    if (!r || (only && r.wants.some((x) => x !== only))) return;
     r.dead = true;
     run = null;
     held = !known || r.over ? null : r.list ? { who: r.who, list: r.list, assets: r.assets } : r.was;
@@ -891,12 +920,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       } else if (run && !shown() && (run.over || run.who !== String(who() || "") || (run.list && run.list.v !== known.v))) {
         // Fetched for another person, or of another version, or it had been switched off, and nobody is looking at it:
         // for this one.
-        const { wants } = run;
+        const { wants, quiet } = run;
         const was = order;
         stop();
         order = was;
-        start(wants[0]);
-        for (const what of wants.slice(1)) start(what);
+        for (const what of wants) start(what, { quiet });
       }
       tell();
     },
@@ -1028,6 +1056,56 @@ export function stillness(target, now = () => performance.now()) {
   return () => !fingers && !mouse && now() - last >= STILL_MS;
 }
 
+// The head start: on a phone where the section has been seen, the list and the first video are fetched before anybody
+// asks, with nothing on the screen, so that Play plays at once. After a load that gave the word (loaded()), once the
+// app has no request of its own on its way and the moment is calm; once an app start. It yields to the app's requests
+// as all of it does while it is not shown, and stops while the app is not in front (away(), again()). The tab, or a tap on
+// one of its buttons, takes over what is here and on its way. Not where the phone is asked to save data. Nothing opens.
+export function createHeadStart({ wrapped, due, calm, front = () => true, saving = () => !!globalThis.navigator?.connection?.saveData, later = (fn, ms) => setTimeout(fn, ms) }) {
+  let begun = false;
+  let on = false; // under way
+  let left = false; // and stopped, the app not in front
+  let waiting = false;
+  function look() {
+    if (begun || waiting || !due() || saving() || !front()) return; // the next load, or the app in front again, asks anew
+    if (calm()) {
+      begun = true;
+      if (wrapped.state().phase !== "idle" || wrapped.standing("video").ready) return; // somebody was first
+      on = true;
+      wrapped.start("ahead", { quiet: true });
+      return;
+    }
+    waiting = true;
+    later(() => {
+      waiting = false;
+      look();
+    }, LOOK_MS);
+  }
+  wrapped.subscribe((s) => {
+    if (!on || left || (s.phase !== "idle" && !(s.phase === "stalled" && s.why === "failed"))) return;
+    on = false; // all of it, or as far as it came
+    if (s.phase === "stalled") wrapped.stop("ahead");
+  });
+  return {
+    loaded: look,
+    away() {
+      if (!on) return;
+      left = true;
+      wrapped.stop("ahead");
+      if (wrapped.state().phase !== "idle") on = left = false; // more was asked for: no longer this one's
+    },
+    again() {
+      if (!left) {
+        look();
+        return;
+      }
+      left = false;
+      if (due() && !saving() && wrapped.state().phase === "idle") wrapped.start("ahead", { quiet: true });
+      else on = false;
+    },
+  };
+}
+
 // It opens by itself: fetched with nothing on the screen, made ready out of sight, opened when all of it is here
 // and the moment is calm. All: other phones use the backend's minute too, so what is still to come may have to
 // wait. Of any trouble on the way nothing is said, and it has not been seen: it carries on at the next load, when
@@ -1086,7 +1164,7 @@ export function createTakeover({ wrapped, view, due, calm, front = () => true, l
     if (!on) wrapped.first("video"); // on its way already: the page may have asked for another order since
     on = true;
     if (wrapped.state().phase === "stalled" || wrapped.complete() === "lost") wrapped.retry({ wrong });
-    wrapped.start("whole");
+    wrapped.start("whole", { quiet: true });
     look();
   }
   function look() {

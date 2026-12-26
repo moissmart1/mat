@@ -26,7 +26,7 @@ export async function codeOf(root) {
   const require = createRequire(join(root, "tests", "x.js"));
   return {
     P: require("../backend/Pure.js"), createFakeBackend: require("./fake-backend.cjs").createFakeBackend, plan: require("./fixtures/plan.json"),
-    createWrapped: (await import(pathToFileURL(join(root, "js/wrapped.js")).href)).createWrapped,
+    phone: await import(pathToFileURL(join(root, "js/wrapped.js")).href),
   };
 }
 
@@ -66,10 +66,14 @@ async function settle() {
 
 // phones: how many open it, gap s after one another, the first one `into` s into a minute of the clock. full: somebody
 // has had all of it before, and the script cache still has it.
+// tap: the section has been seen before; Play is tapped so many seconds after the app opened, which first makes a load
+// of its own (LOAD_S) and then rests for a moment (STILL_S) before it may be called calm. play is then from the tap on.
+// quiet: with nothing on the screen, on its way to opening by itself.
 // -> { play, all: [each phone's s], sheets: requests to Sheets, minute: the most in one, runs: scripts at once at most,
 //      longest: the longest one (s), busy: how often the backend said so, entries: in the cache, twice: pieces that came
 //      to a phone again, late: requests given up at 60 s }
-export async function run({ P, createFakeBackend, createWrapped, plan }, made, T, { phones = 1, gap = 0, into = 0, full = false, first = "page", photos = 0 } = {}) {
+const [LOAD_S, STILL_S] = [3, 1.5];
+export async function run({ P, createFakeBackend, phone: { createWrapped, createHeadStart }, plan }, made, T, { tap = null, quiet = false, phones = 1, gap = 0, into = 0, full = false, first = "page", photos = 0 } = {}) {
   const events = [];
   let t = 1e12 - (1e12 % 600000) + into * 1000;
   let order = 0;
@@ -142,6 +146,7 @@ export async function run({ P, createFakeBackend, createWrapped, plan }, made, T
       ms = until;
     }
   };
+  const phoneReady = (x) => x.phone.standing("video").ready;
   const word = { on: true, v: made.pack.v, label: made.pack.label, title: made.pack.title };
   const all = Array.from({ length: phones }, (_, i) => {
     let free = 0; // when this phone's line has brought in what came before
@@ -185,18 +190,28 @@ export async function run({ P, createFakeBackend, createWrapped, plan }, made, T
     });
     const phone = createWrapped({
       api, storage: { getItem: () => null, setItem() {} }, online: () => true, now: () => t, later: (fn, ms) => at(t + ms, fn),
-      digest: async () => null, chance, who: () => "phone " + i, shown: () => true, indexedDB: { deleteDatabase() {} },
+      digest: async () => null, chance, who: () => "phone " + i, shown: () => tap === null && !quiet, indexedDB: { deleteDatabase() {} },
     });
     const from = t + i * gap * 1000;
-    at(from, () => {
-      phone.loaded(word);
+    const open = () => {
       phone.first(first);
-      phone.start("whole");
+      phone.start("whole", { quiet });
+    };
+    if (tap === null) at(from, () => {
+      phone.loaded(word);
+      open();
     });
-    return { phone, from, play: null, stood: 0, all: null };
+    else {
+      at(from + LOAD_S * 1000, () => {
+        phone.loaded(word);
+        if (createHeadStart) createHeadStart({ wrapped: phone, due: () => true, calm: () => t >= from + (LOAD_S + STILL_S) * 1000, saving: () => false, later: (fn, ms) => at(t + ms, fn) }).loaded();
+      });
+      at(from + tap * 1000, open);
+    }
+    return { phone, from: from + (tap || 0) * 1000, play: null, stood: 0, all: null };
   });
   const end = t + 60 * 60000;
-  while (all.some((x) => x.all === null)) {
+  while (all.some((x) => (tap === null ? x.all : x.play) === null)) {
     events.sort((a, b) => a.ms - b.ms || a.n - b.n);
     const e = events.shift();
     if (!e || e.ms > end) throw new Error("not done in an hour");
@@ -207,7 +222,7 @@ export async function run({ P, createFakeBackend, createWrapped, plan }, made, T
       if (t < x.from) continue;
       const { video } = x.phone.state();
       const secs = made.pack.video.secs;
-      if (x.play === null && video.ready) x.play = t;
+      if (x.play === null && (tap === null ? video.ready : phoneReady(x))) x.play = t;
       // How long the video, played from the moment it may, has had to stand still for more of it.
       if (x.play !== null && x.had !== undefined && video.have > x.had) x.stood = Math.max(x.stood, (t - x.play) / 1000 - (x.had / video.pieces) * secs);
       x.had = video.have;

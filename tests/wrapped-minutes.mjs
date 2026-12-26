@@ -28,3 +28,29 @@ for (const [name, T] of Object.entries(TIMES)) {
     }
   }
 }
+
+// From a tap on Play until the video may play, on a phone that has seen it before (createHeadStart); the player itself
+// then takes its own moment.
+for (const [name, T] of Object.entries(TIMES).filter(([k]) => k !== "line that turns weak")) {
+  console.log("\n" + name + ": Play tapped so long after the app opened, s until the video may play");
+  for (const full of [false, true]) {
+    for (const [way, code] of ways) {
+      const cells = [];
+      for (const tap of [5, 10, 20, 40]) {
+        const got = [];
+        for (const into of STARTS) got.push(...(await run(code, packs.get(code), T, { tap, full, into })).play);
+        cells.push(tap + " s: " + Math.max(...got).toFixed(1));
+      }
+      console.log(["cache " + (full ? "full" : "empty"), way.padEnd(5), ...cells].join(" | "));
+    }
+  }
+}
+
+console.log("\nBefore it opens by itself, all of it, s");
+for (const [name, T] of Object.entries(TIMES)) {
+  for (const [way, code] of ways) {
+    const cells = [];
+    for (const full of [false, true]) cells.push("cache " + (full ? "full " : "empty ") + (await run(code, packs.get(code), T, { full, first: "video", quiet: true })).all[0]);
+    console.log([name, way, ...cells].join(" | "));
+  }
+}

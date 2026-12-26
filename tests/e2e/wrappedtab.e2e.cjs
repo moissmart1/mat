@@ -22,11 +22,15 @@ const NAMED = (more = () => {}) => load({ change: (s) => {
 // With a whole video more, on no card.
 const TRY = (more) => NAMED(withExtra(more));
 
-async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer = null, fixture = NAMED(), gate = null, plain = !!gate, seen = true, storage = {}, seed = {}, ...opts } = {}) {
+// The phone is asked to save data: nothing is fetched before the tab is opened. ahead: true: it is not (the head start).
+const SAVES = () => Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+
+async function phone(page, { nowMs = DEC21, to = "owner", own = "Mika", viewer = null, fixture = NAMED(), gate = null, plain = !!gate, ahead = false, seen = true, storage = {}, seed = {}, ...opts } = {}) {
   const backend = opts.backend || makeBackend({ ...WITH_PLAN, ...seed, wrapped: {} }, { now: nowMs });
   const w = backend.wrapped || (backend.wrapped = desk(backend, fixture, { to }));
   if (gate) w.gate = gate;
   if (plain) w.plain = true; // one piece a request (fixture.cjs)
+  if (!ahead) await page.addInitScript(SAVES);
   await open(page, { tab: "days", ...opts, nowMs, backend, own: viewer ? null : own, viewer, storage: { ...(seen ? SEEN : {}), ...storage } });
   await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
   await page.evaluate(() => globalThis.__matTest.store.idle());
@@ -290,6 +294,57 @@ module.exports = [
       await soon(page, () => !document.getElementById("wrapCards").hidden && !!document.getElementById("wrapCards").shadowRoot.querySelector(".card.on"), "the cards, at its end");
       const flat = w.log.flatMap((r) => (r.args.want || []).map(String));
       assert.equal(new Set(flat).size, flat.length, "nothing twice");
+    },
+  },
+  {
+    name: "seen before: the first video is fetched quietly once the app is at rest, and nothing else of it; the tab then has it, and its button plays it at once",
+    async run({ page }) {
+      const fixture = NAMED((s) => { s.video.pad = 6000000; });
+      const { pack } = fixture;
+      const { w } = await phone(page, { fixture, ahead: true });
+      await canPlay(page, "video");
+      await pass(page, 10000);
+      const asked = w.log.flatMap((r) => (r.args.want || []).map(([id]) => id));
+      assert.deepEqual([w.log[0].action, w.asked("wrapped"), [...new Set(asked)]], ["wrapped", 1, [pack.video.id]]);
+      assert.equal(await shown(page), false, "nothing opens");
+      assert.deepEqual(await barOf(page).then((x) => x.includes("wrapped")), true);
+      await toPage(page);
+      const took = await page.evaluate(() => new Promise((done) => {
+        const at = performance.timeOrigin + performance.now();
+        const real = Date.now;
+        document.addEventListener("playing", (e) => { if (!e.target.muted) done([document.getElementById("wrapped").hidden, real() - at]); }, true);
+        document.querySelector('#vWrapped [data-what="video"]').click();
+      }));
+      assert.equal(took[0], false);
+      await plays(page);
+      await out(page);
+      await canPlay(page, "c02");
+      const flat = w.log.flatMap((r) => (r.args.want || []).map(String));
+      assert.equal(new Set(flat).size, flat.length, "nothing twice");
+    },
+  },
+  {
+    name: "the head start stops while the app is behind another and goes on after; asked to save data, or on a look-only link, there is none",
+    async run({ page, newPhone }) {
+      const fixture = NAMED((s) => { s.video.pad = 6000000; });
+      const its = wants(fixture.pack.video.id);
+      const h = hold((r) => its(r) && r.n > 2);
+      const { w } = await phone(page, { fixture, gate: h.gate, ahead: true });
+      await until(async () => { await pass(page, 100); return w.log.filter(its).length >= 3; }, "it is on its way");
+      await hide(page, true);
+      const n = w.asked();
+      h.open();
+      await pass(page, 5000);
+      assert.equal(w.asked(), n);
+      await hide(page, false);
+      await canPlay(page, "video");
+      assert.equal(w.asked("wrapped"), 1);
+      for (const how of [{ ahead: false }, { ahead: true, viewer: "Nana", to: "all" }]) {
+        const other = await newPhone();
+        const { w: none } = await phone(other, { fixture, ...how });
+        await pass(other, 10000);
+        assert.equal(none.log.some(its), false, JSON.stringify(how));
+      }
     },
   },
   {

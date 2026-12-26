@@ -3393,7 +3393,7 @@ var WRAPPED_LIMITS = {
   wantMax: 24, label: 40, word: 8,
   // Characters of pieces one answer holds (four full ones), and how many of
   // the video's first come with the list for a phone that asks for them.
-  answerChars: 4320000, lead: 3,
+  answerChars: 4320000, lead: 2,
   // Kept in the script cache (wrappedKept): characters an entry (it takes
   // 100 KB, the first one a print of 64 beside them), pieces' entries a pack,
   // seconds (the most the cache takes).
@@ -3948,7 +3948,9 @@ function wrappedPackFrom(cells, v) {
 // whole app and past that drops those nearest their end first, which would be
 // the app's own short ones and the minutes' counts. So two packs' together,
 // should the one that was up not have been cleared away (Wrapped.js
-// wrappedForget_), still leave more than 150 to the rest.
+// wrappedForget_), still leave more than 150 to the rest. A pack as big as it
+// may be needs more (one of 31 MB about 480): what comes last in it, a card's
+// own video, is then read by each phone, in two or three requests to Sheets.
 function wrappedKept(at, v, extra) {
   var out = {};
   var room = WRAPPED_LIMITS.keptMax;

@@ -683,9 +683,9 @@ test("the list with the video's first pieces, for a phone that asks for them: as
   const w = world("all", { pack: makePack({ videoBytes: 4 * 810000 }) });
   const vid = w.pack.video.id;
   const { data } = await w.as("viewer", "wrapped", { lead: true });
-  assert.deepEqual(data.parts.map((p) => [p[0], p[1]]), [0, 1, 2].map((n) => [vid, n]));
-  assert.equal(L.lead, 3);
-  assert.deepEqual(clone(data.parts), clone((await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0], [vid, 1], [vid, 2]] })).data.parts));
+  assert.deepEqual(data.parts.map((p) => [p[0], p[1]]), [0, 1].map((n) => [vid, n]));
+  assert.equal(L.lead, 2);
+  assert.deepEqual(clone(data.parts), clone((await w.as("Aron", "wrappedPieces", { v: w.pack.v, want: [[vid, 0], [vid, 1]] })).data.parts));
   assert.deepEqual(w.fake.sheets.calls.map((c) => c.range.split("!")[0]), ["Packs", "Data"], "the list once, the pieces in one request");
   const { parts, ...list } = data;
   assert.deepEqual(clone(list), clone((await w.as("viewer", "wrapped", {})).data), "without lead the list alone, as a phone from before it gets it");

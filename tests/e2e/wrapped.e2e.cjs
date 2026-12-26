@@ -31,6 +31,8 @@ async function phone(page, { to = "owner", own = "Mika", viewer = null, fixture 
     for (const type of ["pointerdown", "pointerup", "pointercancel", "click"]) {
       window.addEventListener(type, (e) => window.__taps.push([type, Math.round(e.clientX), Math.round(e.clientY), Math.round(performance.now()), String(e.composedPath()[0].className || e.composedPath()[0].tagName)].join("|")), true);
     }
+    // No head start (its own cases: wrappedtab.e2e.cjs): what a visit asks for is then what is tapped.
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
     window.__film = [];
     for (const type of ["ended", "error", "emptied", "seeking", "waiting", "playing"]) {
       window.addEventListener(type, (e) => {
@@ -1444,7 +1446,7 @@ module.exports = [
       // may ask again.
       await advance(page, backend, 25000);
       await pass(page, 1000);
-      assert.equal(w.asked(), 1, "and it does not ask again");
+      assert.deepEqual(w.log.map((r) => [r.action, r.args]), [["wrapped", { lead: true }], ["wrapped", {}]], "once more, for the list alone, and then not again");
       assert.equal(await page.evaluate(() => localStorage.getItem("mat.wrappedSeen")), null, "a fault is not having seen it");
       await works(page);
     },
@@ -1471,7 +1473,7 @@ module.exports = [
       const { w } = await phone(page);
       const pieces = () => w.log.filter((r) => r.action === "wrappedPieces").flatMap((r) => r.args.want).length;
       const { piece } = w.live.pack;
-      const all = Object.values(w.live.assets).reduce((sum, b) => sum + Math.ceil((Math.ceil(b.length / 3) * 4) / piece), 0) - 3; // the video's first come with the list
+      const all = Object.values(w.live.assets).reduce((sum, b) => sum + Math.ceil((Math.ceil(b.length / 3) * 4) / piece), 0) - 2; // the video's first come with the list
       await mode(page, "first");
       await until(() => pieces() === all, "all of it has been asked for, each piece once");
       await page.click("#wrapX");
