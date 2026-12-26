@@ -56,8 +56,18 @@ test("the tab's place: by what was kept until a load answers, then by its word a
   assert.equal(due({ answered: true, word: {}, viewer: true }), false);
 });
 
-test("the flag is kept for a word on a phone's own link, never on a look-only one", () => {
-  assert.equal(tabToKeep({ viewer: false, word: {} }), true);
-  assert.equal(tabToKeep({ viewer: false, word: null }), false);
-  assert.equal(tabToKeep({ viewer: true, word: {} }), false);
+test("the flag is kept for a word on a phone's own link after the trip, never on a look-only one or during the trip", () => {
+  const base = { viewer: false, over: true, word: {} };
+  assert.equal(tabToKeep(base), true);
+  assert.equal(tabToKeep({ ...base, word: null }), false);
+  assert.equal(tabToKeep({ ...base, viewer: true }), false);
+  assert.equal(tabToKeep({ ...base, over: false }), false, "still on the trip");
+});
+
+test("while the saved trip is not read yet, what was kept holds the tab's place; a phone that kept nothing has none", () => {
+  const base = { viewer: false, unread: true, over: false, answered: false, word: null, kept: true, handheld: true };
+  assert.equal(tabDue(base), true);
+  assert.equal(tabDue({ ...base, kept: false }), false);
+  assert.equal(tabDue({ ...base, handheld: false }), false);
+  assert.equal(tabDue({ ...base, unread: false }), false, "read, and not over");
 });
