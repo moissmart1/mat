@@ -1584,7 +1584,10 @@ module.exports = [
       assert.equal(await showing(page), false);
       await page.click('#wrappedSlip [data-what="whole"]');
       await opens(page);
-      await page.click("#wrapX");
+      // Its own button leads to the cards (the video has one beside it): closed by their X.
+      await onCard(page, "opener");
+      assert.equal(await page.evaluate(() => document.getElementById("wrapTake").hidden), true);
+      await page.click("#wrapOut");
       await closed(page);
       assert.equal(await page.evaluate(() => document.activeElement.dataset.what), "whole");
     },
@@ -1998,6 +2001,7 @@ module.exports = [
   },
   {
     name: "a card's own video with a piece that never comes: after a second try it opens without it, and the card says Try again",
+    timeout: 60000, // its own waits add up to 35 s
     async run({ page }) {
       const fixture = CLIP();
       const { id } = fixture.pack.cards[1].clip;
