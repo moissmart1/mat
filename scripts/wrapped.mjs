@@ -47,6 +47,8 @@
 // whole video more, on no card: an earlier cut, say. All of these may be left out.
 // What there is to do on a card is said by data attributes (README, "Things to do
 // on a card"); pack and check stop on a card whose attributes do not go together.
+// Music, if any, is one @font-face named wr-music whose file is an MP3 beside the
+// page, its loop and beat custom properties of the styles (README, "Music").
 //
 // Generic, so it may be public: everything it packs is private and stays
 // outside the repository (~/.config/mat/wrapped/ unless told otherwise; it

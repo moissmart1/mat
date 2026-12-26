@@ -53,6 +53,14 @@ export function playFault(tree, secs = 0) {
     }
   }
 
+  // Reveal: the other way to a question's answer, beside picking.
+  for (const x of all.filter((y) => y.a.act === "reveal")) {
+    if (x.o.t !== "button") return "a data-act=\"reveal\" is a button";
+    if (!(x.o.k || []).every((k) => typeof k === "string") || (x.o.k || []).join("").trim() !== "Reveal") return "a data-act=\"reveal\" is a button with its text plainly Reveal";
+    if (!some("ask").length) return "a data-act=\"reveal\" on a card with no data-ask";
+    if (all.some((z) => ZONES.some((k) => has(z, k)) && inside(x, z))) return "a data-act=\"reveal\" inside something to drag";
+  }
+
   // The three drags.
   const zones = all.filter((x) => ZONES.some((k) => has(x, k)));
   for (const z of zones) {

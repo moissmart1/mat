@@ -147,6 +147,25 @@ export function rewriteCss(text) {
   return { css, fonts };
 }
 
+// ---- the music ----
+
+// The one face that is no font: the phone takes it out of the fonts and plays it (README, "Music").
+const MUSIC = "wr-music";
+
+// How an MP3 begins: an ID3 tag, or at once with a frame's sync, eleven bits set.
+const isMp3 = (buf) => buf.toString("latin1", 0, 3) === "ID3" || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
+
+// The faces as the pack holds them. A second face of that name the phone would never load, and it cannot say
+// that what it was given does not play, so both stop here.
+function packFonts(faces, readFont, keep) {
+  if (faces.filter((f) => f.family === MUSIC).length > 1) stop("the styles: at most one face named " + MUSIC);
+  return faces.map((f) => {
+    const buf = readFont(f.src);
+    if (f.family === MUSIC && !isMp3(buf)) stop("the styles: the music (" + MUSIC + ") is not an MP3");
+    return { ...keep(buf), family: f.family, weight: f.weight, stretch: f.stretch, style: f.style };
+  });
+}
+
 // ---- the pictures ----
 
 // The blocks of an application that only say how to draw it, by how they begin.
@@ -424,7 +443,7 @@ export function packPage({ cards, css, sidecar, readPicture, readFont, video, po
     poster: { w: poster.w, h: poster.h, data: poster.bytes.toString("base64") },
     video: { ...keep(video.bytes), secs: video.secs, w: video.w, h: video.h },
     css: keep(Buffer.from(sheet)),
-    fonts: styles.fonts.map((f) => ({ ...keep(readFont(f.src)), family: f.family, weight: f.weight, stretch: f.stretch, style: f.style })),
+    fonts: packFonts(styles.fonts, readFont, keep),
     cards: outCards,
   };
   if (sidecar.videoName !== undefined) pack.videoName = sidecar.videoName;
