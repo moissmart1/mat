@@ -86,7 +86,9 @@
 // piece and the pack as an upload and a publish would, and sets WRAPPED (left
 // out when switch is) and WRAPPED_LIVE; pack is what wrappedPublish takes (its
 // v is worked out when it has none; no pack: books only). No seed: nothing is
-// made and the section is off. fake.wrappedBooks() lists the books' ids (test
+// made and the section is off. seed.wrapped.lock = { a, p, base, on }: the
+// pack's lock (base64 keys, the host's path), put and turned by the backend's
+// own functions; without it there is none. fake.wrappedBooks() lists the books' ids (test
 // only). fake.wrappedGate (test-only): as photoGate, for each wrappedPieces.
 //
 // Places (backend/Places.js): Google Places as UrlFetchApp reaches it, made
@@ -621,6 +623,21 @@ function createFakeBackend(seed, { clock, lockFails, keepsApostrophe = false } =
   seedWorld(P, primitives, tables, props, seed || {}, now);
   if (seed && seed.photoDesk) seedPhotoDesk(P, sheets, props, seed.photoDesk);
   if (seed && seed.wrapped) seedWrapped(P, sheets, props, seed.wrapped, now());
+  if (seed && seed.wrapped && seed.wrapped.lock) {
+    const { a, p, base, on } = seed.wrapped.lock;
+    const live = P.wrappedLiveFrom(props.WRAPPED_LIVE);
+    if (!live) throw new Error("seed.wrapped.lock: no pack");
+    const had = new Set(Object.keys(scriptCache));
+    const args = { v: live.v, a, p, base, cut: seed.wrapped.pack.piece / 4 };
+    const ctx = () => ({ props, live, books: JSON.parse(props.WRAPPED_BOOKS), locks: P.wrappedLocksFrom(props.WRAPPED_LOCKS), lock: null, room: 0 });
+    let said = world.wrappedLockPut_(args, ctx());
+    if (said.ok && on) said = world.wrappedLockTurn_({ v: live.v, to: "on" }, ctx());
+    if (!said.ok) throw new Error("seed.wrapped.lock: " + said.message);
+    // As if it had been long ago: nothing of it is in the script cache or the counts.
+    for (const k of Object.keys(scriptCache).filter((x) => !had.has(x))) world.cacheDrop_(k);
+    for (const k of Object.keys(calls)) delete calls[k];
+    sheets.calls.length = 0;
+  }
 
   const requests = [];
   const answer = (body) => {

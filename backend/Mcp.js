@@ -227,11 +227,11 @@ function mcpWrite_(kind, action, args, who) {
 // in "Tokyo Tower").
 // The secrets hidden wherever they appear, in a connector reply or in the
 // owner's error log (reportError_ in Actions.js): the shared key while it
-// exists, the old token, the seed, every person's connector token and the
-// planner's id.
+// exists, the old token, the seed, every person's connector token, the
+// planner's id and the keys of the optional section's locked files.
 function secretsAnywhere_() {
   // The ticket desk's address and key too (auto-add), and the Places key (meal photos), so none can reach a reply or a log.
-  return [tripKey_(), claudeToken_(), claudeSeed_(), plannerId_(), getProp_("TICKET_DESK_KEY"), getProp_("TICKET_DESK_URL"), placesKey_()].concat(claudeTokensNow_()).filter(function (s) { return typeof s === "string" && s !== ""; });
+  return [tripKey_(), claudeToken_(), claudeSeed_(), plannerId_(), getProp_("TICKET_DESK_KEY"), getProp_("TICKET_DESK_URL"), placesKey_()].concat(claudeTokensNow_(), wrappedLockKeys_()).filter(function (s) { return typeof s === "string" && s !== ""; });
 }
 
 // Every person's connector token as it stands; [] if they can't be worked
@@ -239,6 +239,17 @@ function secretsAnywhere_() {
 function claudeTokensNow_() {
   try {
     return claudeTokens_().map(function (x) { return x.token; });
+  } catch (e) {
+    return [];
+  }
+}
+
+// The keys of the optional section's locked files (Wrapped.js); [] if they
+// can't be read (this too is called while reporting an error).
+function wrappedLockKeys_() {
+  try {
+    var locks = wrappedLocksFrom(getProp_("WRAPPED_LOCKS"));
+    return Object.keys(locks).reduce(function (all, v) { return all.concat(locks[v].a, locks[v].p); }, []);
   } catch (e) {
     return [];
   }

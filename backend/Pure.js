@@ -4056,6 +4056,69 @@ function wrappedKept(at, v, extra) {
   return out;
 }
 
+// ---- the section's locked files on a host (js/wrappedlock.js has their format) ----
+
+var WRAPPED_LOCK_KEY_RE_ = /^[A-Za-z0-9+\/]{43}=$/;
+var WRAPPED_LOCK_BASE_RE_ = /^\/[a-z0-9][a-z0-9-]{0,38}\/$/;
+// The most hidden ids in a lock: two packs' entries fit in one Script Property (9 KB).
+var WRAPPED_LOCK_HID_ = 120;
+
+// The assets a look-only link does not get, sorted: they are locked with a key it is never given.
+function wrappedHidden(pack) {
+  var shown = wrappedAllowed(pack, "viewer");
+  return wrappedAssets(pack).map(function (a) { return a.id; }).filter(function (id) { return shown[id] !== true; }).sort();
+}
+
+// WRAPPED_LOCKS: { v: { a, p, base, cut, on, hid, at } }. {} when it is absent
+// or can't be read; an entry that is not whole is left out.
+function wrappedLocksFrom(raw) {
+  var out = {};
+  var o = null;
+  try {
+    o = JSON.parse(raw || "null");
+  } catch (e) {
+    return out;
+  }
+  if (!isObj_(o)) return out;
+  Object.keys(o).forEach(function (v) {
+    var x = o[v];
+    if (!WRAPPED_V_RE_.test(v) || !wrappedKeys_(x, ["a", "p", "base", "cut", "on", "hid", "at"])) return;
+    if (typeof x.on !== "boolean" || typeof x.at !== "string" || !Array.isArray(x.hid) || x.hid.length > WRAPPED_LOCK_HID_) return;
+    if (!x.hid.every(function (id) { return typeof id === "string" && WRAPPED_ID_RE_.test(id); })) return;
+    if (WRAPPED_LIMITS.pieceSizes.indexOf(x.cut * 4) === -1 || wrappedLockFault_(x)) return;
+    out[v] = x;
+  });
+  return out;
+}
+
+// The field of a lock that is wrong, or "".
+function wrappedLockFault_(x) {
+  if (typeof x.a !== "string" || !WRAPPED_LOCK_KEY_RE_.test(x.a)) return "a";
+  if (typeof x.p !== "string" || !WRAPPED_LOCK_KEY_RE_.test(x.p) || x.p === x.a) return "p";
+  if (typeof x.base !== "string" || !WRAPPED_LOCK_BASE_RE_.test(x.base)) return "base";
+  return "";
+}
+
+// What wrappedLockPut was sent, for this pack: an entry that is off, or a
+// refusal that names the field and never what was in it.
+function wrappedLockEntry(args, pack) {
+  var fault = wrappedLockFault_(args);
+  if (fault) return fail_(fault);
+  if (args.cut !== pack.piece / 4) return fail_("cut");
+  var hid = wrappedHidden(pack);
+  if (hid.length > WRAPPED_LOCK_HID_) return fail_("too much is kept from look-only links");
+  return { ok: true, value: { a: args.a, p: args.p, base: args.base, cut: args.cut, on: false, hid: hid } };
+}
+
+// What a view gets of a lock that is on, or null. A look-only link: one key,
+// and nothing that says there is another.
+function wrappedLockFor(entry, view) {
+  if (!entry || entry.on !== true) return null;
+  if (view === "viewer") return { cut: entry.cut, base: entry.base, a: entry.a };
+  if (view !== "owner" && view !== "person") return null;
+  return { cut: entry.cut, base: entry.base, a: entry.a, p: entry.p, hid: entry.hid };
+}
+
 // Why the cards' styles can't be used, or "" when they can.
 function wrappedCssFault(text) {
   if (typeof text !== "string") return "not text";
@@ -4147,5 +4210,5 @@ function wrappedTextOf(b64) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { gridTable, numberSpans, sameNumbers, sameRows, slowColumns, LOAD_SHEETS_MINUTE, SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_DATA_FORM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, sheetsSlots, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
+  module.exports = { gridTable, numberSpans, sameNumbers, sameRows, slowColumns, LOAD_SHEETS_MINUTE, SHEETS_MINUTE, sheetsRoom, moneyLines, payRoom, overpays, recentStamp, paidSince, overpayRefusal, OVERPAY_SLACK_CENTS_, TABS, KINDS, isTextColumn, sanitizeCell, unsanitizeCell, rowToObj, objToRow, validateExpense, validatePayment, validatePersonPatch, validateStop, validateStay, validatePaper, PAPER_KINDS, PAPER_LIMITS, paperFromRow, paperToRow, mealFromRow, mealsFromRows, bagFromRow, bagsFromRows, BAGS_MAX_, MEAL_MAX_, MEAL_WHY_MAX_, MEALS_MAX_, validateDayPatch, DAY_PATCH_KEYS, safeUrl, safeHttpsUrl, dayLabel, stopFromRow, stopToRow, stayFromRow, stayToRow, dayFromRow, dayToRow, expenseFromRow, paymentFromRow, personFromRow, cellDate_, cellStamp_, summarize, undoTarget, canUndo, entryFromRow, parseLogRow, expenseToRow, paymentToRow, setupSeedRows, shouldFetchRate, rateSource, sameKey, hexOfBytes, personKeysFrom, personKeysReadable, personKeysDamaged, personKeysLost, linkMark, linkHashOk, linkChangesKept, linkSpentFrom, linkSpentWith, LINK_SPENT_MAX_, seenFrom, seenAfter, seenDay, rollFrom, keyHolder, claudeTurnsRead, claudeHolder, viewerOf, viewerNameOk, viewerTrip, viewerStop, viewerStay, blankSecrets, paymentsFromRows, expenseFromPayment, paymentIdOf, todosFromRows, bookByDay, todoFromRow, isBooked, colLetter, changeLogRow, shortDay_, stampWindow, pressRefusal, stampDefFromRow, stampFromRow, stampSnap_, plannerWhat_, coordsOf_, pointFromLink, metresBetween_, TICKET_LIMITS, validateTicket, ticketChunks, joinTicketChunks, ticketFromRow, ticketSnap_, listDay, listTime, listRowsFrom, planDiffsFrom, stopWasOk, deskFilesFrom, deskFileFrom, LIST_COLS_, ticketRole_, tkLaterOf_, ENTRY_MAX_, PLAN_TABS_, PLAN_LOOK_GAP_MS_, PLAN_LOOK_MOVED_GAP_MS_, planLookDue, planKeptRev, planLookStep, flightNumbers, flightNoKey, flightAsks, flightRequest, flightTimeOf, flightWord, flightsFromAnswer, flightMatch, flightFactsFrom, flightFactsChanged, flightWindow, flightGapMs, flightLegs, flightNext, FL_HND_URL_, FL_NRT_URL_, FL_LEG_CAP_, FL_DAY_CAP_, FL_FAILS_, FL_REST_MS_, FL_FINAL_, FL_ASKS_MAX_, FL_ARR_MAX_MS_, PHOTO_LIMITS, DESK_PHOTO_BAD_, DESK_PHOTO_BIG_, validatePhoto, photoBookFor, photoDataRow, photoFromData, photoAppendedRow, photoClock_, photoFramesFrom, photoMarksFrom, photoQuietFrom, photoPickRoom, PHOTO_FRAME_COLS_, PHOTO_PICK_COLS_, PHOTO_QUIET_COLS_, photoRowsFrom, photoPublic, photosLive, photoBooksFrom, photoBookSpec, photoTextFormat, photoProbeRows, WRAPPED_LIMITS, WRAPPED_TAGS_, WRAPPED_DATA_, WRAPPED_DATA_MAX_, WRAPPED_DATA_NUM_, WRAPPED_DATA_FORM_, WRAPPED_CLASS_RE_, WRAPPED_STYLE_KEY_RE_, WRAPPED_STYLE_VALUE_RE_, WRAPPED_CSS_BANNED_, WRAPPED_ID_RE_, wrappedSwitch, wrappedOpen, wrappedLiveFrom, wrappedBooksFrom, wrappedBookSpec, wrappedTextFormat, wrappedPartChars, wrappedVideoPieces, wrappedPieceRow, wrappedPieceFrom, wrappedPiecesFrom, wrappedPlaces, wrappedUse, wrappedBookFor, wrappedFullness, wrappedProbeRow, validateWrappedPack, wrappedLine_, wrappedBare, WRAPPED_FOCUS_RE_, wrappedAssets, wrappedFor, wrappedAllowed, wrappedPackRow, wrappedPackFrom, wrappedKept, wrappedHidden, wrappedLocksFrom, wrappedLockEntry, wrappedLockFor, sheetsSlots, wrappedCssFault, wrappedTreeFault, wrappedTextOf };
 }

@@ -17,6 +17,10 @@
 //   WRAPPED (the switch: "off", "owner" or "all"; absent or anything else is
 //   off), WRAPPED_BOOKS (the books' ids), WRAPPED_LIVE (the pack that is up)
 //   and WRAPPED_PREV (the one before it).
+// - WRAPPED_LOCKS (Script Property): the keys of a pack's locked files on a
+//   public host (js/wrappedlock.js), by its version. Given only in the answer
+//   to `wrapped`, to a phone that asks for them and that this file has let in;
+//   a look-only link gets one of the two. Never in load, a log or an error.
 // - No code sets the switch to "all": the owner types that in by hand.
 // - The log gets a fixed word for what went wrong (wrappedReport_), never what
 //   Sheets said: its text can quote a range, an id or a cell.
@@ -24,7 +28,7 @@
 // What anyone the switch is open to may ask for, and what only the owner on
 // their own link may (dispatch_ sends both here).
 var WRAPPED_READ_ACTIONS_ = ["wrapped", "wrappedPieces"];
-var WRAPPED_ADMIN_ACTIONS_ = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive"];
+var WRAPPED_ADMIN_ACTIONS_ = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet"];
 // Thrown inside this file only, and always caught here: the answer is busy.
 var WRAPPED_BUSY_ = { wrappedBusy: true };
 
@@ -72,13 +76,15 @@ function wrappedAction_(action, args, holder, pre) {
     var view = wrappedView_(holder, pre);
     var admin = WRAPPED_ADMIN_ACTIONS_.indexOf(action) !== -1;
     if (!view || (admin && view !== "owner")) return closed;
-    var props = getProps_(["REV", "WRAPPED", "WRAPPED_BOOKS", "WRAPPED_LIVE", "WRAPPED_PREV"]);
+    var props = getProps_(["REV", "WRAPPED", "WRAPPED_BOOKS", "WRAPPED_LIVE", "WRAPPED_PREV", "WRAPPED_LOCKS"]);
     var live = wrappedLiveFrom(props.WRAPPED_LIVE);
     if (!admin && (!live || !wrappedOpen(wrappedSwitch(props.WRAPPED), view))) return closed;
     var books = wrappedBooksFrom(props.WRAPPED_BOOKS);
     var n = Number(props.REV);
+    var locks = wrappedLocksFrom(props.WRAPPED_LOCKS);
     ctx = {
       view: view, name: view === "viewer" ? "" : holder.name, props: props, live: live,
+      locks: locks, lock: (live && locks[live.v]) || null,
       books: books && books.length === WRAPPED_LIMITS.books + 1 ? books : null, room: 0,
       // REV is always set; when it is not, handleAs_ fills the rev in as for any answer.
       rev: props.REV !== null && props.REV !== "" && isFinite(n) && n >= 0 ? Math.floor(n) : undefined,
@@ -93,12 +99,15 @@ function wrappedAction_(action, args, holder, pre) {
     // From here on only the owner (above).
     if (action === "wrappedSwitch") return wrappedSwitch_(args, ctx);
     if (action === "wrappedStatus") return wrappedStatus_(ctx);
+    if (action === "wrappedLockTurn") return wrappedLockTurn_(args, ctx);
+    if (action === "wrappedLockGet") return wrappedLockGet_(args, ctx);
     if (!ctx.books) return err_("needs_migrate", MSG_.needsMigrate);
     if (action === "wrappedHave") return wrappedHave_(args, ctx);
     if (action === "wrappedPut") return wrappedPut_(args, ctx);
     if (action === "wrappedPublish") return wrappedPublish_(args, ctx, namesOf_(pre.people));
     if (action === "wrappedLive") return wrappedLive_(args, ctx);
     if (action === "wrappedClean") return wrappedClean_(ctx);
+    if (action === "wrappedLockPut") return wrappedLockPut_(args, ctx);
     return closed;
   } catch (e) {
     if (e !== WRAPPED_BUSY_) wrappedReport_(action, e, ctx.books);
@@ -196,11 +205,20 @@ function wrappedWholeKeys_(v, n) {
 // lead: true, from a phone that will want the video: its first pieces come
 // with the list (parts, as wrappedPieces gives them), a round trip saved. Not
 // there to be had just now, the list comes without them.
+// lock: true, from a phone that can open locked files: with a lock on for this
+// pack either answer brings what this view gets of it (wrappedLockFor), and the
+// list then no pieces. Without it the answer is as it was before there were any.
 function wrappedManifest_(args, ctx) {
-  if (args.v === ctx.live.v) return ok_({ v: ctx.live.v, same: true }, ctx.rev);
+  var lock = args.lock === true ? wrappedLockFor(ctx.lock, ctx.view) : null;
+  if (args.v === ctx.live.v) {
+    var same = { v: ctx.live.v, same: true };
+    if (lock) same.lock = lock;
+    return ok_(same, ctx.rev);
+  }
   var got = wrappedWhole_(ctx);
   var list = wrappedFor(got.pack, ctx.view, ctx.name, got.at);
-  if (args.lead === true) {
+  if (lock) list.lock = lock;
+  else if (args.lead === true) {
     var want = got.at[got.pack.video.id].slice(0, WRAPPED_LIMITS.lead).map(function (p, n) { return [got.pack.video.id, n]; });
     var take = wrappedTake_(want, got, ctx);
     wrappedFill_(take, got, ctx);
@@ -348,11 +366,12 @@ function wrappedSwitch_(args, ctx) {
 }
 
 // wrappedStatus: the switch, what is up and what was before it, the live rows
-// and characters in each data book, and whether migrate has made the books. Never an id.
+// and characters in each data book, whether migrate has made the books, and
+// how the live pack's lock stands. Never an id, a key or where the files are.
 function wrappedStatus_(ctx) {
   var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
   var use = ctx.books ? wrappedUse(wrappedPiecesFrom(wrappedGet_(ctx, 0, [WRAPPED_PIECES_RANGE_])[0])) : [];
-  return ok_({ switch: wrappedSwitch(ctx.props.WRAPPED), live: ctx.live ? ctx.live.v : "", prev: prev ? prev.v : "", books: use, ready: !!ctx.books }, ctx.rev);
+  return ok_({ switch: wrappedSwitch(ctx.props.WRAPPED), live: ctx.live ? ctx.live.v : "", prev: prev ? prev.v : "", books: use, ready: !!ctx.books, lock: ctx.lock ? (ctx.lock.on ? "on" : "off") : "none" }, ctx.rev);
 }
 
 // wrappedHave { ids }: which of them are stored whole.
@@ -403,10 +422,16 @@ function wrappedPut_(args, ctx) {
 }
 
 // Points WRAPPED_LIVE at a pack's row; what was up before (when it was
-// another pack) becomes WRAPPED_PREV, in the same write.
+// another pack) becomes WRAPPED_PREV, in the same write. So do the locks: one
+// of a pack that is neither is dropped.
 function wrappedPointAt_(pack, row, ctx) {
   var props = {};
-  if (ctx.live && ctx.live.v !== pack.v) props.WRAPPED_PREV = JSON.stringify(ctx.live);
+  var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
+  if (ctx.live && ctx.live.v !== pack.v) {
+    props.WRAPPED_PREV = JSON.stringify(ctx.live);
+    prev = ctx.live;
+  }
+  if (ctx.props.WRAPPED_LOCKS) props.WRAPPED_LOCKS = JSON.stringify(wrappedLocksOf_(ctx.locks, [pack.v, prev && prev.v]));
   props.WRAPPED_LIVE = JSON.stringify({ v: pack.v, row: row, at: nowIso_(), label: pack.label, title: pack.title });
   setProps_(props);
   if (ctx.live && ctx.live.v !== pack.v) wrappedForget_(ctx);
@@ -490,6 +515,55 @@ function wrappedLive_(args, ctx) {
   if (!whole) return err_("not_found", MSG_.wrappedGone);
   wrappedPointAt_(kept.pack, row, ctx);
   return ok_({ v: args.v }, ctx.rev);
+}
+
+// ---- the locked files' keys ----
+
+// Those of the locks that are for one of these versions.
+function wrappedLocksOf_(locks, versions) {
+  var out = {};
+  Object.keys(locks).forEach(function (v) { if (versions.indexOf(v) !== -1) out[v] = locks[v]; });
+  return out;
+}
+
+// wrappedLockPut { v, a, p, base, cut }: the keys of the live pack's locked
+// files and the host's path, stored turned off. Refused while its lock is on:
+// phones are opening files with the keys that are there. What is not the live
+// pack's or that of the one before it goes in the same write.
+function wrappedLockPut_(args, ctx) {
+  var no = function (why) { return err_("bad_input", MSG_.wrappedLockBad.replace("{why}", why)); };
+  if (!ctx.live || args.v !== ctx.live.v) return no("v");
+  if (ctx.lock && ctx.lock.on) return err_("bad_input", MSG_.wrappedLockOn);
+  var made = wrappedLockEntry(args, wrappedIndex_(ctx).pack);
+  if (!made.ok) return no(made.message);
+  var prev = wrappedLiveFrom(ctx.props.WRAPPED_PREV);
+  var locks = wrappedLocksOf_(ctx.locks, [prev && prev.v]);
+  made.value.at = nowIso_();
+  locks[ctx.live.v] = made.value;
+  setProp_("WRAPPED_LOCKS", JSON.stringify(locks));
+  return ok_({ v: ctx.live.v, hid: made.value.hid.length }, ctx.rev);
+}
+
+function wrappedLockOf_(args, ctx) {
+  return typeof args.v === "string" && Object.prototype.hasOwnProperty.call(ctx.locks, args.v) ? ctx.locks[args.v] : null;
+}
+
+// wrappedLockTurn { v, to }: "on", "off", or "gone": its keys are deleted.
+function wrappedLockTurn_(args, ctx) {
+  if (args.to !== "on" && args.to !== "off" && args.to !== "gone") return err_("bad_input", MSG_.badRequest);
+  var entry = wrappedLockOf_(args, ctx);
+  if (!entry) return err_("not_found", MSG_.wrappedLockNone);
+  if (args.to === "gone") delete ctx.locks[args.v];
+  else entry.on = args.to === "on";
+  setProp_("WRAPPED_LOCKS", JSON.stringify(ctx.locks));
+  return ok_({ v: args.v, lock: args.to }, ctx.rev);
+}
+
+// wrappedLockGet { v }: for the tool, which checks the files with it and keeps nothing.
+function wrappedLockGet_(args, ctx) {
+  var x = wrappedLockOf_(args, ctx);
+  if (!x) return err_("not_found", MSG_.wrappedLockNone);
+  return ok_({ v: args.v, a: x.a, p: x.p, base: x.base, cut: x.cut, on: x.on, hid: x.hid }, ctx.rev);
 }
 
 // An upload is under way from its first piece until it is published, and at

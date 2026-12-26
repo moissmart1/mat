@@ -119,6 +119,9 @@ var MSG_ = {
   wrappedGone: "That pack isn’t there any more, or not all of it. Publish it again.",
   wrappedUpload: "An upload was under way in the last half hour, so nothing was cleared. Publish it, or leave it for half an hour, then clean.",
   wrappedUnsure: "What is up now can’t be read, so nothing was cleared. Publish first.",
+  wrappedLockOn: "That pack’s lock is on. Turn it off first.",
+  wrappedLockNone: "There is no lock for that pack.",
+  wrappedLockBad: "That lock can’t be used ({why}).",
   // Look-only links (issue 103).
   viewOnly: "This is a look-only link. It can’t change anything.",
   viewerBusy: "Too many looks just now. It opens again in a few minutes.",

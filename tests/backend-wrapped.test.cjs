@@ -413,11 +413,11 @@ test("a set-up that fails, or throws outright, never fails a migrate", async () 
 // ---------- who may get what (the matrix) ----------
 
 const READS = ["wrapped", "wrappedPieces"];
-const ADMIN = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive"];
+const ADMIN = ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedSwitch", "wrappedStatus", "wrappedClean", "wrappedLive", "wrappedLockPut", "wrappedLockTurn", "wrappedLockGet"];
 
 // A fake with a pack up and the switch at sw; keys for everyone who could ask.
-function world(sw, { pack: made = makePack(), seed } = {}) {
-  const fake = fakeWith({ switch: sw, pack: made.pack, assets: made.assets }, seed);
+function world(sw, { pack: made = makePack(), seed, lock } = {}) {
+  const fake = fakeWith({ switch: sw, pack: made.pack, assets: made.assets, lock }, seed);
   const keys = { Mika: fake.personKey("Mika"), Aron: fake.personKey("Aron"), Tess: fake.personKey("Tess"), viewer: fake.viewerKey("Nana"), shared: "test-key", check: fake.CHECK_KEY, none: "not-a-key" };
   // The connector's requests come in through its own path (Mcp.js), never with a key.
   const as = (who, action, args = {}) => (who === "claude" ? fake.claude(action, args) : fake({ key: keys[who], action, args }));
@@ -1210,7 +1210,7 @@ test("an upload, a publish and the switch: then the owner's phone gets it, whole
   const made = makePack({ videoBytes: 1620100 });
   const ids = P.wrappedAssets(made.pack).map((a) => a.id);
   assert.deepEqual((await w.as("Mika", "wrappedHave", { ids })).data, { have: [] });
-  assert.deepEqual((await w.as("Mika", "wrappedStatus")).data, { switch: "off", live: "", prev: "", books: Array(8).fill({ rows: 0, chars: 0 }), ready: true });
+  assert.deepEqual((await w.as("Mika", "wrappedStatus")).data, { switch: "off", live: "", prev: "", books: Array(8).fill({ rows: 0, chars: 0 }), ready: true, lock: "none" });
   await upload(w, made);
   assert.deepEqual((await w.as("Mika", "wrappedHave", { ids: [...ids, "f".repeat(32)] })).data, { have: ids });
   const said = await w.as("Mika", "wrappedPublish", { pack: made.pack });
@@ -1615,7 +1615,7 @@ test("before migrate has made the books the owner is told so; nothing else is wr
   const fake = fakeWith();
   const key = fake.personKey("Mika");
   const as = (action, args = {}) => fake({ key, action, args });
-  assert.deepEqual((await as("wrappedStatus")).data, { switch: "off", live: "", prev: "", books: [], ready: false });
+  assert.deepEqual((await as("wrappedStatus")).data, { switch: "off", live: "", prev: "", books: [], ready: false, lock: "none" });
   for (const a of ["wrappedHave", "wrappedPut", "wrappedPublish", "wrappedClean", "wrappedLive"]) {
     const r = await as(a, { ids: [], pack: makePack().pack, v: "0".repeat(12), id: "a".repeat(32), n: 0, of: 1, data: "QUJD" });
     assert.deepEqual([r.ok, r.error], [false, "needs_migrate"], a);
@@ -1946,5 +1946,278 @@ test("a pack from before there was an extra video stays readable beside one with
     assert.equal((await w.as("Mika", "wrappedLive", { v: made.pack.v })).ok, true);
     const m = (await w.as("Mika", "wrapped", {})).data;
     assert.deepEqual([m.v, m.extra && m.extra.name], [made.pack.v, made === next ? "First try" : undefined]);
+  }
+});
+
+// ---------- the locked files' keys (js/wrappedlock.js) ----------
+
+const LOCK = { a: Buffer.alloc(32, 0xfb).toString("base64"), p: Buffer.alloc(32, 0xfe).toString("base64"), base: "/made-up/" };
+const LOCKS = "WRAPPED_LOCKS";
+// world() with a lock on its pack; on: false leaves it off.
+function lockedWorld(sw, { on = true, pack = makePack() } = {}) {
+  const w = world(sw, { pack, lock: { ...LOCK, on } });
+  assert.equal(JSON.parse(w.fake.props[LOCKS])[w.pack.v].on, on);
+  return w;
+}
+const cutOf = (w) => w.pack.piece / 4;
+const putArgs = (w, over = {}) => ({ v: w.pack.v, ...LOCK, cut: cutOf(w), ...over });
+
+test("the seed's lock leaves nothing behind but the property: no read, no count, nothing kept", () => {
+  const w = lockedWorld("all");
+  assert.deepEqual([w.fake.sheets.calls, Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_")), w.fake.calls], [[], [], world("all").fake.calls], "but for what making the links asks");
+  assert.equal(LOCKS in world("all").fake.props, false);
+  assert.throws(() => fakeWith({ switch: "all", pack: w.pack, assets: w.assets, lock: { ...LOCK, base: "made-up", on: true } }), /seed\.wrapped\.lock: .*\(base\)/);
+});
+
+test("asked without lock: true, the answer is what it was before there were locks, with one up and on", async () => {
+  const made = makePack({ videoBytes: 1620100 });
+  const plain = world("all", { pack: made });
+  const w = lockedWorld("all", { pack: made });
+  for (const who of ["Mika", "Aron", "viewer"]) {
+    for (const args of [{}, { v: made.pack.v }, { lead: true }, { lock: false }, { lock: "true" }, { lock: 1, lead: true }, { v: made.pack.v, lock: {} }]) {
+      const [a, b] = [await plain.as(who, "wrapped", args), await w.as(who, "wrapped", args)];
+      assert.equal(a.ok, true);
+      assert.equal(JSON.stringify(b), JSON.stringify(a), who + JSON.stringify(args));
+      plain.fake.ms += 60000;
+      w.fake.ms += 60000;
+    }
+    const want = [[made.pack.css.id, 0]];
+    assert.deepEqual(await w.as(who, "wrappedPieces", { v: made.pack.v, want, lock: true }), await plain.as(who, "wrappedPieces", { v: made.pack.v, want }));
+    // load carries the section's entry and no lock; both at one minute of the same clock.
+    assert.deepEqual((await w.as(who, "load", { lock: true })).data.trip.wrapped, (await plain.as(who, "load")).data.trip.wrapped);
+  }
+});
+
+test("asked with it: the owner and a person get both keys and what is hidden; a look-only link one key, and no sign of the rest", async () => {
+  const w = lockedWorld("all", { pack: withClips({ c01: { viewer: false } }) });
+  const hid = Array.from(P.wrappedHidden(w.pack));
+  assert.equal(hid.length, 4, "two cards, a picture, a clip");
+  const both = { cut: 270000, base: "/made-up/", a: LOCK.a, p: LOCK.p, hid };
+  for (const who of ["Mika", "Aron", "viewer"]) {
+    for (const args of [{ lock: true }, { lock: true, v: w.pack.v }, { lock: true, lead: true }]) {
+      const r = await w.as(who, "wrapped", args);
+      const { lock, ...rest } = r.data;
+      assert.deepEqual(lock, who === "viewer" ? { cut: 270000, base: "/made-up/", a: LOCK.a } : both, who);
+      assert.equal("parts" in rest, false, "the pieces come from the host");
+      const { lock: _l, lead: _n, ...without } = args;
+      assert.deepEqual(rest, (await w.as(who, "wrapped", without)).data, "and nothing else is changed");
+      if (who !== "viewer") continue;
+      const text = JSON.stringify(r);
+      assert.equal(text.includes(LOCK.p), false);
+      for (const id of hid) assert.equal(text.includes(id), false);
+      assert.equal(/"hid"|"p"/.test(text), false);
+    }
+  }
+});
+
+test("every gate that was there still decides: whoever may not have the section is told nothing of a lock", async () => {
+  for (const sw of ["off", "owner", "all"]) {
+    const w = lockedWorld(sw);
+    for (const who of HOLDERS.filter((h) => !OPEN[sw].includes(h))) {
+      const unknown = await w.as(who, "noSuchThing");
+      if (who === "none") assert.equal(unknown.error, "bad_key");
+      for (const args of [{ lock: true }, { lock: true, v: w.pack.v }]) assert.equal(JSON.stringify(await w.as(who, "wrapped", args)), JSON.stringify(unknown), sw + " " + who);
+    }
+    for (const who of OPEN[sw]) assert.ok((await w.as(who, "wrapped", { lock: true, v: w.pack.v })).data.lock, sw + " " + who);
+  }
+});
+
+test("a lock that is off, gone, damaged or another version's is no lock: the pieces come as they always did", async () => {
+  const made = makePack({ videoBytes: 1620100 });
+  const plain = (await world("all", { pack: made }).as("Aron", "wrapped", { lead: true })).data;
+  const change = (f) => (w) => {
+    const all = JSON.parse(w.fake.props[LOCKS]);
+    f(all, made.pack.v);
+    w.fake.props[LOCKS] = JSON.stringify(all);
+  };
+  const cases = {
+    off: (w) => w.as("Mika", "wrappedLockTurn", { v: made.pack.v, to: "off" }),
+    gone: (w) => w.as("Mika", "wrappedLockTurn", { v: made.pack.v, to: "gone" }),
+    absent: (w) => { delete w.fake.props[LOCKS]; },
+    unreadable: (w) => { w.fake.props[LOCKS] = "{"; },
+    list: (w) => { w.fake.props[LOCKS] = "[]"; },
+    another: change((all, v) => { all["0".repeat(12)] = all[v]; delete all[v]; }),
+    "on, in words": change((all, v) => { all[v].on = "true"; }),
+    "no key": change((all, v) => { delete all[v].p; }),
+    "no path": change((all, v) => { all[v].base = "//example.test/"; }),
+    "a cut nobody makes": change((all, v) => { all[v].cut = 1000; }),
+    "hidden ids that are none": change((all, v) => { all[v].hid = ["x"]; }),
+  };
+  for (const [name, turn] of Object.entries(cases)) {
+    const w = lockedWorld("all", { pack: made });
+    await turn(w);
+    assert.deepEqual((await w.as("Aron", "wrapped", { lead: true, lock: true })).data, plain, name);
+    assert.equal((await w.as("Aron", "wrapped", { v: made.pack.v, lock: true })).data.lock, undefined, name);
+  }
+});
+
+test("wrappedLockPut, Turn and Get: put turned off, turned, read by the owner, deleted; status says how it stands and nothing more", async () => {
+  const w = world("owner");
+  const v = w.pack.v;
+  const status = async () => (await w.as("Mika", "wrappedStatus")).data;
+  assert.equal((await status()).lock, "none");
+  assert.deepEqual((await w.as("Mika", "wrappedLockPut", putArgs(w))).data, { v, hid: 3 });
+  assert.equal((await status()).lock, "off");
+  assert.equal((await w.as("Mika", "wrapped", { v, lock: true })).data.lock, undefined, "off until it is turned on");
+  const other = { a: Buffer.alloc(32, 1).toString("base64"), p: Buffer.alloc(32, 2).toString("base64") };
+  assert.equal((await w.as("Mika", "wrappedLockPut", putArgs(w, other))).ok, true, "while it is off another may take its place");
+  assert.deepEqual((await w.as("Mika", "wrappedLockTurn", { v, to: "on" })).data, { v, lock: "on" });
+  assert.deepEqual((await w.as("Mika", "wrappedLockGet", { v })).data, { v, ...LOCK, ...other, cut: 270000, on: true, hid: Array.from(P.wrappedHidden(w.pack)) });
+  const st = await status();
+  assert.equal(st.lock, "on");
+  for (const secret of [other.a, other.p, LOCK.base]) assert.equal(JSON.stringify(st).includes(secret), false);
+  const kept = w.fake.props[LOCKS];
+  const no = await w.as("Mika", "wrappedLockPut", putArgs(w));
+  assert.deepEqual([no.ok, no.error, no.message], [false, "bad_input", "That pack’s lock is on. Turn it off first."]);
+  assert.equal(w.fake.props[LOCKS], kept);
+  for (const to of [undefined, "ON", true, "none"]) assert.equal((await w.as("Mika", "wrappedLockTurn", { v, to })).error, "bad_input");
+  assert.equal(w.fake.props[LOCKS], kept);
+  assert.deepEqual((await w.as("Mika", "wrappedLockTurn", { v, to: "gone" })).data, { v, lock: "gone" });
+  assert.equal(w.fake.props[LOCKS], "{}");
+  for (const [action, args] of [["wrappedLockTurn", { v, to: "gone" }], ["wrappedLockTurn", { v, to: "on" }], ["wrappedLockGet", { v }], ["wrappedLockGet", {}], ["wrappedLockGet", { v: "__proto__" }]]) {
+    const r = await w.as("Mika", action, args);
+    assert.deepEqual([r.ok, r.error, r.message], [false, "not_found", "There is no lock for that pack."], action);
+  }
+  // Without the books it can still be turned off and deleted.
+  const l = lockedWorld("owner");
+  delete l.fake.props.WRAPPED_BOOKS;
+  assert.equal((await l.as("Mika", "wrappedLockTurn", { v: l.pack.v, to: "off" })).ok, true);
+  assert.equal((await l.as("Mika", "wrappedLockPut", putArgs(l))).error, "needs_migrate");
+});
+
+test("wrappedLockPut refuses what is not right, says which field, and never what was in it", async () => {
+  const w = world("owner");
+  const odd = "secretsecret";
+  const cases = [
+    ["v", { v: "0".repeat(12) }], ["v", { v: undefined }], ["a", { a: odd }], ["a", { a: undefined }], ["a", { a: LOCK.a.slice(0, 43) }], ["a", { a: LOCK.a + "=" }], ["p", { p: LOCK.a }], ["p", { p: odd }],
+    ["base", { base: "/" + odd }], ["base", { base: "/../" }], ["base", { base: "https://example.test/x/" }], ["base", { base: "/Made/" }], ["base", { base: undefined }],
+    ["cut", { cut: 135000 }], ["cut", { cut: "270000" }], ["cut", { cut: 1080000 }], ["cut", {  cut: undefined }],
+  ];
+  for (const [field, over] of cases) {
+    const args = putArgs(w, over);
+    const r = await w.as("Mika", "wrappedLockPut", args);
+    assert.deepEqual([r.ok, r.error, r.message], [false, "bad_input", "That lock can’t be used (" + field + ")."]);
+    for (const sent of Object.values(args)) if (typeof sent === "string" && sent.length > 2) assert.equal(JSON.stringify(r).includes(sent), false);
+  }
+  assert.equal(LOCKS in w.fake.props, false);
+  assert.deepEqual((await w.as("Mika", "wrappedLockGet", { v: w.pack.v })).error, "not_found");
+  // Half pieces: a cut of its own.
+  const half = world("owner", { pack: makePack({ edit: (p) => { p.piece = 540000; } }) });
+  assert.equal((await half.as("Mika", "wrappedLockPut", putArgs(half, { cut: 270000 }))).ok, false);
+  assert.equal((await half.as("Mika", "wrappedLockPut", putArgs(half))).ok, true);
+});
+
+test("at most 120 hidden ids; two entries of the largest kind fit in one Script Property", async () => {
+  const many = (n) => makePack({ edit: (pack, keep) => {
+    const pics = Array.from({ length: n - 3 }, (_, i) => keep(Buffer.from("hidden " + i)));
+    for (let i = 0; i * 24 < pics.length; i++) pack.cards.push({ ...clone(pack.cards[4]), id: "c" + (10 + i), pics: pics.slice(i * 24, i * 24 + 24) });
+  } });
+  const w = world("owner", { pack: many(120) });
+  assert.deepEqual((await w.as("Mika", "wrappedLockPut", putArgs(w, { base: "/" + "a".repeat(39) + "/" }))).data, { v: w.pack.v, hid: 120 });
+  assert.ok(w.fake.props[LOCKS].length * 2 < 9 * 1024, String(w.fake.props[LOCKS].length));
+  const over = world("owner", { pack: many(121) });
+  const r = await over.as("Mika", "wrappedLockPut", putArgs(over));
+  assert.deepEqual([r.ok, LOCKS in over.fake.props], [false, false]);
+});
+
+test("another pack up, or one before it again: a lock is given for its own pack only, and those of packs that are neither are dropped", async () => {
+  const w = lockedWorld("all");
+  const v1 = w.pack.v;
+  const next = async (salt) => {
+    const made = makePack({ salt });
+    await upload(w, made);
+    assert.equal((await w.as("Mika", "wrappedPublish", { pack: made.pack })).ok, true);
+    w.fake.ms += 60000;
+    return made.pack.v;
+  };
+  const held = () => Object.keys(JSON.parse(w.fake.props[LOCKS]));
+  const given = async () => (await w.as("Aron", "wrapped", { lock: true, v: JSON.parse(w.fake.props.WRAPPED_LIVE).v })).data.lock;
+  const v2 = await next("two");
+  assert.deepEqual([held(), await given()], [[v1], undefined], "kept for going back, not given for the new one");
+  assert.equal((await w.as("Mika", "wrappedLockPut", { v: v1, ...LOCK, cut: 270000 })).ok, false, "only for the one that is up");
+  const second = { a: Buffer.alloc(32, 3).toString("base64"), p: Buffer.alloc(32, 4).toString("base64") };
+  assert.equal((await w.as("Mika", "wrappedLockPut", { v: v2, ...LOCK, ...second, cut: 270000 })).ok, true);
+  assert.deepEqual(held().sort(), [v1, v2].sort());
+  await w.as("Mika", "wrappedLockTurn", { v: v2, to: "on" });
+  assert.equal((await given()).a, second.a);
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedLive", { v: v1 })).ok, true);
+  assert.equal((await given()).a, LOCK.a, "back to the first, with its own");
+  w.fake.ms += 60000;
+  assert.equal((await w.as("Mika", "wrappedLive", { v: v2 })).ok, true);
+  const v3 = await next("three");
+  assert.deepEqual([held(), await given()], [[v2], undefined], "the first is neither now");
+  // One left by hand goes with the next put too.
+  w.fake.props[LOCKS] = JSON.stringify({ ...JSON.parse(w.fake.props[LOCKS]), [v1]: JSON.parse(w.fake.props[LOCKS])[v2] });
+  assert.equal((await w.as("Mika", "wrappedLockPut", { v: v3, ...LOCK, cut: 270000 })).ok, true);
+  assert.deepEqual(held().sort(), [v2, v3].sort());
+});
+
+test("hid is exactly what a look-only link may not have; a picture on a card it does get is not in it", () => {
+  const packs = [makePack(), withClips({ c01: { viewer: false }, c05: { viewer: false } }), withClips({ c02: { viewer: true } }), withExtraOf(false), withExtraOf(true)];
+  for (const { pack, shared, only } of packs) {
+    const hid = Array.from(P.wrappedHidden(pack));
+    const may = Object.keys(P.wrappedAllowed(pack, "viewer"));
+    assert.deepEqual([...hid, ...may].sort(), Array.from(P.wrappedAssets(pack), (a) => a.id).sort());
+    assert.equal(hid.some((id) => may.includes(id)), false);
+    assert.deepEqual(hid, [...hid].sort());
+    assert.equal(hid.includes(shared.id), false, "on c04 and on c01");
+    assert.equal(hid.includes(only.id), true);
+    assert.equal(hid.includes(pack.extra ? pack.extra.id : ""), !!pack.extra && !pack.extra.viewer);
+  }
+});
+function withExtraOf(viewer) {
+  return makePack({ edit: (pack, keep) => { pack.extra = { ...keep(Buffer.from("an earlier cut")), secs: 2, w: 180, h: 320, viewer, name: "First try" }; } });
+}
+
+test("the keys are nowhere but in WRAPPED_LOCKS and the answers that may have them: no load, status, piece, error, cache, book or log", async () => {
+  const w = lockedWorld("all");
+  const forms = [LOCK.a, LOCK.p, encodeURIComponent(LOCK.a), encodeURIComponent(LOCK.p), Buffer.from(LOCK.a, "base64").toString("hex"), Buffer.from(LOCK.p, "base64").toString("hex")];
+  const none = (what, text) => { for (const f of forms) assert.equal(text.includes(f), false, what); };
+  for (const who of HOLDERS) {
+    none(who + " load", JSON.stringify(await w.as(who, "load", { lock: true })));
+    none(who + " rev", JSON.stringify(await w.as(who, "rev", { lock: true })));
+    none(who + " history", JSON.stringify(await w.as(who, "history", {})));
+    none(who + " pieces", JSON.stringify(await w.as(who, "wrappedPieces", { v: w.pack.v, want: [[w.pack.css.id, 0]], lock: true })));
+    if (who !== "Mika") for (const a of ["wrappedLockGet", "wrappedLockPut", "wrappedLockTurn"]) none(who + " " + a, JSON.stringify(await w.as(who, a, putArgs(w))));
+  }
+  none("status", JSON.stringify(await w.as("Mika", "wrappedStatus")));
+  w.fake.ms += 60000;
+  await w.as("Mika", "wrapped", { lock: true });
+  // Errors with a key in the request and in the error's own words.
+  const boom = () => { throw new Error("no such thing " + LOCK.a + " or " + LOCK.p); };
+  await w.as("Mika", "wrappedLockTurn", { v: w.pack.v, to: "off" });
+  for (const name of ["wrappedLockEntry", "nowIso_", "setProp_"]) {
+    const was = w.fake.world[name];
+    w.fake.world[name] = boom;
+    const r = await w.as("Mika", "wrappedLockPut", putArgs(w));
+    w.fake.world[name] = was;
+    assert.deepEqual([r.ok, r.error], [false, "busy"], name);
+    none(name, JSON.stringify(r));
+  }
+  w.fake.sheets.fails = () => true;
+  Object.keys(w.fake.cache).filter((k) => k.startsWith("wrap_")).forEach((k) => delete w.fake.cache[k]);
+  none("a failing book", JSON.stringify(await w.as("Mika", "wrappedLockPut", putArgs(w))));
+  w.fake.sheets.fails = null;
+  // Any other part of the backend that quotes one: blanked, the '+' and '/' in it too.
+  w.fake.world.reportError_("elsewhere", new Error("it had " + LOCK.a + " and " + LOCK.p));
+  assert.ok(w.fake.consoleLines.length >= 4, "there was something to look at");
+  none("the log", w.fake.consoleLines.join("\n"));
+  none("the cache", JSON.stringify(w.fake.cache));
+  none("the books", JSON.stringify(w.fake.sheets.books));
+  none("the trip Sheet", JSON.stringify(w.fake.tables));
+  none("the properties", JSON.stringify({ ...w.fake.props, [LOCKS]: "" }));
+  // The connector's replies go through the same list.
+  assert.ok([LOCK.a, LOCK.p].every((k) => w.fake.world.secretsAnywhere_().includes(k)));
+  w.fake.props[LOCKS] = "{";
+  assert.ok(Array.isArray(Array.from(w.fake.world.secretsAnywhere_())), "unreadable: the rest of the list stands");
+});
+
+test("load asks for no lock: the property is read only for the section's own actions", async () => {
+  const w = lockedWorld("all");
+  for (const who of ["Mika", "viewer"]) {
+    w.fake.propReads.length = 0;
+    await w.as(who, "load");
+    assert.equal(w.fake.propReads.some((k) => k.includes(LOCKS)), false, who);
   }
 });
