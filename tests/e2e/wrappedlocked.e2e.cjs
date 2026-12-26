@@ -171,27 +171,36 @@ const drawn = async (page, card = false) => {
     return !(none && now.equals(none)) && !!was && now.equals(was) && now;
   }, "it is painted", 15000);
 };
-// To the pixel. If not: how many differ, and where; and the runner keeps both pictures.
+// To the pixel, but for 1 of 255 in a colour: WebKit does not round the bar's shading the same each time it draws it. Those
+// are counted and said. If more: how many differ, and where; and the runner keeps both pictures.
 const same = async (page, [one, other], what) => {
   if (one.equals(other)) return;
-  const far = await page.evaluate(async (both) => {
+  const { far, near } = await page.evaluate(async (both) => {
     const [a, b] = await Promise.all(both.map(async (text) => {
       const pic = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
       const g = Object.assign(document.createElement("canvas"), { width: pic.width, height: pic.height }).getContext("2d");
       g.drawImage(pic, 0, 0);
       return g.getImageData(0, 0, pic.width, pic.height);
     }));
-    if (a.width !== b.width || a.height !== b.height) return "another size";
+    if (a.width !== b.width || a.height !== b.height) return { far: "another size", near: 0 };
     const [xs, ys] = [[], []];
+    let near = 0;
     for (let i = 0; i < a.data.length; i += 4) {
-      if ([0, 1, 2].every((k) => a.data[i + k] === b.data[i + k])) continue;
+      const off = Math.max(...[0, 1, 2].map((k) => Math.abs(a.data[i + k] - b.data[i + k])));
+      if (off === 1) near++;
+      if (off <= 1) continue;
       xs.push((i / 4) % a.width);
       ys.push(Math.floor(i / 4 / a.width));
     }
     const ends = (all) => all.reduce(([lo, hi], n) => [Math.min(lo, n), Math.max(hi, n)], [Infinity, -1]).join(" to ");
-    return xs.length + " pixels, x " + ends(xs) + ", y " + ends(ys);
+    return { far: xs.length && xs.length + " pixels, x " + ends(xs) + ", y " + ends(ys), near };
   }, [one, other].map((png) => png.toString("base64")));
-  throw Object.assign(new Error(what + " looks different with a lock: " + far), { pictures: { [what + " with a lock"]: one, [what + " without"]: other } });
+  const also = near + " pixels off by 1 of 255";
+  if (!far) {
+    if (near) console.log("      (" + what + ": " + also + ")");
+    return;
+  }
+  throw Object.assign(new Error(what + " looks different with a lock: " + far + "; " + also), { pictures: { [what + " with a lock"]: one, [what + " without"]: other } });
 };
 // Taps a video's button, and it plays.
 const watch = async (page, what) => {
