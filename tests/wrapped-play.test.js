@@ -141,6 +141,36 @@ test("what the page has for a screen reader: the words go along, the rest the pl
   }
 });
 
+test("Reveal: a button that says Reveal, on a card with a question, and not inside something to drag", () => {
+  const reveal = (t = "button", ...k) => ({ t, c: "rv", a: { act: "reveal" }, k: k.length ? k : ["Reveal"] });
+  const asked = (...k) => card({ "data-steps": "1" }, el("p", { "data-ask": "0", "data-right": "a" }, "Who folded?"), el("button", { "data-pick": "a" }, "A"), el("button", { "data-pick": "b" }, "B"), ...k);
+  const made = build([asked(el("button", { "data-act": "reveal", type: "button", class: "rv" }, "Reveal"))]);
+  assert.deepEqual(treesOf(made.pack, made.assets)[0].k[3], reveal());
+  // In the question itself, and one on each of two questions: as the pages have it.
+  const faces = good().faces.tree;
+  first(faces, "ask").k.push(reveal("button", " Reveal\n"));
+  first(faces, "ask", "2").k.push(reveal());
+  assert.equal(playFault(faces), "");
+
+  const cases = [
+    ["faces", (t) => first(t, "ask").k.push(reveal("p")), /data-act="reveal" is a button/],
+    ["faces", (t) => first(t, "ask").k.push(reveal("button", "secretword")), /its text plainly Reveal/],
+    ["faces", (t) => first(t, "ask").k.push(reveal("button", { t: "b", k: ["Reveal"] })), /its text plainly Reveal/],
+    ["faces", (t) => first(t, "ask").k.push({ t: "button", a: { act: "reveal" } }), /its text plainly Reveal/],
+    ["opener", (t) => t.k.push(reveal()), /data-act="reveal" on a card with no data-ask/],
+    ["faces", (t) => t.k.push({ t: "div", a: { slide: "", on: "0", to: "1" }, k: [reveal()] }), /data-act="reveal" inside something to drag/],
+    ["faces", (t) => (t.a.act = "reveal"), /data-act="reveal" is a button/],
+  ];
+  for (const [name, spoil, words] of cases) {
+    const { tree, secs } = good()[name];
+    spoil(tree);
+    const said = playFault(tree, secs);
+    assert.match(said, words, name + " " + spoil);
+    assert.doesNotMatch(said, /secret/);
+  }
+  assert.throws(() => build([card({}, el("button", { "data-act": "reveal" }, "Reveal"))]), /card c01: a data-act="reveal" on a card with no data-ask/);
+});
+
 test("a video played in parts: no place to play it whole, no name of its own, and look-only links never get it alone", () => {
   const round = (...k) => card({ "data-steps": "1", "data-clipfile": "secretword.mp4" }, el("div", { "data-ask": "0", "data-right": "a", "data-part": "0,2" }, el("div", { class: "vp" }, el("img", { src: "p/kite.jpg", alt: "" })), el("button", { "data-act": "part" }, "Play")), el("button", { "data-pick": "a" }, "A"), el("button", { "data-pick": "b" }, "B"), ...k);
   const { pack, assets } = build([round()], inParts);

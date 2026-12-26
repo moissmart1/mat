@@ -31,7 +31,7 @@ const card = (a, ...k) => el("section", { class: "card k-one", ...a }, ...k);
 const build = (cards, over = {}) => packPage({
   piece: over.piece,
   cards, css: over.css || ":root{--ink:#111}\n.fact{margin:0}\n", sidecar: { ...SIDE, cards: cards.length > 1 ? SIDE.cards : {}, ...(over.sidecar || {}) },
-  readPicture: over.readPicture || ((name) => pic(name)), readFont: () => Buffer.from("a made-up font"),
+  readPicture: over.readPicture || ((name) => pic(name)), readFont: over.readFont || (() => Buffer.from("a made-up font")),
   video: over.video || { bytes: Buffer.alloc(5000, 1), secs: 2, w: 180, h: 320 }, clips: over.clips, videoStill: over.videoStill, extra: over.extra, poster: { w: 540, h: 960, bytes: pic("poster") },
 });
 const two = () => [card({ "data-steps": "1" }, el("p", { class: "fact" }, "paper ", el("b", {}, "cranes"), " on the ferry")), card({ "data-who": "a" }, el("img", { src: "p/kite.jpg", alt: "A green kite" }))];
@@ -129,6 +129,27 @@ test("check names a hidden card whose own classes bring words into the styles, b
   // On a shown card as well: not the hidden card's own.
   const b = build([card({}, el("p", { class: "tag-x k-own" }, "x")), ...cards.slice(1)], { css, sidecar: { cards: hide } });
   assert.deepEqual(stylesTell(b.pack, b.assets), []);
+});
+
+test("the music: one face named wr-music at most, and an MP3 by how it begins", () => {
+  const face = (name, src) => "@font-face{font-family:\"" + name + "\";src:url(" + src + ")}\n";
+  const files = (tune) => (src) => (src === "tune.mp3" ? tune : Buffer.from("a made-up font"));
+  const css = face("Ferry Sans", "f.woff2") + face("wr-music", "tune.mp3") + ".fact{margin:0}\n";
+  const made = (tune, styles = css) => build(two(), { css: styles, readFont: files(tune) });
+  const bytes = (...head) => Buffer.concat([Buffer.from(head), Buffer.from("made-up bytes")]);
+  // With a tag, or straight at a frame: it travels as it is, beside the fonts.
+  for (const tune of [bytes(0x49, 0x44, 0x33, 4), bytes(0xff, 0xfb), bytes(0xff, 0xf3), bytes(0xff, 0xe2)]) {
+    const { pack, assets } = made(tune);
+    assert.deepEqual(pack.fonts.map((f) => f.family), ["Ferry Sans", "wr-music"]);
+    assert.ok(assets.get(pack.fonts[1].id).equals(tune));
+    assert.equal(P.validateWrappedPack(pack).ok, true);
+  }
+  for (const tune of [Buffer.from("OggS secretword"), Buffer.from("RIFF secretword"), Buffer.from("ID secretword"), bytes(0xff, 0xd8), bytes(0xff, 0x1b), bytes(0xfe, 0xfb), Buffer.from([0xff])]) {
+    assert.throws(() => made(tune), (e) => /^the styles: the music \(wr-music\) is not an MP3/.test(e.message) && !/secretword|tune/.test(e.message), tune.toString("hex"));
+  }
+  assert.throws(() => made(bytes(0xff, 0xfb), css + face("wr-music", "tune.mp3")), /the styles: at most one face named wr-music/);
+  // A font of another name is not looked into.
+  assert.equal(made(Buffer.from("not sound"), face("Ferry Sans", "tune.mp3")).pack.fonts.length, 1);
 });
 
 // ---------- the word list ----------
