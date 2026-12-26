@@ -20,6 +20,10 @@
 // arrives, and its opening (OPEN parts) comes before the rest of any. What the host will not give comes as pieces, in the
 // old way; after a few such faults all of it. Without a lock nothing is different from before there were any.
 //
+// Music: a face of the reserved family MUSIC in the list is no font but the piece that plays under the cards. It is
+// fetched by itself and only once the cards are here, and nothing waits for it, fails with it or says anything of it:
+// refused or wrong it is left alone for this opening. A second such face is not looked at.
+//
 // createWrapped({ api, storage, online, now, later, digest, chance, who, shown, busy, loading, indexedDB, keep }) ->
 //   loaded(word)   a load answered, or null: there is none (any more). Null
 //                  drops what is in memory; one that is open keeps what it has
@@ -46,7 +50,7 @@
 //                  (QUIET_MS), until somebody starts something. With no what, one under way carries on as it was, its
 //                  speed measured anew. Safe to call again.
 //   first(what)    the order of the whole: "video" (the default): the video, the
-//                  look and the pictures, the cards' videos; "cards": the
+//                  look and the pictures, the music, the cards' videos; "cards": the
 //                  video last; "page": the cover before all; or a card's id:
 //                  that card's own video first, then as for the page; "extra" the same.
 //   standing(what) { ready, got, total, why: ""|"offline"|"failed", none } of the
@@ -70,7 +74,8 @@
 //                  name says.
 //   state()        { v: the version of the list in hand, or "", phase: "idle"|"loading"|"stalled", why: ""|"offline"|"failed",
 //                  over, video: { id, got, total, ready, have, pieces }, cards: { got, total, ready },
-//                  clips: { [id]: { got, total, state: "wait"|"here"|"broken" } } }.
+//                  clips: { [id]: { got, total, state: "wait"|"here"|"broken" } },
+//                  music: "none" (the pack has none)|"wait"|"here"|"gone" }.
 //                  video counts the bytes in a row from its start, towards
 //                  what has to be here before it may begin (ready); have, of
 //                  pieces: how many are here in a row. In one: all its bytes.
@@ -90,6 +95,7 @@
 //                  Null until the list is known; true of what is in memory too.
 //   video()        its Blob (after whole()), or null. cards(): { css, fonts, cards }, or null.
 //   clip(id)       the Blob of a card's own video (a card's clip.id), or null.
+//   music()        the bytes of its music (an ArrayBuffer), or null.
 //   locked()       its files come from their host.
 //   playing(what, secs)  what plays, and where it is: what it needs next comes first when little is ahead. null: nothing.
 //   forgetKept()   another link has the phone: what is kept locked on it goes.
@@ -123,6 +129,7 @@
 
 import { lockFrom } from "./wrappedlock.js";
 
+export const MUSIC = "wr-music"; // the family its face has
 export const SEEN_KEY = "mat.wrappedSeen";
 export const TAB_KEY = "mat.wrappedTab";
 export const TAB_SEEN_KEY = "mat.wrappedTabSeen";
@@ -463,6 +470,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // not come), data }.
 
   const OWN = ["clip", "extra"]; // the kinds fetched by themselves, whole and checked: nothing else fails with them
+  const byIt = (a) => a.kind === "music" || OWN.includes(a.kind); // in requests of its own, and given up alone
   const live = (r) => r === run && !r.dead && !r.over;
   const settled = (a) => a.state === "ok" || a.state === "broken";
   const ofKind = (r, ...kinds) => [...r.assets.values()].filter((a) => kinds.includes(a.kind));
@@ -703,12 +711,13 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       assets.set(a.id, old && (old.data || (sameCut && old.per === per && old.bytes === a.bytes)) ? old : { id: a.id, bytes: a.bytes, kind, secs: a.secs || 0, chars: partsOf(a.bytes, list.piece), per, sizes: Array.from({ length: Math.ceil(a.bytes / whole) }, (_, n) => Math.min(whole, a.bytes - n * whole)), parts: new Map(), state: "part", checking: null, wrong: 0, gone: 0, data: null });
     };
     add("css")(list.css);
-    list.fonts.forEach(add("font"));
+    list.fonts.filter((f) => f.family !== MUSIC).forEach(add("font"));
     list.cards.forEach((c) => add("tree")(c.tree));
     add("video")(list.video);
     list.cards.forEach((c) => c.pics.forEach(add("pic")));
     list.cards.forEach((c) => c.clip && add("clip")(c.clip));
     if (list.extra) add("extra")(list.extra);
+    list.fonts.filter((f) => f.family === MUSIC).slice(0, 1).forEach(add("music"));
     lead(assets);
     r.list = list;
     r.was = null;
@@ -745,8 +754,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       a.data = ["video", ...OWN].includes(a.kind) ? new Blob([whole], { type: "video/mp4" }) : a.kind === "pic" ? new Blob([whole], { type: "image/jpeg" }) : whole;
     } else a.state = ++a.wrong > 1 ? "broken" : "part";
   }
-  const again = (assets, wrong = true) => {
-    for (const a of assets.values()) {
+  const again = (some, wrong = true) => {
+    for (const a of some) {
       if (a.state !== "broken" || (!wrong && a.wrong > 1)) continue;
       a.state = "part";
       a.wrong = 0;
@@ -765,14 +774,15 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // What is wanted, in order: [name, assets], where a request is never of two names (planRequests). The whole: the
   // video, the look and the pictures, the cards' own videos (first()).
   const LOOK = ["css", "font", "tree"];
-  const ORDERS = { video: ["video", "cards", "clip"], cards: ["cards", "clip", "video"] };
+  const ORDERS = { video: ["video", "cards", "music", "clip"], cards: ["cards", "music", "clip", "video"] };
+  const songOf = (r) => (cardsReady(r) ? ofKind(r, "music") : []); // never before the cards
   // For the page the cover is first of all, and what says which videos it may offer: little, and in a request of its own
   // beside the video's. Another video may be first instead: that one, then as for the page. The extra one is in the
   // whole only then: when it was asked for.
   const inOrder = (r) => {
     const { cover } = r.list;
     const some = { video: ["video"], cards: [...LOOK, "pic"], clip: ["clip"] };
-    const rest = (ORDERS[order] || ORDERS.video).map((name) => [name, some[name].flatMap((kind) => ofKind(r, kind))]);
+    const rest = (ORDERS[order] || ORDERS.video).map((name) => [name, name === "music" ? songOf(r) : some[name].flatMap((kind) => ofKind(r, kind))]);
     return ORDERS[order] ? rest : [[order, [videoOf(r, order)]], ["page", [cover && r.assets.get(cover.id), ...unsure(r)]], ...rest];
   };
   const wanted = (r) => r.wants.flatMap((what) => (what === "whole" ? inOrder(r) : [[what, what === "list" ? unsure(r) : [videoOf(r, what)]]]));
@@ -823,6 +833,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         const cards = () => {
           add("cards", [list.cover && r.assets.get(list.cover.id), ...unsure(r)], Infinity, r.quiet);
           add("cards", [...LOOK, "pic"].flatMap((kind) => ofKind(r, kind)), Infinity, true, r.quiet); // the page's own button opens them
+          add("music", songOf(r), Infinity, true, r.quiet);
         };
         const last = what === "whole" && order === "cards";
         if (last) cards();
@@ -845,7 +856,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   // hold: the start's own load is on its way (loading()) and nothing of this is on the screen: of the first video no more than it takes to play, and none of
   // the cards, so that the load comes as soon as without (from the Sheets; for the host's files see HOLD_S).
   const rows = (r, hold) => hosted(r) ? openings(r) : wanted(r).flatMap(([name, some]) => some.filter(Boolean).map((a) => ({
-    name, a, late: ["cards", "clip"].includes(name),
+    name, a, late: ["cards", "music", "clip"].includes(name),
     most: a.kind === "video" && (hold || early(r)) ? aheadPieces(a.sizes, toBegin(a.sizes, a.secs, r.rate, r.one)) : Infinity,
   })));
   // The pieces still to ask for; not those just refused, until their rest is over. Of the host's, only what it would not give;
@@ -863,7 +874,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         if (n * a.per >= most || had.has(key) || r.out.has(key) || r.held.has(key) || (host && !r.old.has(key))) return;
         if (a.sizes.slice(n * a.per, (n + 1) * a.per).every((_, i) => a.parts.has(n * a.per + i) || (!r.old.has(key) && onPhone(a, n * a.per + i)))) return;
         had.add(key);
-        out.push({ id: a.id, n, chars, group: (OWN.includes(a.kind) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
+        out.push({ id: a.id, n, chars, group: (byIt(a) ? a.id : name) + ":" + (Array.isArray(books) ? books[n] : "") });
       });
     }
     return out;
@@ -997,7 +1008,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     tell();
   }
 
-  // A card's own video, or the extra one, that will not come is no reason to stop the rest. What is here of it is kept.
+  // A card's own video, the extra one, or the music, that will not come is no reason to stop the rest. What is here of it is kept.
   function ownGone(assets, want) {
     for (const [id] of want) {
       const a = assets.get(id);
@@ -1034,13 +1045,15 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       r.flying -= sizeOf(own, some);
       for (const [id, n] of some) r.out.delete(id + ":" + n);
     };
-    const giveUp = OWN.includes(assets.get(want[0][0]).kind) ? () => ownGone(assets, want) : () => stall(r, "failed");
+    const first = assets.get(want[0][0]);
+    const giveUp = byIt(first) ? () => ownGone(assets, want) : () => stall(r, "failed");
     // No answer: this one asks again, for half; of several that get none, two go on asking.
     const back = (code) => {
       if (code === "busy") {
         refused(r, want, giveUp);
         return true;
       }
+      if (first.kind === "music") return false; // the others are not asked for more slowly because of it
       if (r.wary && r.running > 2) return true;
       if (!r.wary) Object.assign(r, { wary: true, speed: measure(), rate: r.rate && r.rate / 2 });
       release(want.splice(Math.ceil(want.length / 2)));
@@ -1105,7 +1118,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const { sizes, secs } = a;
     if (near(r, a)) return sum(sizes.slice(0, LEAST));
     if (!hosted(r) || r.rate !== null) return toBegin(sizes, secs, r.rate, r.one);
-    const alone = a.kind === "extra" && [...r.assets.values()].every((x) => x === a || settled(x) || near(r, x));
+    const alone = a.kind === "extra" && [...r.assets.values()].every((x) => x === a || x.kind === "music" || settled(x) || near(r, x));
     return sum(sizes.slice(0, alone ? OPEN : Math.max(OPEN, inRow(a)) + 1));
   }
   // The same in parts.
@@ -1200,6 +1213,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const r = run;
     const list = r && r.list;
     const pics = list ? ofKind(r, "pic") : [];
+    const [song] = list ? ofKind(r, "music") : [];
     const clips = (list ? ofKind(r, "clip") : []).map((a) => [a.id, { got: here(a), total: a.bytes, state: a.state === "ok" ? "here" : a.state === "broken" ? "broken" : "wait" }]);
     return {
       v: list ? list.v : "",
@@ -1213,6 +1227,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         ready: !!list && cardsReady(r),
       },
       clips: Object.fromEntries(clips),
+      music: !song ? "none" : song.state === "ok" ? "here" : song.state === "broken" ? "gone" : "wait",
     };
   }
 
@@ -1255,7 +1270,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     const name = String(who() || "");
     const was = held && held.who === name ? held : null;
     held = null;
-    if (was) again(was.assets);
+    if (was) again(was.assets.values());
     launch(name, [what || "whole"], { quiet, was });
   }
   function soon(what, heard = () => {}) {
@@ -1346,7 +1361,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     retry({ wrong = true } = {}) {
       const r = run;
       const stalled = !!r && r.phase === "stalled";
-      if (r) again(stalled ? r.assets : new Map(ofKind(r, "video", ...OWN).map((a) => [a.id, a])), wrong);
+      if (r) again(stalled ? [...r.assets.values()].filter((a) => a.kind !== "music") : ofKind(r, "video", ...OWN), wrong);
       start();
       if (!r || stalled || !live(r)) return;
       r.phase = "loading";
@@ -1417,12 +1432,16 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         for (const { id } of c.pics) if (assets.get(id).data) pics[id] = assets.get(id).data;
         cards.push({ id: c.id, steps: c.steps, flash: c.flash, tree, pics, clip: c.clip && { id: c.clip.id, secs: c.clip.secs } });
       }
-      const fonts = list.fonts.filter((f) => assets.get(f.id).data).map(({ id, bytes, ...f }) => ({ ...f, buffer: assets.get(id).data }));
+      const fonts = list.fonts.filter((f) => f.family !== MUSIC && assets.get(f.id).data).map(({ id, bytes, ...f }) => ({ ...f, buffer: assets.get(id).data }));
       return { css: read.decode(assets.get(list.css.id).data), fonts, cards: inPlace(cards).filter(Boolean) };
     },
     clip(id) {
       const a = run && run.assets.get(id);
       return a && a.kind === "clip" ? a.data : null;
+    },
+    music() {
+      const [a] = run && run.list ? ofKind(run, "music") : [];
+      return (a && a.data) || null;
     },
     subscribe(fn) {
       subs.add(fn);

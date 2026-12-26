@@ -14,6 +14,10 @@
 // withReveal(): withPlay(), and the questions of "faces" and "lines" have a
 // Reveal button. The styles hide the one of the last question of "lines", and
 // the part of its first is 8 s, for what has to happen while it plays.
+// withMusic({ beat, down, from, to, vol, run, file }): on any cards, music
+// (tone.mp3, 3 s of one made-up note, of which 2.4 s loop) and its numbers.
+// run: the pictures that run before the first card. file: another "music".
+// both(...changes): one after the other.
 
 const img = (pic, more = {}) => ({ t: "img", pic, alt: "A " + pic + " sheet of paper", ...more });
 const choice = (key, pic) => ({ t: "button", c: "face", a: { pick: key }, k: [img(pic), key] });
@@ -88,4 +92,25 @@ function withReveal(opts) {
   };
 }
 
-module.exports = { withPlay, withReveal, withStay };
+const TONE = require.resolve("./tone.mp3");
+function withMusic({ beat = 600, down = 0, from = 0.3, to = 2.7, vol = 0.5, run = null, file = TONE } = {}) {
+  return (src) => {
+    src.css.push(
+      '@font-face{font-family:"wr-music";src:url(' + file + ")}",
+      ".stage{--m-from:" + from + ";--m-to:" + to + ";--m-beat:" + beat + ";--m-down:" + down + ";--m-vol:" + vol + "}",
+      ".snd .on,.snd.is-muted .off{display:inline}.snd .off,.snd.is-muted .on{display:none}",
+      ".has-snd .card.on .arr{animation:up .44s both;animation-delay:calc(var(--t0,0ms) + (var(--o) - 1) * var(--gap,0ms))}",
+    );
+    if (run) src.cards[0].tree.a = { ...src.cards[0].tree.a, burst: run.join() };
+  };
+}
+// For load({ after }): what is small lies joined under a lock, by id: its music last of all and longer than one file, so
+// that the last file is all its own. No browser can read it.
+const musicLast = (pack, swap) => {
+  const song = pack.fonts.find((f) => f.family === "wr-music");
+  const ids = [pack.css, ...pack.fonts, ...pack.cards.flatMap((c) => [c.tree, ...c.pics])].filter((a) => a !== song).map((a) => a.id);
+  for (let n = 0; ids.some((id) => id >= song.id); n++) swap(song, Buffer.alloc(180000, "music " + n));
+};
+const both = (...changes) => (src) => changes.forEach((change) => change(src));
+
+module.exports = { withPlay, withReveal, withMusic, withStay, musicLast, both };

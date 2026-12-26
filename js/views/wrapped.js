@@ -5,6 +5,14 @@
 // comes from js/wrapped.js; its frame is css/wrapped.css. What there is to do on
 // a card (drag, guess, pick, mark) is js/views/wrappedplay.js.
 //
+// A pack with music (js/wrapped.js MUSIC) plays it under the cards from the first
+// tap on, with a Mute button beside the X, and its cards change on the beat: a run
+// of pictures before the first, a cut to each next one, and on the card for a
+// moment --t0 and --gap (ms), from which its styles time its words. The numbers of
+// the music are the styles' own: --m-from, --m-to, --m-beat, --m-down and --m-vol
+// (js/views/wrappedsound.js nums) on .stage, which has the class has-snd. With less
+// motion the cards change at once. A pack without plays as if none of this were here.
+//
 // mountWrapped(body, { wrapped, phone, reduce, closed }) -> the view:
 //   open({ auto, from, only, cards })  auto: it opens by itself (a fault then closes it and
 //                    says nothing). from: the control focus goes back to.
@@ -32,7 +40,7 @@
 //   close()          takes it down, and says nothing of having been seen. What was
 //                    only prepared goes too.
 //   isOpen()         on the screen: not what is only prepared.
-//   test             go(card, step), state(), video(), clips(), clip() and made(), for the click-through tests.
+//   test             go(card, step), state(), video(), clips(), clip(), music(), sound() and made(), for the click-through tests.
 // phone: #phone, which is inert and has the class wrapped-open while it is
 // open; closed(): it was on the screen and is closed. The class holds a new version's reload (js/app.js safeToReload).
 // reduce(): whether this phone asks for less motion.
@@ -70,6 +78,12 @@ const READY_MAX = 3; // videos made ready ahead of a tap, with the one that is o
 const STANDS_MS = 1200; // it says it plays, and has not moved in so long
 const OPENS_MS = 3000; // a player made ready ahead has its opening, and does not know its video after so long
 const BURST_MS = 78; // each of the quick pictures before a card
+// A pack with music: its cards change on the beat (js/views/wrappedsound.js). In ms, and in beats.
+const LEAD_MS = 50; // a change is at least so far from the tap
+const NO_BEAT_MS = 90; // a change with no beat to go by
+const PUSH = { duration: 320, easing: "cubic-bezier(.2,.85,.25,1)" }; // the new card settles
+const SOONER_MS = 20; // the page has opened onto the first of them so long before the second beat
+const LONG_RUN = 4; // so many of the pictures before the first card stand a whole beat, the others half
 // The player's own styles inside the cards' shadow root: names for a screen reader, nothing to see; and what
 // css/wrapped.css says of the rest: nothing to select, drag or hold down. A tap on a picture is the card's.
 const OWN_CSS = ".wr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
@@ -169,6 +183,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
   }
   wrapped.subscribe(letGoFiles);
+  const speaker = () => svg("svg", { viewBox: "0 0 18 18", "aria-hidden": "true" },
+    svg("path", { class: "body", d: "M2 6.6h3.2L9 3.4v11.2L5.2 11.4H2z" }), svg("path", { class: "on", d: "M11.6 6.6a3.4 3.4 0 010 4.8M13.9 4.4a6.5 6.5 0 010 9.2" }), svg("path", { class: "off", d: "M12 6.8l4 4.4M16 6.8l-4 4.4" }));
   const cross = () => svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, svg("path", { d: "M1 1l10 10M11 1L1 11" }));
 
   // ---- opening and closing ----
@@ -275,6 +291,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         c.gone = yes;
         c.take.away(yes);
         if (c.shown) c.shown.away(yes);
+        if (c.sound) c.sound.away(yes);
       };
       const hidden = () => doc.visibilityState === "hidden";
       c.starting = !!(only && c.film && wrapped.locked()); // replay() below is the first thing asked of its player
@@ -285,6 +302,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       onTop();
       host.focus({ preventScroll: true });
       c.take.layout();
+      if (cards) wakeSound(c); // it is a tap that asks for them
       if (cards || c.film === "none") wantCards(c);
       else if (only && c.film) c.take.replay(); // inside the tap, so that it may have sound
       c.starting = false;
@@ -395,6 +413,24 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     c.undo.push(() => win.clearTimeout(t));
     return t;
   }
+  // Inside a tap: what may be heard from here on.
+  function wakeSound(c) {
+    c.tapped = true;
+    if (c.sound) c.sound.wake();
+  }
+  // Its music, once the list names some; whatever goes wrong with it, there is none. c.muted: the person's own word.
+  function withSound(c) {
+    c.sounds = true;
+    import("./wrappedsound.js").then(({ mountSound }) => {
+      if (c.dead) return;
+      c.sound = mountSound({ win, bytes: wrapped.music, nums: () => c.nums() });
+      c.undo.push(() => c.sound.close());
+      c.sound.away(c.gone);
+      c.sound.mute(!!c.muted);
+      if (c.tapped) c.sound.wake();
+      if (c.shown) c.shown.sing();
+    }).catch(() => {});
+  }
   function leave(c) {
     if (!c.only) wrapped.markSeen();
     close();
@@ -409,6 +445,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     if (step && c.shown.takes(e.composedPath()[0])) return; // a slider's own, while it has the focus
     e.preventDefault();
     e.stopPropagation();
+    wakeSound(c);
     act();
   }
 
@@ -421,6 +458,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       return;
     }
     if (!c.on && !c.v) c.v = s.v; // made before the list was here
+    if (!c.only && s.music !== "none" && !c.sounds) withSound(c);
     const own = c.only ? wrapped.standing(c.only) : null; // the one video this is about
     const about = wrapped.about(c.only || "video");
     if (about && !c.about) {
@@ -460,11 +498,13 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       c.deck = makeCards(c).catch(() => null);
       c.deck.then((deck) => {
         c.made = true;
+        c.drawn = deck;
         if (!deck && !c.on && c.film === "none" && cur === c) close(); // nothing of it can be shown
         if (c.then && !c.on && cur === c) c.then();
       });
     }
     c.take.feed();
+    if (c.sound) c.sound.told();
     if (c.shown) c.shown.told();
     else if (c.on && c.wanted && c.deck) showCards(c);
   }
@@ -577,6 +617,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
   // The cards as they were approved: taps, steps, counts, the quick pictures, one picture growing into the next.
   function engine(c, root, list, out) {
     let { calm } = c;
+    const song = wrapped.state().music !== "none"; // also when it does not come
+    const tune = () => song && !calm;
     let at = -1;
     let step = 0;
     let busy = false;
@@ -590,13 +632,14 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
 
     const fills = all.map(() => el("b"));
     const x = el("button", { class: "x", type: "button", "aria-label": "Close" }, cross());
-    const top = el("div", { class: "top" }, el("div", { class: "segs" }, ...fills.map((b) => el("i", {}, b))), x);
+    const snd = song && el("button", { class: "x snd", type: "button", "aria-label": "Mute", "aria-pressed": "false" }, speaker());
+    const top = el("div", { class: "top" }, el("div", { class: "segs" }, ...fills.map((b) => el("i", {}, b))), ...(snd ? [snd] : []), x);
     const burst = el("img", { class: "burst", alt: "" });
     const flash = el("div", { class: "flash" });
     const goBack = el("button", { class: "wr-sr", type: "button" }, "Back");
     const goNext = el("button", { class: "wr-sr", type: "button" }, "Next");
     const says = el("p", { class: "wr-sr", role: "status" });
-    const stage = el("div", { class: "stage" }, goBack, goNext, says, top, burst, flash);
+    const stage = el("div", { class: song ? "stage has-snd" : "stage" }, goBack, goNext, says, top, burst, flash);
     root.append(stage);
     const inAll = (q) => all.flatMap((card) => within(card, q));
     const noBurst = () => {
@@ -646,6 +689,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     // by: "drag" when a finger brought it there: its numbers have moved with it.
     function setStep(card, n, fresh, by = "") {
       step = n;
+      sounded = false;
       card.dataset.step = String(n);
       card.dataset.by = by;
       for (const node of within(card, "[data-i]")) {
@@ -661,8 +705,29 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         else if (n > late) put(node, Number(node.dataset.count));
       }
       play.stepped(card, n, fresh);
+      hush();
       paint();
     }
+    // The music is silent while a card has something of its own to be heard: on a card with a video played whole, while
+    // a question that is heard is asked, and once a part has sounded, until the step or the card changes.
+    let sounded = false;
+    function hush() {
+      const card = all[at];
+      if (c.sound && card) c.sound.hold(sounded || !!here() || (card.classList.contains("asked") && !!card.querySelector("[data-ask].cur[data-part-told]")));
+    }
+    function muteTo(yes) {
+      c.muted = yes;
+      snd.setAttribute("aria-label", yes ? "Unmute" : "Mute");
+      snd.setAttribute("aria-pressed", String(yes));
+      snd.classList.toggle("is-muted", yes);
+      if (c.sound) c.sound.mute(yes);
+      for (const f of films) if (f.v) f.v.muted = yes;
+      play.mute(yes);
+    }
+    c.nums = () => {
+      const style = win.getComputedStyle(stage);
+      return Object.fromEntries(["from", "to", "beat", "down", "vol"].map((k) => [k, parseFloat(style.getPropertyValue("--m-" + k))]));
+    };
     // ---- a card's own video ----
     // Whole, in memory; in the page only while it plays or is held, on the one card that is on. mode: "",
     // "playing", "paused" or "ended"; with "" the card says how far the fetching is.
@@ -766,6 +831,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     function run(f, refused) {
       const { v } = f;
       let p = null;
+      v.muted = !!c.muted;
       try {
         p = v.play();
       } catch {
@@ -844,6 +910,75 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       };
       nx();
     }
+    // A change on its way, one at a time: nothing else is done meanwhile, and a tap ends it there and then (end). stop
+    // puts away what moves, then() is what comes after it.
+    let flight = null;
+    function fly(stop, then) {
+      const f = {
+        drop() {
+          if (flight !== f) return;
+          flight = null;
+          busy = false;
+          stop();
+        },
+        end() {
+          if (flight !== f) return;
+          f.drop();
+          doFlash();
+          then();
+        },
+      };
+      flight = f;
+      busy = true;
+      return f;
+    }
+    const onGrid = () => !!c.sound && c.sound.onGrid();
+    // The old card pushes in until the next sixteenth of the music.
+    function cut(old, then) {
+      const ms = onGrid() ? c.sound.msToGrid(4, LEAD_MS) : NO_BEAT_MS;
+      const move = old.animate([{ transform: "scale(1)" }, { transform: "scale(1.05)" }], { duration: ms, easing: "cubic-bezier(.4,0,1,.7)", fill: "forwards" });
+      wait(c, ms, fly(() => move.cancel(), then).end);
+    }
+    // The pictures before a card, each from one beat to another: by where the music is, never by the one before.
+    function openingRun(urls, then) {
+      const beat = c.sound.beat();
+      let to = Math.floor(Math.max(0, c.sound.gridMs()) / beat) + 1;
+      const turns = urls.map((url, k) => [url, (to += k < LONG_RUN ? 1 : 0.5)]);
+      turns[turns.length - 1][1] = Math.ceil(to);
+      let move = null;
+      const f = fly(() => {
+        if (move) move.cancel();
+        noBurst();
+      }, then);
+      burst.style.display = "block";
+      const nx = () => {
+        if (flight !== f) return;
+        if (!turns.length) {
+          f.end();
+          return;
+        }
+        const [url, end] = turns.shift();
+        const ms = Math.min(3 * beat, Math.max(0, end * beat - c.sound.gridMs())); // the music may have stood still, out of sight
+        burst.src = url;
+        if (move) move.cancel();
+        move = burst.animate([{ transform: "scale(1)" }, { transform: "scale(" + (1 + (0.06 * ms) / beat) + ")" }], { duration: ms, easing: "linear" });
+        wait(c, ms, nx);
+      };
+      nx();
+    }
+    // When a card's words and pictures come, for its styles: from --t0 on, --gap apart.
+    let arrivals = 0;
+    const bare = (card) => ["--t0", "--gap"].forEach((k) => card.style.removeProperty(k));
+    function arrive(card, first) {
+      const beat = onGrid() ? c.sound.beat() : 0;
+      const [t0, gap] = !beat ? [300, 340] : first ? [c.sound.msToGrid(1, 150), beat] : [c.sound.msToGrid(2, 140), beat / 2];
+      const mine = arrivals;
+      card.style.setProperty("--t0", t0 + "ms");
+      card.style.setProperty("--gap", gap + "ms");
+      wait(c, t0 + 3 * gap + 700, () => {
+        if (mine === arrivals) bare(card);
+      });
+    }
     function rectOf(node) {
       const r = node.getBoundingClientRect();
       const s = stage.getBoundingClientRect();
@@ -868,12 +1003,13 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     function show(i, dir) {
       if (i < 0 || i >= all.length) return;
+      if (flight) flight.drop();
       const old = all[at];
       play.drop();
       putBack();
       play.leave();
       let from = null;
-      if (old && dir > 0 && !calm) {
+      if (old && dir > 0 && !calm && !song) {
         const h = old.querySelector("[data-hero]");
         if (h && (!(Number(old.dataset.step) > 0) || "keephero" in old.dataset)) from = rectOf(h);
       }
@@ -884,6 +1020,9 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
           old.remove(); // what grows into the next one is that one's own picture
         }
         at = i;
+        arrivals++;
+        if (old) bare(old);
+        bare(card);
         told();
         card.classList.add("on");
         stage.append(card);
@@ -896,13 +1035,28 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         if (from && hero && !("burst" in card.dataset)) morph(from, hero);
         overX();
       };
-      if (dir > 0 && "burst" in card.dataset) doBurst(list[i].burst, land);
-      else {
+      const beaten = (first) => () => {
+        land();
+        card.animate([{ transform: "scale(1.045)" }, { transform: "none" }], PUSH);
+        arrive(card, first);
+      };
+      const runs = dir > 0 && "burst" in card.dataset;
+      if (tune() && runs && list[i].burst.length && onGrid()) openingRun(list[i].burst, beaten(true));
+      else if (tune() && dir > 0 && old && !runs) cut(old, beaten(false));
+      else if (runs) doBurst(list[i].burst, tune() ? beaten(false) : land);
+      else if (tune() && dir > 0) {
+        doFlash();
+        beaten(false)();
+      } else {
         doFlash();
         land();
       }
     }
     function next() {
+      if (flight) {
+        flight.end();
+        return;
+      }
       if (busy || at < 0 || play.held(all[at], step)) return;
       advance();
     }
@@ -918,18 +1072,28 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       if (step < Number(card.dataset.flash || 0)) light(0.5, 110);
     }
     function back() {
+      if (flight) {
+        flight.end();
+        return;
+      }
       play.drop();
       if (busy || at < 0 || halt()) return;
       if (step > 0) setStep(all[at], step - 1);
       else show(at - 1, -1);
     }
 
+    listen(c, stage, "click", () => wakeSound(c), true); // whatever is tapped
     // Before the stage's own click: one that a drag leaves behind never gets that far.
     const play = mountPlay({
       win, stage, cards: list, wrapped, player, put, fmt, paint, within, next,
       listen: (...args) => listen(c, ...args),
       guard: (fn) => guard(c, fn),
       later: (ms, fn) => wait(c, ms, fn),
+      muted: () => !!c.muted,
+      sounds(yes) {
+        sounded = yes;
+        hush();
+      },
       files: { up: fileUrl, down: fileDown },
       gone: () => c.gone,
       at: () => all[at] || null,
@@ -966,9 +1130,11 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     tap(goBack, back);
     tap(goNext, next);
     tap(x, () => leave(c));
+    if (snd) tap(snd, () => muteTo(!c.muted));
 
     // None of them in the page.
     function off() {
+      if (flight) flight.drop();
       play.drop();
       putBack();
       play.leave();
@@ -982,16 +1148,41 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       busy = false;
       noBurst();
     }
+    let begun = false; // by the tap that asked for the cards
+    function begin() {
+      if (snd) muteTo(!!c.muted);
+      if (c.sound) c.sound.begin();
+    }
     function first() {
       off();
+      if (!begun) begin();
+      begun = false;
       show(0, 1);
     }
     return {
       next,
       back,
       first,
-      off,
-      told,
+      off() {
+        off();
+        if (c.sound) c.sound.off();
+      },
+      told() {
+        told();
+        hush();
+      },
+      // The music begins now, ahead of first(): its first picture, and how long until that has to be there. Null: it can't.
+      opens() {
+        if (!tune() || !c.sound || !list[0].burst.length) return null;
+        begin();
+        begun = c.sound.onGrid();
+        return begun ? { url: list[0].burst[0], ms: c.sound.beat() - SOONER_MS } : null;
+      },
+      // The music, come to cards that are on already.
+      sing() {
+        c.sound.begin();
+        hush();
+      },
       // Out of sight it is held where it is, and does not go on by itself afterwards.
       away(yes) {
         const f = here();
@@ -1497,8 +1688,38 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       wait(c, ms + 120, go);
     }
 
+    function openPaper() {
+      moving = true;
+      col.classList.add("is-out");
+      take.classList.remove("has-ink");
+      const p = passage();
+      paper.style.transformOrigin = p.x + "px " + p.y + "px";
+      paper.classList.add("is-opening");
+      paper.getBoundingClientRect();
+      paper.style.transform = "scale(" + p.k + ")";
+    }
+    // Skip, to cards that begin with a run of pictures on the beat: the page opens through the letters onto the first
+    // of them, during the first beat. False: they begin plainly.
+    let poster = null; // the still, while that picture stands in for it
+    function openOnto() {
+      const run = !c.calm && isMode("first") && !moving && c.drawn && c.drawn.opens();
+      if (!run) return false;
+      wrapped.first("cards");
+      v.pause();
+      v.style.opacity = 0;
+      poster = still.src;
+      still.src = run.url;
+      px(frame, { left: 0, top: 0, width: geo.W, height: geo.H }); // as the run shows it
+      frame.style.transform = "none";
+      paper.style.transitionDuration = run.ms + "ms";
+      openPaper();
+      wait(c, run.ms, () => wantCards(c), c.turn);
+      return true;
+    }
+
     // Play: from the start with sound, and the page opens through the letters into the picture.
     function openThrough() {
+      wakeSound(c);
       if (!ready || moving) return;
       rebuilt = false;
       if (!c.only) wrapped.markSeen(); // a page that dies on the way does not open it by itself again
@@ -1511,14 +1732,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
         wakeBar();
         return;
       }
-      moving = true;
-      col.classList.add("is-out");
-      take.classList.remove("has-ink");
-      const p = passage();
-      paper.style.transformOrigin = p.x + "px " + p.y + "px";
-      paper.classList.add("is-opening");
-      paper.getBoundingClientRect();
-      paper.style.transform = "scale(" + p.k + ")";
+      openPaper();
       after(paper, 650, () => {
         paper.classList.remove("is-opening");
         paper.style.transform = "";
@@ -1536,7 +1750,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     function playSound() {
       wrapped.start(); // carries on if it had stopped
       v.loop = false;
-      v.muted = false;
+      v.muted = !!c.muted;
       muteWords();
       restarted = v.ended || (v.currentTime > 0 && v.currentTime > lengthOf() - 0.3) ? 2 : 0;
       fromStart();
@@ -1593,6 +1807,12 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
       if (tube) tube.short = 0;
       moving = false;
       behind = true;
+      if (poster !== null) {
+        still.src = poster;
+        poster = null;
+        paper.style.transitionDuration = "";
+        layout();
+      }
       paper.classList.remove("is-opening");
       paper.style.transform = "";
       frame.classList.remove("is-moving");
@@ -1601,7 +1821,9 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
 
     // ---- keys ----
     function skip() {
+      wakeSound(c);
       wrapped.markSeen();
+      if (openOnto()) return;
       if (!isMode("wait")) wantCards(c);
       else if (wrapped.state().phase === "stalled") close(); // the pictures will not come: the app
     }
@@ -1635,6 +1857,7 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     }
     function toggleMute() {
       v.muted = !v.muted;
+      if (!c.only && wrapped.state().music !== "none") c.muted = v.muted; // the cards are as the video was
       muteWords();
       wakeBar();
     }
@@ -1744,6 +1967,8 @@ export function mountWrapped(body, { wrapped, phone, reduce = () => false, close
     },
     state: () => (cur && cur.shown ? cur.shown.state() : null),
     video: () => ({ id: cur && cur.take.playing() }),
+    music: () => wrapped.state().music,
+    sound: () => (cur && cur.sound && cur.drawn ? cur.sound.state() : null),
     clips: () => Object.values(wrapped.state().clips).every((x) => x.state === "here"),
     clip: () => (cur && cur.shown ? cur.shown.film() : null),
     made: () => [...made.values()].map((c) => ({ what: c.only, fed: c.take.fed(), video: c.take.el.querySelector("video") })),

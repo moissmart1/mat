@@ -13,10 +13,12 @@
 // comes by picking or by that button, and a tap on only makes it flash.
 // What was picked, guessed and marked is in memory until the section closes.
 //
-// mountPlay({ win, stage, cards, listen, guard, later, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) ->
+// mountPlay({ win, stage, cards, listen, guard, later, muted, sounds, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) ->
 //   cards           [{ card, clip: { id, secs } or null }]
 //   listen(target, type, fn, capture), guard(fn)  both let a throw close the section
 //   later(ms, fn)   fn after ms, unless the section has closed
+//   muted()         whether a part is to be played without its sound
+//   sounds(yes)     a part of a card's video begins to be heard; false: it would not play after all
 //   player(), files { up(blob) -> url, down(url) }  a video of the section's own kind, and its address
 //   gone()          the app is not in front
 //   at(), step(), busy()  the card that is on (or null), its step, whether nothing may be done now
@@ -27,6 +29,7 @@
 //   stepped(card, n, fresh)  its step was set
 //   held(card, n)   whether a tap on from step n is held: it would show the answer. The card's Reveal then flashes
 //   told()          the fetching has brought more
+//   mute(yes)       what plays now is muted, or not any more
 //   leave()         the card goes: its video is taken out
 //   drop()          whatever is being dragged is let go of, with nothing done
 //   away()          the app is not in front any more
@@ -57,7 +60,7 @@ export function stander(from) {
   };
 }
 
-export function mountPlay({ win, stage, cards, listen, guard, later, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) {
+export function mountPlay({ win, stage, cards, listen, guard, later, muted, sounds, wrapped, player, files, gone, at, step, busy, setStep, next, put, fmt, paint, within }) {
   const all = (q) => cards.flatMap(({ card }) => within(card, q));
   const num = (node, k) => Number(node.dataset[k]);
   const steps = (card) => Number(card.dataset.steps || 0) - ("lastIfMarked" in card.dataset && !card.querySelector(".marked") ? 1 : 0);
@@ -375,12 +378,14 @@ export function mountPlay({ win, stage, cards, listen, guard, later, wrapped, pl
     const stands = stander(from);
     now = mine;
     if (!seen) played.add(ask);
-    v.muted = false;
+    v.muted = muted();
+    sounds(true);
     v.currentTime = from; // before anything of it is here too: then it opens there
     const no = () => {
       if (now !== mine) return; // left before it had begun
       refused.add(ask);
       quiet();
+      sounds(false);
     };
     let p = null;
     try {
@@ -443,6 +448,9 @@ export function mountPlay({ win, stage, cards, listen, guard, later, wrapped, pl
     held,
     buttons: [...buttons, ...[...reveals.values()].flat()],
     drop,
+    mute(yes) {
+      if (film) film.v.muted = yes;
+    },
     leave: takeOut,
     land(card) {
       if (card.querySelector("[data-scrub]:not([data-scrub=step])")) setPlace(card, 0);

@@ -6,7 +6,7 @@
 // MAT_SLOW=1 slows a run on purpose, for a case that only passes at full speed: every file of the app and every backend
 // answer comes SLOW_MS late, and in Chrome the processor is CPU times as slow.
 
-const { NOON12, WITH_PLAN, makeBackend, open, until, watchPlays } = require("./helpers.cjs");
+const { NOON12, WITH_PLAN, atRest, makeBackend, open, until, watchPlays } = require("./helpers.cjs");
 const { desk } = require("../fixtures/wrapped/fixture.cjs");
 
 const SLOW = process.env.MAT_SLOW === "1";
@@ -37,16 +37,26 @@ const soon = (page, check, message, arg, step = 100) => until(async () => {
 }, message, LONG);
 
 // A fresh phone with the section up. before: runs in the page before the app. byHand: seen before, and opened from its
-// row in Settings; else it opens by itself.
-async function phone(page, { own = "Mika", viewer = null, fixture, gate = null, before = null, byHand = false, calm = false, backend = null, ...opts } = {}) {
+// row in Settings, with nothing fetched before; else it opens by itself. onDesk(w): before anything is
+// asked.
+async function phone(page, { own = "Mika", viewer = null, fixture, gate = null, before = null, byHand = false, calm = false, onDesk = null, backend = null, ...opts } = {}) {
   const be = backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: opts.nowMs || NOON12 });
   const w = be.wrapped || (be.wrapped = desk(be, fixture, { to: "all" }));
+  if (onDesk) onDesk(w);
   w.gate = gate;
   await slowed(page, w);
   if (calm) await page.emulateMedia({ reducedMotion: "reduce" });
+  if (byHand) await page.addInitScript(() => Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } }));
   if (before) await page.addInitScript(before);
   await watchPlays(page);
   await open(page, { tab: "days", ...opts, backend: be, own: viewer ? null : own, viewer, storage: { ...(byHand && { "mat.wrappedSeen": "1" }), ...opts.storage } });
+  if (byHand) {
+    await until(() => page.evaluate(() => globalThis.__matTest?.started === true), "the app has started", LONG);
+    await page.click("#youBtn");
+    await atRest(page, "#you");
+    await page.click("#setWrapped");
+    await until(() => page.evaluate(() => !document.getElementById("wrapped").hidden), "its row opens it", LONG);
+  }
   return { w, backend: be };
 }
 const titled = (page) => soon(page, () => !document.getElementById("wrapped").hidden && document.querySelector("#wrapTake")?.dataset.mode === "first", "the opening screen");
@@ -60,6 +70,7 @@ async function toCards(page, opts) {
   await titled(page);
   await page.click("#wrapSkip");
   await onCard(page, "opener");
+  if (opts && opts.still) return got; // the moment it came
   await pass(page, 1000);
   return got;
 }

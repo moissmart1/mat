@@ -2983,3 +2983,143 @@ test("on a clock of its own: from 4 Mbit/s up the start's own load comes as soon
   const three = await run(code, made, TIMES.even, { lock: true, host: "down", phones: 3 });
   assert.ok(three.stood === 0 && three.minute <= 30 && Math.max(...three.all) <= 90, JSON.stringify(three));
 });
+
+// ---- music: a face of the family wr-music ----
+
+const { withMusic, musicLast, both } = require("./fixtures/wrapped/play.cjs");
+const SONG = (...more) => load({ change: both(withClip({ pad: 3000000, viewer: true }), withMusic(), ...more) });
+const noFace = (src) => { src.css = src.css.filter((line) => !line.includes("wr-music")); };
+const songIn = (p) => p.w.live.pack.fonts.find((f) => f.family === "wr-music").id;
+const asksFor = (id) => ({ args }) => (args.want || []).some(([x]) => x === id);
+async function loadedPhone(opts, before = () => {}) {
+  const p = phone(opts);
+  p.whys = new Set();
+  p.wrapped.subscribe((s) => p.whys.add(s.why));
+  p.wrapped.loaded(wordOf(p.w.live));
+  before(p);
+  p.wrapped.start();
+  await settle();
+  return p;
+}
+const sheets = { whole: false, plain: false };
+
+test("music: it is handed out as bytes and is no font; a pack without says so, and of two only the first is looked at", async () => {
+  const p = await loadedPhone({ fixture: SONG(), ...sheets });
+  const { pack, assets } = p.w.live;
+  assert.equal(p.said().music, "here");
+  assert.equal(sha(Buffer.from(p.wrapped.music())), songIn(p));
+  assert.deepEqual((await p.wrapped.cards()).fonts.map((f) => f.family), ["Fixture Dot"]);
+  assert.equal(pack.fonts.length, 2);
+  assert.equal(assets[songIn(p)].length, 6113);
+  const without = await loadedPhone(sheets);
+  assert.deepEqual([without.said().music, without.wrapped.music()], ["none", null]);
+  const two = SONG((src) => src.css.push('@font-face{font-family:"wr-music";src:url(' + require.resolve("./fixtures/wrapped/clip.mp4") + ")}"));
+  const q = await loadedPhone({ fixture: two, ...sheets });
+  const [, first, second] = two.pack.fonts;
+  assert.equal(sha(Buffer.from(q.wrapped.music())), first.id);
+  assert.deepEqual([q.w.log.filter(asksFor(second.id)).length, (await q.wrapped.cards()).fonts.length, q.said().phase], [0, 1, "idle"]);
+});
+
+test("music: up to the cards the same requests in the same order as without it, then one of its own", async () => {
+  for (const [first, viewer, plain] of [["video", false, false], ["cards", false, false], ["page", false, false], ["video", true, false], ["video", false, true], ["cards", false, true]]) {
+    const name = [first, viewer, plain].join();
+    const wants = async (fixture) => {
+      const p = phone({ fixture, whole: false, plain, viewer });
+      p.wrapped.loaded(wordOf(p.w.live));
+      p.wrapped.first(first);
+      const videos = [p.w.live.pack.video.id, p.w.live.pack.cards.find((c) => c.clip).clip.id];
+      if (first === "cards" && plain) p.w.gate = (r) => (videos.some((id) => asksFor(id)(r)) ? until(() => p.said().cards.ready, "the cards") : undefined); // looked at sooner than a video comes
+      p.wrapped.start();
+      await settle();
+      const say = new Map([[p.w.live.pack.css.id, "css"]]); // its numbers are in both, its face in neither
+      return { p, wants: p.wants().map((want) => want.map(([id, n]) => (say.get(id) || id) + ":" + n).join()) };
+    };
+    const long = (src) => { if (first === "cards" && plain) src.video.pad = 12000000; }; // more than is asked for at once
+    const had = await wants(SONG(long, noFace));
+    const has = await wants(SONG(long));
+    const song = songIn(has.p) + ":0";
+    assert.deepEqual(has.wants.filter((x) => x.includes(song)), [song], name + ": once, by itself");
+    assert.deepEqual(has.wants.filter((x) => x !== song), had.wants, name);
+    const { cards } = has.p.w.live.pack;
+    const at = (id) => has.wants.findLastIndex((x) => x.includes(id));
+    assert.ok(at(song) > Math.max(...cards.filter((c) => !viewer || c.viewer).flatMap((c) => [c.tree, ...c.pics]).map((a) => at(a.id))), name + ": after the cards");
+    if (first === "cards" && plain) assert.ok(at(song) < has.wants.length - 1, name + ": and before the last of the videos");
+  }
+});
+
+test("music: it is not asked for while anything of the cards is still to come", async () => {
+  let go;
+  const more = new Promise((r) => (go = r));
+  const p = await loadedPhone({ fixture: SONG(), ...sheets }, (p) => {
+    const last = p.w.live.pack.cards.at(-1).pics.at(-1).id;
+    p.w.gate = (r) => (asksFor(last)(r) ? more.then(() => undefined) : undefined);
+  });
+  assert.deepEqual([p.said().cards.ready, p.said().music, p.w.log.filter(asksFor(songIn(p))).length], [false, "wait", 0]);
+  go();
+  await settle();
+  assert.deepEqual([p.said().cards.ready, p.said().music, p.w.log.filter(asksFor(songIn(p))).length], [true, "here", 1]);
+});
+
+test("music that never comes, is refused or is not what it should be: nothing waits, nothing is said, and in this opening it is left alone", async () => {
+  const kinds = {
+    held: (p) => { p.w.gate = (r) => (asksFor(songIn(p))(r) ? new Promise(() => {}) : undefined); },
+    refused: (p) => { p.w.gate = (r) => (asksFor(songIn(p))(r) ? "server" : undefined); },
+    "no answer": (p) => { p.w.gate = (r) => (asksFor(songIn(p))(r) ? "network" : undefined); },
+    busy: (p) => { p.w.gate = (r) => (asksFor(songIn(p))(r) ? "busy" : undefined); },
+    wrong: (p) => { p.w.answered = (action, data) => { if (data.parts) data.parts = data.parts.map(([id, n, b64]) => [id, n, id === songIn(p) ? "A".repeat(b64.length) : b64]); return data; }; },
+  };
+  for (const [kind, before] of Object.entries(kinds)) {
+    const p = await loadedPhone({ fixture: SONG(), ...sheets }, before);
+    assert.deepEqual([p.said().cards.ready, p.wrapped.complete(), p.wrapped.standing("cards").ready, p.wrapped.standing("whole").ready], [true, "yes", true, true], kind);
+    for (let i = 0; i < 60; i++) await p.pass(kind === "busy" ? BUSY_MAX_MS / 40 : 10000);
+    const n = p.w.log.filter(asksFor(songIn(p))).length;
+    assert.ok(n >= 1 && (kind === "busy" || n <= RETRIES.length + 1), kind + ": asked " + n + " times");
+    assert.deepEqual([p.said().music, p.said().phase, [...p.whys], p.said().over, p.wrapped.music()], kind === "held" ? ["wait", "loading", [""], false, null] : ["gone", "idle", [""], false, null], kind);
+    p.wrapped.retry();
+    await settle();
+    assert.equal(p.w.log.filter(asksFor(songIn(p))).length, n, kind + ": Try again is not for it");
+    assert.equal((await p.wrapped.cards()).cards.length, 5, kind);
+  }
+});
+
+test("music that gets no answer does not slow the rest: as many requests for the cards' videos at once as before", async () => {
+  const most = async (gate) => {
+    const p = phone({ fixture: SONG(), ...sheets });
+    p.w.gate = gate(p);
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.first("cards");
+    p.wrapped.start();
+    await settle();
+    return [p.wrapped.complete(), p.w.log.filter((r) => !asksFor(songIn(p))(r)).length];
+  };
+  assert.deepEqual(await most((p) => (r) => (asksFor(songIn(p))(r) ? "network" : undefined)), await most(() => null));
+});
+
+test("music, with a lock: from the host, after the cards, with no question to the backend", async () => {
+  const p = await lockedPhone({ fixture: SONG() });
+  assert.deepEqual([p.said().music, p.w.asked("wrappedPieces"), p.said().phase], ["here", 0, "idle"]);
+  assert.equal(sha(Buffer.from(p.wrapped.music())), songIn(p));
+});
+
+test("music, with a lock: a file only it needs that does not come, from the host or the backend, is as quiet", async () => {
+  const fixture = load({ change: withMusic(), after: musicLast });
+  const p = await lockedPhone({ fixture, start: false });
+  const song = songIn(p);
+  const { pack } = p.w.live;
+  const cut = pack.piece / 4;
+  const { streams, at } = LIB.layout(P.wrappedFor(pack, "owner", "", null), new Set(P.wrappedHidden(pack)), cut);
+  const last = streams.get("A").chunks - 1;
+  assert.ok(at.get(song).from < last * cut && at.get(song).from + 180000 === streams.get("A").bytes);
+  p.only = [...p.names].filter(([, [name, n]]) => name === "A" && n === last).map(([file]) => file);
+  p.host.answer = (name) => (p.only.includes(name) ? 404 : undefined);
+  p.w.gate = (r) => (asksFor(song)(r) ? "server" : undefined);
+  const whys = new Set();
+  p.wrapped.subscribe((s) => whys.add(s.why));
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await settle();
+  assert.deepEqual([p.said().cards.ready, p.wrapped.complete()], [true, "yes"]);
+  for (let i = 0; i < 8; i++) await p.pass(10000);
+  assert.deepEqual([p.said().music, p.said().phase, [...whys], p.keep.off()], ["gone", "idle", [""], false]);
+  assert.ok(p.wants().flat().every(([id]) => id === song), "and nothing else was asked of the backend");
+});

@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { desk, load, sha } = require("./fixtures/wrapped/fixture.cjs");
 const { makeBackend, ownKey, viewerKey } = require("./e2e/helpers.cjs");
-const { withReveal } = require("./fixtures/wrapped/play.cjs");
+const { withReveal, withMusic } = require("./fixtures/wrapped/play.cjs");
 const SEED = require("./fixtures/seed.json");
 
 const walk = (node, fn) => {
@@ -75,4 +75,18 @@ test("withReveal: every question of its two cards has one Reveal button, packed 
   });
   const one = [["button", "Reveal"]];
   assert.deepEqual(asked, [[], [], [], [], [], [one, one], [one, one], [], []]);
+});
+
+test("withMusic: one more face, of the reserved family, its numbers in the styles; every link gets it, and the cards are as they were", async () => {
+  const { pack, assets } = load({ change: withMusic({ beat: 480, run: ["red", "grey"] }) });
+  const plain = load();
+  const song = pack.fonts.at(-1);
+  assert.deepEqual([pack.fonts.map((f) => f.family), song.bytes], [["Fixture Dot", "wr-music"], 6113]);
+  assert.match(assets[pack.css.id].toString(), /--m-from:0.3;--m-to:2.7;--m-beat:480;--m-down:0;--m-vol:0.5/);
+  assert.doesNotMatch(assets[pack.css.id].toString(), /wr-music/);
+  assert.deepEqual(pack.cards.slice(1), plain.pack.cards.slice(1));
+  assert.equal(treesOf({ pack, assets })[0].a.burst.split(",").length, 2);
+  const be = makeBackend({ ...SEED, wrapped: {} });
+  desk(be, { pack, assets }, { to: "all" });
+  for (const key of [ownKey(be, "Aron"), viewerKey(be, "Nana")]) assert.deepEqual((await be.handle({ key, action: "wrapped", args: {} })).data.fonts.map((f) => f.id), pack.fonts.map((f) => f.id));
 });

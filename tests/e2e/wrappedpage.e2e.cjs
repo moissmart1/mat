@@ -11,7 +11,7 @@ const { ORIGIN } = require("./helpers.cjs");
 const { packFolder, walkCards } = require("../../scripts/wrapped.mjs");
 const { packPage } = require("../../scripts/wrapped-lib.mjs");
 const { compareStates, openCards } = require("../../scripts/wrapped-compare.mjs");
-const { asking } = require("../fixtures/wrapped/page/more.cjs");
+const { asking, playing } = require("../fixtures/wrapped/page/more.cjs");
 
 const DIR = path.join(__dirname, "..", "fixtures", "wrapped");
 const PAGE = path.join(DIR, "page");
@@ -72,6 +72,20 @@ module.exports = [
       return [all.length, all.filter((b) => b.getClientRects().length).length, card.querySelectorAll(".nudge").length];
     }));
     assert.deepEqual(shown, [[1, 1, 0], [1, 0, 0]], "it is in the card, there while it asks, and never flashes on the way to a step");
+  },
+}, {
+  name: "the same with music, Mute in the bar and words that come one after the other",
+  async run({ page, newPhone }) {
+    const alone = await newPhone();
+    const { pack } = await openBoth(page, alone, playing);
+    assert.deepEqual(pack.fonts.map((f) => f.family), ["Ferry Dot", "wr-music"]);
+    assert.deepEqual(await compareStates(alone, page), { total: 10, differ: [] });
+    const bar = (on, root) => on.evaluate((root) => {
+      const at = root ? document.querySelector(root).shadowRoot : document;
+      return [...at.querySelectorAll(".top button")].map((b) => { const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.left), Math.round(r.top), Math.round(r.width)].join(); });
+    }, root);
+    const own = await bar(alone, "");
+    assert.deepEqual([own.length, await bar(page, "#wrapCards")], [2, own]);
   },
 });
 

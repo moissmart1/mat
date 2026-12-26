@@ -21,7 +21,7 @@
 //   script.googleusercontent.com), and anything else not listed here.
 // - Only OK answers are ever kept.
 
-const SW_VERSION = "05e7a6bae4";
+const SW_VERSION = "9e15e06ab0";
 const SHELL_CACHE = "mat-shell-" + SW_VERSION;
 const FONT_CACHE = "mat-fonts";
 
@@ -157,6 +157,7 @@ const SHELL = [
   "js/views/working.js",
   "js/views/wrapped.js",
   "js/views/wrappedplay.js",
+  "js/views/wrappedsound.js",
   "js/views/wrappedtab.js",
   "js/views/you.js",
 ];

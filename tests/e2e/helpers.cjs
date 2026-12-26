@@ -365,6 +365,50 @@ const watchPlays = (page) => page.addInitScript(() => {
     return p;
   };
 });
+
+// A stand-in for the browser's Web Audio, from before the app, whose clock is the page's (paused): no sound to be heard,
+// and `globalThis.__music` says what was done, each { at (ms of the page), what, ... }: "made", "resumed", "suspended",
+// "closed", "read" (a file), "start" (from, loop, to: s), "stop", "gain" (to, ms: how long it takes), and inTap where a
+// tap made it. unread: it can't read the file.
+const watchMusic = (page, { unread = false } = {}) => page.addInitScript((unread) => {
+  const did = (globalThis.__music = []);
+  let tapped = false;
+  addEventListener("click", () => {
+    tapped = true;
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => (tapped = false);
+    port2.postMessage(0);
+  }, true);
+  const say = (what, more = {}) => did.push({ at: Math.round(performance.now()), what, ...more });
+  class Music {
+    constructor() {
+      say("made", { inTap: tapped });
+      Object.assign(this, { state: "suspended", was: 0, since: performance.now(), destination: {} });
+    }
+    get currentTime() { return this.was + (this.state === "running" ? (performance.now() - this.since) / 1000 : 0); }
+    async turn(state) {
+      if (this.state === "closed") throw new Error("closed");
+      Object.assign(this, { was: this.currentTime, since: performance.now(), state });
+    }
+    resume() { say("resumed", { inTap: tapped }); return this.turn("running"); }
+    suspend() { say("suspended"); return this.turn("suspended"); }
+    close() { say("closed"); return this.turn("closed"); }
+    createGain() {
+      const gain = { value: 1, cancelAndHoldAtTime() {}, linearRampToValueAtTime: (to, t) => { gain.value = to; say("gain", { to, ms: Math.round((t - this.currentTime) * 1000) }); } };
+      return { gain, connect() {} };
+    }
+    createBufferSource() {
+      return { connect() {}, disconnect() {}, start(when, from) { say("start", { from, loop: [this.loop, this.loopStart, this.loopEnd] }); }, stop: () => say("stop") };
+    }
+    async decodeAudioData(file) {
+      say("read", { bytes: file.byteLength });
+      if (unread) throw new Error("not music");
+      return { duration: 3 };
+    }
+  }
+  globalThis.AudioContext = Music;
+}, unread);
+const musicOf = (page) => page.evaluate(() => globalThis.__music);
 async function telling(page, run) {
   try {
     return await run();
@@ -374,4 +418,4 @@ async function telling(page, run) {
   }
 }
 
-module.exports = { watchPlays, telling, tabKey, PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };
+module.exports = { watchPlays, watchMusic, musicOf, telling, tabKey, PORT, ORIGIN, SEED, PLAN, WITH_PLAN, NOON12, SEEDED_AT, makeBackend, open, ownKey, viewerKey, advance, refusedAMinuteAgo, until, atRest, railOn, text, expectText, visible };
