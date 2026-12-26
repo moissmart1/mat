@@ -7,7 +7,7 @@
 // out. Nothing of the lock is written anywhere: no storage, cache, address or
 // error has any of it. So nothing can be shown before the backend has answered.
 //
-// createKeep({ caches, fetch, origin, storage, online, standalone, lib, keys, later, cancel }) ->
+// createKeep({ caches, fetch, origin, storage, online, standalone, lib, keys, later, cancel, now }) ->
 //   can()                this browser has what it takes.
 //   use(v, lock, list)   Promise<boolean>: this pack's files from here on. What
 //                        was kept of another version, or under other keys, goes.
@@ -18,8 +18,10 @@
 //   take(id, n)          Promise<{ ok: true, bytes, net: bytes that came over the
 //                        network } | { ok: false, why: "offline" | "failed" }>.
 //                        Never rejects. A file is fetched once, however many ask.
-//   off()                FAULTS files could not be had: the host is left alone
-//                        for the rest of the visit, and every take fails at once.
+//   off()                FAULTS files could not be had, or two of which nothing
+//                        came: the host is left alone for the rest of the visit.
+//                        What is kept can be taken all the same; every other
+//                        take fails at once.
 //   drop()               keys and layout out of memory; the files stay.
 //   wipe()               drop(), and the files go too.
 // lib: js/wrappedlock.js. keys(lock) gives its two base keys.
@@ -36,17 +38,23 @@ export const KEPT = "mat-wl-";
 export const KEEP_MAX = 96e6; // bytes in all
 export const KEEP_FREE = 50e6; // with less room than this on the phone nothing is stored
 export const FILE_MS = 20000; // how long one file may take
+// And how long the host may send nothing at all, of this file or another, before the file's answer has begun: it is then
+// not asked again for that file. Nor when others come all the while and this one has not begun by its last look, just
+// before FILE_MS. In looks: a look that comes far too late says that the phone slept, and the count starts again.
+export const SILENT_MS = 5000;
+const LOOKS = 4;
 export const AGAIN_MS = 1000; // no answer, or a bad moment: once more after this
 export const FAULTS = 3;
 const CACHE_MS = 3000; // a cache that does not answer (WebKit, now and then) is as none
 const FILE = /^[0-9a-f]{32}$/;
 
-export function createKeep({ caches, fetch, origin, storage = null, online, standalone = () => false, lib = LIB, keys = lib.baseKeys, later = (fn, ms) => setTimeout(fn, ms), cancel = (timer) => clearTimeout(timer) }) {
+export function createKeep({ caches, fetch, origin, storage = null, online, standalone = () => false, lib = LIB, keys = lib.baseKeys, later = (fn, ms) => setTimeout(fn, ms), cancel = (timer) => clearTimeout(timer), now = () => Date.now() }) {
   let cur = null; // the pack in use, see use()
   let turn = 0; // goes up with every use and drop: what was begun before counts for nothing
   let faults = 0;
   let faultsOf = "";
   let full = false; // storing has failed: not again in this visit
+  let signs = 0; // goes up with everything that comes from the host
   let asked = false; // to be left alone by the browser's own clearing out
 
   const FAILED = { ok: false, why: "failed" };
@@ -144,7 +152,7 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
   };
 
   function kept(id, n) {
-    if (!cur || off()) return false;
+    if (!cur) return false;
     const some = filesOf(cur, id, n);
     return !!some && some.every((f) => f.kept);
   }
@@ -152,7 +160,7 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
   async function take(id, n) {
     const c = cur;
     try {
-      const some = c && !off() && filesOf(c, id, n);
+      const some = c && filesOf(c, id, n);
       if (!some) return FAILED;
       const got = await Promise.all(some.map((f) => bring(c, f)));
       if (c !== cur) return FAILED;
@@ -228,7 +236,7 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
       }
       if (c !== cur) return FAILED;
       c.bad.add(f);
-      faults++;
+      faults += got.silent ? 2 : 1; // the first two are asked for together: a host that sends nothing costs SILENT_MS once
       return FAILED;
     }
   }
@@ -236,13 +244,44 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
   // From the host: { sealed }, or { again: whether a second try may help }.
   async function get(f) {
     const stop = new AbortController();
-    const got = await within(async () => {
-      const res = await fetch(f.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: stop.signal });
+    let begun = false; // its answer has, or there will be none
+    let silent = false;
+    let giveUp;
+    const silence = new Promise((resolve) => (giveUp = resolve));
+    const [step, most] = [SILENT_MS / LOOKS, (FILE_MS / SILENT_MS) * LOOKS - 1];
+    let [timer, seen, looks, left, last] = [null, signs, 0, most, now()];
+    const look = () => {
+      if (begun) return;
+      const slept = now() - last > 2 * step;
+      last = now();
+      looks = signs === seen && !slept ? looks + 1 : 0;
+      left = slept ? most : left - 1;
+      seen = signs;
+      if (looks < LOOKS && left > 0) {
+        timer = later(look, step);
+        return;
+      }
+      silent = true;
+      giveUp();
+      stop.abort();
+    };
+    timer = later(look, step);
+    const answer = async () => {
+      try {
+        return await fetch(f.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: stop.signal });
+      } finally {
+        begun = true;
+        cancel(timer);
+      }
+    };
+    const got = await Promise.race([silence, within(async () => {
+      const res = await answer();
+      signs++;
       if (res.status !== 200) return { again: res.status >= 500 || res.status === 429 };
       const sealed = await inFull(res, f.size, stop);
       return sealed ? { sealed } : { again: false };
-    }, FILE_MS, () => stop.abort());
-    return got || { again: true };
+    }, FILE_MS, () => stop.abort())]);
+    return silent ? { again: false, silent } : got || { again: true };
   }
   // Its bytes when there are just so many. Longer than that: not read on.
   async function inFull(res, size, stop) {
@@ -256,6 +295,7 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return at === size ? out.buffer : null;
+      signs++;
       if (at + value.byteLength > size) {
         stop.abort();
         reader.cancel().catch(() => {});

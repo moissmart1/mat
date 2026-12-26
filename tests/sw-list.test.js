@@ -104,3 +104,14 @@ test("only the worker's fills open the shell cache; the page never opens a cache
   assert.deepEqual((code(SRC).match(/caches\s*\.delete\([^)]*\)/g) || []).sort(), ["caches.delete(SHELL_CACHE)", "caches.delete(n)"]);
   assert.equal(code(SRC).match(/caches\s*\.match\(/g).length, code(SRC).match(/caches\s*\.match\([^)]*, only\)/g).length);
 });
+
+// A merge of two branches that both stamped left its marks in sw.js, and every
+// other test passed: the stamp matched, and nothing here ran the file (2026-12-26).
+test("no file a phone loads carries a merge's marks, and the worker is a script that parses", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const marked = ["sw.js", "index.html", ...filesUnder("js"), ...filesUnder("css")]
+    .filter((f) => /\.(js|html|css)$/.test(f) && fs.existsSync(path.join(ROOT, f)))
+    .filter((f) => /^(<{7} |={7}$|>{7} )/m.test(fs.readFileSync(path.join(ROOT, f), "utf8")));
+  assert.deepEqual(marked, []);
+  execFileSync(process.execPath, ["--check", path.join(ROOT, "sw.js")], { stdio: "pipe" });
+});

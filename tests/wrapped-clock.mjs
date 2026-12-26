@@ -84,7 +84,8 @@ async function settle() {
 //      longest: the longest one (s), busy: how often the backend said so, entries: in the cache, twice: pieces that came
 //      to a phone again, late: requests given up at 60 s }
 // lock: the pack is locked and its files are on their host. kept: what of them this phone has from an earlier visit,
-// "none", "openings" (of every video) or "all". host: "up", or "down": every file fails after its first-byte time.
+// "none", "openings" (of every video) or "all". host: "up", "down": every file fails after its first-byte time, or "silent":
+// it takes the question and never answers. An answer begins behind what the line has to bring before it, the worst there is.
 // watch: the video is played from the moment it may, and the phone is told where it is, as the player does.
 // With it it goes on until all is here, and the result has beside the rest: host (files asked of it), pieces
 // (questions to wrappedPieces), openings (s until every video's opening is here), can ({ what: s until it may begin }).
@@ -189,21 +190,32 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
         put: async (url) => { here.set(url, true); }, delete: async (url) => here.delete(url),
       };
       return keeping.createKeep({
-        caches: { keys: async () => [], open: async () => cache, delete: async () => true }, origin: ORIGIN, online: () => true, later: (fn, ms) => at(t + ms, fn), cancel: () => {},
+        caches: { keys: async () => [], open: async () => cache, delete: async () => true }, origin: ORIGIN, online: () => true, later: (fn, ms) => at(t + ms, fn), cancel: () => {}, now: () => t,
         lib: { TAG: format.TAG, layout: format.layout, baseKeys: async () => ({ a: 1, p: 2 }), chunkName: async (base, v, stream, n) => named(v, stream, n), open: async (base, v, stream, n, bytes, sealed) => sealed.slice(0, -format.TAG) },
         fetch: (url) => new Promise((resolve, reject) => {
           asked++;
+          if (host === "silent") return;
           at(t + T.host.ttfb[firsts++ % T.host.ttfb.length] * 1000, () => {
             if (host === "down") {
               reject(new TypeError("Failed to fetch"));
               return;
             }
-            const there = (free = brought(Math.max(free, t), bodies.get(url) * 8));
+            const size = bodies.get(url);
+            const from = Math.max(free, t);
+            const there = (free = brought(from, size * 8));
             coming++;
-            at(there, () => {
-              coming--;
-              resolve(answer(url));
+            at(there, () => coming--);
+            // It comes in eight pieces.
+            let k = 0;
+            const read = () => new Promise((done) => {
+              if (k === 8) {
+                done({ done: true });
+                return;
+              }
+              const [a, b] = [Math.floor((size * k) / 8), Math.floor((size * ++k) / 8)];
+              at(k === 8 ? there : brought(from, b * 8), () => done({ done: false, value: new Uint8Array(b - a) }));
             });
+            at(from, () => resolve({ status: 200, body: { getReader: () => ({ read, cancel: async () => {} }) } }));
           });
         }),
       });
