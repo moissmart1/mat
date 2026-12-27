@@ -310,6 +310,8 @@ const nameOf = (x) => (isText(x, 40) ? x : ""); // "": the pack has none, or is 
 const MIDDLE = "50% 50%"; // where a picture is held when its box cuts it: across, down
 const focusOf = (o) => (/^\d{1,3}% \d{1,3}%$/.test(o.focus) ? o.focus : MIDDLE);
 // The answer to "wrapped", checked; null when it cannot be used.
+// The vault keeps what this returns, and a later version of the app reads a list that an older one wrote without checking its
+// shape again. So when the shape changes, FORM in js/wrappedvault.js must change too: what was kept before is then of no use.
 function listFrom(raw) {
   const asset = (a) => (isObject(a) && ID.test(a.id) && isCount(a.bytes, 40e6) && a.bytes > 0 ? { id: a.id, bytes: a.bytes } : null);
   if (!isObject(raw) || !V.test(raw.v) || !isCount(raw.piece, 4e6) || raw.piece < 4 || raw.piece % 4) return null;

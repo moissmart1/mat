@@ -3112,6 +3112,35 @@ test("seven days are counted from the last answer that gave the word, not from t
   assert.equal(await later.wrapped.fromVault(), true);
 });
 
+test("the list's answer was slow: the seven days count from when it was asked for, not from when it came", async () => {
+  const [HOUR, WEEK] = [3600000, 7 * 86400000];
+  const p = await lockedPhone({ vault: vaultIDB(), start: false });
+  let go = null;
+  const q = await lockedVisit(p, (q) => (q.api = (action) => (action === "wrapped" && !go ? new Promise((r) => (go = r)) : undefined)));
+  assert.ok(go, "it is asked at 0");
+  q.t = HOUR;
+  go();
+  await until(() => p.storage.getItem(VAULT) === "1", "it is kept");
+  for (const [t, opens] of [[WEEK, true], [WEEK + HOUR / 2, false]]) {
+    const later = await lockedVisit(p, (q) => (q.t = t), { early: true });
+    assert.equal(await later.wrapped.fromVault(), opens, String(t));
+  }
+});
+
+test("the lock was confirmed and the section closed; then a load brings another version: the vault is emptied at once", async () => {
+  const p = await vaultPhone();
+  const q = await onPage(p);
+  q.wrapped.loaded(wordOf(p.w.live));
+  await settle();
+  assert.deepEqual([asksOf(q).length, p.has()], [1, WITH], "confirmed");
+  q.wrapped.stop();
+  await CHANGES["another version"].does(p);
+  q.wrapped.loaded(wordOf(p.w.live));
+  assert.equal(p.storage.getItem(VAULT), null);
+  await settle();
+  assert.deepEqual([asksOf(q).length, p.has()], [1, GONE], "and nothing is asked for");
+});
+
 test("where it may not be used nothing is read, and a wipe that was cut short is finished; on a phone that never had it no database is ever made", async () => {
   const p = await vaultPhone();
   const q = await lockedVisit(p, () => {}, { early: true });
