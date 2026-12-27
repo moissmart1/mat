@@ -58,3 +58,14 @@ test("the stub lets go of its addresses while its images are still in the page",
   const close = src.slice(src.indexOf("  function close(restoreFocus"));
   assert.ok(close.indexOf("forget();") < close.indexOf("host.replaceChildren();"));
 });
+
+// Without its images letGoUrls cannot know that one is still loading: the optional section's page let go of the last
+// version's pictures that way (the slowed WebKit run, 2026-12-26).
+// (The player's two that wait LET_GO_MS first are not about an image.)
+test("every view that lets go of picture addresses says which images may still be loading them, or waits first", () => {
+  const calls = readdirSync(new URL("../js/views", import.meta.url))
+    .filter((f) => f.endsWith(".js"))
+    .flatMap((f) => [...read("js/views/" + f).matchAll(/\bletGoUrls\(([^;]*)\);/g)].map((m) => [f, m[1]]));
+  assert.ok(calls.length >= 6);
+  for (const [file, args] of calls) assert.match(args, /, /, file + " names no images");
+});

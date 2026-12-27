@@ -191,7 +191,7 @@ export async function run({ P, createFakeBackend, phone: { createWrapped, create
       };
       return keeping.createKeep({
         caches: { keys: async () => [], open: async () => cache, delete: async () => true }, origin: ORIGIN, online: () => true, later: (fn, ms) => at(t + ms, fn), cancel: () => {}, now: () => t,
-        lib: { TAG: format.TAG, layout: format.layout, baseKeys: async () => ({ a: 1, p: 2 }), chunkName: async (base, v, stream, n) => named(v, stream, n), open: async (base, v, stream, n, bytes, sealed) => sealed.slice(0, -format.TAG) },
+        lib: { TAG: format.TAG, layout: format.layout, baseKeys: async () => ({ a: 1, p: 2 }), chunkName: async (base, v, stream, n) => named(v, stream, n), markOf: async (base) => "mark " + base, open: async (base, v, stream, n, bytes, sealed) => sealed.slice(0, -format.TAG) },
         fetch: (url) => new Promise((resolve, reject) => {
           asked++;
           if (host === "silent") return;

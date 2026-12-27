@@ -544,6 +544,58 @@ test("another pack, or other keys: what was kept of the last goes; no lock, or a
   assert.deepEqual([p.keep.on(), p.stored().length], [false, 1]);
 });
 
+test("the keys in use, handed on and given back: the same files open, and no key is made from a lock", async () => {
+  const p = phone();
+  const { id, bytes } = FIXTURE.pack.video;
+  assert.equal(p.keep.inUse(), null);
+  await p.use();
+  const first = await whole(p.keep, { id, bytes });
+  await p.hasStored(partsOf(bytes));
+  const { v, cut, base, hid, bases } = p.keep.inUse();
+  assert.deepEqual([v, cut, base, hid], [FIXTURE.pack.v, LOCKED.cut, BASE, [...LOCKED.hid].sort()]);
+  const q = phone({ caches: p.caches, keys: () => { throw new Error("no lock to make them from"); } });
+  assert.equal(await q.keep.use(v, { cut, base, hid: new Set(hid), a: null, p: null }, listOf(), bases), true);
+  const again = await whole(q.keep, { id, bytes });
+  assert.ok(again.bytes.equals(first.bytes));
+  assert.deepEqual([again.net, q.host.asked.length], [0, 0]);
+});
+
+test("whether a lock is the one in use: not with other keys, another path, other hidden ones, another version, or one key in place of two", async () => {
+  const p = phone();
+  const lock = (raw) => LIB.lockFrom(raw, FIXTURE.pack.piece);
+  const { v } = FIXTURE.pack;
+  assert.equal(await p.keep.same(v, lock(lockOf())), false, "none in use");
+  await p.use();
+  assert.equal(await p.keep.same(v, lock(lockOf())), true);
+  assert.equal(await p.keep.same(v, lock(lockOf(KEYS, { hid: [...LOCKED.hid].reverse() }))), true);
+  const other = drawKeys();
+  for (const [name, raw] of Object.entries({
+    a: lockOf({ a: other.a, p: KEYS.p }), p: lockOf({ a: KEYS.a, p: other.p }), path: lockOf(KEYS, { base: "/paper-kite/" }), hid: lockOf(KEYS, { hid: [] }),
+    "a look-only one": { cut: LOCKED.cut, base: BASE, a: lockOf().a },
+  })) assert.equal(await p.keep.same(v, lock(raw)), false, name);
+  assert.equal(await p.keep.same("ba9876543210", lock(lockOf())), false);
+  assert.equal(await p.keep.same(v, null), false);
+});
+
+test("the host was left alone, and then the same version is locked anew: under other keys, or on another path, it is asked again; under the same it is not", async () => {
+  const p = phone();
+  const { id } = FIXTURE.pack.video;
+  p.host.answer = () => 404;
+  const fail = async () => { for (let n = 0; n < FAULTS; n++) await p.keep.take(id, n); assert.equal(p.keep.off(), true); };
+  await p.use();
+  await fail();
+  await p.use();
+  assert.equal(p.keep.off(), true, "the same lock");
+  await p.use(undefined, LIB.lockFrom(lockOf(drawKeys()), FIXTURE.pack.piece));
+  assert.equal(p.keep.off(), false, "other keys");
+  await fail();
+  const { a } = drawKeys();
+  await p.use(undefined, LIB.lockFrom(lockOf({ a, p: KEYS.p }), FIXTURE.pack.piece));
+  await fail();
+  await p.use(undefined, LIB.lockFrom(lockOf({ a, p: KEYS.p }, { base: "/paper-kite/" }), FIXTURE.pack.piece));
+  assert.equal(p.keep.off(), false, "another path");
+});
+
 test("no address but the host's path and 32 hex is ever asked; a path that is none never gets as far", async () => {
   const p = phone();
   await p.use();

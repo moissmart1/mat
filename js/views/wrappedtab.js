@@ -211,6 +211,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
 
   // Everything of it off the screen: there is no word of it any more, or it is of another version.
   function clean() {
+    const images = [...parts.values()].map((part) => part.img).filter(Boolean); // one may still be loading
     parts.clear();
     root.replaceChildren();
     two.replaceChildren();
@@ -218,7 +219,7 @@ export function mountWays(root, { wrapped, view, open, byHand = () => {}, stays 
     inked = 0;
     const old = [...urls.values()];
     urls.clear();
-    if (old.length) letGoUrls(old);
+    if (old.length) letGoUrls(old, images);
   }
 
   function draw() {

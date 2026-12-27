@@ -4,15 +4,19 @@
 // js/wrapped.js asks for parts; the format is js/wrappedlock.js.
 //
 // The keys are only ever CryptoKey objects in here, which can't be read back
-// out. Nothing of the lock is written anywhere: no storage, cache, address or
-// error has any of it. So nothing can be shown before the backend has answered.
+// out. Nothing of the lock is written by this file: no storage, cache, address
+// or error has any of it but the host's path in a kept file's address. inUse()
+// hands the key objects on, to be kept as they are (js/wrappedvault.js).
 //
 // createKeep({ caches, fetch, origin, storage, online, standalone, lib, keys, later, cancel, now }) ->
 //   can()                this browser has what it takes.
-//   use(v, lock, list)   Promise<boolean>: this pack's files from here on. What
+//   use(v, lock, list, bases)  Promise<boolean>: this pack's files from here on. What
 //                        was kept of another version, or under other keys, goes.
+//                        bases: its two keys as inUse() gave them, in place of the lock's.
 //   use(null)            there is no lock for what is up: all of it goes.
 //   on()                 a lock is in use.
+//   inUse()              { v, cut, base, hid: [ids], bases: { a, p } } of it, or null.
+//   same(v, lock)        Promise<boolean>: this is the lock in use.
 //   kept(id, n)          now: every file that part n of an asset needs is on the
 //                        phone. A part is lock.cut bytes of the asset.
 //   take(id, n)          Promise<{ ok: true, bytes, net: bytes that came over the
@@ -89,24 +93,24 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
     await sweep();
   }
 
-  async function use(v, lock, list) {
+  async function use(v, lock, list, bases = null) {
     drop();
     const mine = turn;
     if (!v || !lock) {
       await sweep();
       return false;
     }
-    if (faultsOf !== v) faults = 0; // another pack: its files were not asked for yet
-    faultsOf = v;
     const { streams, at } = lib.layout(list, lock.hid, lock.cut);
-    const bases = await keys(lock);
+    const got = bases || (await keys(lock));
+    // Another pack, or the same one locked anew: its files were not asked for yet.
+    const whose = [v, lock.base, await lib.markOf(got.a, v), got.p && (await lib.markOf(got.p, v))].join("|");
     const files = new Map(); // "stream:n" -> { stream, n, name, url, size, kept, needs: the parts it is still wanted for }
-    await Promise.all([...streams.values()].filter((s) => bases[s.cls]).flatMap((s) => Array.from({ length: s.chunks }, async (_, n) => {
-      const name = await lib.chunkName(bases[s.cls], v, s.name, n);
+    await Promise.all([...streams.values()].filter((s) => got[s.cls]).flatMap((s) => Array.from({ length: s.chunks }, async (_, n) => {
+      const name = await lib.chunkName(got[s.cls], v, s.name, n);
       if (!FILE.test(name)) throw new Error("no name");
-      files.set(s.name + ":" + n, { stream: s, n, base: bases[s.cls], name, url: origin + lock.base + name, size: Math.min(lock.cut, s.bytes - n * lock.cut) + lib.TAG, kept: false, needs: new Set() });
+      files.set(s.name + ":" + n, { stream: s, n, base: got[s.cls], name, url: origin + lock.base + name, size: Math.min(lock.cut, s.bytes - n * lock.cut) + lib.TAG, kept: false, needs: new Set() });
     })));
-    const c = { v, cut: lock.cut, at, files, cache: null, sum: 0, held: new Map(), bad: new Set(), last: Promise.resolve() };
+    const c = { v, cut: lock.cut, base: lock.base, hid: [...lock.hid].sort(), bases: got, at, files, cache: null, sum: 0, held: new Map(), bad: new Set(), last: Promise.resolve() };
     // What is joined with others stays in memory until each has had its bytes; a video's file is one part, and whoever asked holds it.
     for (const [id, place] of at) {
       if (place.stream === id) continue;
@@ -122,8 +126,25 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
       if (!cur || cur.v !== v) await sweep(cur ? KEPT + cur.v : ""); // wiped while it was being opened
       return false;
     }
+    if (faultsOf !== whose) faults = 0;
+    faultsOf = whose;
     cur = c;
     return true;
+  }
+  const inUse = () => cur && { v: cur.v, cut: cur.cut, base: cur.base, hid: cur.hid, bases: cur.bases };
+  async function same(v, lock) {
+    const c = cur;
+    try {
+      if (!c || c.v !== v || c.cut !== lock.cut || c.base !== lock.base || c.hid.join() !== [...lock.hid].sort().join()) return false;
+      const fresh = await keys(lock);
+      for (const cls of ["a", "p"]) {
+        if (!fresh[cls] !== !c.bases[cls]) return false;
+        if (fresh[cls] && (await lib.markOf(fresh[cls], v)) !== (await lib.markOf(c.bases[cls], v))) return false;
+      }
+      return c === cur;
+    } catch {
+      return false;
+    }
   }
   // Which files are on the phone. Any that are none of this pack's under these keys go.
   async function look(c) {
@@ -337,7 +358,7 @@ export function createKeep({ caches, fetch, origin, storage = null, online, stan
 
   return {
     can: () => !!(caches && fetch && globalThis.crypto && globalThis.crypto.subtle && globalThis.AbortController),
-    use, kept, take, off, drop, wipe,
+    use, inUse, same, kept, take, off, drop, wipe,
     on: () => cur !== null,
   };
 }

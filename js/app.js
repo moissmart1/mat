@@ -68,6 +68,7 @@ import { clearTrip, forgetPhone } from "./forget.js";
 import { createPlanKeep } from "./plankeep.js";
 import { createHeadStart, createTakeover, createWrapped, forgetTab, handheld, hintDue, keepTab, markTabSeen, stillness, tabDue, tabKept, tabToKeep, tabUnseen, takeoverDue } from "./wrapped.js";
 import { createKeep as createLockedKeep } from "./wrappedkeep.js";
+import { createVault } from "./wrappedvault.js";
 import { mountWrapped } from "./views/wrapped.js";
 import { mountWays } from "./views/wrappedtab.js";
 
@@ -367,7 +368,11 @@ function start() {
     if (bg) backgroundCalls++;
     else storeCalls++;
     const p = args[0] === "load" ? api(...args).then((answer) => withoutWord(answer, args[1])) : api(...args);
-    p.catch(() => {}).finally(() => {
+    // A refused key, believed or not (the store doubts the first one for a minute): the phone does not open the optional
+    // section by itself any more before an answer has given it again. Not a peek's: that is another link's key.
+    p.catch((e) => {
+      if (e && e.code === "bad_key" && !(args[1] && args[1].peek)) wrapped?.keyRefused();
+    }).finally(() => {
       if (bg) backgroundCalls--;
       else storeCalls--;
       if (first) startLoad = false;
@@ -570,6 +575,9 @@ function start() {
       online: phoneOnline,
       standalone: () => !!(globalThis.matchMedia && globalThis.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true,
     }),
+    // And what opens them, so that they open at the next start before the backend has answered.
+    vault: createVault(),
+    link: () => storage.getItem("mat.key"),
   });
   // Locked files left behind: the page was closed, or the cache did not answer, while the last link's were deleted.
   if (!hadKey) wrapped.forgetKept();
@@ -639,8 +647,12 @@ function start() {
   // Before the first load has answered, on a phone that has its tab from the last one: the list is asked for beside
   // the load, and its answer gives the word, or says that there is none. On another tab only the list, and not where the
   // phone is asked to save data. A key refused here changes nothing: the load says so too.
+  // After what the phone itself keeps has been looked at (wrappedEarly): with that nothing is asked.
   let soonAsked = false;
+  let vaultAsked = false;
+  let vaultDone = false;
   function wrappedSoon() {
+    if (!vaultDone) return;
     const s = store.state;
     const here = tabs.tab() === "wrapped";
     if (!connected || taken.candidate || wrappedAnswered || wrapped.word() || s.status !== "ready" || s.personal !== true || !wrappedTab() || clock.demoDay() || !phoneOnline() || document.visibilityState === "hidden") return;
@@ -661,6 +673,26 @@ function start() {
         // the load says it
       }
     });
+  }
+  // Once at every start, as soon as the saved trip says whose phone this is: what the phone keeps of the section is there
+  // before the load has answered. Where it may not be, only a wipe that was cut short is finished.
+  function wrappedEarly() {
+    try {
+      const s = store.state;
+      if (vaultAsked || s.status === "boot") return;
+      vaultAsked = true;
+      const may = connected && !taken.candidate && !wrappedAnswered && s.status === "ready" && (s.personal === true || viewer()) && handheld(window) && !clock.demoDay();
+      Promise.resolve(wrapped.fromVault(may)).catch(() => false).then((had) => {
+        vaultDone = true;
+        if (had) {
+          lookBar();
+          markWrapped();
+          wrappedShown();
+        } else wrappedSoon();
+      }).catch(() => {});
+    } catch {
+      vaultDone = true; // the load says it
+    }
   }
   // The signal, or the app itself, is back: what was on its way carries on.
   function wrappedBack() {
@@ -1255,8 +1287,8 @@ function start() {
     // then the ticket pictures: their open database would hold up its deletion.
     store.forgot();
     stub.close(false);
-    wrapped.wipe();
-    await Promise.all([keep.wipe(), planKeep.wipe()]);
+    const gone = wrapped.wipe();
+    await Promise.all([keep.wipe(), planKeep.wipe(), gone]);
     let session = null;
     try {
       session = window.sessionStorage;
@@ -1579,6 +1611,8 @@ function start() {
   store.subscribe(lookBar);
   wrapped.subscribe(lookBar);
   clock.subscribe(lookBar);
+  store.subscribe(wrappedEarly);
+  wrappedEarly();
   store.subscribe(() => !wrappedAnswered && !soonAsked && queueMicrotask(wrappedSoon)); // the load is sent first
   // The Photos key follows the load's word and the desk (made, let go, switched off, frames known or not).
   photoView.subscribe(() => layBar());

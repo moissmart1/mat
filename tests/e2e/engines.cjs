@@ -34,6 +34,7 @@ const WEBKIT_FILES = [
   "wrappedplay", // what there is to do on its cards
   "wrappedlocked", // its videos from locked files: kept, opened and played from the phone
   "wrappedlockedhost", // and how long it waits for their host
+  "wrappedinstant", // and its page before the backend has answered
   "wrappedreveal", // Reveal on its questions
   "wrappedmusic", // its music
   "wrappedbeat", // and its cards on the beat

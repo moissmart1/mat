@@ -15,8 +15,9 @@
 //
 // With a lock in the list's answer the bytes come from a host as locked files
 // instead (keep: js/wrappedkeep.js, the format: js/wrappedlock.js), and those
-// may stay on the phone, locked: the key comes anew with each visit's answer
-// and is in memory only. Every video is then held in parts, played while it
+// may stay on the phone, locked, and with them the key and the list, in a form that the app can use and not read out
+// (vault: js/wrappedvault.js). So at a start all of it is there before the backend has answered (fromVault), until an
+// answer says otherwise. Every video is then held in parts, played while it
 // arrives, and its opening (OPEN parts) comes before the rest of any. What the host will not give comes as pieces, in the
 // old way; after a few such faults all of it. Without a lock nothing is different from before there were any.
 //
@@ -24,7 +25,7 @@
 // fetched by itself and only once the cards are here, and nothing waits for it, fails with it or says anything of it:
 // refused or wrong it is left alone for this opening. A second such face is not looked at.
 //
-// createWrapped({ api, storage, online, now, later, digest, chance, who, shown, busy, loading, indexedDB, keep }) ->
+// createWrapped({ api, storage, online, now, later, digest, chance, who, shown, busy, loading, indexedDB, keep, vault, link }) ->
 //   loaded(word)   a load answered, or null: there is none (any more). Null
 //                  drops what is in memory; one that is open keeps what it has
 //                  in hand until stop(). Not open, and the word is of another
@@ -35,7 +36,13 @@
 //                  load; the word of a load, whenever it comes, takes this one's place. heard(): there is a word now, or
 //                  over is true: this phone may not have it. Of any other trouble nothing is said.
 //   unwanted()     under way for soon() alone: nobody has started anything.
-//   word()         the word of the last load, or of soon()'s answer before it, or null.
+//   fromVault(may)  Promise<boolean>, once at a start, before any load has answered: the word and the list as the phone
+//                  keeps them. True: they are here, and start() asks nobody. Only with the flag VAULT_KEY, on the link and
+//                  for the person they were kept for, and VAULT_MS at most after the last answer that gave the word. The first
+//                  load that answers has the last word: with none all of it goes, and beside the same version it asks
+//                  once whether the lock is still the same (recheck). Also with may false, which reads nothing, it finishes a wipe that was cut short.
+//   keyRefused()   the backend refused the phone's key, believed or not: what is kept to open it with goes at once.
+//   word()         the word of the last load, or of soon()'s answer or the vault's before it, or null.
 //   seen(), markSeen()  once per phone (mat.wrappedSeen).
 //   start(what, { alone, quiet })  begin fetching: "whole" (the default), or one of
 //                  its videos by itself: "video", the first one, a card's id,
@@ -98,9 +105,9 @@
 //   music()        the bytes of its music (an ArrayBuffer), or null.
 //   locked()       its files come from their host.
 //   playing(what, secs)  what plays, and where it is: what it needs next comes first when little is ahead. null: nothing.
-//   forgetKept()   another link has the phone: what is kept locked on it goes.
-//   subscribe(fn), stop() (it was closed; stop("ahead"): only while no more than that is wanted), wipe() (the app forgets everything).
-// who(): whose link this phone is on. The list was made for that person
+//   forgetKept()   another link has the phone: what is kept locked on it goes, and what is under way for the last one ends.
+//   subscribe(fn), stop() (it was closed; stop("ahead"): only while no more than that is wanted), wipe() (the app forgets everything; a promise of what it keeps on the phone being gone).
+// link(): the key of the link this phone is on. who(): whose it is. The list was made for that person
 // (their own card first), so for another it is all asked for again.
 // shown(): it is on the screen. busy(): the app has requests of its own on
 // their way. While it is not shown those go first: no further piece is asked
@@ -117,7 +124,7 @@
 //
 // tabKept(storage), keepTab(storage, on), tabToKeep(...), tabDue(...), and for its hint tabUnseen, markTabSeen,
 // hintDue, forgetTab: the one thing of the
-// section that stays on the phone, a flag that the last load gave this phone
+// section that stays on the phone in the clear, beside such flags for its lock and its vault: a flag that the last load gave this phone
 // the section (mat.wrappedTab, "1"), so its tab is in the bar from the start.
 //
 // createTakeover (below): it opens by itself, once all is ready and the
@@ -169,6 +176,9 @@ const HOST_S = 10; // and no more than come in so many seconds at the speed so f
 const HOLD_S = 0.3;
 const RUNS_OUT_S = 20; // less than this ahead of a video that plays: its parts go before everything else
 export const HOST_KEY = "mat.wrappedHost"; // a flag: the last answer brought a lock ("1"), and nothing more
+export const VAULT_KEY = "mat.wrappedVault"; // a flag: what the vault holds may be used ("1"). Set last, taken first
+export const VAULT_MS = 7 * 86400000; // and for so long after the last answer that gave the word, by the phone's own clock
+const CLOCK_BACK_MS = 86400000; // a clock set back by more than this: it can't say how long ago that was
 export const YIELD_MS = 250; // the app's own requests are on their way: how often it looks whether they are done
 export const AGAIN_MS = 60000; // on its way to opening by itself, and it has stopped: how long until it tries again
 export const LOOK_MS = 500; // on its way to opening by itself: how often it looks whether it may
@@ -228,10 +238,10 @@ export function markTabSeen(storage) {
     // nowhere to keep it: tabUnseen says no there
   }
 }
-// The phone is wiped, or another link holds it: both of the tab's flags go, and the one of the lock.
+// The phone is wiped, or another link holds it: both of the tab's flags go, and those of the lock and the vault.
 export function forgetTab(storage) {
   keepTab(storage, false);
-  for (const key of [TAB_SEEN_KEY, HOST_KEY]) {
+  for (const key of [TAB_SEEN_KEY, HOST_KEY, VAULT_KEY]) {
     try {
       storage.removeItem(key);
     } catch {
@@ -435,7 +445,7 @@ async function sha256(buffer) {
   return [...new Uint8Array(await subtle.digest("SHA-256", buffer))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function createWrapped({ api, storage, online, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms), digest = sha256, chance = Math.random, who = () => "", shown = () => false, busy = () => false, loading = () => false, indexedDB = globalThis.indexedDB, keep = null }) {
+export function createWrapped({ api, storage, online, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms), digest = sha256, chance = Math.random, who = () => "", shown = () => false, busy = () => false, loading = () => false, indexedDB = globalThis.indexedDB, keep = null, vault = null, link = () => "" }) {
   let known = null;
   let seenHere = false; // seen, on a phone that would not keep it
   let swept = false; // what an earlier try may have left has been cleared
@@ -444,6 +454,12 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   let inOne = false; // this browser can't play the video while it arrives
   let run = null; // the one opening: from start() to stop()
   let held = null; // { who, list, assets, lock } of the last one in this visit, for the next
+  let vaulted = null; // { who, list }: from the vault, and no answer of this visit has said yet that its lock still stands
+  let vaultV = ""; // the version the vault holds, as far as this visit knows
+  let vaultTurn = 0; // goes up with every write and wipe: a read or write begun before counts for nothing
+  let answered = false; // a load has, in this visit
+  let asking = false; // recheck() is
+  let tried = false; // fromVault() was asked
   const subs = new Set();
   const tell = () => {
     for (const fn of [...subs]) {
@@ -456,7 +472,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   };
 
   // ---- one opening ----
-  // run: { who, quiet, soon (begun by soon(): heard, else null), bare (the list is asked for alone), wants: what start() was asked for, list, assets, out: Set("id:n") (asked for), running,
+  // run: { who, link (the key it was begun under), refused (keyRefused since), stale (its lock is not the backend's any more), quiet, soon (begun by soon(): heard, else null), bare (the list is asked for alone), wants: what start() was asked for, list, assets, out: Set("id:n") (asked for), running,
   // flying (the bytes on their way), phase, why, over, dead, yielding (it waits for the app's own requests), speed (being
   // measured), rate, one (ms the last answer took), begun (the videos that may begin), lasts (and will not run out of
   // requests), shared (the backend has said busy: others use its minute too), busies (how often), tight
@@ -502,7 +518,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     tell();
   }
   function end(r) {
-    forgetKept();
+    dropKept();
     r.over = true;
     r.phase = "idle";
     r.why = "";
@@ -561,6 +577,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       } catch (e) {
         code = (e && e.code) || "server";
       }
+      if (code === "bad_key" && r.link === ownLink()) keyRefused();
       if (!live(r)) return null;
       if (code === "bad_input") {
         end(r); // what an unknown action gets: it has been switched off
@@ -592,13 +609,180 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
 
   // ---- the lock ----
 
-  // Whatever of it is on the phone goes, and the keys with it.
+  // Whatever of it is on the phone goes: the vault's flag, the keys in memory, what the vault holds, the files. The first
+  // two in this very task. Cut short after that, the next start finds no flag, reads nothing and finishes it. (A browser may
+  // write its flags to the disk late: killed just then, the app can come back with the flag. Then it is as if there had been no
+  // answer yet, until the next one, or VAULT_MS.)
+  function dropKept() {
+    const gone = [unvault()];
+    if (keep) {
+      try {
+        gone.push(Promise.resolve(keep.wipe()).catch(() => {}));
+      } catch {
+        // nothing more can be done
+      }
+    }
+    return Promise.all(gone).then(() => {});
+  }
+  // Another link has the phone: what the last one was given, or is still being given, is not this one's.
   function forgetKept() {
-    if (!keep) return;
+    const had = vaulted || run;
+    dropKept();
+    held = null;
+    if (!had) return;
+    known = null;
+    letGo();
+    tell();
+  }
+
+  // ---- the vault ----
+
+  function ownLink() {
     try {
-      Promise.resolve(keep.wipe()).catch(() => {});
+      return String(link() || "");
     } catch {
-      // nothing more can be done
+      return "";
+    }
+  }
+  function vaultOn() {
+    try {
+      return storage.getItem(VAULT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  // Whether the flag is now as asked.
+  function flagVault(on) {
+    try {
+      if (on) storage.setItem(VAULT_KEY, "1");
+      else storage.removeItem(VAULT_KEY);
+    } catch {
+      // what it says now counts
+    }
+    return vaultOn() === on;
+  }
+  // The flag first, before anything that can be cut short.
+  function unvault() {
+    vaultTurn++;
+    vaulted = null;
+    vaultV = "";
+    flagVault(false);
+    try {
+      return vault ? Promise.resolve(vault.wipe()).catch(() => {}) : Promise.resolve();
+    } catch {
+      return Promise.resolve();
+    }
+  }
+  function keyRefused() {
+    if (run) run.refused = true; // an answer to what it had asked before is not written either
+    unvault();
+  }
+  async function fromVault(may = true) {
+    if (tried || !vault || !keep) return false;
+    tried = true;
+    if (!vaultOn()) {
+      unvault();
+      return false;
+    }
+    if (!may || known || run || answered) return false;
+    const mine = vaultTurn;
+    const late = () => mine !== vaultTurn || answered || !!known || !!run;
+    const got = await Promise.resolve(vault.read(ownLink())).catch(() => null);
+    // Another tab may have taken the flag meanwhile: it wipes, or writes anew.
+    if (late() || !vaultOn()) return false;
+    const word = stillGood(got);
+    if (!word) {
+      unvault();
+      return false;
+    }
+    const { list, lock, bases } = got;
+    const used = await (async () => keep.use(list.v, { cut: lock.cut, base: lock.base, hid: new Set(lock.hid), a: null, p: null }, list, bases))().catch(() => false);
+    if (late()) return false;
+    if (!vaultOn()) {
+      keep.drop();
+      return false;
+    }
+    if (used !== true) {
+      unvault();
+      return false;
+    }
+    known = word;
+    vaulted = { who: got.who, list };
+    vaultV = list.v;
+    tell();
+    return true;
+  }
+  // Its word, when what the vault gave may be used.
+  function stillGood(got) {
+    try {
+      const word = wordFrom(got.word);
+      const age = now() - got.at;
+      return word && got.list.v === word.v && got.who === String(who() || "") && got.lock.cut === got.list.piece / 4 && age <= VAULT_MS && age >= -CLOCK_BACK_MS ? word : null;
+    } catch {
+      return null;
+    }
+  }
+  // A list has come from the backend, with its lock: that is what the next start opens with. since: when it was asked for.
+  function toVault(r, since) {
+    const use = keep && keep.inUse && keep.inUse();
+    const mayStill = () => known && known.v === r.list.v && !r.refused && r.link && r.link === ownLink();
+    if (!vault || !vault.can() || !live(r) || r.lock !== true || !use || use.v !== r.list.v || r.who !== String(who() || "") || !mayStill()) return;
+    const mine = ++vaultTurn;
+    const { v } = r.list;
+    vaulted = null;
+    vaultV = "";
+    flagVault(false); // while it is written there is none
+    Promise.resolve(vault.write({ link: r.link, who: r.who, word: known, list: r.list, lock: { cut: use.cut, base: use.base, hid: use.hid }, bases: use.bases, at: since })).catch(() => false).then((done) => {
+      if (mine !== vaultTurn) return;
+      if (done && mayStill() && flagVault(true)) vaultV = v;
+      else unvault();
+    });
+  }
+  // What the vault gave is in use, and a load has answered with its version. That says nothing of the lock, which may be a new
+  // one: asked once. Trouble with it changes nothing and is not told; the next load or opening asks again.
+  async function recheck() {
+    if (asking || !vaulted) return;
+    asking = true;
+    const { list } = vaulted;
+    const from = ownLink();
+    let data = null;
+    let code = "";
+    try {
+      ({ data } = await api("wrapped", { v: list.v, lock: true }, { timeoutMs: PIECE_TIMEOUT_MS }));
+    } catch (e) {
+      code = (e && e.code) || "server";
+    }
+    asking = false;
+    const mine = () => !!vaulted && vaulted.list === list;
+    // Closed and opened again meanwhile, it is another run with the same list: that one counts.
+    const using = () => (run && run.list === list && live(run) ? run : null);
+    if (code === "bad_key" && from === ownLink()) keyRefused();
+    if (!mine()) return; // gone meanwhile
+    if (code === "bad_input") {
+      held = null;
+      if (using()) end(run);
+      else dropKept();
+      return;
+    }
+    if (code || !isObject(data)) return;
+    const lock = data.same === true && data.v === list.v ? lockFrom(data.lock, list.piece) : null;
+    const same = !!lock && (await keep.same(list.v, lock));
+    if (!mine()) return;
+    if (same) {
+      vaulted = null;
+      return;
+    }
+    unvault();
+    const r = using();
+    if (!r) held = null;
+    else if (shown()) r.stale = true; // stays as it is until it is closed
+    else {
+      const { wants, quiet } = r;
+      const was = order;
+      letGo();
+      held = null;
+      order = was;
+      for (const what of wants) start(what, { quiet });
     }
   }
   function lockKnown() {
@@ -628,6 +812,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       if (was && was.list.v === known.v) {
         r.lock = !!was.lock;
         await use(r, was.list, was);
+        if (vaulted && answered) recheck();
       } else await renew(r, was);
     } catch {
       stall(r, "failed");
@@ -641,12 +826,14 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     r.bare = !old && !args.lead;
     const speed = args.lead ? r.speed : null; // the list alone says little of the line
     let since = 0; // when it was asked
+    let asked = 0; // the same, whatever the answer was
     let parts = [];
     let lock = null;
     let word = null;
     if (speed) setOff(speed);
     const list = await ask(r, "wrapped", args, (data, at) => {
       lock = args.lock && isObject(data) ? data.lock : null;
+      asked = at;
       if (old && isObject(data) && data.same === true && data.v === old.v) return old;
       const got = listFrom(data);
       word = got && wordFrom({ ...data, on: true });
@@ -672,6 +859,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
       for (const x of got) put(...x);
       if (got.length) arrived(r, speed, got.reduce((sum, [, , buffer]) => sum + buffer.byteLength, 0), since);
     });
+    if (list) toVault(r, asked);
     if (speed) landed(speed);
     if (first && r.soon && run === r && (known || r.over)) r.soon();
   }
@@ -1268,7 +1456,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     }
     if (!known) return;
     const name = String(who() || "");
-    const was = held && held.who === name ? held : null;
+    const was = held && held.who === name ? held : vaulted && vaulted.who === name ? { who: name, list: vaulted.list, assets: new Map(), lock: true } : null;
     held = null;
     if (was) again(was.assets.values());
     launch(name, [what || "whole"], { quiet, was });
@@ -1279,7 +1467,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   }
   const unwanted = () => !!run && !run.over && !run.wants.length;
   function launch(name, wants, { quiet = false, was = null, heard = null }) {
-    run = { who: name, quiet, soon: heard, bare: false, wants, was, list: null, assets: new Map(), out: new Set(), running: 0, flying: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), sheets: measure(), rate: pace, one: 0, begun: new Set(), lasts: new Set(), lock: false, taking: 0, near: 0, files: new Set(), old: new Set(), line: pace !== null, at: null, shared: false, busySince: null, busies: 0, tight: false, resting: 0, answers: 0, held: new Set(), wary: false, sleepers: new Set() };
+    run = { who: name, link: ownLink(), refused: false, stale: false, quiet, soon: heard, bare: false, wants, was, list: null, assets: new Map(), out: new Set(), running: 0, flying: 0, phase: "loading", why: "", over: false, dead: false, renewing: false, yielding: false, stales: 0, speed: measure(), sheets: measure(), rate: pace, one: 0, begun: new Set(), lasts: new Set(), lock: false, taking: 0, near: 0, files: new Set(), old: new Set(), line: pace !== null, at: null, shared: false, busySince: null, busies: 0, tight: false, resting: 0, answers: 0, held: new Set(), wary: false, sleepers: new Set() };
     if (!was || was.list.v !== known.v) tell(); // else begin() has the list in hand at once, and says so
     begin(run, was);
   }
@@ -1300,7 +1488,7 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     if (!r) return;
     r.dead = true;
     run = null;
-    held = !known || r.over ? null : r.list ? { who: r.who, list: r.list, assets: r.assets, lock: r.lock } : r.was;
+    held = !known || r.over || r.stale ? null : r.list ? { who: r.who, list: r.list, assets: r.assets, lock: r.lock } : r.was;
     order = "video";
     wake(r);
     tell();
@@ -1319,9 +1507,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
   return {
     loaded(raw) {
       known = wordFrom(raw);
+      answered = true;
       sweep();
+      if (known && vaultV && vaultV !== known.v) unvault(); // the new one is written when its list comes
       if (!known) {
-        forgetKept();
+        dropKept();
         held = null;
         if (run && !run.over) end(run);
         if (!shown()) letGo(); // on again, it can be begun again
@@ -1334,6 +1524,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
         order = was;
         for (const what of wants) start(what, { quiet });
       } else if (run && run.soon && !run.list) wake(run); // there is an answer to be had: it asks again now
+      if (vaulted && run && live(run) && run.list === vaulted.list) recheck();
+      if (known && vaultV === known.v) vault.touch(now());
       tell();
     },
     word: () => known,
@@ -1354,6 +1546,8 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     },
     start,
     soon,
+    fromVault,
+    keyRefused,
     unwanted,
     first(what) {
       order = ["cards", "page", "extra"].includes(what) || CARD.test(what) ? what : "video";
@@ -1450,10 +1644,11 @@ export function createWrapped({ api, storage, online, now = () => Date.now(), la
     stop,
     wipe() {
       known = null;
-      forgetKept();
+      const gone = dropKept();
       letGo();
       held = null;
       tell();
+      return gone;
     },
   };
 }

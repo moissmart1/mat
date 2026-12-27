@@ -20,6 +20,8 @@ const SEED = require("./fixtures/seed.json");
 const LIB = await import("../js/wrappedlock.js");
 const { createKeep } = await import("../js/wrappedkeep.js");
 const { standCaches, standHost } = await import("./wrapped-host.mjs");
+const { VAULT_DB, createVault } = await import("../js/wrappedvault.js");
+const { vaultIDB } = await import("./vault-idb.mjs");
 
 const wordOf = ({ pack }) => ({ on: true, v: pack.v, label: pack.label, title: pack.title });
 // Hashing is the one thing here done off the main thread: counted, so settle waits for it.
@@ -40,7 +42,9 @@ const counted = (fn) => async (...args) => {
     hashing--;
   }
 };
-const LOCKS = { ...LIB, baseKeys: counted(LIB.baseKeys), chunkName: counted(LIB.chunkName), open: counted(LIB.open) };
+const LOCKS = { ...LIB, baseKeys: counted(LIB.baseKeys), chunkName: counted(LIB.chunkName), markOf: counted(LIB.markOf), open: counted(LIB.open) };
+// The vault over a stand-in database, waited for as the hashing is.
+const vaultOf = (idb) => { const v = createVault({ indexedDB: idb }); return { ...v, read: counted(v.read), write: counted(v.write), touch: counted(v.touch), wipe: counted(v.wipe) }; };
 // 60 turns in a row with nothing being hashed.
 const settle = async () => {
   for (let i = 0; i < 60; i = hashing ? 0 : i + 1) await new Promise((r) => setImmediate(r));
@@ -57,7 +61,7 @@ async function until(check, what) {
 // One phone: its storage, a clock moved by hand, and the backend. whole: its browser cannot play the video while it
 // arrives, so it waits for all of it, checked. plain: a backend from before an answer held several pieces, or the
 // list the first of the video: one piece a request, and which is asked for when is easy to see.
-function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", digest = hashOf, storage, whole = true, viewer = false, plain = true, keep = null } = {}) {
+function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", digest = hashOf, storage, whole = true, viewer = false, plain = true, keep = null, vault = null } = {}) {
   const be = makeBackend({ ...SEED, wrapped: {} });
   const w = desk(be, fixture, { to: "all" });
   const p = { w, backend: be, indexedDB, who, online: true, shown: true, busy: false, t: 0, timers: [], waits: [], options: [], most: 0 };
@@ -89,7 +93,7 @@ function phone({ fixture = load(), indexedDB = fakePhotoIDB(), who = "Mika", dig
     for (const x of due) x.fn();
     await settle();
   };
-  p.wrapped = createWrapped({ api, storage: p.storage, online: () => p.online, now: () => p.t, later, who: () => p.who, shown: () => p.shown, busy: () => p.busy, loading: () => !!p.loading, digest, chance: () => p.chance || 0, indexedDB, keep: keep && keep(p, later) });
+  p.wrapped = createWrapped({ api, storage: p.storage, online: () => p.online, now: () => p.t, later, who: () => p.who, shown: () => p.shown, busy: () => p.busy, loading: () => !!p.loading, digest, chance: () => p.chance || 0, indexedDB, keep: keep && keep(p, later), vault: vault && vaultOf(vault), link: () => p.link || "link of " + p.who });
   if (whole) p.wrapped.whole();
   p.said = () => p.wrapped.state();
   p.wants = () => w.log.filter((r) => r.action === "wrappedPieces").map((r) => r.args.want);
@@ -734,7 +738,7 @@ test("the pieces are put together in memory: no Blob is read for it", async (t) 
   assert.equal(sha(await text(await p.wrapped.video())).slice(0, 12), p.w.live.pack.video.id.slice(0, 12), "and in their order");
 });
 
-test("nothing is kept on the phone: a database an earlier try left is deleted once a visit, none is opened, no storage is asked for", async () => {
+test("the model itself keeps nothing: a database an earlier try left is deleted once a visit, none is opened, no storage is asked for", async () => {
   const stored = [];
   const p = phone({ storage: { getItem: () => null, setItem: (k) => stored.push(k) } });
   p.wrapped.loaded(null);
@@ -745,7 +749,7 @@ test("nothing is kept on the phone: a database an earlier try left is deleted on
   await p.wrapped.wipe();
   assert.deepEqual([p.indexedDB.deleted, p.indexedDB.opens, stored], [1, 0, [SEEN_KEY]]);
   const src = readFileSync(new URL("../js/wrapped.js", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
-  for (const word of ["persist(", "caches", "sessionStorage", ".open("]) assert.equal(src.includes(word), false, word);
+  for (const word of ["persist(", "caches", "sessionStorage", ".open(", "exportKey", "wrapKey"]) assert.equal(src.includes(word), false, word);
   // One that will not answer, or is not there, stops nothing.
   for (const indexedDB of [null, { deleteDatabase: () => { throw new Error("SecurityError"); } }]) phone({ indexedDB }).wrapped.loaded(null);
 });
@@ -2488,6 +2492,7 @@ async function lockedPhone({ fixture = FILMS(), lock = true, caches = standCache
   }
   // What each file is: [asset, part] of a video, or ["A", n] of what is joined.
   const { pack } = p.w.live;
+  p.vault = opts.vault;
   p.names = new Map();
   if (lock) {
     const bases = await LIB.baseKeys(p.locked.keys);
@@ -2727,14 +2732,27 @@ test("the host is left alone in a visit: what is on the phone still comes from i
   assert.deepEqual([[...p.caches.names.keys()], again.keep.kept(extra.id, 0)], [[], false]);
 });
 // Another start of the app on phone p: its cache and its host, the same backend.
-async function lockedVisit(p, before = () => {}) {
-  const q = { w: p.w, online: true, t: 0, timers: [] };
+async function lockedVisit(p, before = () => {}, { early = false } = {}) {
+  const q = { w: p.w, who: "Mika", did: [], calls: [], online: true, t: 0, timers: [] };
   const later = (fn, ms) => q.timers.push({ at: q.t + ms, fn });
   q.keep = createKeep({ caches: p.caches, origin: "https://app.test", online: () => q.online, lib: LOCKS, later, cancel: () => {}, now: () => q.t, fetch: p.host.fetch });
-  const api = async (action, args) => ({ data: (await p.backend.handle({ key: ownKey(p.backend, "Mika"), action, args })).data });
-  q.wrapped = createWrapped({ api, storage: p.storage, online: () => q.online, now: () => q.t, later, who: () => "Mika", shown: () => q.shown !== false, busy: () => !!q.busy, digest: hashOf, chance: () => 0, indexedDB: fakePhotoIDB(), keep: q.keep });
+  if (p.vault) for (const name of ["wipe", "drop", "use"]) {
+    const real = q.keep[name];
+    q.keep[name] = (...a) => { q.did.push(name); return real(...a); };
+  }
+  const api = async (action, args) => {
+    q.calls.push([action, args]);
+    const said = q.api ? await q.api(action, args) : undefined;
+    if (typeof said === "string") throw Object.assign(new Error("refused"), { code: said });
+    if (said) return { data: said };
+    const env = await p.backend.handle({ key: ownKey(p.backend, "Mika"), action, args });
+    if (p.vault && !env.ok) throw Object.assign(new Error("refused"), { code: env.error });
+    return { data: env.data };
+  };
+  q.wrapped = createWrapped({ api, storage: p.storage, online: () => q.online, now: () => q.t, later, who: () => q.who, shown: () => q.shown !== false, busy: () => !!q.busy, digest: hashOf, chance: () => 0, indexedDB: fakePhotoIDB(), keep: q.keep, vault: p.vault ? vaultOf(p.vault) : null, link: () => q.link || "link of Mika" });
   q.said = () => q.wrapped.state();
   before(q);
+  if (early) return q;
   q.wrapped.loaded(wordOf(p.w.live));
   q.wrapped.start();
   await settle();
@@ -2765,6 +2783,20 @@ test("the signal goes with some of it kept: what is on the phone still comes, th
 });
 
 test("what is kept goes with a wipe, a load without the word, an answer that it is switched off, and another link; not when it is closed", async () => {
+  // In this order: the flag, the keys in memory, what opens the files, the files.
+  const order = async (p, go) => {
+    const log = [];
+    const { removeItem } = p.storage;
+    p.storage.removeItem = (k) => { if (k === "mat.wrappedVault" && p.storage.getItem(k)) log.push("flag"); return removeItem(k); };
+    const del = p.caches.delete;
+    p.caches.delete = (name) => { log.push(name.startsWith("mat-wl-") ? "files" : name); return del(name); };
+    p.vault.log = { push: (x) => { if (x === "clear") log.push("vault"); } };
+    const { wipe } = p.keep;
+    p.keep.wipe = () => { log.push("keys"); return wipe(); };
+    await go(p);
+    await settle();
+    return log.filter((x, i) => log.indexOf(x) === i);
+  };
   const cases = {
     wipe: (p) => p.wrapped.wipe(), "no word": (p) => p.wrapped.loaded(null), "another link": (p) => p.wrapped.forgetKept(),
     "switched off": async (p) => {
@@ -2775,15 +2807,19 @@ test("what is kept goes with a wipe, a load without the word, an answer that it 
     },
   };
   for (const [name, go] of Object.entries(cases)) {
-    const p = await lockedPhone();
+    const p = await lockedPhone({ vault: vaultIDB() });
     assert.equal(p.caches.names.size, 1, name);
+    assert.deepEqual([p.storage.getItem("mat.wrappedVault"), p.vault.dbs.size], ["1", 1], name);
     p.shown = false;
     p.did.length = 0;
     p.wrapped.stop();
     p.wrapped.loaded(wordOf(p.w.live));
-    assert.deepEqual([p.did, p.caches.names.size], [[], 1], name);
-    await go(p);
     await settle();
+    assert.deepEqual([p.did, p.caches.names.size, p.storage.getItem("mat.wrappedVault"), p.vault.dbs.size], [[], 1, "1", 1], name);
+    const log = await order(p, go);
+    assert.deepEqual(log.slice(0, 2), ["flag", "keys"], name);
+    assert.deepEqual([...log].sort(), ["files", "flag", "keys", "vault"], name);
+    assert.deepEqual([p.storage.getItem("mat.wrappedVault"), p.vault.dbs.size], [null, 0], name);
     assert.ok(p.did.includes("wipe"), name);
     assert.deepEqual([p.caches.names.size, p.keep.on()], [0, false], name);
   }
@@ -2886,7 +2922,8 @@ test("another pack goes up locked while this one's files are gone from the host:
 
 test("nothing of the key leaves memory: not in a stored value, an address or a thrown text", async () => {
   const wrote = [];
-  const p = await lockedPhone({ start: false, storage: { getItem: () => null, setItem: (...a) => wrote.push(a.join("=")), removeItem: () => {} } });
+  const flags = new Map();
+  const p = await lockedPhone({ start: false, vault: vaultIDB(), storage: { getItem: (k) => flags.get(k) ?? null, setItem: (k, v) => { wrote.push(k + "=" + v); flags.set(k, v); }, removeItem: (k) => flags.delete(k) } });
   let n = 0;
   p.host.answer = () => [undefined, 404, undefined, "network", undefined][n++];
   const thrown = [];
@@ -2902,11 +2939,380 @@ test("nothing of the key leaves memory: not in a stored value, an address or a t
   }
   assert.equal(p.wrapped.complete(), "yes");
   const bodies = [...p.caches.names].flatMap(([name, map]) => [Buffer.from(name), ...[...map].flat().map((x) => Buffer.from(x))]);
+  let keys = 0;
+  for (const [k, v] of p.vault.dbs.get(VAULT_DB)) {
+    if (v instanceof CryptoKey) {
+      keys++;
+      for (const how of ["raw", "jwk"]) await assert.rejects(crypto.subtle.exportKey(how, v));
+    } else bodies.push(Buffer.from(k), ...(k === "w" ? [Buffer.from(v.iv), Buffer.from(v.sealed)] : [Buffer.from(String(v))]));
+  }
+  assert.equal(keys, 3);
+  assert.ok(wrote.includes("mat.wrappedVault=1") && wrote.every((x) => x.endsWith("=1")));
   const said = [...wrote, ...p.host.asked, ...thrown, JSON.stringify(p.said()), JSON.stringify(p.host.options)].map((x) => Buffer.from(x));
   for (const key of [p.locked.keys.a, p.locked.keys.p]) for (const form of [key, Buffer.from(key.toString("base64")), Buffer.from(key.toString("hex"))]) {
     for (const x of [...bodies, ...said]) assert.equal(x.includes(form), false);
   }
   assert.ok(bodies.length > 10 && wrote.length);
+});
+
+// ---- what the phone keeps opens it before the backend has answered (js/wrappedvault.js) ----
+
+const VAULT = "mat.wrappedVault";
+// A first visit with all of it fetched and kept, the extra video too; then lockedVisit(p, ..., { early: true }) is a later start.
+async function vaultPhone(opts) {
+  const p = await lockedPhone({ vault: vaultIDB(), ...opts });
+  p.wrapped.start("extra");
+  await until(() => [...p.caches.names.values()].some((x) => x.size === p.locked.files.size), "every file is kept");
+  await until(() => p.storage.getItem(VAULT) === "1", "and what opens them");
+  p.has = () => [p.storage.getItem(VAULT), p.vault.dbs.size];
+  return p;
+}
+const WITH = ["1", 1];
+const GONE = [null, 0];
+// The later start: on its page before any load has answered.
+async function onPage(p, before) {
+  const q = await lockedVisit(p, before, { early: true });
+  assert.equal(await q.wrapped.fromVault(), true);
+  q.wrapped.start();
+  await settle();
+  return q;
+}
+const asksOf = (q, from = 0) => q.calls.slice(from).filter(([action]) => action === "wrapped").map(([, args]) => args);
+
+test("a later visit with the vault: the page and the cards are there with nothing asked; after the load one question, and the same lock changes nothing", async () => {
+  const p = await vaultPhone();
+  const q = await lockedVisit(p, () => {}, { early: true });
+  const host = p.host.asked.length;
+  assert.equal(q.wrapped.word(), null);
+  assert.equal(await q.wrapped.fromVault(), true);
+  assert.deepEqual(q.wrapped.word(), wordOf(p.w.live));
+  q.wrapped.start();
+  await settle();
+  assert.equal(q.wrapped.parts().videos.length, 3);
+  for (const what of ["whole", "cards", "video", "c02", "extra"]) assert.equal(q.wrapped.standing(what).ready, true, what);
+  assert.deepEqual([q.calls, p.host.asked.length], [[], host]);
+  assert.equal(await q.wrapped.fromVault(), false, "once at a start");
+  const { css } = await q.wrapped.cards();
+  const film = q.wrapped.piece(0);
+  q.did.length = 0;
+  q.wrapped.loaded(wordOf(p.w.live));
+  await settle();
+  assert.deepEqual(q.calls, [["wrapped", { v: p.w.live.pack.v, lock: true }]]);
+  assert.deepEqual([q.did, p.has()], [[], WITH]);
+  assert.ok(q.wrapped.piece(0) === film && (await q.wrapped.cards()).css === css, "the very same");
+  // The next loads ask nothing more, nor does closing and opening it.
+  q.wrapped.loaded(wordOf(p.w.live));
+  q.wrapped.stop();
+  q.wrapped.start();
+  await settle();
+  assert.equal(q.calls.length, 1);
+});
+
+test("closed when the load answers: the lock is asked about when it is opened", async () => {
+  const p = await vaultPhone();
+  const q = await lockedVisit(p, () => {}, { early: true });
+  await q.wrapped.fromVault();
+  q.wrapped.loaded(wordOf(p.w.live));
+  await settle();
+  assert.equal(q.calls.length, 0);
+  q.wrapped.start();
+  await settle();
+  assert.deepEqual(asksOf(q), [{ v: p.w.live.pack.v, lock: true }]);
+});
+
+// What the backend has changed to since. again: the vault is filled again.
+const CHANGES = {
+  "new keys": { does: async (p) => { await p.w.turn("off"); p.host.files = (await p.w.lock()).files; }, again: true }, // the old files are gone
+  "no lock": { does: (p) => p.w.turn("off"), again: false },
+  "another version": { does: async (p) => { await p.w.publish(FILMS((s) => { s.css.push(".more{color:red}"); })); const next = await p.w.lock(); for (const [name, b] of next.files) p.host.files.set(name, b); }, again: true },
+};
+for (const [name, { does, again }] of Object.entries(CHANGES)) for (const open of [false, true]) {
+  test("the answer is not what the phone kept: " + name + (open ? ", with it on the screen: that stays until it is closed" : "") + "; the vault is emptied before the new list is asked for", async () => {
+    const p = await vaultPhone();
+    await does(p);
+    let q = null;
+    const at = []; // whether there was a vault at each question for the list
+    q = await onPage(p, (x) => {
+      x.shown = open;
+      x.api = (action, args) => { if (action === "wrapped") at.push([!!args.v, p.storage.getItem(VAULT)]); };
+    });
+    const old = q.wrapped.piece(0);
+    const v = q.said().v;
+    q.wrapped.loaded(wordOf(p.w.live));
+    if (open) {
+      await until(() => p.vault.dbs.size === 0, "the vault is empty");
+      await settle();
+      assert.equal(p.storage.getItem(VAULT), null);
+      assert.ok(q.said().v === v && q.wrapped.piece(0) === old, "what is open stays");
+      q.shown = false;
+      q.wrapped.stop();
+      q.wrapped.start();
+    }
+    await until(() => q.said().v === p.w.live.pack.v && q.wrapped.complete() === "yes" && q.wrapped.locked() === again, "the new one is here");
+    await settle();
+    assert.ok(at.filter(([same]) => !same).every(([, flag]) => flag === null), JSON.stringify(at));
+    assert.equal(sha(bytesFrom(q, "video", q.said().video.pieces)), p.w.live.pack.video.id);
+    if (again) await until(() => p.storage.getItem(VAULT) === "1", "the vault is filled again");
+    assert.deepEqual(p.has(), again ? WITH : GONE);
+    if (!again) return assert.equal(p.caches.names.size, 0);
+    const next = await onPage(p);
+    assert.deepEqual([next.said().v, next.calls.length], [p.w.live.pack.v, 0]);
+  });
+}
+
+test("the load gives no word: all of it goes, what is open stays until it is closed", async () => {
+  for (const shown of [false, true]) {
+    const p = await vaultPhone();
+    const q = await onPage(p, (x) => (x.shown = shown));
+    q.wrapped.loaded(null);
+    assert.equal(p.storage.getItem(VAULT), null, "at once");
+    await settle();
+    assert.deepEqual([p.has(), p.caches.names.size, q.wrapped.word(), q.wrapped.complete()], [GONE, 0, null, shown ? "yes" : "no"]);
+    q.wrapped.stop();
+    q.wrapped.start();
+    assert.equal(q.said().v, "");
+  }
+});
+
+test("what is kept is not used, and goes: over seven days, a clock set back, another person, another link, no flag; the visit is then as any", async () => {
+  const DAY = 86400000;
+  const cases = {
+    "seven days and a bit": (q) => (q.t += 7 * DAY + 1000), "set back two days": (q) => (q.t -= 2 * DAY), "another person": (q) => (q.who = "Tess"),
+    "another link": (q) => (q.link = "link made anew for Mika"), "no flag": (q, p) => p.storage.removeItem(VAULT),
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const p = await vaultPhone();
+    const q = await lockedVisit(p, (q) => change(q, p), { early: true });
+    const { opens } = p.vault;
+    assert.equal(await q.wrapped.fromVault(), false, name);
+    await settle();
+    assert.deepEqual([p.has(), q.wrapped.word()], [GONE, null], name);
+    if (name === "no flag") assert.equal(p.vault.opens, opens + 1, "wiped, never read");
+    q.wrapped.loaded(wordOf(p.w.live));
+    q.wrapped.start();
+    await settle();
+    assert.equal(asksOf(q).length, 1, name);
+    assert.equal(asksOf(q)[0].v, undefined, name);
+  }
+  // An hour less than seven days, or a clock an hour back.
+  for (const ms of [7 * DAY - 3600000, -3600000]) {
+    const p = await vaultPhone();
+    const q = await lockedVisit(p, (q) => (q.t += ms), { early: true });
+    assert.equal(await q.wrapped.fromVault(), true, String(ms));
+  }
+});
+
+test("seven days are counted from the last answer that gave the word, not from the fetching", async () => {
+  const p = await vaultPhone();
+  const q = await lockedVisit(p, (q) => (q.t = 6 * 86400000), { early: true });
+  await q.wrapped.fromVault();
+  q.wrapped.loaded(wordOf(p.w.live));
+  await settle();
+  const later = await lockedVisit(p, (q) => (q.t = 12 * 86400000), { early: true });
+  assert.equal(await later.wrapped.fromVault(), true);
+});
+
+test("where it may not be used nothing is read, and a wipe that was cut short is finished; on a phone that never had it no database is ever made", async () => {
+  const p = await vaultPhone();
+  const q = await lockedVisit(p, () => {}, { early: true });
+  const { opens } = p.vault;
+  assert.equal(await q.wrapped.fromVault(false), false);
+  assert.deepEqual([p.has(), p.vault.opens], [WITH, opens]);
+  p.storage.removeItem(VAULT);
+  const r = await lockedVisit(p, () => {}, { early: true });
+  assert.equal(await r.wrapped.fromVault(false), false);
+  await settle();
+  assert.deepEqual(p.has(), GONE);
+  const never = phone({ vault: vaultIDB() });
+  const idb = vaultIDB();
+  const s = phone({ vault: idb });
+  assert.equal(await s.wrapped.fromVault(true), false);
+  s.wrapped.loaded(null);
+  await settle();
+  assert.deepEqual([idb.made, idb.dbs.size, s.w.log.length, never.w.log.length], [0, 0, 0, 0]);
+});
+
+test("the load answers while the vault is being read, or its files looked at: it is not used, and what a newer answer wrote is left alone", async () => {
+  // Then what it had begun with the files may fail, too: they are the answer's by now.
+  for (const word of [true, false]) for (const when of ["read", "use", "use, which fails"]) {
+    const p = await vaultPhone();
+    let q = null;
+    let hold = null;
+    q = await lockedVisit(p, (q) => {
+      if (when === "read") return;
+      const { use } = q.keep;
+      q.keep.use = async (...a) => { const did = await use(...a); if (a[3]) await new Promise((r) => (hold = r)); return when === "use" ? did : !a[3] && did; };
+    }, { early: true });
+    const had = q.wrapped.fromVault();
+    if (when !== "read") await until(() => hold, "it is at the files");
+    q.wrapped.loaded(word ? wordOf(p.w.live) : null);
+    if (hold) hold();
+    assert.equal(await had, false, when);
+    await settle();
+    assert.deepEqual([p.has(), !!q.wrapped.word()], [word ? WITH : GONE, word], when);
+    if (!word) assert.equal(q.keep.on(), false);
+  }
+});
+
+test("another tab takes the flag while the vault is being read, or its files looked at: nothing is shown, and what that tab writes is not deleted", async () => {
+  // The other tab may be on another link by then: what is read is not this one's, and still not this tab's to delete.
+  for (const when of ["read", "read, another link's", "use"]) {
+    const p = await vaultPhone();
+    const q = await lockedVisit(p, (q) => {
+      if (when.includes("another")) q.link = "link of Aron";
+      const { use } = q.keep;
+      q.keep.use = async (...a) => { const did = await use(...a); p.storage.removeItem(VAULT); return when === "use" ? did : false; };
+    }, { early: true });
+    const had = q.wrapped.fromVault();
+    if (when !== "use") p.storage.removeItem(VAULT);
+    assert.equal(await had, false, when);
+    await settle();
+    assert.deepEqual([q.wrapped.word(), q.keep.on(), p.vault.dbs.size], [null, false, 1], when);
+  }
+});
+
+test("the question about the lock fails: nothing changes, nothing is said, and the next load asks again; refused as unknown, it is over and all goes", async () => {
+  for (const code of ["network", "busy", "server"]) {
+    const p = await vaultPhone();
+    const q = await onPage(p, (q) => (q.api = () => code));
+    const whys = new Set();
+    q.wrapped.subscribe((s) => whys.add(s.phase + s.why));
+    q.wrapped.loaded(wordOf(p.w.live));
+    await settle();
+    assert.deepEqual([[...whys], q.calls.length, p.has(), q.wrapped.complete()], [["idle"], 1, WITH, "yes"], code);
+    q.api = null;
+    q.wrapped.loaded(wordOf(p.w.live));
+    await settle();
+    q.wrapped.loaded(wordOf(p.w.live));
+    await settle();
+    assert.equal(q.calls.length, 2, code);
+  }
+  const p = await vaultPhone();
+  const q = await onPage(p, (q) => (q.api = () => "bad_input"));
+  q.wrapped.loaded(wordOf(p.w.live));
+  await settle();
+  assert.deepEqual([q.said().over, p.has(), p.caches.names.size], [true, GONE, 0]);
+});
+
+test("closed and opened again while the question about the lock is out: its answer counts for the opening that is on now", async () => {
+  for (const [name, change] of [["new keys", CHANGES["new keys"].does], ["switched off", null]]) {
+    const p = await vaultPhone();
+    if (change) await change(p);
+    let go = null;
+    const q = await onPage(p, (q) => (q.api = (action, args) => (args.v && !go ? new Promise((r) => (go = () => r(change ? undefined : "bad_input"))) : undefined)));
+    q.shown = false;
+    q.wrapped.loaded(wordOf(p.w.live));
+    await until(() => go, "it is asked");
+    q.wrapped.stop();
+    q.wrapped.start();
+    await settle();
+    go();
+    if (!change) {
+      await settle();
+      assert.deepEqual([q.said().over, p.has()], [true, GONE], name);
+      continue;
+    }
+    await until(() => p.storage.getItem(VAULT) === "1" && asksOf(q).length === 2 && q.wrapped.complete() === "yes", name);
+    const next = await onPage(p);
+    next.wrapped.loaded(wordOf(p.w.live));
+    await settle();
+    assert.deepEqual([asksOf(next).length, p.has()], [1, WITH], "it has the new keys");
+  }
+});
+
+// A list asked for under one link, whose answer comes after another link has taken the phone.
+test("an answer that was on its way when another link took the phone is never kept as that link's: the same person's new link, and two look-only links", async () => {
+  for (const viewer of [false, true]) for (const told of [true, false]) {
+    const p = await lockedPhone({ vault: vaultIDB(), start: false, viewer });
+    if (viewer) p.who = "look-only"; // as the app names every such link
+    p.link = "first link";
+    let go;
+    p.w.gate = ({ action }) => (action === "wrapped" ? new Promise((r) => (go = () => r(undefined))) : undefined);
+    p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await settle();
+    p.link = "second link";
+    if (told) {
+      p.wrapped.forgetKept(); // pasted; not told: from another tab
+      assert.equal(p.said().phase, "idle", "what was under way has ended");
+    }
+    go();
+    await settle();
+    assert.deepEqual([p.storage.getItem(VAULT), p.vault.dbs.size], GONE, "viewer " + viewer + ", told " + told);
+    // Under its own link the next list is kept.
+    p.w.gate = null;
+    p.wrapped.stop();
+    if (told) p.wrapped.loaded(wordOf(p.w.live));
+    else p.wrapped.forgetKept(), p.wrapped.loaded(wordOf(p.w.live));
+    p.wrapped.start();
+    await until(() => p.storage.getItem(VAULT) === "1", "kept as the second link's");
+  }
+});
+
+test("the link is replaced while the vault is being written: no flag is set for it", async () => {
+  const p = await lockedPhone({ vault: vaultIDB(), start: false });
+  p.link = "first link";
+  p.vault.hang = { put: true };
+  p.wrapped.loaded(wordOf(p.w.live));
+  p.wrapped.start();
+  await until(() => p.vault.log.includes("clear"), "it is being written");
+  p.link = "second link";
+  p.vault.hang = {};
+  p.vault.letGo();
+  await settle();
+  assert.deepEqual([p.storage.getItem(VAULT), p.vault.dbs.size], GONE);
+});
+
+test("the backend refuses the key: what opens it goes at the first refusal, and an answer to what was asked before that is not kept", async () => {
+  // Said by the store's own requests.
+  const p = await vaultPhone();
+  const q = await onPage(p);
+  q.wrapped.keyRefused();
+  assert.equal(p.storage.getItem(VAULT), null, "at once");
+  await settle();
+  assert.deepEqual(p.has(), GONE);
+  assert.equal(await (await lockedVisit(p, () => {}, { early: true })).wrapped.fromVault(), false);
+  // By the question about the lock, and by a request of its own.
+  const p2 = await vaultPhone();
+  const q2 = await onPage(p2, (q) => (q.api = () => "bad_key"));
+  q2.wrapped.loaded(wordOf(p2.w.live));
+  await settle();
+  assert.deepEqual([q2.calls.length, p2.has()], [1, GONE]);
+  const p3 = await vaultPhone();
+  const q3 = await lockedVisit(p3, (q) => (q.api = () => "bad_key"), { early: true });
+  q3.wrapped.loaded(wordOf(p3.w.live));
+  q3.wrapped.start();
+  await settle();
+  assert.deepEqual(p3.has(), GONE);
+  // The list was on its way.
+  const p4 = await lockedPhone({ vault: vaultIDB(), start: false });
+  let go;
+  p4.w.gate = () => new Promise((r) => (go = () => r(undefined)));
+  p4.wrapped.loaded(wordOf(p4.w.live));
+  p4.wrapped.start();
+  await settle();
+  p4.wrapped.keyRefused();
+  p4.w.gate = null;
+  go();
+  await settle();
+  assert.deepEqual([p4.storage.getItem(VAULT), p4.vault.dbs.size, p4.wrapped.complete()], [null, 0, "yes"]);
+});
+
+test("a list that came before any load is kept too; a wipe while it is written leaves nothing", async () => {
+  const p = await lockedPhone({ vault: vaultIDB(), start: false });
+  p.wrapped.soon("");
+  await until(() => p.storage.getItem(VAULT) === "1", "kept");
+  const r = await lockedPhone({ vault: vaultIDB(), start: false });
+  r.vault.hang = { put: true };
+  r.wrapped.loaded(wordOf(r.w.live));
+  r.wrapped.start();
+  await until(() => r.vault.log.includes("clear"), "it is being written");
+  r.vault.hang = {};
+  const gone = r.wrapped.wipe();
+  r.vault.letGo();
+  await gone;
+  await settle();
+  assert.deepEqual([r.storage.getItem(VAULT), r.vault.dbs.size, r.caches.names.size], [null, 0, 0]);
 });
 
 // The plan's limits, from the app's first question to "the video may begin". The page is on the screen from the start,

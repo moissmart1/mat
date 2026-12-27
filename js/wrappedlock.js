@@ -110,6 +110,9 @@ export async function chunkName(base, v, stream, n) {
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Says whether two keys are the same, and no more: no stream is ever named "mark", so it is no file's name.
+export const markOf = (base, v) => chunkName(base, v, "mark", 0);
+
 function gcm(v, stream, n, bytes) {
   const iv = new Uint8Array(12);
   new DataView(iv.buffer).setUint32(8, n);

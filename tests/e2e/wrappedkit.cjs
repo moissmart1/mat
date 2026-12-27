@@ -1,4 +1,4 @@
-// Shared by wrappedreveal, wrappedmusic, wrappedbeat and wrappedlinks (*.e2e.cjs): the way to the cards of the optional section, and
+// Shared by wrappedreveal, wrappedmusic, wrappedbeat, wrappedlinks and wrappedinstant (*.e2e.cjs): the way to the cards of the optional section, and
 // what is on them. The cards are invented (tests/fixtures/wrapped/).
 //
 // The page's clock is paused (helpers.cjs open): `pass` and `soon` move it on.
@@ -114,4 +114,4 @@ async function tap(page, side = "right") {
 }
 
 // late: what a slow backend answer waits, for a file that passes on more of them than the section's own reads.
-module.exports = { SLOW, LONG, late, phone, titled, onCard, toCards, pass, soon, cards, is, place, go, middle, press, tap };
+module.exports = { SLOW, LONG, late, slowed, phone, titled, onCard, toCards, pass, soon, cards, is, place, go, middle, press, tap };

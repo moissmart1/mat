@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clockText, spokenTime } from "../js/views/wrappedtab.js";
-import { forgetTab, hintDue, keepTab, markTabSeen, tabDue, tabKept, tabToKeep, tabUnseen } from "../js/wrapped.js";
+import { VAULT_KEY, forgetTab, hintDue, keepTab, markTabSeen, tabDue, tabKept, tabToKeep, tabUnseen } from "../js/wrapped.js";
 import { clearTrip } from "../js/forget.js";
 
 test("the length of a video, on its button and in its name", () => {
@@ -84,13 +84,15 @@ test("the hint: until the page has been the tab once; its flag is \"1\" and apar
   assert.equal(tabUnseen(s), false, "switched off and on again: gone for good");
 });
 
-test("a wipe or another link takes both of the tab's flags", () => {
+test("a wipe or another link takes both of the tab's flags, and the one of what opens it", () => {
   const s = memory();
   keepTab(s, true);
+  s.setItem(VAULT_KEY, "1");
   markTabSeen(s);
   forgetTab(s);
   assert.deepEqual([...s.m], []);
   keepTab(s, true);
+  s.setItem(VAULT_KEY, "1");
   markTabSeen(s);
   clearTrip(s, { keepSettings: true });
   assert.deepEqual([...s.m], [], "a refused key too");

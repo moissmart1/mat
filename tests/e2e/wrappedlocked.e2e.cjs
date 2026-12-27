@@ -5,141 +5,9 @@
 // The page's clock is paused (helpers.cjs open): `soon` moves it on.
 
 const assert = require("node:assert/strict");
-const { WITH_PLAN, makeBackend, open, ownKey, until, atRest } = require("./helpers.cjs");
-const { desk, load, withClip, withExtra } = require("../fixtures/wrapped/fixture.cjs");
+const { ownKey, until, atRest } = require("./helpers.cjs");
+const { areHere, atEase, cachesLeft, ends, getAll, kept, leaveVault, made, marksOf, namesOf, offline, opened, out, phone, plays, soon, started, stored, threeMade, toPage, vaultLeft, watch, way, words } = require("./wrappedlockedkit.cjs");
 
-const DEC21 = Date.parse("2037-12-21T10:00:00+09:00"); // the day after the last day
-const BASE = "/paper-boat/";
-const PIECE = 540000; // a file is a quarter of it: every video is in more of them than its opening
-const FILMS = () => load({ change: (s) => {
-  s.piece = PIECE;
-  s.videoName = "Paper film";
-  s.videoStill = { file: "violet.jpg", focus: "50% 14%" };
-  s.cover = { pic: "green", focus: "50% 45%" };
-  s.video.pad = 1500000;
-  withClip({ pad: 900000, name: "Kite film", still: "red.jpg", viewer: true })(s);
-  withExtra({ pad: 900000 })(s);
-} });
-
-// A phone after the trip that has seen the section. The host: host.answer(name) -> undefined for the file, or other
-// bytes; host.log: every address asked. What a browser would write to its console about (which fails a case) is made in
-// the page instead: __host "none": every file 404; "cut": no network, for those on their way too; __asked counts.
-async function phone(page, { backend = null, lock = true, gate = null, answer = () => undefined, none = false, own = "Mika", viewer = null, to = "all", ...opts } = {}) {
-  const be = backend || makeBackend({ ...WITH_PLAN, wrapped: {} }, { now: DEC21 });
-  const w = be.wrapped || (be.wrapped = desk(be, FILMS(), { to }));
-  if (lock && !be.host) {
-    const { keys, files } = await w.lock({ base: BASE });
-    be.host = { keys, files, answer, log: [] };
-  }
-  w.gate = gate;
-  const { host } = be;
-  if (host) await page.route("**" + BASE + "*", async (route) => {
-    const url = new URL(route.request().url());
-    host.log.push(url.href);
-    const name = url.pathname.slice(BASE.length);
-    const said = await host.answer(name);
-    const body = Buffer.isBuffer(said) ? said : host.files.get(name);
-    await route.fulfill({ status: 200, contentType: "application/octet-stream", body }).catch(() => {}); // the page has gone on
-  });
-  await page.addInitScript(([base, none]) => {
-    globalThis.__host = none ? "none" : "";
-    globalThis.__asked = 0;
-    const real = fetch.bind(globalThis);
-    globalThis.fetch = (url, options) => {
-      if (!String(url).includes(base)) return real(url, options);
-      globalThis.__asked++;
-      if (globalThis.__host === "none") return Promise.resolve(new Response("", { status: 404 }));
-      const cut = new Promise((_, reject) => {
-        const no = () => reject(new TypeError("Failed to fetch"));
-        if (globalThis.__host === "cut") no();
-        else addEventListener("cut", no, { once: true });
-      });
-      return Promise.race([cut, real(url, options)]);
-    };
-    // What was asked to play, in the task of a tap or not, and whether the page ever said that somebody has to wait.
-    globalThis.__plays = [];
-    let tapped = null;
-    addEventListener("click", (e) => {
-      tapped = e;
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => (tapped = null);
-      port2.postMessage(0);
-    }, true);
-    const { play } = HTMLMediaElement.prototype;
-    HTMLMediaElement.prototype.play = function () {
-      globalThis.__plays.push({ v: this, inTap: !!tapped, muted: this.muted });
-      return play.call(this);
-    };
-    globalThis.__waited = false;
-    new MutationObserver(() => {
-      if (document.querySelector('.ww-b[aria-busy="true"]')) globalThis.__waited = true;
-    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy"] });
-  }, [BASE, none]);
-  await open(page, { tab: "days", nowMs: DEC21, ...opts, backend: be, own: viewer ? null : own, viewer, storage: { "mat.wrappedSeen": "1" } });
-  await started(page);
-  return { backend: be, w, host };
-}
-const started = async (page) => {
-  await until(() => page.evaluate(() => globalThis.__matTest && globalThis.__matTest.started === true), "the app has started");
-  await page.evaluate(() => globalThis.__matTest.store.idle());
-};
-const soon = (page, check, message, arg) => until(async () => {
-  await page.clock.runFor(100);
-  return page.evaluate(check, arg);
-}, message, 15000);
-const toPage = async (page) => {
-  await soon(page, () => { const b = document.getElementById("wrappedBtn"); return !b.hidden && b.getClientRects().length > 0; }, "the Wrapped key is in the bar");
-  await page.click("#wrappedBtn");
-  await until(() => page.evaluate(() => document.getElementById("vWrapped").classList.contains("is-active")), "its page shows");
-};
-const way = (what, root = "#vWrapped") => root + ' .ww-b[data-what="' + what + '"]';
-const words = (page, what) => page.evaluate((at) => [...document.querySelectorAll(at + " :is(small,.ww-go)")].filter((n) => !n.hidden).map((n) => n.textContent).join("|"), way(what));
-const opened = (page, message = "it opens") => soon(page, () => !document.getElementById("wrapped").hidden, message);
-const plays = (page, message = "it plays, with sound") => until(async () => {
-  await page.clock.runFor(40);
-  return page.evaluate(() => { const v = document.querySelector("#wrapFrame video"); return !!v && !v.paused && !v.muted && v.currentTime > 0.2; });
-}, message, 12000);
-const ends = (page) => soon(page, () => document.querySelector("#wrapTake")?.dataset.mode === "first" || !!document.querySelector("#wrapFrame video")?.ended, "it plays to its end");
-const out = async (page) => {
-  await page.keyboard.press("Escape");
-  await until(() => page.evaluate(() => document.getElementById("wrapped").hidden), "it closes");
-  await page.clock.runFor(50);
-};
-const made = (page) => page.evaluate(() => globalThis.__matTest.wrapped.made().map(({ what, fed }) => [what, fed]));
-const threeMade = (page) => soon(page, () => {
-  const all = globalThis.__matTest.wrapped.made();
-  return all.length === 3 && all.every((x) => x.fed === 4 && x.video.readyState >= 1);
-}, "three players are ready, each with its opening");
-// All the parts of these videos are here. Until the list has come standing() says neither have nor pieces, and the two are
-// then the same: counted as here, the signal was cut before anything had come (GitHub, 2026-12-26, run 51927196587).
-const areHere = (page, whats, message) => soon(page, (whats) => whats.every((what) => { const s = globalThis.__matTest.wrappedWay.standing(what); return s.pieces > 0 && s.have === s.pieces; }), message, whats);
-const allHere = (page) => areHere(page, ["video", "c02", "extra"], "all of its videos are here");
-const kept = (page) => page.evaluate(async () => {
-  const out = [];
-  for (const name of await caches.keys()) if (name.startsWith("mat-wl-")) out.push((await (await caches.open(name)).keys()).length);
-  return out;
-});
-// Only their names: kept() opens each, and one that is deleted just before it does would be made anew, empty, by the test.
-const cachesLeft = (page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("mat-wl-")));
-const wholeKept = (page, host) => until(async () => { await page.clock.runFor(100); return (await kept(page))[0] === host.files.size; }, "every file is on the phone", 15000);
-// What was asked for is on the phone, and nothing more is asked. Before a page is left: WebKit tells of an error in a
-// page that goes while its cache is storing a file, whatever the page does about it.
-const atEase = (page, host) => until(async () => {
-  const was = host.log.length;
-  await page.clock.runFor(1000);
-  return (await kept(page))[0] === was && host.log.length === was;
-}, "all that was asked for is on the phone", 15000);
-// The page fetched everything, the extra video too.
-const getAll = async (page, host) => {
-  await toPage(page);
-  await page.evaluate(() => globalThis.__matTest.wrappedWay.fetch("extra"));
-  await allHere(page);
-  await wholeKept(page, host);
-};
-const offline = (page, yes) => page.evaluate((yes) => {
-  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => !yes });
-  globalThis.dispatchEvent(new Event(yes ? "offline" : "online"));
-}, yes);
 // What is on the screen, when nothing of it is still to come. Two things made two pictures of the same page differ on a
 // slow machine (GitHub, 2026-12-26): the page can play before the recap's own picture is in ("whole" is about the video);
 // and Chrome, when pictures come one by one, paints only their part again, which leaves the round corners of a card a
@@ -202,13 +70,6 @@ const same = async (page, [one, other], what) => {
   }
   throw Object.assign(new Error(what + " looks different with a lock: " + far + "; " + also), { pictures: { [what + " with a lock"]: one, [what + " without"]: other } });
 };
-// Taps a video's button, and it plays.
-const watch = async (page, what) => {
-  await page.click(way(what));
-  await opened(page, what + " opens");
-  await plays(page, what + " plays");
-};
-
 module.exports = [
   {
     name: "the first visit: nothing of it is asked of the Sheets, the page and a card look to the pixel as without a lock, and the first video plays into the cards",
@@ -398,67 +259,57 @@ module.exports = [
       const { backend } = await phone(page, { own: "Aron" });
       backend.wrapped.gate = () => new Promise(() => {}); // the section's own answer does not clean up here
       const leave = () => page.evaluate(async () => { await (await caches.open("mat-wl-0123456789ab")).put("/paper-boat/" + "0".repeat(32), new Response("x")); });
-      const gone = (message) => until(async () => { await page.clock.runFor(100); return (await cachesLeft(page)).length === 0; }, message, 6000);
+      const gone = (message) => until(async () => { await page.clock.runFor(100); return (await cachesLeft(page)).length === 0 && JSON.stringify(await vaultLeft(page)) === "[null,false]"; }, message, 6000);
+      for (const flag of [true, false]) {
+        await page.evaluate(() => localStorage.clear());
+        await leave();
+        await leaveVault(page, flag);
+        await page.reload();
+        await until(() => page.evaluate(() => !!document.getElementById("keyPaste")?.getClientRects().length), "it asks for a link");
+        await gone("gone at a start with no link");
+      }
       await page.evaluate(() => localStorage.clear());
       await leave();
       await page.reload();
       await until(() => page.evaluate(() => !!document.getElementById("keyPaste")?.getClientRects().length), "it asks for a link");
       await gone("gone at a start with no link");
       await leave();
+      await leaveVault(page, true);
       const link = "#k=" + ownKey(backend, "Tess");
       await page.fill("#keyPaste", "https://app.test/" + link);
       await page.keyboard.press("Enter");
       await started(page);
       await gone("gone when a link is pasted");
-      await page.evaluate(() => localStorage.clear());
-      await leave();
-      await page.evaluate((link) => history.replaceState(null, "", link), link);
-      await page.reload();
-      await started(page);
-      await gone("gone at a start from a link");
+      for (const flag of [true, false]) {
+        await page.evaluate(() => localStorage.clear());
+        await leave();
+        await leaveVault(page, flag);
+        await page.evaluate((link) => history.replaceState(null, "", link), link);
+        await page.reload();
+        await started(page);
+        await gone("gone at a start from a link");
+      }
     },
   },
   {
-    name: "the key is nowhere on the phone: not in its storages, its databases, its caches, its page or an address; and what is kept cannot be read",
+    name: "no key that can be read is on the phone: not in its storages, its databases, its caches, its page or an address; and what is kept cannot be read",
     async run({ page }) {
-      const { host, w } = await phone(page);
+      const { host, w, backend } = await phone(page);
       const said = [];
       page.on("console", (m) => said.push(m.text()));
       await getAll(page, host);
-      const marks = Object.values(host.keys).flatMap((key) => [key.toString("base64"), key.toString("hex"), key.toString("base64url"), key.toString("latin1")]);
-      const { data } = await page.evaluate(async () => {
-        const text = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
-        const out = [];
-        for (const store of [localStorage, sessionStorage]) for (let i = 0; i < store.length; i++) out.push(store.key(i) + " " + store.getItem(store.key(i)));
-        const walk = async (x) => {
-          if (x instanceof Blob) return text(new Uint8Array(await x.arrayBuffer()));
-          if (x instanceof ArrayBuffer) return text(new Uint8Array(x));
-          if (ArrayBuffer.isView(x)) return text(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
-          if (x instanceof CryptoKey) return "a key object";
-          if (x && typeof x === "object") return (await Promise.all(Object.entries(x).map(async ([k, v]) => k + " " + (await walk(v))))).join(" ");
-          return String(x);
-        };
-        for (const { name } of await indexedDB.databases()) {
-          const db = await new Promise((resolve, reject) => { const r = indexedDB.open(name); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
-          for (const s of db.objectStoreNames) {
-            const all = await new Promise((resolve, reject) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
-            for (const x of all) out.push(await walk(x));
-          }
-          db.close();
-        }
-        for (const name of await caches.keys()) {
-          const cache = await caches.open(name);
-          for (const request of await cache.keys()) {
-            const r = await cache.match(request);
-            out.push(name + " " + request.url + " " + JSON.stringify([...r.headers]) + " " + text(new Uint8Array(await r.arrayBuffer())));
-          }
-        }
-        out.push(document.documentElement.outerHTML, location.href, ...performance.getEntriesByType("resource").map((x) => x.name));
-        return { data: out };
-      });
+      await until(async () => (await vaultLeft(page))[0] === "1", "what opens them is kept");
+      const { data, keys } = await stored(page);
+      const marks = marksOf({ w, host, link: ownKey(backend, "Mika"), who: "Mika" });
       const all = [...data, ...said, ...host.log];
       assert.ok(data.some((x) => x.startsWith("mat-wl-")), "the kept files were looked at");
-      for (const mark of marks) assert.equal(all.findIndex((x) => x.includes(mark)), -1, "a key was found");
+      for (const mark of marks.keys) assert.equal(all.findIndex((x) => x.includes(mark)), -1, "a key was found");
+      assert.deepEqual(keys, [1, 2, 3].map(() => ["mat-wv", false, "refused", "refused"]), "a key object can't be taken out");
+      // Nor a word of it where it keeps things itself. A kept file's address and its cache's name do hold the path and the version.
+      const own = data.filter((x) => x.startsWith("database mat-wv ") || x.startsWith("storage mat.wrapped") || x.startsWith("mat-wl-"));
+      assert.ok(own.some((x) => x.includes("a key object")) && own.some((x) => x.startsWith("storage mat.wrappedVault 1")));
+      // (In megabytes of random bytes a word of four letters turns up by chance: there only the longer ones are looked for.)
+      for (const mark of marks.words) for (const x of own) if (mark.length > 6 || !x.startsWith("mat-wl-")) assert.equal(x.replace(/^mat-wl-[0-9a-f]{12} \S+/, "").includes(mark), false, mark);
       // Nor any 32 bytes in a row of what it shows.
       for (const [id, bytes] of Object.entries(w.live.assets)) {
         const some = bytes.subarray(Math.floor(bytes.length / 3), Math.floor(bytes.length / 3) + 32);
@@ -558,10 +409,3 @@ module.exports = [
     },
   },
 ];
-
-// The name of a video's file on the host, by its number.
-async function namesOf(host, w) {
-  const { baseKeys, chunkName } = await import("../../js/wrappedlock.js");
-  const { a } = await baseKeys({ a: new Uint8Array(host.keys.a), p: null });
-  return (id, n) => chunkName(a, w.live.pack.v, id, n);
-}

@@ -129,8 +129,16 @@ async function toCards(page, opts) {
 // Whether it was seen, and where on the phone anything of it is stored: its name, its version, its pieces' ids.
 const held = (page, w) => page.evaluate(async (marks) => {
   const found = [];
+  // Its bytes as text, wherever they lie in it.
+  const latin = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+  const textOf = (x) => {
+    if (x instanceof ArrayBuffer) return latin(new Uint8Array(x));
+    if (ArrayBuffer.isView(x)) return latin(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
+    if (x && typeof x === "object") return Object.entries(x).map(([k, v]) => k + " " + textOf(v)).join(" ");
+    return String(x);
+  };
   const look = (where, value) => {
-    const text = value instanceof ArrayBuffer ? "" : JSON.stringify(value) || "";
+    const text = textOf(value);
     if (marks.some((m) => text.includes(m))) found.push(where);
   };
   for (const [name, store] of [["localStorage", localStorage], ["sessionStorage", sessionStorage]]) {
