@@ -56,6 +56,25 @@ export function mountSound({ win, bytes, nums }) {
   let stopping = null;
   let n = { from: 0, to: 0, beat: 0, down: 0, vol: 1 };
 
+  // An iPhone silences this kind of sound with its ringer switch, and plays a video's. Said to be music, it is played
+  // like the video's. Only Safari has the word for it.
+  const session = win.navigator && win.navigator.audioSession;
+  let was = null; // the page's kind of sound before the music
+  function kind(music) {
+    if (!session) return;
+    try {
+      if (music) {
+        if (was === null) was = session.type;
+        session.type = "playback";
+      } else if (was !== null) {
+        session.type = was;
+        was = null;
+      }
+    } catch {
+      // refused: the music is then as it was before, heard with the ringer on
+    }
+  }
+
   // Runs what may be refused; the browser's promise is nobody's either.
   function dare(fn) {
     try {
@@ -70,6 +89,7 @@ export function mountSound({ win, bytes, nums }) {
   function make() {
     if (ctx || gone) return !!ctx;
     try {
+      kind(true);
       ctx = new Context();
       gain = ctx.createGain();
       gain.gain.value = 0;
@@ -78,6 +98,7 @@ export function mountSound({ win, bytes, nums }) {
     } catch {
       ctx = null;
       gone = true;
+      kind(false);
       return false;
     }
   }
@@ -215,6 +236,7 @@ export function mountSound({ win, bytes, nums }) {
       ctx = null;
       gain = null;
       if (old) dare(() => old.close());
+      kind(false);
     },
     onGrid: () => want && !quiet && !held && isBeat(n),
     gridMs,

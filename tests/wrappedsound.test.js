@@ -8,11 +8,14 @@ const NUMS = { from: 0.5, to: 2.9, beat: 600, down: 0, vol: 0.8 }; // a loop of 
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, (what || "") + ": " + a + ", not " + b);
 
 // w: { win, did: what was asked of the browser, pass(ms), sound }. read: "ok", "refused", "throws" or "callback" (an
-// old Safari). wakes: whether resume() is granted. late: the output is heard so many s later.
-function world({ none = false, read = "ok", wakes = true, bytes = new ArrayBuffer(8), nums = NUMS, late = 0, secs = 3 } = {}) {
+// old Safari). wakes: whether resume() is granted. late: the output is heard so many s later. navigator: the page's, if it
+// has one. broken: a context can't be made.
+function world({ none = false, read = "ok", wakes = true, bytes = new ArrayBuffer(8), nums = NUMS, late = 0, secs = 3, navigator = null, broken = false } = {}) {
   const w = { t: 1000, did: [], timers: [], bytes, wakes, gains: [] };
   class Context {
     constructor() {
+      w.kindAtMaking = navigator?.audioSession?.type;
+      if (broken) throw new Error("no more of them");
       w.ctx = this;
       w.did.push("made");
       Object.assign(this, { state: "suspended", at: 0, since: w.t, destination: {}, outputLatency: late });
@@ -55,7 +58,7 @@ function world({ none = false, read = "ok", wakes = true, bytes = new ArrayBuffe
     }
   }
   w.win = {
-    ...(!none && { AudioContext: Context }), performance: { now: () => w.t },
+    ...(!none && { AudioContext: Context }), ...(navigator && { navigator }), performance: { now: () => w.t },
     setTimeout: (fn, ms) => w.timers.push({ at: w.t + ms, fn }) , clearTimeout: (n) => { if (n) w.timers[n - 1] = null; },
   };
   w.turns = async () => { for (let i = 0; i < 10; i++) await null; };
@@ -232,4 +235,57 @@ test("out of sight it stands still, back it goes on; a tap out of sight wakes no
   w.sound.told();
   await w.pass(1000);
   assert.deepEqual([w.did.slice(-2), w.starts().length, w.sound.state()], [["stop", "closed"], 1, "gone"]);
+});
+
+// The page's kind of sound (Safari's navigator.audioSession). set: every kind it was given.
+function session(type = "auto", { refuses = false } = {}) {
+  const s = { set: [] };
+  Object.defineProperty(s, "type", {
+    get: () => type,
+    set: (v) => {
+      if (refuses) throw new Error("not allowed");
+      s.set.push(v);
+      type = v;
+    },
+  });
+  return s;
+}
+
+test("said to be music from the tap that makes it until it is closed, then the page's sound is of the kind it was", async () => {
+  for (const before of ["auto", "ambient"]) {
+    const audioSession = session(before);
+    const w = world({ navigator: { audioSession } });
+    w.sound.begin();
+    assert.equal(audioSession.type, before, "nothing before a tap");
+    await w.awake();
+    assert.deepEqual([w.kindAtMaking, audioSession.type], ["playback", "playback"]);
+    await w.awake();
+    w.sound.off();
+    w.sound.begin();
+    assert.equal(audioSession.type, "playback");
+    w.sound.close();
+    w.sound.close();
+    assert.deepEqual([audioSession.type, audioSession.set], [before, ["playback", before]]);
+  }
+});
+
+test("a page that has no word for it, or refuses the word: the music plays as ever", async () => {
+  for (const navigator of [{}, { audioSession: session("auto", { refuses: true }) }]) {
+    const w = await world({ navigator }).awake();
+    w.sound.begin();
+    assert.deepEqual([w.starts().length, w.sound.state()], [1, "on"]);
+    w.sound.close();
+    assert.equal(w.sound.state(), "gone");
+  }
+});
+
+test("no music to be had: the page's kind of sound is not touched, or is put back", async () => {
+  const none = session();
+  const w = await world({ none: true, navigator: { audioSession: none } }).awake();
+  w.sound.begin();
+  w.sound.close();
+  assert.deepEqual(none.set, []);
+  const broken = session();
+  const b = await world({ broken: true, navigator: { audioSession: broken } }).awake();
+  assert.deepEqual([b.sound.state(), broken.type, broken.set], ["gone", "auto", ["playback", "auto"]]);
 });

@@ -441,6 +441,19 @@ module.exports = [
     },
   },
   {
+    name: "while it is there the page's sound is said to be music, so an iPhone's ringer switch leaves it; closed, it is as before",
+    async run({ page }) {
+      await watchMusic(page);
+      await toCards(page, { fixture: SONG(), before: () => {
+        Object.defineProperty(navigator, "audioSession", { configurable: true, value: { type: "auto" } });
+      } });
+      await starts(page);
+      await soon(page, () => navigator.audioSession.type === "playback", "said to be music");
+      await page.keyboard.press("Escape");
+      await soon(page, () => navigator.audioSession.type === "auto", "as it was before");
+    },
+  },
+  {
     name: "a part that breaks off, or stands still, brings it back; one that was stopped does not",
     async run({ page }) {
       await watchMusic(page);
